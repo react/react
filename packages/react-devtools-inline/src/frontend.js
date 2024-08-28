@@ -6,7 +6,10 @@ import Bridge from 'react-devtools-shared/src/bridge';
 import Store from 'react-devtools-shared/src/devtools/store';
 import {subscribeToStoreErrors} from 'react-devtools-shared/src/devtools/storeErrorLogger';
 import DevTools from 'react-devtools-shared/src/devtools/views/DevTools';
-import {getSavedComponentFilters} from 'react-devtools-shared/src/utils';
+import {
+  getIfReloadedAndProfiling,
+  getSavedComponentFilters,
+} from 'react-devtools-shared/src/utils';
 
 import type {Wall} from 'react-devtools-shared/src/frontend/types';
 import type {FrontendBridge} from 'react-devtools-shared/src/bridge';
@@ -54,9 +57,11 @@ export function initialize(
   {
     bridge,
     store,
+    reload,
   }: {
     bridge?: FrontendBridge,
     store?: Store,
+    reload?: () => void,
   } = {},
 ): component(...props: Props) {
   if (bridge == null) {
@@ -67,7 +72,10 @@ export function initialize(
   const frontendBridge = bridge as any as FrontendBridge;
 
   if (store == null) {
-    store = createStore(frontendBridge);
+    store = createStore(frontendBridge, {
+      isProfiling: getIfReloadedAndProfiling(),
+      supportsReloadAndProfile: reload != null,
+    });
   }
 
   const onGetSavedPreferences = () => {
@@ -86,6 +94,9 @@ export function initialize(
   };
 
   frontendBridge.addListener('getSavedPreferences', onGetSavedPreferences);
+  if (reload) {
+    frontendBridge.addListener('reloadAppForProfiling', reload);
+  }
 
   const ForwardRef = forwardRef<Props, mixed>((props, ref) => (
     <DevTools ref={ref} bridge={frontendBridge} store={store} {...props} />
