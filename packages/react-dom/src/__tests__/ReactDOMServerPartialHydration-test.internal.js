@@ -2095,7 +2095,7 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(span.className).toBe('hi');
   });
 
-  it('replaces server content when context changes above a dehydrated Suspense boundary with unchanged props', async () => {
+  it('preserves server content when context changes above a dehydrated Suspense boundary with unchanged props', async () => {
     const Context = React.createContext('A');
     const ref = React.createRef();
     let setValue;
@@ -2154,11 +2154,11 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(ref.current).toBe(null);
 
     // Provider reuses its children, so Suspense has unchanged props. The
-    // transition does not wait for dehydrated content.
+    // transition should wait while the visible content is still dehydrated.
     await act(() => {
       React.startTransition(() => setValue('B'));
     });
-    expect(container.textContent).toBe('BA');
+    expect(container.textContent).toBe('AA');
     expect(ref.current).toBe(null);
 
     await act(async () => {
@@ -2166,10 +2166,8 @@ describe('ReactDOMServerPartialHydration', () => {
       await childModule;
     });
 
-    expect(errors).toEqual([
-      "Hydration failed because the server rendered text didn't match the client.",
-    ]);
-    expect(ref.current).not.toBe(span);
+    expect(errors).toEqual([]);
+    expect(ref.current).toBe(span);
     expect(container.textContent).toBe('BB');
   });
 

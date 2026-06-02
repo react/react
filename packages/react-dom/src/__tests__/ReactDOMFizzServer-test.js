@@ -1227,7 +1227,7 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
-  it('produces a hydration mismatch when context changes above a pending Suspense boundary with unchanged props', async () => {
+  it('avoids a hydration mismatch when context changes above a pending Suspense boundary with unchanged props', async () => {
     const NumberContext = React.createContext(0);
     let setNumberExternal = null;
 
@@ -1303,20 +1303,18 @@ describe('ReactDOMFizzServer', () => {
       resolveText('display');
     });
 
-    // Finishing the stream reveals content rendered with the old value.
+    // Finishing the stream must not reveal content rendered with the old value.
     expect(getVisibleChildren(container)).toEqual(
       <div>
-        <div>Number: {'0'}</div>
+        <div>Loading...</div>
       </div>,
     );
 
     await clientAct(async () => {});
 
-    // A hydration mismatch error should have been reported, and the boundary
+    // No hydration mismatch error should have been reported, and the boundary
     // should reflect the updated context value.
-    expect(errors).toEqual([
-      "Hydration failed because the server rendered text didn't match the client.",
-    ]);
+    expect(errors).toEqual([]);
     expect(getVisibleChildren(container)).toEqual(
       <div>
         <div>Number: {'1'}</div>
@@ -1324,7 +1322,7 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
-  it('does not update the fallback when context changes during streaming with unchanged boundary props', async () => {
+  it('updates the fallback when context changes during streaming with unchanged boundary props', async () => {
     const NumberContext = React.createContext(0);
     let setNumberExternal = null;
 
@@ -1392,7 +1390,7 @@ describe('ReactDOMFizzServer', () => {
       </div>,
     );
 
-    // An urgent context update should show the old value in the fallback.
+    // An urgent context update should show the new value in the fallback.
     await clientAct(() => {
       setNumberExternal(1);
     });
@@ -1400,7 +1398,7 @@ describe('ReactDOMFizzServer', () => {
     expect(getVisibleChildren(container)).toEqual(
       <div>
         <div>Number: {'1'}</div>
-        <div>Loading: {'0'}</div>
+        <div>Loading: {'1'}</div>
       </div>,
     );
     expect(errors).toEqual([]);
