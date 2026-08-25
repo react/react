@@ -2218,7 +2218,22 @@ function fulfillReference(
       // $FlowFixMe[constant-condition]
       (!usedWithSSR || parentObject !== ELEMENT_FIELDS)
     ) {
-      parentObject[key] = mappedValue;
+      if (Object.isFrozen(parentObject)) {
+        if (
+          typeof handler.value === 'object' &&
+          handler.value !== null &&
+          (handler.value: any).$$typeof === REACT_ELEMENT_TYPE &&
+          (handler.value: any).props === parentObject
+        ) {
+          const newProps: any = {...(parentObject: any)};
+          newProps[key] = mappedValue;
+          (handler.value: any).props = newProps;
+        } else {
+          parentObject[key] = mappedValue;
+        }
+      } else {
+        parentObject[key] = mappedValue;
+      }
     }
 
     // If this is the root object for a model reference, where `handler.value`
