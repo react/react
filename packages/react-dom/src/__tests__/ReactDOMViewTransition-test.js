@@ -10,7 +10,9 @@
 'use strict';
 
 let React;
+let ReactDOM;
 let ReactDOMClient;
+let Activity;
 let Suspense;
 let SuspenseList;
 let ViewTransition;
@@ -26,10 +28,12 @@ describe('ReactDOMViewTransition', () => {
   beforeEach(() => {
     jest.resetModules();
     React = require('react');
+    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
     assertLog = require('internal-test-utils').assertLog;
+    Activity = React.Activity;
     Suspense = React.Suspense;
     ViewTransition = React.ViewTransition;
     startTransition = React.startTransition;
@@ -1422,6 +1426,1015 @@ describe('ReactDOMViewTransition', () => {
           expect(errors[0].message).toBe(message);
         }
       });
+    });
+  });
+
+  describe('update boundaries name through nested boundaries that cannot name', () => {
+    let originalGetBoundingClientRect;
+    let originalGetComputedStyle;
+    let originalGetAnimations;
+    let originalAnimate;
+    let originalStartViewTransition;
+
+    // Rectangles and computed styles are keyed by element id so a test can
+    // resize or move one element without touching its props.
+    let rects;
+    let computedStyles;
+    // Applied right before the DOM is mutated, so the old measurements read the
+    // previous rectangles and the new measurements read the changed ones.
+    let layoutChangeOnCommit;
+    // One entry per started transition. `before` is read when the transition
+    // starts, after the old names were applied. `after` is read right after the
+    // DOM was mutated and measured, before anything is restored.
+    let transitions;
+
+    function snapshot() {
+      const names = {};
+      const classes = {};
+      document.body.querySelectorAll('[id]').forEach(element => {
+        names[element.id] = element.style.viewTransitionName;
+        classes[element.id] = element.style.viewTransitionClass;
+      });
+      return {
+        names,
+        classes,
+        rootCanceled:
+          document.documentElement.style.viewTransitionName === 'none',
+      };
+    }
+
+    function lastTransition() {
+      expect(transitions.length).toBeGreaterThan(0);
+      return transitions[transitions.length - 1];
+    }
+
+    function expectRestored() {
+      document.body.querySelectorAll('[id]').forEach(element => {
+        expect(element.style.viewTransitionName).toBe('');
+      });
+      expect(document.documentElement.style.viewTransitionName).toBe('');
+    }
+
+    beforeEach(() => {
+      originalGetBoundingClientRect = Element.prototype.getBoundingClientRect;
+      originalGetComputedStyle = window.getComputedStyle;
+      originalGetAnimations = Element.prototype.getAnimations;
+      originalAnimate = Element.prototype.animate;
+      originalStartViewTransition = document.startViewTransition;
+
+      if (typeof CSS === 'undefined') {
+        global.CSS = {escape: str => str};
+      } else if (!CSS.escape) {
+        CSS.escape = str => str;
+      }
+
+      if (!document.fonts) {
+        Object.defineProperty(document, 'fonts', {
+          value: {status: 'loaded', ready: Promise.resolve()},
+          configurable: true,
+        });
+      }
+
+      rects = new Map();
+      computedStyles = new Map();
+      layoutChangeOnCommit = null;
+      transitions = [];
+      document.documentElement.style.viewTransitionName = '';
+
+      Element.prototype.getAnimations = function () {
+        return [];
+      };
+      Element.prototype.animate = function () {
+        return {cancel() {}, finished: Promise.resolve()};
+      };
+      Element.prototype.getBoundingClientRect = function () {
+        const rect = rects.get(this.id);
+        return rect === undefined ? new DOMRect(0, 0, 100, 20) : rect;
+      };
+      // jsdom returns '' for these, which would make every element a clipping
+      // parent and every measurement a change.
+      window.getComputedStyle = function (element) {
+        return Object.assign(
+          {
+            display: 'block',
+            position: 'static',
+            overflow: 'visible',
+            borderRadius: '0px',
+            clipPath: 'none',
+            filter: 'none',
+            mask: 'none',
+            paddingTop: '0px',
+            paddingBottom: '0px',
+          },
+          computedStyles.get(element.id),
+        );
+      };
+      document.startViewTransition = function ({update}) {
+        const before = snapshot();
+        if (layoutChangeOnCommit !== null) {
+          layoutChangeOnCommit();
+          layoutChangeOnCommit = null;
+        }
+        update();
+        transitions.push({before, after: snapshot()});
+        return {
+          ready: Promise.resolve(),
+          finished: Promise.resolve(),
+          skipTransition() {},
+        };
+      };
+    });
+
+    afterEach(() => {
+      Element.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+      window.getComputedStyle = originalGetComputedStyle;
+      Element.prototype.getAnimations = originalGetAnimations;
+      Element.prototype.animate = originalAnimate;
+      if (originalStartViewTransition) {
+        document.startViewTransition = originalStartViewTransition;
+      } else {
+        delete document.startViewTransition;
+      }
+    });
+
+    // @gate enableViewTransition
+    it('cross-fades a same-size skeleton into content wrapped in a boundary that cannot name', async () => {
+      const onUpdate = jest.fn();
+
+      function App() {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <Suspense fallback={<div id="skeleton">Loading</div>}>
+              <ViewTransition default="none">
+                <div id="content">
+                  <AsyncText text="Loaded" />
+                </div>
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App />);
+      });
+      assertLog(['Suspend! [Loaded]', 'Suspend! [Loaded]']);
+
+      await act(() => {
+        resolveText('Loaded');
+      });
+      assertLog(['Loaded']);
+
+      const {before, after} = lastTransition();
+      expect(before.names.skeleton).toBe('outer');
+      expect(before.classes.skeleton).toBe('fade');
+      expect(after.names.content).toBe('outer');
+      expect(after.classes.content).toBe('fade');
+      // Same size: the parent layout didn't change, only this boundary animates.
+      expect(after.rootCanceled).toBe(true);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('cross-fades a different-size skeleton into content and keeps the root animating', async () => {
+      const onUpdate = jest.fn();
+      rects.set('skeleton', new DOMRect(0, 0, 100, 40));
+
+      function App() {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <Suspense fallback={<div id="skeleton">Loading</div>}>
+              <ViewTransition default="none">
+                <div id="content">
+                  <AsyncText text="Loaded" />
+                </div>
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App />);
+      });
+      assertLog(['Suspend! [Loaded]', 'Suspend! [Loaded]']);
+
+      await act(() => {
+        resolveText('Loaded');
+      });
+      assertLog(['Loaded']);
+
+      const {before, after} = lastTransition();
+      expect(before.names.skeleton).toBe('outer');
+      expect(after.names.content).toBe('outer');
+      expect(after.classes.content).toBe('fade');
+      // The content takes up a different amount of space than the skeleton did
+      // so the parent may have relaid out.
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('pairs a bare node with a node wrapped in a boundary that cannot name, both directions', async () => {
+      const onUpdate = jest.fn();
+
+      function App({wrapped}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            {wrapped ? (
+              <ViewTransition default="none">
+                <div id="wrapped">A</div>
+              </ViewTransition>
+            ) : (
+              <div id="bare">B</div>
+            )}
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App wrapped={false} />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App wrapped={true} />);
+        });
+      });
+
+      let {before, after} = lastTransition();
+      expect(before.names.bare).toBe('outer');
+      expect(after.names.wrapped).toBe('outer');
+      expect(after.classes.wrapped).toBe('fade');
+      expect(after.rootCanceled).toBe(true);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App wrapped={false} />);
+        });
+      });
+
+      ({before, after} = lastTransition());
+      expect(before.names.wrapped).toBe('outer');
+      expect(after.names.bare).toBe('outer');
+      expect(after.classes.bare).toBe('fade');
+      expect(after.rootCanceled).toBe(true);
+      expect(onUpdate).toHaveBeenCalledTimes(2);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('cancels everything when content inside a boundary that cannot name changes without reflow', async () => {
+      const onUpdate = jest.fn();
+
+      function App({text}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <ViewTransition default="none">
+              <div id="content">{text}</div>
+            </ViewTransition>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App text="A" />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="B" />);
+        });
+      });
+
+      // The outer boundary names the content on the old side, so a transition
+      // starts, but nothing it measured changed.
+      const {before, after} = lastTransition();
+      expect(before.names.content).toBe('outer');
+      expect(after.names.content).toBe('');
+      expect(after.rootCanceled).toBe(true);
+      expect(onUpdate).not.toHaveBeenCalled();
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('animates the outer boundary for a change inside a clipping content root', async () => {
+      const onUpdate = jest.fn();
+      computedStyles.set('content', {borderRadius: '8px'});
+
+      function App({text}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <ViewTransition default="none">
+              <div id="content">{text}</div>
+            </ViewTransition>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App text="A" />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="B" />);
+        });
+      });
+
+      const {before, after} = lastTransition();
+      expect(before.names.content).toBe('outer');
+      expect(after.names.content).toBe('outer');
+      expect(after.classes.content).toBe('fade');
+      expect(after.rootCanceled).toBe(true);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('names every host on both sides when content after a sibling host resizes', async () => {
+      const onUpdate = jest.fn();
+
+      function App({text}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <div id="sibling">S</div>
+            <ViewTransition default="none">
+              <div id="content">{text}</div>
+            </ViewTransition>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App text="A" />);
+      });
+
+      layoutChangeOnCommit = () => {
+        rects.set('content', new DOMRect(0, 20, 100, 40));
+      };
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="B" />);
+        });
+      });
+
+      const {before, after} = lastTransition();
+      expect(before.names.sibling).toBe('outer');
+      expect(before.names.content).toBe('outer_1');
+      // The sibling was measured before anything was known to have changed.
+      // Its name has to stand once the resize is found.
+      expect(after.names.sibling).toBe('outer');
+      expect(after.names.content).toBe('outer_1');
+      expect(after.classes.sibling).toBe('fade');
+      expect(after.classes.content).toBe('fade');
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('animates only the outer boundary when content inside moves without resizing', async () => {
+      const onUpdate = jest.fn();
+
+      function App({text}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <ViewTransition default="none">
+              <div id="content">{text}</div>
+            </ViewTransition>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App text="A" />);
+      });
+
+      layoutChangeOnCommit = () => {
+        rects.set('content', new DOMRect(50, 0, 100, 20));
+      };
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="B" />);
+        });
+      });
+
+      const {after} = lastTransition();
+      expect(after.names.content).toBe('outer');
+      // Same size: the parent layout didn't change.
+      expect(after.rootCanceled).toBe(true);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('treats an insertion or removal inside a boundary that cannot name as an update of the outer one', async () => {
+      const onUpdate = jest.fn();
+
+      function App({showSecond}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <ViewTransition default="none">
+              <div id="first">A</div>
+              {showSecond ? <div id="second">B</div> : null}
+            </ViewTransition>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App showSecond={false} />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App showSecond={true} />);
+        });
+      });
+
+      let {before, after} = lastTransition();
+      expect(before.names.first).toBe('outer');
+      expect(after.names.first).toBe('outer');
+      expect(after.names.second).toBe('outer_1');
+      expect(after.classes.second).toBe('fade');
+      // A different number of nodes may have changed the parent layout.
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App showSecond={false} />);
+        });
+      });
+
+      ({before, after} = lastTransition());
+      expect(before.names.first).toBe('outer');
+      expect(before.names.second).toBe('outer_1');
+      expect(after.names.first).toBe('outer');
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(2);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onUpdate when the last host inside a boundary that cannot name is removed', async () => {
+      const onUpdate = jest.fn();
+
+      function App({show}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <ViewTransition default="none">
+              {show ? <div id="only">A</div> : null}
+            </ViewTransition>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App show={true} />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={false} />);
+        });
+      });
+
+      const {before, after} = lastTransition();
+      expect(before.names.only).toBe('outer');
+      expect(after.rootCanceled).toBe(false);
+      // Nothing is left in the viewport to update.
+      expect(onUpdate).not.toHaveBeenCalled();
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('treats inserting or removing a boundary that cannot name as an update of the outer one', async () => {
+      const onUpdate = jest.fn();
+
+      function App({showWrapped}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <div id="sibling">S</div>
+            {showWrapped ? (
+              <ViewTransition default="none">
+                <div id="wrapped">W</div>
+              </ViewTransition>
+            ) : null}
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App showWrapped={false} />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App showWrapped={true} />);
+        });
+      });
+
+      let {before, after} = lastTransition();
+      expect(before.names.sibling).toBe('outer');
+      expect(after.names.sibling).toBe('outer');
+      expect(after.names.wrapped).toBe('outer_1');
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+
+      // Even if the removed boundary owns the mutation that removes it, the
+      // outer one still sees a different number of nodes.
+      await act(() => {
+        startTransition(() => {
+          root.render(<App showWrapped={false} />);
+        });
+      });
+
+      ({before, after} = lastTransition());
+      expect(before.names.sibling).toBe('outer');
+      expect(before.names.wrapped).toBe('outer_1');
+      expect(after.names.sibling).toBe('outer');
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(2);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('keeps content inside a boundary that cannot name in the outer layer when a sibling changes', async () => {
+      const onUpdate = jest.fn();
+
+      function App({text}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <div id="sibling">{text}</div>
+            <ViewTransition default="none">
+              <div id="content">C</div>
+            </ViewTransition>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App text="A" />);
+      });
+
+      layoutChangeOnCommit = () => {
+        rects.set('sibling', new DOMRect(0, 0, 200, 20));
+      };
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="B" />);
+        });
+      });
+
+      const {before, after} = lastTransition();
+      expect(before.names.content).toBe('outer_1');
+      expect(after.names.sibling).toBe('outer');
+      expect(after.names.content).toBe('outer_1');
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('lets a nested update="none" boundary with default classes enter on its own', async () => {
+      const onUpdate = jest.fn();
+      const onEnter = jest.fn();
+
+      function App() {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <Suspense fallback={<div id="skeleton">Loading</div>}>
+              <ViewTransition update="none" onEnter={onEnter}>
+                <div id="content">
+                  <AsyncText text="Loaded" />
+                </div>
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App />);
+      });
+      assertLog(['Suspend! [Loaded]', 'Suspend! [Loaded]']);
+
+      await act(() => {
+        resolveText('Loaded');
+      });
+      assertLog(['Loaded']);
+
+      const {before, after} = lastTransition();
+      expect(before.names.skeleton).toBe('outer');
+      // The nested boundary can still enter, so it names the content itself.
+      expect(after.names.content).toMatch(/^_t_/);
+      expect(onEnter).toHaveBeenCalledTimes(1);
+      // The outer boundary lost its only node and has nothing left to update.
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).not.toHaveBeenCalled();
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('lets a nested default="none" enter="slide" boundary enter on its own', async () => {
+      const onUpdate = jest.fn();
+      const onEnter = jest.fn();
+
+      function App() {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <Suspense fallback={<div id="skeleton">Loading</div>}>
+              <ViewTransition default="none" enter="slide" onEnter={onEnter}>
+                <div id="content">
+                  <AsyncText text="Loaded" />
+                </div>
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App />);
+      });
+      assertLog(['Suspend! [Loaded]', 'Suspend! [Loaded]']);
+
+      await act(() => {
+        resolveText('Loaded');
+      });
+      assertLog(['Loaded']);
+
+      const {before, after} = lastTransition();
+      expect(before.names.skeleton).toBe('outer');
+      expect(after.names.content).toMatch(/^_t_/);
+      expect(after.classes.content).toBe('slide');
+      expect(onEnter).toHaveBeenCalledTimes(1);
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).not.toHaveBeenCalled();
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('enters and exits an inner boundary through a middle boundary that cannot name', async () => {
+      const onEnter = jest.fn();
+      const onExit = jest.fn();
+
+      function App({show}) {
+        return (
+          <ViewTransition name="outer" default="none" update="fade">
+            {show ? (
+              <ViewTransition default="none">
+                <ViewTransition
+                  enter="slide"
+                  exit="slide"
+                  onEnter={onEnter}
+                  onExit={onExit}>
+                  <div id="content">C</div>
+                </ViewTransition>
+              </ViewTransition>
+            ) : null}
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App show={false} />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={true} />);
+        });
+      });
+
+      let {before, after} = lastTransition();
+      expect(after.names.content).toMatch(/^_t_/);
+      expect(after.classes.content).toBe('slide');
+      expect(onEnter).toHaveBeenCalledTimes(1);
+      expectRestored();
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={false} />);
+        });
+      });
+
+      ({before, after} = lastTransition());
+      expect(before.names.content).toMatch(/^_t_/);
+      expect(before.classes.content).toBe('slide');
+      expect(onExit).toHaveBeenCalledTimes(1);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('stops the enter and exit at a host between the middle boundary and the inner one', async () => {
+      const onEnter = jest.fn();
+      const onExit = jest.fn();
+      const onUpdate = jest.fn();
+
+      function App({show}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <div id="sibling">S</div>
+            {show ? (
+              <ViewTransition default="none">
+                <div id="wrapper">
+                  <ViewTransition
+                    enter="slide"
+                    exit="slide"
+                    onEnter={onEnter}
+                    onExit={onExit}>
+                    <div id="content">C</div>
+                  </ViewTransition>
+                </div>
+              </ViewTransition>
+            ) : null}
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App show={false} />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={true} />);
+        });
+      });
+
+      let {before, after} = lastTransition();
+      // The wrapper is the outer boundary's node, not the inner boundary's enter.
+      expect(after.names.wrapper).toBe('outer_1');
+      expect(after.names.content).toBe('');
+      expect(onEnter).not.toHaveBeenCalled();
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={false} />);
+        });
+      });
+
+      ({before, after} = lastTransition());
+      expect(before.names.wrapper).toBe('outer_1');
+      expect(before.names.content).toBe('');
+      expect(onExit).not.toHaveBeenCalled();
+      expect(onUpdate).toHaveBeenCalledTimes(2);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('names on one side only when a nested boundary switches update between none and a class', async () => {
+      const onOuterUpdate = jest.fn();
+      const onInnerUpdate = jest.fn();
+
+      function App({text, innerUpdate}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onOuterUpdate}>
+            <div id="sibling">{text}</div>
+            <ViewTransition
+              default="none"
+              update={innerUpdate}
+              onUpdate={onInnerUpdate}>
+              <div id="content">{text}</div>
+            </ViewTransition>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App text="A" innerUpdate="none" />);
+      });
+
+      // none -> fade: the old side walks through, the new side stops.
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="B" innerUpdate="fade" />);
+        });
+      });
+
+      let {before, after} = lastTransition();
+      expect(before.names.sibling).toBe('outer');
+      expect(before.names.content).toBe('outer_1');
+      expect(after.names.sibling).toBe('outer');
+      expect(after.names.content).toMatch(/^_t_/);
+      expect(after.rootCanceled).toBe(false);
+      expect(onOuterUpdate).toHaveBeenCalledTimes(1);
+      expect(onInnerUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+
+      // fade -> none: the old side stops, the new side walks through.
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="C" innerUpdate="none" />);
+        });
+      });
+
+      ({before, after} = lastTransition());
+      expect(before.names.sibling).toBe('outer');
+      expect(before.names.content).toBe('');
+      expect(after.names.sibling).toBe('outer');
+      expect(after.names.content).toBe('outer_1');
+      expect(after.rootCanceled).toBe(false);
+      expect(onOuterUpdate).toHaveBeenCalledTimes(2);
+      expect(onInnerUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('treats an Activity showing or hiding a host as an update of the boundary above it', async () => {
+      const onUpdate = jest.fn();
+
+      function App({show}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <div id="sibling">S</div>
+            <Activity mode={show ? 'visible' : 'hidden'}>
+              <div id="toggled">T</div>
+            </Activity>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App show={false} />);
+      });
+      expect(container.querySelector('#toggled').style.display).toBe('none');
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={true} />);
+        });
+      });
+
+      let {before, after} = lastTransition();
+      expect(before.names.sibling).toBe('outer');
+      expect(before.names.toggled).toBe('');
+      expect(after.names.sibling).toBe('outer');
+      expect(after.names.toggled).toBe('outer_1');
+      expect(after.classes.toggled).toBe('fade');
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      expectRestored();
+
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={false} />);
+        });
+      });
+
+      ({before, after} = lastTransition());
+      expect(before.names.sibling).toBe('outer');
+      expect(before.names.toggled).toBe('outer_1');
+      expect(after.names.sibling).toBe('outer');
+      // The hidden host only has an old side. It exits under the old name.
+      expect(after.names.toggled).toBe('outer_1');
+      expect(after.rootCanceled).toBe(false);
+      expect(onUpdate).toHaveBeenCalledTimes(2);
+      expectRestored();
+    });
+
+    // @gate enableViewTransition
+    it('treats an insertion inside a portal as a change to the root, not the boundary around it', async () => {
+      const onUpdate = jest.fn();
+      const portalContainer = document.createElement('div');
+      document.body.appendChild(portalContainer);
+
+      function App({showExtra}) {
+        return (
+          <ViewTransition
+            name="outer"
+            default="none"
+            update="fade"
+            onUpdate={onUpdate}>
+            <div id="sibling">S</div>
+            {ReactDOM.createPortal(
+              <>
+                <div id="inPortal">P</div>
+                {showExtra ? <div id="extra">E</div> : null}
+              </>,
+              portalContainer,
+            )}
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(<App showExtra={false} />);
+        });
+
+        await act(() => {
+          startTransition(() => {
+            root.render(<App showExtra={true} />);
+          });
+        });
+
+        // A portal isn't necessarily inside the boundary around it, so the
+        // boundary doesn't name its content or update when it changes. The
+        // insertion animates the root instead.
+        const {before, after} = lastTransition();
+        expect(before.names.inPortal).toBe('');
+        expect(after.names.inPortal).toBe('');
+        expect(after.names.extra).toBe('');
+        expect(after.rootCanceled).toBe(false);
+        expect(onUpdate).not.toHaveBeenCalled();
+        expectRestored();
+      } finally {
+        document.body.removeChild(portalContainer);
+      }
     });
   });
 });

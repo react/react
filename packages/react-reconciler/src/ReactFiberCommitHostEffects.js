@@ -221,6 +221,7 @@ export function commitShowHideHostInstance(node: Fiber, isHidden: boolean) {
         unhideInstance(node.stateNode, node.memoizedProps);
       }
     }
+    trackHostMutation();
   } catch (error) {
     captureCommitPhaseError(node, node.return, error);
   }
