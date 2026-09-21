@@ -116,6 +116,9 @@ const ReactNoopServer = ReactFizzServer({
   getViewTransitionFormatContext(): null {
     return null;
   },
+  getInertViewTransitionFormatContext(): null {
+    return null;
+  },
 
   resetResumableState(): void {},
   completeResumableState(): void {},

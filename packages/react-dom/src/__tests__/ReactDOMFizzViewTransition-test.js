@@ -319,11 +319,417 @@ describe('ReactDOMFizzViewTransition', () => {
       );
     });
 
+    // The content pairs with the fallback through the shared name. If nothing
+    // in the fallback carried that name, it would enter under the outer's
+    // update class instead.
     expect(getVisibleChildren(container)).toEqual(
       <div>
-        <div vt-name="_R_0_" vt-update="auto" vt-share="auto">
+        <div vt-name="_R_0_" vt-update="auto" vt-enter="auto" vt-share="auto">
           <span vt-update="auto">Content</span>
         </div>
+      </div>,
+    );
+
+    // Hydration should not yield any errors.
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+  });
+
+  // @gate enableViewTransition
+  it('gives unnamed nested view transitions inside Suspense their own names when the outer has nothing to share', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      const fallback = (
+        <ViewTransition default="none" exit="out">
+          <div>skeleton</div>
+        </ViewTransition>
+      );
+      return (
+        <div>
+          <ViewTransition default="none">
+            <Suspense fallback={fallback}>
+              <ViewTransition default="none" enter="in">
+                <Suspend />
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    // No vt-name: the runtime generates a name for the skeleton when it exits.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-update="none" vt-exit="out">
+          skeleton
+        </div>
+      </div>,
+    );
+
+    await serverAct(async () => {
+      await resolve(<div>content</div>);
+    });
+
+    // The content gets its own generated name too, so the exit and the enter
+    // are two independent groups rather than one paired under the outer name.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-update="none" vt-enter="in">
+          content
+        </div>
+      </div>,
+    );
+
+    // Hydration should not yield any errors.
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+  });
+
+  // @gate enableViewTransition
+  it('lets nested view transitions with their own enter and exit animate on their own under an updating outer', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      const fallback = (
+        <ViewTransition default="none" exit="out">
+          <div>skeleton</div>
+        </ViewTransition>
+      );
+      return (
+        <div>
+          <ViewTransition default="none" update="fade">
+            <Suspense fallback={fallback}>
+              <ViewTransition default="none" enter="in">
+                <Suspend />
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    // The nested boundary claims the skeleton as its own, so the outer's swap
+    // of the fallback for the content doesn't name it. It exits under its own
+    // class with a generated name.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-update="none" vt-exit="out">
+          skeleton
+        </div>
+      </div>,
+    );
+
+    await serverAct(async () => {
+      await resolve(<div>content</div>);
+    });
+
+    // Same on the content side: its own generated name, entering under its own
+    // class. The outer's update class doesn't apply to either.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-update="none" vt-enter="in">
+          content
+        </div>
+      </div>,
+    );
+
+    // Hydration should not yield any errors.
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+  });
+
+  // @gate enableViewTransition
+  it('pairs the fallback with content wrapped in a view transition that animates nothing', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      return (
+        <div>
+          <ViewTransition default="none" update="fade">
+            <Suspense fallback={<div>skeleton</div>}>
+              <ViewTransition default="none">
+                <Suspend />
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-name="_R_0_" vt-update="fade" vt-share="fade">
+          skeleton
+        </div>
+      </div>,
+    );
+
+    await serverAct(async () => {
+      await resolve(<div>content</div>);
+    });
+
+    // The nested boundary can't name anything, so the content belongs to the
+    // outer boundary: it takes the outer's name and update class and pairs
+    // with the skeleton. If the skeleton had nothing to pair with it, it would
+    // enter under the outer's update class instead.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-name="_R_0_" vt-update="fade" vt-enter="fade" vt-share="fade">
+          content
+        </div>
+      </div>,
+    );
+
+    // Hydration should not yield any errors.
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+  });
+
+  // @gate enableViewTransition
+  it('lets enter and exit reach a nested view transition through one that animates nothing', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      const fallback = (
+        <ViewTransition default="none">
+          <ViewTransition exit="out">
+            <div>skeleton</div>
+          </ViewTransition>
+        </ViewTransition>
+      );
+      return (
+        <div>
+          <ViewTransition default="none" update="fade">
+            <Suspense fallback={fallback}>
+              <ViewTransition default="none">
+                <ViewTransition enter="in">
+                  <Suspend />
+                </ViewTransition>
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    // The middle boundary is transparent, so the inner one is directly below
+    // the Suspense boundary: it exits under its own class, and it doesn't take
+    // the outer's name since it animates on its own.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-update="auto" vt-exit="out">
+          skeleton
+        </div>
+      </div>,
+    );
+
+    await serverAct(async () => {
+      await resolve(<div>content</div>);
+    });
+
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-update="auto" vt-enter="in">
+          content
+        </div>
+      </div>,
+    );
+
+    // Hydration should not yield any errors.
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+  });
+
+  // @gate enableViewTransition
+  it('enters an extra content node that has no fallback node to pair with', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      return (
+        <div>
+          <ViewTransition default="none" update="fade">
+            <Suspense fallback={<div>skeleton</div>}>
+              <Suspend />
+            </Suspense>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-name="_R_0_" vt-update="fade" vt-share="fade">
+          skeleton
+        </div>
+      </div>,
+    );
+
+    await serverAct(async () => {
+      await resolve(
+        <>
+          <div>first</div>
+          <div>second</div>
+        </>,
+      );
+    });
+
+    // The first content node pairs with the skeleton through the shared name.
+    // The second gets a distinct name that nothing in the fallback carries, so
+    // the runtime enters it under the outer's update class instead.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-name="_R_0_" vt-update="fade" vt-enter="fade" vt-share="fade">
+          first
+        </div>
+        <div vt-name="_R_0__1" vt-update="fade" vt-enter="fade" vt-share="fade">
+          second
+        </div>
+      </div>,
+    );
+
+    // Hydration should not yield any errors.
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+  });
+
+  // @gate enableViewTransition
+  it('treats a view transition that animates nothing as a fragment', async () => {
+    function App() {
+      return (
+        <div>
+          <ViewTransition default="none">
+            <div id="alone" />
+          </ViewTransition>
+          <ViewTransition update="fade">
+            <ViewTransition default="none">
+              <div id="wrapped" />
+            </ViewTransition>
+          </ViewTransition>
+          <ViewTransition update="fade">
+            <ViewTransition default="none">
+              <ViewTransition default="none" update="slide">
+                <div id="deep" />
+              </ViewTransition>
+            </ViewTransition>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    // A boundary with no name and every class "none" can never name an
+    // instance, so its children see whatever encloses it: nothing at the root,
+    // the outer boundary's update class below one, and a real boundary further
+    // down is still its own.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div id="alone" />
+        <div id="wrapped" vt-update="fade" />
+        <div id="deep" vt-update="slide" />
+      </div>,
+    );
+
+    // Hydration should not yield any errors.
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+  });
+
+  // @gate enableViewTransition
+  it('inherits the name and share of a named parent view transition', async () => {
+    function App() {
+      return (
+        <div>
+          <ViewTransition name="hero" share="pair">
+            <ViewTransition>
+              <div />
+            </ViewTransition>
+          </ViewTransition>
+          <ViewTransition name="still" share="none">
+            <ViewTransition>
+              <div />
+            </ViewTransition>
+          </ViewTransition>
+          <ViewTransition name="poster" share="pair">
+            <ViewTransition default="none" enter="slide">
+              <div />
+            </ViewTransition>
+          </ViewTransition>
+          <ViewTransition name="cover" share="pair">
+            <ViewTransition default="none">
+              <div />
+            </ViewTransition>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    // The parent's share can still activate through the unnamed child, so the
+    // child takes its name, whatever the child's own classes are. Without a
+    // share there is nothing to activate. A child that animates nothing is a
+    // fragment and passes the parent's context straight through.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div vt-name="hero" vt-update="auto" vt-share="pair" />
+        <div vt-update="auto" />
+        <div vt-name="poster" vt-update="none" vt-share="pair" />
+        <div vt-name="cover" vt-update="auto" vt-share="pair" />
       </div>,
     );
 
@@ -493,6 +899,69 @@ describe('ReactDOMFizzViewTransition', () => {
         <div id="A" vt-update="auto" vt-exit="page-exit">
           <div id="B" vt-update="auto">
             <div id="C" vt-update="auto">
+              Deep
+            </div>
+          </div>
+        </div>
+      </div>,
+    );
+  });
+
+  // @gate enableViewTransition && enableViewTransitionParentEnterExit
+  it('relays parentExit through a ViewTransition that animates nothing only when it opts in', async () => {
+    const promise = new Promise(() => {});
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      const fallback = (
+        <ViewTransition exit="page-exit">
+          <div id="A">
+            <ViewTransition default="none">
+              <div id="B">
+                <ViewTransition parentExit="nested-exit">
+                  <div id="C">Deep</div>
+                </ViewTransition>
+              </div>
+            </ViewTransition>
+            <ViewTransition default="none" onParentExit={() => {}}>
+              <div id="D">
+                <ViewTransition parentExit="nested-exit">
+                  <div id="E">Deep</div>
+                </ViewTransition>
+              </div>
+            </ViewTransition>
+          </div>
+        </ViewTransition>
+      );
+      return (
+        <div>
+          <Suspense fallback={fallback}>
+            <Suspend />
+          </Suspense>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    // A boundary that animates nothing is a fragment for everything but the
+    // relay, which each boundary opts into on its own: B and D carry no
+    // annotations of their own, the one over C stops the relay because it
+    // didn't opt in, and the one over E continues it through its handler.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div id="A" vt-update="auto" vt-exit="page-exit">
+          <div id="B">
+            <div id="C" vt-update="auto">
+              Deep
+            </div>
+          </div>
+          <div id="D">
+            <div id="E" vt-update="auto" vt-parent-exit="nested-exit">
               Deep
             </div>
           </div>
@@ -746,5 +1215,177 @@ describe('ReactDOMFizzViewTransition', () => {
     expect(applied.get('fbA')).toBe('page-exit');
     expect(applied.get('fbC')).toBe('skeleton-exit');
     expect(applied.get('fbD')).toBe('skeleton-exit-deep');
+  });
+
+  // @gate enableViewTransition
+  it('animates the exit and the enter of unnamed nested view transitions as separate groups on streaming reveal', async () => {
+    // Capture the name and class applied to each element at the moment the
+    // reveal starts a view transition (they're reverted once it begins).
+    const applied = new Map();
+    document.startViewTransition = function (arg) {
+      const update = typeof arg === 'function' ? arg : arg.update;
+      container.querySelectorAll('*').forEach(el => {
+        if (el.id && el.style && el.style.viewTransitionName) {
+          applied.set(el.id, {
+            name: el.style.viewTransitionName,
+            className: el.style.viewTransitionClass,
+          });
+        }
+      });
+      if (update) {
+        update();
+      }
+      return {
+        ready: Promise.resolve(),
+        finished: Promise.resolve(),
+        skipTransition() {},
+        types: [],
+      };
+    };
+    if (!global.window.CSS) {
+      global.window.CSS = {escape: s => s};
+    }
+    Object.defineProperty(document, 'fonts', {
+      value: {status: 'loaded', ready: Promise.resolve()},
+      configurable: true,
+    });
+    // The reveal skips a boundary whose parent measures as empty, so give
+    // elements a non-zero rect.
+    global.window.Element.prototype.getBoundingClientRect = function () {
+      return {left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20};
+    };
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      const fallback = (
+        <ViewTransition default="none" exit="out">
+          <div id="skeleton">skeleton</div>
+        </ViewTransition>
+      );
+      return (
+        <div>
+          <ViewTransition default="none">
+            <Suspense fallback={fallback}>
+              <ViewTransition default="none" enter="in">
+                <Suspend />
+              </ViewTransition>
+            </Suspense>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+    await serverAct(async () => {
+      await resolve(<div id="content">content</div>);
+    });
+
+    const skeleton = applied.get('skeleton');
+    const content = applied.get('content');
+    expect(skeleton.className).toBe('out');
+    expect(content.className).toBe('in');
+    expect(skeleton.name).toBeTruthy();
+    expect(content.name).toBeTruthy();
+    expect(content.name).not.toBe(skeleton.name);
+  });
+
+  // @gate enableViewTransition
+  it('animates the reveal of a Suspense boundary below a view transition that animates nothing under an updating outer', async () => {
+    // The reveal only starts a view transition if the server emitted the
+    // view transition runtime upgrade. Capture the name and class applied to
+    // each element at that moment (they're reverted once it begins).
+    const applied = new Map();
+    let startedViewTransition = false;
+    document.startViewTransition = function (arg) {
+      startedViewTransition = true;
+      const update = typeof arg === 'function' ? arg : arg.update;
+      container.querySelectorAll('*').forEach(el => {
+        if (el.id && el.style && el.style.viewTransitionName) {
+          applied.set(el.id, {
+            name: el.style.viewTransitionName,
+            className: el.style.viewTransitionClass,
+          });
+        }
+      });
+      if (update) {
+        update();
+      }
+      return {
+        ready: Promise.resolve(),
+        finished: Promise.resolve(),
+        skipTransition() {},
+        types: [],
+      };
+    };
+    if (!global.window.CSS) {
+      global.window.CSS = {escape: s => s};
+    }
+    Object.defineProperty(document, 'fonts', {
+      value: {status: 'loaded', ready: Promise.resolve()},
+      configurable: true,
+    });
+    // The reveal skips a boundary whose parent measures as empty, so give
+    // elements a non-zero rect.
+    global.window.Element.prototype.getBoundingClientRect = function () {
+      return {left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20};
+    };
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      return (
+        <div>
+          <ViewTransition default="none" update="fade">
+            <ViewTransition default="none">
+              <Suspense fallback={<div id="skeleton">skeleton</div>}>
+                <Suspend />
+              </Suspense>
+            </ViewTransition>
+          </ViewTransition>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    // The Suspense boundary sees the outer boundary through the one that
+    // animates nothing, so the skeleton is the outer's and the reveal is its
+    // update.
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <div id="skeleton" vt-name="_R_0_" vt-update="fade" vt-share="fade">
+          skeleton
+        </div>
+      </div>,
+    );
+
+    await serverAct(async () => {
+      await resolve(<div id="content">content</div>);
+    });
+
+    expect(startedViewTransition).toBe(true);
+    const skeleton = applied.get('skeleton');
+    const content = applied.get('content');
+    expect(skeleton.className).toBe('fade');
+    expect(content.className).toBe('fade');
+    expect(content.name).toBe(skeleton.name);
+
+    // Hydration should not yield any errors.
+    await clientAct(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
   });
 });

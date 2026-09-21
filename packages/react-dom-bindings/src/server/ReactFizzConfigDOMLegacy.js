@@ -205,6 +205,17 @@ export function getViewTransitionFormatContext(
   return parentContext;
 }
 
+export function getInertViewTransitionFormatContext(
+  parentContext: FormatContext,
+  parentEnter: void | null | 'none' | 'auto' | string,
+  parentExit: void | null | 'none' | 'auto' | string,
+  hasParentEnterHandler: boolean,
+  hasParentExitHandler: boolean,
+): FormatContext {
+  // ViewTransition reveals are not supported in legacy renders.
+  return parentContext;
+}
+
 export function canHavePreamble(formatContext: FormatContext): boolean {
   return false;
 }
