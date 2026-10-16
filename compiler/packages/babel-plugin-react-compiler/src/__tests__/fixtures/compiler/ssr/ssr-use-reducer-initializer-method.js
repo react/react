@@ -1,0 +1,20 @@
+// @outputMode:"ssr"
+import {useReducer} from 'react';
+
+const offset = {
+  value: 4,
+  init(n) {
+    return n + (this === offset ? this.value : 0);
+  },
+};
+
+function Component() {
+  // React calls the initializer without a receiver, so the hook is kept
+  const [count] = useReducer((state, action) => action, 5, offset.init);
+  return <div>{count}</div>;
+}
+
+export const FIXTURE_ENTRYPOINT = {
+  fn: Component,
+  params: [{}],
+};
