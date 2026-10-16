@@ -967,6 +967,17 @@ impl Environment {
         }
     }
 
+    /// Whether manual memoization (useMemo/useCallback) is dropped before analysis.
+    /// Ported from TS `get enableDropManualMemoization()` in Environment.ts.
+    /// SSR keeps it: React keeps memoized values when a render-phase update renders a component
+    /// again, so optimize_for_ssr inlines useMemo/useCallback only in a function that renders once.
+    pub fn enable_drop_manual_memoization(&self) -> bool {
+        match self.output_mode {
+            OutputMode::Client | OutputMode::Lint => true,
+            OutputMode::Ssr => false,
+        }
+    }
+
     /// Whether validations are enabled for this compilation.
     /// Ported from TS `get enableValidations()` in Environment.ts.
     pub fn enable_validations(&self) -> bool {
