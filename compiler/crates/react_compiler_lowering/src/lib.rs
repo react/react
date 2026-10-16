@@ -48,7 +48,7 @@ pub use build_hir::lower;
 pub use hir_builder::{
     create_temporary_place, get_reverse_postordered_blocks, mark_instruction_ids,
     mark_predecessors, remove_dead_do_while_statements, remove_unnecessary_try_catch,
-    remove_unreachable_for_updates,
+    remove_unreachable_for_updates, reverse_postorder_blocks_keeping_declarations,
 };
 pub use react_compiler_hir::visitors::each_terminal_successor;
 pub use react_compiler_hir::visitors::terminal_fallthrough;

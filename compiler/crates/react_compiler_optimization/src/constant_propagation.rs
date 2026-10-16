@@ -34,8 +34,9 @@ use react_compiler_hir::{
     Terminal, UnaryOperator, UpdateOperator, format_js_number,
 };
 use react_compiler_lowering::{
-    get_reverse_postordered_blocks, mark_instruction_ids, mark_predecessors,
-    remove_dead_do_while_statements, remove_unnecessary_try_catch, remove_unreachable_for_updates,
+    mark_instruction_ids, mark_predecessors, remove_dead_do_while_statements,
+    remove_unnecessary_try_catch, remove_unreachable_for_updates,
+    reverse_postorder_blocks_keeping_declarations,
 };
 use react_compiler_ssa::enter_ssa::placeholder_function;
 
@@ -95,7 +96,7 @@ fn constant_propagation_impl(
          * If terminals have changed then blocks may have become newly unreachable.
          * Re-run minification of the graph (incl reordering instruction ids)
          */
-        func.body.blocks = get_reverse_postordered_blocks(&func.body, &func.instructions);
+        reverse_postorder_blocks_keeping_declarations(func, env);
         remove_unreachable_for_updates(&mut func.body);
         remove_dead_do_while_statements(&mut func.body);
         remove_unnecessary_try_catch(&mut func.body);

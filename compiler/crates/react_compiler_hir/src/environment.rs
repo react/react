@@ -967,6 +967,26 @@ impl Environment {
         }
     }
 
+    /// Whether functions that capture nothing are outlined to module level.
+    /// Ported from TS `get enableFunctionOutlining()` in Environment.ts. SSR mode doesn't outline
+    /// functions. It keeps useMemo/useCallback, which compare their dependencies by identity when
+    /// a render-phase update renders a component again, and an outlined function's identity never
+    /// changes, while the original is created on every render.
+    pub fn enable_function_outlining(&self) -> bool {
+        self.config.enable_function_outlining && !matches!(self.output_mode, OutputMode::Ssr)
+    }
+
+    /// Whether manual memoization (useMemo/useCallback) is dropped before analysis.
+    /// Ported from TS `get enableDropManualMemoization()` in Environment.ts.
+    /// SSR keeps it: React keeps memoized values when a render-phase update renders a component
+    /// again, so optimize_for_ssr inlines useMemo/useCallback only in a function that renders once.
+    pub fn enable_drop_manual_memoization(&self) -> bool {
+        match self.output_mode {
+            OutputMode::Client | OutputMode::Lint => true,
+            OutputMode::Ssr => false,
+        }
+    }
+
     /// Whether validations are enabled for this compilation.
     /// Ported from TS `get enableValidations()` in Environment.ts.
     pub fn enable_validations(&self) -> bool {
