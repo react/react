@@ -636,15 +636,30 @@ export class Environment {
     return this.#flowTypeEnvironment;
   }
 
+  /*
+   * SSR mode doesn't outline functions. It keeps useMemo/useCallback, which compare their
+   * dependencies by identity when a render-phase update renders a component again, and an
+   * outlined function's identity never changes, while the original is created on every render.
+   */
+  get enableFunctionOutlining(): boolean {
+    return this.config.enableFunctionOutlining && this.outputMode !== 'ssr';
+  }
+
   get enableDropManualMemoization(): boolean {
     switch (this.outputMode) {
       case 'lint': {
         // linting drops to be more compatible with compiler analysis
         return true;
       }
-      case 'client':
-      case 'ssr': {
+      case 'client': {
         return true;
+      }
+      case 'ssr': {
+        /*
+         * React keeps memoized values when a render-phase update renders a component again, so
+         * optimizeForSSR inlines useMemo/useCallback only in a function that renders once
+         */
+        return false;
       }
       default: {
         assertExhaustive(
