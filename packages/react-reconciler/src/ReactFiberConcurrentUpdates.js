@@ -173,6 +173,7 @@ export function enqueueConcurrentHookUpdateAndEagerlyBailout<S, A>(
   // This function is used to queue an update that doesn't need a rerender. The
   // only reason we queue it is in case there's a subsequent higher priority
   // update that causes it to be rebased.
+  update.lane = NoLane;
   const concurrentQueue: ConcurrentQueue = queue as any;
   const concurrentUpdate: ConcurrentUpdate = update as any;
 
