@@ -4700,6 +4700,18 @@ describe('ReactFlightDOMEdge', () => {
     );
   });
 
+  it('keeps properties whose client module exports undefined', async () => {
+    const {value} = clientExports({value: undefined});
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream({value}, webpackMap),
+    );
+    const result = await ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    expect(Object.keys(result)).toEqual(['value']);
+    expect(result.value).toBeUndefined();
+  });
+
   it('does not report an unhandled rejection when then has no reject callback', async () => {
     let reject;
     const model = {
