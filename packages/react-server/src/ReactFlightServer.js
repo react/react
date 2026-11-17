@@ -3725,9 +3725,8 @@ function resolveModel(
 // once and checked by `renderModel`, which is where taint is checked: a getter
 // is read once, and what the bytes don't carry (a symbol key, a non-enumerable
 // property, the `input` of a regex match) never reaches SSR. Like parsing, the
-// reader's copy leaves out `undefined` properties and own `__proto__` keys,
-// and is a plain object or array even for an array subclass or an object from
-// another realm. Strings that encode a value are decoded with the client's
+// reader's copy leaves out own `__proto__` keys, and is a plain object or
+// array even for an array subclass or an object from another realm. Strings that encode a value are decoded with the client's
 // decoder, and elements are created by the client's element code.
 //
 // A `$` string can't be decoded where it's returned, because decoding needs
@@ -3937,10 +3936,8 @@ function copyObjectForTee(
       if (teeChild === NEEDS_DECODE) {
         teeChild = teeDispatcher.d(tee, copy, key, resolvedChild as any);
       }
-      // The client deletes keys whose value is undefined.
-      if (teeChild !== undefined) {
-        copy[key] = teeChild;
-      }
+      // Undefined is a value too. The client keeps its property.
+      copy[key] = teeChild;
     }
     if (resolved === null) {
       if (resolvedChild === teeChild) {
