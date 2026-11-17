@@ -179,6 +179,7 @@ import {
 
 import ReactSharedInternals from './ReactSharedInternalsServer';
 import isArray from 'shared/isArray';
+import {escapePathSegment} from 'shared/ReactFlightReferencePath';
 import getPrototypeOf from 'shared/getPrototypeOf';
 import hasOwnProperty from 'shared/hasOwnProperty';
 import binaryToComparableString from 'shared/binaryToComparableString';
@@ -4942,8 +4943,7 @@ function renderModelDestructive(
               }
               return existingEntry.reference;
             }
-          } else if (parentPropertyName.indexOf(':') === -1) {
-            // TODO: If the property name contains a colon, we don't dedupe. Escape instead.
+          } else {
             const parentEntry = writtenObjects.get(parent);
             if (parentEntry !== undefined) {
               // If the parent has a reference, we can refer to this object indirectly
@@ -4952,7 +4952,9 @@ function renderModelDestructive(
                 request,
                 value,
                 parentEntry.id,
-                parentEntry.reference + ':' + parentPropertyName,
+                parentEntry.reference +
+                  ':' +
+                  escapePathSegment(parentPropertyName),
               );
             }
           }
@@ -5218,13 +5220,12 @@ function renderModelDestructive(
         }
         return existingEntry.reference;
       }
-    } else if (parentPropertyName.indexOf(':') === -1) {
-      // TODO: If the property name contains a colon, we don't dedupe. Escape instead.
+    } else {
       const parentEntry = writtenObjects.get(parent);
       if (parentEntry !== undefined) {
         // If the parent has a reference, we can refer to this object indirectly
         // through the property name inside that parent.
-        let propertyName = parentPropertyName;
+        let propertyName = escapePathSegment(parentPropertyName);
         if (isArray(parent) && parent[0] === REACT_ELEMENT_TYPE) {
           // For elements, we've converted it to an array but we'll have converted
           // it back to an element before we read the references so the property
@@ -6858,8 +6859,7 @@ function renderDebugModel(
         // We've already emitted this as a debug object. We favor that version if available.
         return existingDebugReference;
       }
-    } else if (parentPropertyName.indexOf(':') === -1) {
-      // TODO: If the property name contains a colon, we don't dedupe. Escape instead.
+    } else {
       const parentReference = writtenDebugObjects.get(parent);
       if (parentReference !== undefined) {
         // If the parent has a reference, we can refer to this object indirectly
@@ -6870,7 +6870,7 @@ function renderDebugModel(
           return serializeDeferredObject(request, value);
         }
 
-        let propertyName = parentPropertyName;
+        let propertyName = escapePathSegment(parentPropertyName);
         if (isArray(parent) && parent[0] === REACT_ELEMENT_TYPE) {
           // For elements, we've converted it to an array but we'll have converted
           // it back to an element before we read the references so the property
