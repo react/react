@@ -363,7 +363,10 @@ function reactPromiseThen<T>(
         rej(reason);
       };
     });
-    wrapperPromise.then(resolveCallback, rejectCallback);
+    wrapperPromise.then(
+      resolveCallback,
+      typeof rejectCallback === 'function' ? rejectCallback : ignoreReject,
+    );
   }
   // The status might have changed after initialization.
   switch (chunk.status) {
@@ -777,6 +780,8 @@ function processChunkDebugInfo<T>(
   filterDebugInfo(response, chunk);
   moveDebugInfoFromChunkToInnerValue(chunk, value);
 }
+
+function ignoreReject() {}
 
 // Wakes the listeners of a chunk that was initialized, or that failed if
 // `chunk` is null. The error is then in `value`.
