@@ -13,6 +13,7 @@ import typeof * as ExportsType from './ReactFeatureFlags.experimental';
 // Rollup bundles the host module when present, otherwise it inlines the defaults.
 export {
   disableClientCache,
+  enableHostSiblingCache,
   enableAsyncIterableChildren,
   enableFlightWeakThenables,
   enableFlightTee,
