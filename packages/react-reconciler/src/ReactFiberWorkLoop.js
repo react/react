@@ -4191,7 +4191,14 @@ function flushSpawnedWork(): void {
 
   if (__DEV__) {
     if (!rootDidHavePassiveEffects) {
-      commitDoubleInvokeEffectsInDEV(root);
+      // Stay in the commit context, like when this runs with passive effects.
+      const prevExecutionContext = executionContext;
+      executionContext |= CommitContext;
+      try {
+        commitDoubleInvokeEffectsInDEV(root);
+      } finally {
+        executionContext = prevExecutionContext;
+      }
     }
   }
 
@@ -5208,6 +5215,15 @@ function throwForcedInfiniteRenderLoopError(
 export function throwIfInfiniteUpdateLoopDetected(
   isFromInfiniteRenderLoopDetectionInstrumentation: boolean,
 ) {
+  if ((executionContext & (RenderContext | CommitContext)) === NoContext) {
+    // This update was scheduled outside of the render and commit phases, e.g.
+    // by an event or a timer, so it wasn't caused by the previous commit. It
+    // starts a new chain of nested updates.
+    nestedUpdateCount = 0;
+    rootWithNestedUpdates = null;
+    nestedUpdateKind = NO_NESTED_UPDATE;
+  }
+
   if (nestedUpdateCount > NESTED_UPDATE_LIMIT) {
     nestedUpdateCount = 0;
     nestedPassiveUpdateCount = 0;
