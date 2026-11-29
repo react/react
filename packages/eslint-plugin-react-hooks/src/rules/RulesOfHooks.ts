@@ -221,7 +221,10 @@ const rule = {
     const codePathReactHooksMapStack: Array<
       Map<Rule.CodePathSegment, Array<Node>>
     > = [];
-    const codePathSegmentStack: Array<Rule.CodePathSegment> = [];
+    // One segment stack per code path. Sharing a single stack across nested
+    // code paths lets a hook in unreachable code pick up a segment from the
+    // enclosing code path.
+    const codePathSegmentStacks: Array<Array<Rule.CodePathSegment>> = [];
     const useEffectEventFunctions = new WeakSet();
 
     // For a given scope, iterate through the references and add all useEffectEvent definitions. We can
@@ -290,14 +293,16 @@ const rule = {
     const analyzer = new CodePathAnalyzer({
       // Maintain code segment path stack as we traverse.
       onCodePathSegmentStart: (segment: Rule.CodePathSegment) =>
-        codePathSegmentStack.push(segment),
-      onCodePathSegmentEnd: () => codePathSegmentStack.pop(),
+        last(codePathSegmentStacks).push(segment),
+      onCodePathSegmentEnd: () => last(codePathSegmentStacks).pop(),
 
       // Maintain code path stack as we traverse.
-      onCodePathStart: () =>
+      onCodePathStart: () => {
         codePathReactHooksMapStack.push(
           new Map<Rule.CodePathSegment, Array<Node>>(),
-        ),
+        );
+        codePathSegmentStacks.push([]);
+      },
 
       // Process our code path.
       //
@@ -305,6 +310,7 @@ const rule = {
       // segment and reachable from every final segment.
       onCodePathEnd(codePath: any, codePathNode: Node) {
         const reactHooksMap = codePathReactHooksMapStack.pop();
+        codePathSegmentStacks.pop();
         if (reactHooksMap?.size === 0) {
           return;
         } else if (typeof reactHooksMap === 'undefined') {
@@ -758,13 +764,17 @@ const rule = {
           // Add the hook node to a map keyed by the code path segment. We will
           // do full code path analysis at the end of our code path.
           const reactHooksMap = last(codePathReactHooksMapStack);
-          const codePathSegment = last(codePathSegmentStack);
-          let reactHooks = reactHooksMap.get(codePathSegment);
-          if (!reactHooks) {
-            reactHooks = [];
-            reactHooksMap.set(codePathSegment, reactHooks);
+          const codePathSegment = last(last(codePathSegmentStacks));
+          // No active segment means the call is in unreachable code, which
+          // we leave to other lint rules.
+          if (codePathSegment !== undefined) {
+            let reactHooks = reactHooksMap.get(codePathSegment);
+            if (!reactHooks) {
+              reactHooks = [];
+              reactHooksMap.set(codePathSegment, reactHooks);
+            }
+            reactHooks.push(node.callee);
           }
-          reactHooks.push(node.callee);
         }
 
         // useEffectEvent: useEffectEvent functions can be passed by reference within useEffect as well as in
