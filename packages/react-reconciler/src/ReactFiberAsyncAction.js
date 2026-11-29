@@ -31,6 +31,11 @@ import {
 } from 'shared/ReactFeatureFlags';
 import {clearEntangledAsyncTransitionTypes} from './ReactFiberTransitionTypes';
 
+import {supportsMicrotasks, scheduleMicrotask} from './ReactFiberConfig';
+import {
+  scheduleCallback as Scheduler_scheduleCallback,
+  ImmediatePriority as ImmediateSchedulerPriority,
+} from './Scheduler';
 import noop from 'shared/noop';
 import reportGlobalError from 'shared/reportGlobalError';
 
@@ -84,7 +89,14 @@ export function entangleAsyncAction<S>(
       status: 'pending',
       value: undefined,
       then(resolve: void => mixed) {
-        entangledListeners.push(resolve);
+        if (entangledThenable.status === 'pending') {
+          entangledListeners.push(resolve);
+        } else {
+          // The listeners have already been notified. A retry can be attached
+          // this late if the actions finish between the render that suspended
+          // and its commit, so it must still be called.
+          scheduleLateListener(resolve);
+        }
       },
     };
     currentEntangledActionThenable = entangledThenable;
@@ -98,6 +110,16 @@ export function entangleAsyncAction<S>(
   currentEntangledPendingCount++;
   thenable.then(pingEngtangledActionScope, pingEngtangledActionScope);
   return thenable;
+}
+
+function scheduleLateListener(listener: () => mixed) {
+  if (supportsMicrotasks) {
+    scheduleMicrotask(listener);
+  } else {
+    Scheduler_scheduleCallback(ImmediateSchedulerPriority, () => {
+      listener();
+    });
+  }
 }
 
 function pingEngtangledActionScope() {
@@ -154,7 +176,18 @@ export function chainThenableValue<T>(
     value: null,
     reason: null,
     then(resolve: T => mixed) {
-      listeners.push(resolve);
+      if (thenableWithOverride.status === 'pending') {
+        listeners.push(resolve);
+      } else {
+        // Same as above: a listener added after settling must still be called.
+        scheduleLateListener(() =>
+          resolve(
+            thenableWithOverride.status === 'fulfilled'
+              ? result
+              : (undefined as any),
+          ),
+        );
+      }
     },
   };
   thenable.then(
