@@ -1935,16 +1935,16 @@ describe('InspectedElement', () => {
   it('should enable inspected values to be copied to the clipboard', async () => {
     const Example = () => null;
 
+    const shared = {value: 1};
     const nestedObject = {
       a: {
         value: 1,
         b: {
           value: 1,
-          c: {
-            value: 1,
-          },
+          c: shared,
         },
       },
+      shared,
     };
 
     await utils.actAsync(() => render(<Example nestedObject={nestedObject} />));
