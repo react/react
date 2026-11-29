@@ -185,11 +185,37 @@ function describeClientReference(ref: any) {
 export function describeObjectForErrorMessage(
   objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
   expandedName?: string,
+  ancestors?: Set<mixed>,
 ): string {
   const objKind = objectName(objectOrArray);
   if (objKind !== 'Object' && objKind !== 'Array') {
     return objKind;
   }
+  if (ancestors !== undefined && ancestors.has(objectOrArray)) {
+    // This object is an ancestor of itself. It is a circular reference.
+    return '[Circular]';
+  }
+  const nextAncestors: Set<mixed> =
+    ancestors === undefined ? new Set() : ancestors;
+  nextAncestors.add(objectOrArray);
+  try {
+    return describeObjectForErrorMessageImpl(
+      objectOrArray,
+      expandedName,
+      nextAncestors,
+    );
+  } finally {
+    // Remove this object from the active ancestors so that shared
+    // (non-circular) references to it are not mistaken for cycles.
+    nextAncestors.delete(objectOrArray);
+  }
+}
+
+function describeObjectForErrorMessageImpl(
+  objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
+  expandedName?: string,
+  ancestors: Set<mixed>,
+): string {
   let str = '';
   let start = -1;
   let length = 0;
@@ -205,7 +231,10 @@ export function describeObjectForErrorMessage(
         if (typeof value === 'string') {
           substr = value;
         } else if (typeof value === 'object' && value !== null) {
-          substr = '{' + describeObjectForErrorMessage(value) + '}';
+          substr =
+            '{' +
+            describeObjectForErrorMessage(value, undefined, ancestors) +
+            '}';
         } else {
           substr = '{' + describeValueForErrorMessage(value) + '}';
         }
@@ -231,7 +260,7 @@ export function describeObjectForErrorMessage(
         const value = array[i];
         let substr;
         if (typeof value === 'object' && value !== null) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeObjectForErrorMessage(value, undefined, ancestors);
         } else {
           substr = describeValueForErrorMessage(value);
         }
@@ -274,7 +303,7 @@ export function describeObjectForErrorMessage(
           typeof value === 'object' &&
           value !== null
         ) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeObjectForErrorMessage(value, undefined, ancestors);
         } else {
           substr = describeValueForErrorMessage(value);
         }
@@ -306,7 +335,7 @@ export function describeObjectForErrorMessage(
         const value = object[name];
         let substr;
         if (typeof value === 'object' && value !== null) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeObjectForErrorMessage(value, undefined, ancestors);
         } else {
           substr = describeValueForErrorMessage(value);
         }
