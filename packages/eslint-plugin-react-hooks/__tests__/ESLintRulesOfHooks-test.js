@@ -46,6 +46,17 @@ const allTests = {
       `,
     },
     {
+      code: normalizeIndent`
+        let ComponentDefinedInDoWhile;
+        do {
+          ComponentDefinedInDoWhile = function ComponentDefinedInDoWhile() {
+            useHook();
+            return null;
+          };
+        } while (condition);
+      `,
+    },
+    {
       syntax: 'flow',
       code: normalizeIndent`
         // Component syntax
@@ -1139,6 +1150,20 @@ const allTests = {
         }
       `,
       errors: [loopError('useHookInsideLoop')],
+    },
+    {
+      code: normalizeIndent`
+        let ComponentDefinedInDoWhile;
+        do {
+          ComponentDefinedInDoWhile = function ComponentDefinedInDoWhile() {
+            if (condition) {
+              useHook();
+            }
+            return null;
+          };
+        } while (condition);
+      `,
+      errors: [conditionalError('useHook')],
     },
     {
       code: normalizeIndent`
