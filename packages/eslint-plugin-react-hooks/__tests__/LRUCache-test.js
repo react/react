@@ -5,11 +5,13 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-import {LRUCache} from '../src/shared/RunReactCompiler';
+'use strict';
+
+const {LRUCache} = require('../src/shared/RunReactCompiler');
 
 describe('LRUCache', () => {
   it('keeps other entries when a non-head entry is read', () => {
-    const cache = new LRUCache<string, string>(10);
+    const cache = new LRUCache(10);
     cache.push('a', 'A');
     cache.push('b', 'B');
     cache.push('c', 'C');
@@ -21,7 +23,7 @@ describe('LRUCache', () => {
   });
 
   it('keeps entries when reading across the end of the array', () => {
-    const cache = new LRUCache<string, string>(3);
+    const cache = new LRUCache(3);
     cache.push('a', 'A');
     cache.push('b', 'B');
     cache.push('c', 'C');
@@ -34,7 +36,7 @@ describe('LRUCache', () => {
   });
 
   it('evicts the least recently used entry', () => {
-    const cache = new LRUCache<string, string>(3);
+    const cache = new LRUCache(3);
     cache.push('a', 'A');
     cache.push('b', 'B');
     cache.push('c', 'C');
