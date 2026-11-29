@@ -140,6 +140,23 @@ const allTests = {
     },
     {
       code: normalizeIndent`
+        // Valid because the hook is unreachable.
+        function ComponentWithUnreachableHook({cond}) {
+          if (cond) return null;
+          return <div />;
+          useState(0);
+        }
+      `,
+    },
+    {
+      code: normalizeIndent`
+        // Valid because the hook is unreachable.
+        throw new Error('fail');
+        useState(0);
+      `,
+    },
+    {
+      code: normalizeIndent`
         // Valid because hooks can call hooks.
         function useHook() { useState(); }
         const whatever = function useHook() { useState(); };
