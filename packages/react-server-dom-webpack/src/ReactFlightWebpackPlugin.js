@@ -278,13 +278,13 @@ export default class ReactFlightWebpackPlugin {
               // eslint-disable-next-line no-for-of-loops/no-for-of-loops
               for (const file of c.files) {
                 if (!(file.endsWith('.js') || file.endsWith('.mjs'))) {
-                  return;
+                  continue;
                 }
                 if (
                   file.endsWith('.hot-update.js') ||
                   file.endsWith('.hot-update.mjs')
                 )
-                  return;
+                  continue;
                 chunks.push(c.id, file);
                 break;
               }
