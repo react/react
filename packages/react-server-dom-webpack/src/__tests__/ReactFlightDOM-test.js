@@ -2282,6 +2282,39 @@ describe('ReactFlightDOM', () => {
     }
   });
 
+  it('should not overflow when printing circular objects in errors', async () => {
+    async function getSerializationError(payload) {
+      const reportedErrors = [];
+      const {writable} = getTestStream();
+      const {pipe} = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(payload, webpackMap, {
+          onError(error) {
+            reportedErrors.push(error);
+          },
+        }),
+      );
+      pipe(writable);
+      expect(reportedErrors).toHaveLength(1);
+      return reportedErrors[0];
+    }
+
+    const circularObject = {fn() {}};
+    circularObject.self = circularObject;
+    const circularArray = [() => {}];
+    circularArray.push(circularArray);
+
+    const errors = [
+      await getSerializationError(circularObject),
+      await getSerializationError(circularArray),
+    ];
+    for (let i = 0; i < errors.length; i++) {
+      expect(errors[i]).not.toBeInstanceOf(RangeError);
+      expect(errors[i].message).toContain(
+        'Functions cannot be passed directly to Client Components',
+      );
+    }
+  });
+
   it('should be able to render a client reference as return value', async () => {
     const ClientModule = clientExports({
       text: 'Hello World',
