@@ -19294,10 +19294,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-www-modern-edae846a-20261125",
+        version: "19.3.0-www-modern-a1612768-20261130",
         rendererPackageName: "react-test-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-www-modern-edae846a-20261125"
+        reconcilerVersion: "19.3.0-www-modern-a1612768-20261130"
       };
       internals.overrideHookState = overrideHookState;
       internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -19433,5 +19433,5 @@ __DEV__ &&
     exports.unstable_batchedUpdates = function (fn, a) {
       return fn(a);
     };
-    exports.version = "19.3.0-www-modern-edae846a-20261125";
+    exports.version = "19.3.0-www-modern-a1612768-20261130";
   })();

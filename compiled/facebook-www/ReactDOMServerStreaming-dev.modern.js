@@ -4626,7 +4626,7 @@ __DEV__ &&
       this.onFatalError = void 0 === onFatalError ? noop : onFatalError;
       this.renderLifetimeController = null;
       this.formState = void 0 === formState ? null : formState;
-      this.didWarnForKey = null;
+      this.didWarnForKey = this.requestContext = null;
     }
     function createSuspenseBoundary(
       request,
@@ -8657,18 +8657,24 @@ __DEV__ &&
             (request.destination = null));
       }
     }
+    function runInRequestContext(request, callback, arg) {
+      var requestContext = request.requestContext;
+      null !== requestContext
+        ? requestContext(callback, request, arg)
+        : callback(request, arg);
+    }
     function enqueueFlush(request) {
-      if (
-        !1 === request.flushScheduled &&
+      !1 === request.flushScheduled &&
         0 === request.pingedTasks.length &&
-        null !== request.destination
-      ) {
-        request.flushScheduled = !0;
-        var destination = request.destination;
-        destination
-          ? flushCompletedQueues(request, destination)
-          : (request.flushScheduled = !1);
-      }
+        null !== request.destination &&
+        ((request.flushScheduled = !0),
+        runInRequestContext(request, performScheduledFlush, null));
+    }
+    function performScheduledFlush(request) {
+      var destination = request.destination;
+      destination
+        ? flushCompletedQueues(request, destination)
+        : (request.flushScheduled = !1);
     }
     function finishAbort(request, abortableTasks) {
       try {
@@ -8715,7 +8721,7 @@ __DEV__ &&
         reason.forEach(function (task) {
           return abortTaskDEV(task, request);
         });
-        finishAbort(request, reason);
+        runInRequestContext(request, finishAbort, reason);
       }
     }
     function addToReplayParent(node, parentKeyPath, trackedPostpones) {

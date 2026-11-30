@@ -880,59 +880,61 @@ function resolveModuleChunk(response, chunk, value) {
 }
 var initializingHandler = null;
 function initializeModelChunk(chunk) {
-  var prevHandler = initializingHandler;
-  initializingHandler = null;
-  var resolvedModel = chunk.value,
+  var prevHandler = initializingHandler,
+    resolvedModel = chunk.value,
     response = chunk.reason[RESPONSE_SYMBOL];
+  initializingHandler = null;
   chunk.status = "blocked";
   chunk.value = null;
   chunk.reason = null;
   try {
     var value = parseModel(response, resolvedModel);
-    resolvedModel = initializingHandler;
-    if (null !== resolvedModel) {
-      if (resolvedModel.errored) {
-        "blocked" === chunk.status &&
-          triggerErrorOnChunk(response, chunk, resolvedModel.reason);
-        return;
+    a: {
+      resolvedModel = initializingHandler;
+      if (null !== resolvedModel) {
+        if (resolvedModel.errored) {
+          "blocked" === chunk.status &&
+            triggerErrorOnChunk(response, chunk, resolvedModel.reason);
+          break a;
+        }
+        resolvedModel.value = value;
+        resolvedModel.chunk = chunk;
       }
-      resolvedModel.value = value;
-      resolvedModel.chunk = chunk;
-    }
-    var listeners = chunk.value,
-      rejectListeners = chunk.reason;
-    chunk.value = null;
-    chunk.reason = null;
-    if (null !== listeners) {
-      for (
-        var cyclic = null, deferred = null, i = 0;
-        i < listeners.length;
-        i++
-      ) {
-        var listener = listeners[i];
-        if (
-          "function" !== typeof listener &&
-          null !== resolveBlockedCycle(chunk, listener)
+      var listeners = chunk.value,
+        rejectListeners = chunk.reason;
+      chunk.value = null;
+      chunk.reason = null;
+      if (null !== listeners) {
+        for (
+          var cyclic = null, deferred = null, i = 0;
+          i < listeners.length;
+          i++
         ) {
+          var listener = listeners[i];
           if (
-            (null === cyclic && (cyclic = []),
-            cyclic.push(listener),
-            null !== rejectListeners)
+            "function" !== typeof listener &&
+            null !== resolveBlockedCycle(chunk, listener)
           ) {
-            var rejectionIdx = rejectListeners.indexOf(listener);
-            -1 !== rejectionIdx && rejectListeners.splice(rejectionIdx, 1);
-          }
-        } else null === deferred && (deferred = []), deferred.push(listener);
+            if (
+              (null === cyclic && (cyclic = []),
+              cyclic.push(listener),
+              null !== rejectListeners)
+            ) {
+              var rejectionIdx = rejectListeners.indexOf(listener);
+              -1 !== rejectionIdx && rejectListeners.splice(rejectionIdx, 1);
+            }
+          } else null === deferred && (deferred = []), deferred.push(listener);
+        }
+        null !== deferred &&
+          ((chunk.value = deferred), (chunk.reason = rejectListeners));
+        if (null !== cyclic)
+          for (listeners = 0; listeners < cyclic.length; listeners++)
+            fulfillReference(response, cyclic[listeners], value, chunk);
       }
-      null !== deferred &&
-        ((chunk.value = deferred), (chunk.reason = rejectListeners));
-      if (null !== cyclic)
-        for (listeners = 0; listeners < cyclic.length; listeners++)
-          fulfillReference(response, cyclic[listeners], value, chunk);
+      "blocked" === chunk.status &&
+        ((null !== resolvedModel && 0 < resolvedModel.deps) ||
+          initializeBlockedChunk(response, chunk, value, null));
     }
-    "blocked" !== chunk.status ||
-      (null !== resolvedModel && 0 < resolvedModel.deps) ||
-      initializeBlockedChunk(response, chunk, value, null);
   } catch (error) {
     (chunk.status = "rejected"), (chunk.reason = error);
   } finally {
@@ -983,6 +985,7 @@ function initializeBlockedChunk(response, chunk, value, reason) {
   null !== resolveListeners &&
     wakeChunk(response, resolveListeners, value, chunk);
 }
+Object.freeze({});
 function fulfillReference(response, reference, value) {
   var handler = reference.handler,
     parentObject = reference.parentObject,
@@ -1337,8 +1340,8 @@ function parseModelString(response, parentObject, key, value) {
   if ("$" === value[0]) {
     if ("$" === value)
       return (
-        null !== initializingHandler &&
-          "0" === key &&
+        "0" === key &&
+          null !== initializingHandler &&
           (initializingHandler = {
             parent: initializingHandler,
             chunk: null,

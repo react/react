@@ -2937,16 +2937,16 @@ function createRenderState(resumableState, generateStaticMarkup) {
       "\x3c/script>"
     ));
   bootstrapScriptContent = idPrefix + "P:";
-  var JSCompiler_object_inline_segmentPrefix_1919 = idPrefix + "S:";
+  var JSCompiler_object_inline_segmentPrefix_1914 = idPrefix + "S:";
   idPrefix += "B:";
-  var JSCompiler_object_inline_preconnects_1933 = new Set(),
-    JSCompiler_object_inline_fontPreloads_1934 = new Set(),
-    JSCompiler_object_inline_highImagePreloads_1935 = new Set(),
-    JSCompiler_object_inline_styles_1936 = new Map(),
-    JSCompiler_object_inline_bootstrapScripts_1937 = new Set(),
-    JSCompiler_object_inline_scripts_1938 = new Set(),
-    JSCompiler_object_inline_bulkPreloads_1939 = new Set(),
-    JSCompiler_object_inline_preloads_1940 = {
+  var JSCompiler_object_inline_preconnects_1928 = new Set(),
+    JSCompiler_object_inline_fontPreloads_1929 = new Set(),
+    JSCompiler_object_inline_highImagePreloads_1930 = new Set(),
+    JSCompiler_object_inline_styles_1931 = new Map(),
+    JSCompiler_object_inline_bootstrapScripts_1932 = new Set(),
+    JSCompiler_object_inline_scripts_1933 = new Set(),
+    JSCompiler_object_inline_bulkPreloads_1934 = new Set(),
+    JSCompiler_object_inline_preloads_1935 = {
       images: new Map(),
       stylesheets: new Map(),
       scripts: new Map(),
@@ -2983,7 +2983,7 @@ function createRenderState(resumableState, generateStaticMarkup) {
       scriptConfig.moduleScriptResources[href] = null;
       scriptConfig = [];
       pushLinkImpl(scriptConfig, props);
-      JSCompiler_object_inline_bootstrapScripts_1937.add(scriptConfig);
+      JSCompiler_object_inline_bootstrapScripts_1932.add(scriptConfig);
       bootstrapChunks.push('<script src="', escapeTextForBrowser(src), '"');
       "string" === typeof integrity &&
         bootstrapChunks.push(
@@ -3030,7 +3030,7 @@ function createRenderState(resumableState, generateStaticMarkup) {
         (props.moduleScriptResources[scriptConfig] = null),
         (props = []),
         pushLinkImpl(props, integrity),
-        JSCompiler_object_inline_bootstrapScripts_1937.add(props),
+        JSCompiler_object_inline_bootstrapScripts_1932.add(props),
         bootstrapChunks.push(
           '<script type="module" src="',
           escapeTextForBrowser(i),
@@ -3052,7 +3052,7 @@ function createRenderState(resumableState, generateStaticMarkup) {
         bootstrapChunks.push(' async="">\x3c/script>');
   return {
     placeholderPrefix: bootstrapScriptContent,
-    segmentPrefix: JSCompiler_object_inline_segmentPrefix_1919,
+    segmentPrefix: JSCompiler_object_inline_segmentPrefix_1914,
     boundaryPrefix: idPrefix,
     startInlineScript: "<script",
     startInlineStyle: "<style",
@@ -3072,14 +3072,14 @@ function createRenderState(resumableState, generateStaticMarkup) {
     charsetChunks: [],
     viewportChunks: [],
     hoistableChunks: [],
-    preconnects: JSCompiler_object_inline_preconnects_1933,
-    fontPreloads: JSCompiler_object_inline_fontPreloads_1934,
-    highImagePreloads: JSCompiler_object_inline_highImagePreloads_1935,
-    styles: JSCompiler_object_inline_styles_1936,
-    bootstrapScripts: JSCompiler_object_inline_bootstrapScripts_1937,
-    scripts: JSCompiler_object_inline_scripts_1938,
-    bulkPreloads: JSCompiler_object_inline_bulkPreloads_1939,
-    preloads: JSCompiler_object_inline_preloads_1940,
+    preconnects: JSCompiler_object_inline_preconnects_1928,
+    fontPreloads: JSCompiler_object_inline_fontPreloads_1929,
+    highImagePreloads: JSCompiler_object_inline_highImagePreloads_1930,
+    styles: JSCompiler_object_inline_styles_1931,
+    bootstrapScripts: JSCompiler_object_inline_bootstrapScripts_1932,
+    scripts: JSCompiler_object_inline_scripts_1933,
+    bulkPreloads: JSCompiler_object_inline_bulkPreloads_1934,
+    preloads: JSCompiler_object_inline_preloads_1935,
     nonce: { script: void 0, style: void 0 },
     stylesToHoist: !1,
     generateStaticMarkup: generateStaticMarkup
@@ -3983,6 +3983,7 @@ function RequestInstance(
   this.onFatalError = void 0 === onFatalError ? noop : onFatalError;
   this.renderLifetimeController = null;
   this.formState = void 0 === formState ? null : formState;
+  this.requestContext = null;
 }
 function createRequest(
   children,
@@ -4047,7 +4048,7 @@ function pingTask(request, task) {
   request.pingedTasks.push(task);
   1 === request.pingedTasks.length &&
     ((request.flushScheduled = null !== request.destination),
-    performWork(request));
+    runInRequestContext(request, performWork, null));
 }
 function createSuspenseBoundary(
   request,
@@ -7129,18 +7130,27 @@ function flushCompletedQueues(request, destination) {
         (request.destination = null));
   }
 }
+function runInRequestContext(request, callback, arg) {
+  var requestContext = request.requestContext;
+  null !== requestContext
+    ? requestContext(callback, request, arg)
+    : callback(request, arg);
+}
+function enqueueEarlyPreloadsAfterInitialWork(request) {
+  safelyEmitEarlyPreloads(request, 0 === request.pendingRootTasks);
+}
 function enqueueFlush(request) {
-  if (
-    !1 === request.flushScheduled &&
+  !1 === request.flushScheduled &&
     0 === request.pingedTasks.length &&
-    null !== request.destination
-  ) {
-    request.flushScheduled = !0;
-    var destination = request.destination;
-    destination
-      ? flushCompletedQueues(request, destination)
-      : (request.flushScheduled = !1);
-  }
+    null !== request.destination &&
+    ((request.flushScheduled = !0),
+    runInRequestContext(request, performScheduledFlush, null));
+}
+function performScheduledFlush(request) {
+  var destination = request.destination;
+  destination
+    ? flushCompletedQueues(request, destination)
+    : (request.flushScheduled = !1);
 }
 function startFlowing(request, destination) {
   if (12 === request.status)
@@ -7199,7 +7209,7 @@ function abort(request, reason) {
     reason.forEach(function (task) {
       return abortTask(task, request);
     });
-    finishAbort(request, reason);
+    runInRequestContext(request, finishAbort, reason);
   }
 }
 function addToReplayParent(node, parentKeyPath, trackedPostpones) {
@@ -7246,10 +7256,10 @@ function renderToStringImpl(
     void 0
   );
   children.flushScheduled = null !== children.destination;
-  performWork(children);
+  runInRequestContext(children, performWork, null);
   10 === children.status && (children.status = 11);
   null === children.trackedPostpones &&
-    safelyEmitEarlyPreloads(children, 0 === children.pendingRootTasks);
+    runInRequestContext(children, enqueueEarlyPreloadsAfterInitialWork, null);
   abort(children, abortReason);
   startFlowing(children, {
     push: function (chunk) {
@@ -7281,4 +7291,4 @@ exports.renderToString = function (children, options) {
     'The server used "renderToString" which does not support Suspense. If you intended for this Suspense boundary to render the fallback content on the server consider throwing an Error somewhere within the Suspense boundary. If you intended to have the server wait for the suspended component please switch to "renderToReadableStream" which supports Suspense on the server'
   );
 };
-exports.version = "19.3.0-www-classic-edae846a-20261125";
+exports.version = "19.3.0-www-classic-a1612768-20261130";

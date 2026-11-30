@@ -2033,10 +2033,10 @@ __DEV__ &&
     }
     function initializeModelChunk(chunk) {
       var prevHandler = initializingHandler,
-        prevChunk = initializingChunk;
-      initializingHandler = null;
-      var resolvedModel = chunk.value,
+        prevChunk = initializingChunk,
+        resolvedModel = chunk.value,
         response = chunk.reason[RESPONSE_SYMBOL];
+      initializingHandler = null;
       chunk.status = "blocked";
       chunk.value = null;
       chunk.reason = null;
@@ -2044,51 +2044,54 @@ __DEV__ &&
       initializeDebugChunk(response, chunk);
       try {
         var value = parseModel(response, resolvedModel);
-        resolvedModel = initializingHandler;
-        if (null !== resolvedModel) {
-          if (resolvedModel.errored) {
-            "blocked" === chunk.status &&
-              triggerErrorOnChunk(response, chunk, resolvedModel.reason);
-            return;
+        a: {
+          resolvedModel = initializingHandler;
+          if (null !== resolvedModel) {
+            if (resolvedModel.errored) {
+              "blocked" === chunk.status &&
+                triggerErrorOnChunk(response, chunk, resolvedModel.reason);
+              break a;
+            }
+            resolvedModel.value = value;
+            resolvedModel.chunk = chunk;
           }
-          resolvedModel.value = value;
-          resolvedModel.chunk = chunk;
-        }
-        var listeners = chunk.value,
-          rejectListeners = chunk.reason;
-        chunk.value = null;
-        chunk.reason = null;
-        if (null !== listeners) {
-          for (
-            var cyclic = null, deferred = null, i = 0;
-            i < listeners.length;
-            i++
-          ) {
-            var listener = listeners[i];
-            if (
-              "function" !== typeof listener &&
-              null !== resolveBlockedCycle(chunk, listener)
+          var listeners = chunk.value,
+            rejectListeners = chunk.reason;
+          chunk.value = null;
+          chunk.reason = null;
+          if (null !== listeners) {
+            for (
+              var cyclic = null, deferred = null, i = 0;
+              i < listeners.length;
+              i++
             ) {
+              var listener = listeners[i];
               if (
-                (null === cyclic && (cyclic = []),
-                cyclic.push(listener),
-                null !== rejectListeners)
+                "function" !== typeof listener &&
+                null !== resolveBlockedCycle(chunk, listener)
               ) {
-                var rejectionIdx = rejectListeners.indexOf(listener);
-                -1 !== rejectionIdx && rejectListeners.splice(rejectionIdx, 1);
-              }
-            } else
-              null === deferred && (deferred = []), deferred.push(listener);
+                if (
+                  (null === cyclic && (cyclic = []),
+                  cyclic.push(listener),
+                  null !== rejectListeners)
+                ) {
+                  var rejectionIdx = rejectListeners.indexOf(listener);
+                  -1 !== rejectionIdx &&
+                    rejectListeners.splice(rejectionIdx, 1);
+                }
+              } else
+                null === deferred && (deferred = []), deferred.push(listener);
+            }
+            null !== deferred &&
+              ((chunk.value = deferred), (chunk.reason = rejectListeners));
+            if (null !== cyclic)
+              for (listeners = 0; listeners < cyclic.length; listeners++)
+                fulfillReference(response, cyclic[listeners], value, chunk);
           }
-          null !== deferred &&
-            ((chunk.value = deferred), (chunk.reason = rejectListeners));
-          if (null !== cyclic)
-            for (listeners = 0; listeners < cyclic.length; listeners++)
-              fulfillReference(response, cyclic[listeners], value, chunk);
+          "blocked" === chunk.status &&
+            ((null !== resolvedModel && 0 < resolvedModel.deps) ||
+              initializeBlockedChunk(response, chunk, value, null));
         }
-        "blocked" !== chunk.status ||
-          (null !== resolvedModel && 0 < resolvedModel.deps) ||
-          initializeBlockedChunk(response, chunk, value, null);
       } catch (error) {
         (chunk.status = "rejected"), (chunk.reason = error);
       } finally {
@@ -2766,8 +2769,8 @@ __DEV__ &&
       if ("$" === value[0]) {
         if ("$" === value)
           return (
-            null !== initializingHandler &&
-              "0" === key &&
+            "0" === key &&
+              null !== initializingHandler &&
               (initializingHandler = {
                 parent: initializingHandler,
                 chunk: null,
@@ -5259,8 +5262,9 @@ __DEV__ &&
           : null,
       initializingHandler = null,
       initializingChunk = null,
-      isInitializingDebugInfo = !1,
-      EMPTY_REFERENCE_PATH = [],
+      isInitializingDebugInfo = !1;
+    Object.freeze({});
+    var EMPTY_REFERENCE_PATH = [],
       mightHaveStaticConstructor = /\bclass\b.*\bstatic\b/,
       MIN_CHUNK_SIZE = 65536,
       supportsCreateTask = !!console.createTask,
@@ -5372,10 +5376,10 @@ __DEV__ &&
       return hook.checkDCE ? !0 : !1;
     })({
       bundleType: 1,
-      version: "19.3.0-www-classic-edae846a-20261125",
+      version: "19.3.0-www-classic-a1612768-20261130",
       rendererPackageName: "react-flight-server-fb",
       currentDispatcherRef: ReactSharedInternals,
-      reconcilerVersion: "19.3.0-www-classic-edae846a-20261125",
+      reconcilerVersion: "19.3.0-www-classic-a1612768-20261130",
       getCurrentComponentInfo: function () {
         return currentOwnerInDEV;
       }

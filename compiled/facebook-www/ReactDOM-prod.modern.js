@@ -20556,14 +20556,14 @@ function getCrossOriginStringAs(as, input) {
 }
 var isomorphicReactPackageVersion$jscomp$inline_2047 = React.version;
 if (
-  "19.3.0-www-modern-edae846a-20261125" !==
+  "19.3.0-www-modern-a1612768-20261130" !==
   isomorphicReactPackageVersion$jscomp$inline_2047
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2047,
-      "19.3.0-www-modern-edae846a-20261125"
+      "19.3.0-www-modern-a1612768-20261130"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -20581,10 +20581,10 @@ Internals.Events = [
 ];
 var internals$jscomp$inline_2578 = {
   bundleType: 0,
-  version: "19.3.0-www-modern-edae846a-20261125",
+  version: "19.3.0-www-modern-a1612768-20261130",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-modern-edae846a-20261125"
+  reconcilerVersion: "19.3.0-www-modern-a1612768-20261130"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2579 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -21023,4 +21023,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-modern-edae846a-20261125";
+exports.version = "19.3.0-www-modern-a1612768-20261130";
