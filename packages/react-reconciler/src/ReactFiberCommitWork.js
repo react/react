@@ -47,7 +47,6 @@ import type {ViewTransitionState} from './ReactFiberViewTransitionComponent';
 import {
   alwaysThrottleRetries,
   enableCreateEventHandleAPI,
-  enableEffectEventMutationPhase,
   enableProfilerTimer,
   enableProfilerCommitHooks,
   enableSuspenseCallback,
@@ -55,12 +54,9 @@ import {
   enableUpdaterTracking,
   enableTransitionTracing,
   enableLegacyHidden,
-  disableLegacyMode,
   enableComponentPerformanceTrack,
   enableViewTransition,
-  enableFragmentRefs,
   enableDefaultTransitionIndicator,
-  enableFragmentRefsTextNodes,
 } from 'shared/ReactFeatureFlags';
 import {
   FunctionComponent,
@@ -149,7 +145,7 @@ import {
   pushDeepEquality,
   popDeepEquality,
 } from './ReactFiberPerformanceTrack';
-import {ConcurrentMode, NoMode, ProfileMode} from './ReactTypeOfMode';
+import {NoMode, ProfileMode} from './ReactTypeOfMode';
 import {deferHiddenCallbacks} from './ReactFiberClassUpdateQueue';
 import {
   supportsMutation,
@@ -169,6 +165,7 @@ import {
   acquireResource,
   releaseResource,
   hydrateHoistable,
+  createHoistableInstance,
   mountHoistable,
   unmountHoistable,
   prepareToCommitHoistables,
@@ -186,6 +183,7 @@ import {
 import {
   captureCommitPhaseError,
   resolveRetryWakeable,
+  attachContextPreservingListener,
   markCommitTimeOfFallback,
   restorePendingUpdaters,
   addTransitionStartCallbackToPendingTransition,
@@ -254,9 +252,11 @@ import {
   commitHostRemoveChild,
   commitHostSingletonAcquisition,
   commitHostSingletonRelease,
+} from './ReactFiberCommitHostEffects';
+import {
   commitFragmentInstanceDeletionEffects,
   commitFragmentInstanceInsertionEffects,
-} from './ReactFiberCommitHostEffects';
+} from './ReactFiberFragmentInstance';
 import {
   trackEnterViewTransitions,
   commitEnterViewTransitions,
@@ -410,35 +410,31 @@ function commitBeforeMutationEffects_begin(isViewTransitionEligible: boolean) {
 
     // TODO: This should really unify with the switch in commitBeforeMutationEffectsOnFiber recursively.
     if (enableViewTransition && fiber.tag === OffscreenComponent) {
-      const isModernRoot =
-        disableLegacyMode || (fiber.mode & ConcurrentMode) !== NoMode;
-      if (isModernRoot) {
-        const current = fiber.alternate;
-        const isHidden = fiber.memoizedState !== null;
-        if (isHidden) {
-          if (
-            current !== null &&
-            current.memoizedState === null &&
-            isViewTransitionEligible
-          ) {
-            // Was previously mounted as visible but is now hidden.
-            commitExitViewTransitions(current);
-          }
-          // Skip before mutation effects of the children because they're hidden.
-          commitBeforeMutationEffects_complete(isViewTransitionEligible);
-          continue;
-        } else if (current !== null && current.memoizedState !== null) {
-          // Was previously mounted as hidden but is now visible.
-          // Skip before mutation effects of the children because we don't want
-          // to trigger updates of any nested view transitions and we shouldn't
-          // have any other before mutation effects since snapshot effects are
-          // only applied to updates. TODO: Model this using only flags.
-          if (isViewTransitionEligible) {
-            trackEnterViewTransitions(fiber);
-          }
-          commitBeforeMutationEffects_complete(isViewTransitionEligible);
-          continue;
+      const current = fiber.alternate;
+      const isHidden = fiber.memoizedState !== null;
+      if (isHidden) {
+        if (
+          current !== null &&
+          current.memoizedState === null &&
+          isViewTransitionEligible
+        ) {
+          // Was previously mounted as visible but is now hidden.
+          commitExitViewTransitions(current);
         }
+        // Skip before mutation effects of the children because they're hidden.
+        commitBeforeMutationEffects_complete(isViewTransitionEligible);
+        continue;
+      } else if (current !== null && current.memoizedState !== null) {
+        // Was previously mounted as hidden but is now visible.
+        // Skip before mutation effects of the children because we don't want
+        // to trigger updates of any nested view transitions and we shouldn't
+        // have any other before mutation effects since snapshot effects are
+        // only applied to updates. TODO: Model this using only flags.
+        if (isViewTransitionEligible) {
+          trackEnterViewTransitions(fiber);
+        }
+        commitBeforeMutationEffects_complete(isViewTransitionEligible);
+        continue;
       }
     }
 
@@ -502,22 +498,6 @@ function commitBeforeMutationEffectsOnFiber(
   }
 
   switch (finishedWork.tag) {
-    case FunctionComponent:
-    case ForwardRef:
-    case SimpleMemoComponent: {
-      if (!enableEffectEventMutationPhase && (flags & Update) !== NoFlags) {
-        const updateQueue: FunctionComponentUpdateQueue | null =
-          finishedWork.updateQueue as any;
-        const eventPayloads = updateQueue !== null ? updateQueue.events : null;
-        if (eventPayloads !== null) {
-          for (let ii = 0; ii < eventPayloads.length; ii++) {
-            const {ref, nextImpl} = eventPayloads[ii];
-            ref.impl = nextImpl;
-          }
-        }
-      }
-      break;
-    }
     case ClassComponent: {
       if ((flags & Snapshot) !== NoFlags) {
         if (current !== null) {
@@ -528,7 +508,6 @@ function commitBeforeMutationEffectsOnFiber(
     }
     case HostRoot: {
       if ((flags & Snapshot) !== NoFlags) {
-        // $FlowFixMe[constant-condition]
         if (supportsMutation) {
           const root = finishedWork.stateNode;
           clearContainer(root.containerInfo);
@@ -536,6 +515,9 @@ function commitBeforeMutationEffectsOnFiber(
       }
       break;
     }
+    case FunctionComponent:
+    case ForwardRef:
+    case SimpleMemoComponent:
     case HostComponent:
     case HostHoistable:
     case HostSingleton:
@@ -658,7 +640,6 @@ function commitLayoutEffectOnFiber(
       break;
     }
     case HostSingleton: {
-      // $FlowFixMe[constant-condition]
       if (supportsSingletons) {
         // We acquire the singleton instance first so it has appropriate
         // styles before other layout effects run. This isn't perfect because
@@ -777,76 +758,64 @@ function commitLayoutEffectOnFiber(
       break;
     }
     case OffscreenComponent: {
-      const isModernRoot =
-        disableLegacyMode || (finishedWork.mode & ConcurrentMode) !== NoMode;
-      if (isModernRoot) {
-        const isHidden = finishedWork.memoizedState !== null;
-        const newOffscreenSubtreeIsHidden =
-          isHidden || offscreenSubtreeIsHidden;
-        if (newOffscreenSubtreeIsHidden) {
-          // The Offscreen tree is hidden. Skip over its layout effects.
-        } else {
-          // The Offscreen tree is visible.
+      const isHidden = finishedWork.memoizedState !== null;
+      const newOffscreenSubtreeIsHidden = isHidden || offscreenSubtreeIsHidden;
+      if (newOffscreenSubtreeIsHidden) {
+        // The Offscreen tree is hidden. Skip over its layout effects.
+      } else {
+        // The Offscreen tree is visible.
 
-          const wasHidden = current !== null && current.memoizedState !== null;
-          const newOffscreenSubtreeWasHidden =
-            wasHidden || offscreenSubtreeWasHidden;
-          const prevOffscreenSubtreeIsHidden = offscreenSubtreeIsHidden;
-          const prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden;
-          offscreenSubtreeIsHidden = newOffscreenSubtreeIsHidden;
-          offscreenSubtreeWasHidden = newOffscreenSubtreeWasHidden;
+        const wasHidden = current !== null && current.memoizedState !== null;
+        const newOffscreenSubtreeWasHidden =
+          wasHidden || offscreenSubtreeWasHidden;
+        const prevOffscreenSubtreeIsHidden = offscreenSubtreeIsHidden;
+        const prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden;
+        offscreenSubtreeIsHidden = newOffscreenSubtreeIsHidden;
+        offscreenSubtreeWasHidden = newOffscreenSubtreeWasHidden;
 
-          if (offscreenSubtreeWasHidden && !prevOffscreenSubtreeWasHidden) {
-            // This is the root of a reappearing boundary. As we continue
-            // traversing the layout effects, we must also re-mount layout
-            // effects that were unmounted when the Offscreen subtree was
-            // hidden. So this is a superset of the normal commitLayoutEffects.
-            let layoutEffectTraversalFlags: LayoutEffectTraversalFlags;
-            // $FlowFixMe[constant-condition]
-            if (supportsSingletons) {
-              layoutEffectTraversalFlags = IncludeHostSingletons;
-            } else {
-              layoutEffectTraversalFlags = NoLayoutEffectTraversalFlags;
-            }
-            if ((finishedWork.subtreeFlags & LayoutMask) !== NoFlags) {
-              layoutEffectTraversalFlags |= IncludeWorkInProgressEffects;
-            }
-            recursivelyTraverseReappearLayoutEffects(
-              finishedRoot,
-              finishedWork,
-              layoutEffectTraversalFlags,
-            );
-            if (
-              enableProfilerTimer &&
-              enableProfilerCommitHooks &&
-              enableComponentPerformanceTrack &&
-              (finishedWork.mode & ProfileMode) !== NoMode &&
-              componentEffectStartTime >= 0 &&
-              componentEffectEndTime >= 0 &&
-              componentEffectEndTime - componentEffectStartTime > 0.05
-            ) {
-              logComponentReappeared(
-                finishedWork,
-                componentEffectStartTime,
-                componentEffectEndTime,
-              );
-            }
+        if (offscreenSubtreeWasHidden && !prevOffscreenSubtreeWasHidden) {
+          // This is the root of a reappearing boundary. As we continue
+          // traversing the layout effects, we must also re-mount layout
+          // effects that were unmounted when the Offscreen subtree was
+          // hidden. So this is a superset of the normal commitLayoutEffects.
+          let layoutEffectTraversalFlags: LayoutEffectTraversalFlags;
+          if (supportsSingletons) {
+            layoutEffectTraversalFlags = IncludeHostSingletons;
           } else {
-            recursivelyTraverseLayoutEffects(
-              finishedRoot,
+            layoutEffectTraversalFlags = NoLayoutEffectTraversalFlags;
+          }
+          if ((finishedWork.subtreeFlags & LayoutMask) !== NoFlags) {
+            layoutEffectTraversalFlags |= IncludeWorkInProgressEffects;
+          }
+          recursivelyTraverseReappearLayoutEffects(
+            finishedRoot,
+            finishedWork,
+            layoutEffectTraversalFlags,
+          );
+          if (
+            enableProfilerTimer &&
+            enableProfilerCommitHooks &&
+            enableComponentPerformanceTrack &&
+            (finishedWork.mode & ProfileMode) !== NoMode &&
+            componentEffectStartTime >= 0 &&
+            componentEffectEndTime >= 0 &&
+            componentEffectEndTime - componentEffectStartTime > 0.05
+          ) {
+            logComponentReappeared(
               finishedWork,
-              committedLanes,
+              componentEffectStartTime,
+              componentEffectEndTime,
             );
           }
-          offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden;
-          offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
+        } else {
+          recursivelyTraverseLayoutEffects(
+            finishedRoot,
+            finishedWork,
+            committedLanes,
+          );
         }
-      } else {
-        recursivelyTraverseLayoutEffects(
-          finishedRoot,
-          finishedWork,
-          committedLanes,
-        );
+        offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden;
+        offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
       }
       break;
     }
@@ -870,10 +839,8 @@ function commitLayoutEffectOnFiber(
       break;
     }
     case Fragment:
-      if (enableFragmentRefs) {
-        if (flags & Ref) {
-          safelyAttachRef(finishedWork, finishedWork.return);
-        }
+      if (flags & Ref) {
+        safelyAttachRef(finishedWork, finishedWork.return);
       }
     // Fallthrough
     default: {
@@ -1197,7 +1164,6 @@ function commitTransitionProgress(offscreenFiber: Fiber) {
 }
 
 function hideOrUnhideAllChildren(parentFiber: Fiber, isHidden: boolean) {
-  // $FlowFixMe[constant-condition]
   if (!supportsMutation) {
     return;
   }
@@ -1211,7 +1177,6 @@ function hideOrUnhideAllChildren(parentFiber: Fiber, isHidden: boolean) {
 }
 
 function hideOrUnhideAllChildrenOnFiber(fiber: Fiber, isHidden: boolean) {
-  // $FlowFixMe[constant-condition]
   if (!supportsMutation) {
     return;
   }
@@ -1260,7 +1225,6 @@ function hideOrUnhideAllChildrenOnFiber(fiber: Fiber, isHidden: boolean) {
 }
 
 function hideOrUnhideNearestPortals(parentFiber: Fiber, isHidden: boolean) {
-  // $FlowFixMe[constant-condition]
   if (!supportsMutation) {
     return;
   }
@@ -1274,7 +1238,6 @@ function hideOrUnhideNearestPortals(parentFiber: Fiber, isHidden: boolean) {
 }
 
 function hideOrUnhideNearestPortalsOnFiber(fiber: Fiber, isHidden: boolean) {
-  // $FlowFixMe[constant-condition]
   if (!supportsMutation) {
     return;
   }
@@ -1387,7 +1350,6 @@ function commitDeletionEffects(
 ) {
   const prevEffectStart = pushComponentEffectStart();
 
-  // $FlowFixMe[constant-condition]
   if (supportsMutation) {
     // We only have the top Fiber that was deleted but we need to recurse down its
     // children to find all the terminal nodes.
@@ -1411,7 +1373,6 @@ function commitDeletionEffects(
     findParent: while (parent !== null) {
       switch (parent.tag) {
         case HostSingleton: {
-          // $FlowFixMe[constant-condition]
           if (supportsSingletons) {
             if (isSingletonScope(parent.type)) {
               hostParent = parent.stateNode;
@@ -1502,7 +1463,6 @@ function commitDeletionEffectsOnFiber(
   // that don't modify the stack.
   switch (deletedFiber.tag) {
     case HostHoistable: {
-      // $FlowFixMe[constant-condition]
       if (supportsResources) {
         if (!offscreenSubtreeWasHidden) {
           safelyDetachRef(deletedFiber, nearestMountedAncestor);
@@ -1515,21 +1475,24 @@ function commitDeletionEffectsOnFiber(
         if (deletedFiber.memoizedState) {
           releaseResource(deletedFiber.memoizedState);
         } else if (deletedFiber.stateNode) {
-          unmountHoistable(deletedFiber.stateNode);
+          // A Hoistable Instance lives in document.head only when its enclosing
+          // Activity is visible. If the Activity is hidden (or has been hidden
+          // since mount), the instance was either never inserted or was
+          // detached by the disappear traversal. Skip in those cases.
+          if (!offscreenSubtreeWasHidden) {
+            unmountHoistable(deletedFiber.stateNode);
+          }
         }
         break;
       }
       // Fall through
     }
     case HostSingleton: {
-      // $FlowFixMe[constant-condition]
       if (supportsSingletons) {
         if (!offscreenSubtreeWasHidden) {
           safelyDetachRef(deletedFiber, nearestMountedAncestor);
         }
-        if (enableFragmentRefs) {
-          commitFragmentInstanceDeletionEffects(deletedFiber);
-        }
+        commitFragmentInstanceDeletionEffects(deletedFiber);
 
         const prevHostParent = hostParent;
         const prevHostParentIsContainer = hostParentIsContainer;
@@ -1561,20 +1524,17 @@ function commitDeletionEffectsOnFiber(
       if (!offscreenSubtreeWasHidden) {
         safelyDetachRef(deletedFiber, nearestMountedAncestor);
       }
-      if (
-        enableFragmentRefs &&
-        (deletedFiber.tag === HostComponent ||
-          (enableFragmentRefsTextNodes && deletedFiber.tag === HostText))
-      ) {
-        commitFragmentInstanceDeletionEffects(deletedFiber);
-      }
+      commitFragmentInstanceDeletionEffects(deletedFiber);
       // Intentional fallthrough to next branch
     }
     case HostText: {
+      // HostComponent falls through into this case.
+      if (deletedFiber.tag === HostText) {
+        commitFragmentInstanceDeletionEffects(deletedFiber);
+      }
       // We only need to remove the nearest host child. Set the host parent
       // to `null` on the stack to indicate that nested children don't
       // need to be removed.
-      // $FlowFixMe[constant-condition]
       if (supportsMutation) {
         const prevHostParent = hostParent;
         const prevHostParentIsContainer = hostParentIsContainer;
@@ -1639,7 +1599,6 @@ function commitDeletionEffectsOnFiber(
       // Dehydrated fragments don't have any children
 
       // Delete the dehydrated suspense boundary and all of its content.
-      // $FlowFixMe[constant-condition]
       if (supportsMutation) {
         if (hostParent !== null) {
           if (hostParentIsContainer) {
@@ -1658,7 +1617,6 @@ function commitDeletionEffectsOnFiber(
       break;
     }
     case HostPortal: {
-      // $FlowFixMe[constant-condition]
       if (supportsMutation) {
         // When we go into a portal, it becomes the parent to remove from.
         const prevHostParent = hostParent;
@@ -1673,7 +1631,6 @@ function commitDeletionEffectsOnFiber(
         hostParent = prevHostParent;
         hostParentIsContainer = prevHostParentIsContainer;
       } else {
-        // $FlowFixMe[constant-condition]
         if (supportsPersistence) {
           commitHostPortalContainerChildren(
             deletedFiber.stateNode,
@@ -1747,33 +1704,25 @@ function commitDeletionEffectsOnFiber(
       break;
     }
     case OffscreenComponent: {
-      if (disableLegacyMode || deletedFiber.mode & ConcurrentMode) {
-        // If this offscreen component is hidden, we already unmounted it. Before
-        // deleting the children, track that it's already unmounted so that we
-        // don't attempt to unmount the effects again.
-        // TODO: If the tree is hidden, in most cases we should be able to skip
-        // over the nested children entirely. An exception is we haven't yet found
-        // the topmost host node to delete, which we already track on the stack.
-        // But the other case is portals, which need to be detached no matter how
-        // deeply they are nested. We should use a subtree flag to track whether a
-        // subtree includes a nested portal.
-        const prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden;
-        offscreenSubtreeWasHidden =
-          prevOffscreenSubtreeWasHidden || deletedFiber.memoizedState !== null;
+      // If this offscreen component is hidden, we already unmounted it. Before
+      // deleting the children, track that it's already unmounted so that we
+      // don't attempt to unmount the effects again.
+      // TODO: If the tree is hidden, in most cases we should be able to skip
+      // over the nested children entirely. An exception is we haven't yet found
+      // the topmost host node to delete, which we already track on the stack.
+      // But the other case is portals, which need to be detached no matter how
+      // deeply they are nested. We should use a subtree flag to track whether a
+      // subtree includes a nested portal.
+      const prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden;
+      offscreenSubtreeWasHidden =
+        prevOffscreenSubtreeWasHidden || deletedFiber.memoizedState !== null;
 
-        recursivelyTraverseDeletionEffects(
-          finishedRoot,
-          nearestMountedAncestor,
-          deletedFiber,
-        );
-        offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
-      } else {
-        recursivelyTraverseDeletionEffects(
-          finishedRoot,
-          nearestMountedAncestor,
-          deletedFiber,
-        );
-      }
+      recursivelyTraverseDeletionEffects(
+        finishedRoot,
+        nearestMountedAncestor,
+        deletedFiber,
+      );
+      offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
       break;
     }
     case ViewTransitionComponent: {
@@ -1794,18 +1743,15 @@ function commitDeletionEffectsOnFiber(
       // Fallthrough
     }
     case Fragment: {
-      if (enableFragmentRefs) {
-        if (!offscreenSubtreeWasHidden) {
-          safelyDetachRef(deletedFiber, nearestMountedAncestor);
-        }
-        recursivelyTraverseDeletionEffects(
-          finishedRoot,
-          nearestMountedAncestor,
-          deletedFiber,
-        );
-        break;
+      if (!offscreenSubtreeWasHidden) {
+        safelyDetachRef(deletedFiber, nearestMountedAncestor);
       }
-      // Fallthrough
+      recursivelyTraverseDeletionEffects(
+        finishedRoot,
+        nearestMountedAncestor,
+        deletedFiber,
+      );
+      break;
     }
     default: {
       recursivelyTraverseDeletionEffects(
@@ -1863,7 +1809,6 @@ function commitActivityHydrationCallbacks(
   finishedRoot: FiberRoot,
   finishedWork: Fiber,
 ) {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     return;
   }
@@ -1898,7 +1843,6 @@ function commitSuspenseHydrationCallbacks(
   finishedRoot: FiberRoot,
   finishedWork: Fiber,
 ) {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     return;
   }
@@ -1989,7 +1933,7 @@ function attachSuspenseRetryListeners(
       }
 
       const retry = resolveRetryWakeable.bind(null, finishedWork, wakeable);
-      wakeable.then(retry, retry);
+      attachContextPreservingListener(wakeable, retry);
     }
   });
 }
@@ -2080,17 +2024,14 @@ function commitMutationEffectsOnFiber(
       // This ensures that parent event effects are mutated before child effects.
       // This isn't a supported use case, so we can re-consider it,
       // but this was the behavior we originally shipped.
-      if (enableEffectEventMutationPhase) {
-        if (flags & Update) {
-          const updateQueue: FunctionComponentUpdateQueue | null =
-            finishedWork.updateQueue as any;
-          const eventPayloads =
-            updateQueue !== null ? updateQueue.events : null;
-          if (eventPayloads !== null) {
-            for (let ii = 0; ii < eventPayloads.length; ii++) {
-              const {ref, nextImpl} = eventPayloads[ii];
-              ref.impl = nextImpl;
-            }
+      if (flags & Update) {
+        const updateQueue: FunctionComponentUpdateQueue | null =
+          finishedWork.updateQueue as any;
+        const eventPayloads = updateQueue !== null ? updateQueue.events : null;
+        if (eventPayloads !== null) {
+          for (let ii = 0; ii < eventPayloads.length; ii++) {
+            const {ref, nextImpl} = eventPayloads[ii];
+            ref.impl = nextImpl;
           }
         }
       }
@@ -2133,7 +2074,6 @@ function commitMutationEffectsOnFiber(
       break;
     }
     case HostHoistable: {
-      // $FlowFixMe[constant-condition]
       if (supportsResources) {
         // We cast because we always set the root at the React root and so it cannot be
         // null while we are processing mutation effects
@@ -2157,13 +2097,32 @@ function commitMutationEffectsOnFiber(
             // or a Hoistable Resource
             if (newResource === null) {
               if (finishedWork.stateNode === null) {
-                finishedWork.stateNode = hydrateHoistable(
-                  hoistableRoot,
-                  finishedWork.type,
-                  finishedWork.memoizedProps,
-                  finishedWork,
-                );
-              } else {
+                // Initial mount. The instance has not been created yet, which
+                // happens during hydration (createHoistableInstance is normally
+                // called in beginWork's updateHostHoistable, but is skipped
+                // when hydrating).
+                if (offscreenSubtreeIsHidden) {
+                  // We're inside a hidden Activity boundary. Create the
+                  // instance off-document so we don't leak metadata into
+                  // the head. It will be mounted by the reappear path when
+                  // the Activity becomes visible.
+                  finishedWork.stateNode = createHoistableInstance(
+                    finishedWork.type,
+                    finishedWork.memoizedProps,
+                    root.containerInfo,
+                    finishedWork,
+                  );
+                } else {
+                  finishedWork.stateNode = hydrateHoistable(
+                    hoistableRoot,
+                    finishedWork.type,
+                    finishedWork.memoizedProps,
+                    finishedWork,
+                  );
+                }
+              } else if (!offscreenSubtreeIsHidden) {
+                // The instance was created in beginWork. Only mount it into
+                // the document if we're not inside a hidden Activity boundary.
                 mountHoistable(
                   hoistableRoot,
                   finishedWork.type,
@@ -2180,18 +2139,27 @@ function commitMutationEffectsOnFiber(
           } else if (currentResource !== newResource) {
             // We are moving to or from Hoistable Resource, or between different Hoistable Resources
             if (currentResource === null) {
-              if (current.stateNode !== null) {
-                unmountHoistable(current.stateNode);
+              // Transitioning from Instance to Resource. Only unmount when the
+              // Instance is currently mounted in the document; hidden Activity
+              // boundaries keep instances off-document or detach them before
+              // this update is processed.
+              const instance = current.stateNode;
+              if (instance !== null && !offscreenSubtreeWasHidden) {
+                unmountHoistable(instance);
               }
             } else {
               releaseResource(currentResource);
             }
             if (newResource === null) {
-              mountHoistable(
-                hoistableRoot,
-                finishedWork.type,
-                finishedWork.stateNode,
-              );
+              // Transitioning to an Instance. Only mount if visible; hidden
+              // Activity boundaries will mount via the reappear path.
+              if (!offscreenSubtreeIsHidden) {
+                mountHoistable(
+                  hoistableRoot,
+                  finishedWork.type,
+                  finishedWork.stateNode,
+                );
+              }
             } else {
               acquireResource(
                 hoistableRoot,
@@ -2212,7 +2180,6 @@ function commitMutationEffectsOnFiber(
       // Fall through
     }
     case HostSingleton: {
-      // $FlowFixMe[constant-condition]
       if (supportsSingletons) {
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
         commitReconciliationEffects(finishedWork, lanes);
@@ -2246,7 +2213,6 @@ function commitMutationEffectsOnFiber(
           safelyDetachRef(current, current.return);
         }
       }
-      // $FlowFixMe[constant-condition]
       if (supportsMutation) {
         // TODO: ContentReset gets cleared by the children during the commit
         // phase. This is a refactor hazard because it means we must read
@@ -2286,7 +2252,6 @@ function commitMutationEffectsOnFiber(
           }
         }
       } else {
-        // $FlowFixMe[constant-condition]
         if (supportsPersistence) {
           if (finishedWork.alternate !== null) {
             // `finishedWork.alternate.stateNode` is pointing to a stale shadow
@@ -2306,7 +2271,6 @@ function commitMutationEffectsOnFiber(
       commitReconciliationEffects(finishedWork, lanes);
 
       if (flags & Update) {
-        // $FlowFixMe[constant-condition]
         if (supportsMutation) {
           if (finishedWork.stateNode === null) {
             throw new Error(
@@ -2331,7 +2295,6 @@ function commitMutationEffectsOnFiber(
       const prevProfilerEffectDuration = pushNestedEffectDurations();
 
       pushRootMutationContext();
-      // $FlowFixMe[constant-condition]
       if (supportsResources) {
         prepareToCommitHoistables();
 
@@ -2348,7 +2311,6 @@ function commitMutationEffectsOnFiber(
       }
 
       if (flags & Update) {
-        // $FlowFixMe[constant-condition]
         if (supportsMutation && supportsHydration) {
           if (current !== null) {
             const prevRootState: RootState = current.memoizedState;
@@ -2357,7 +2319,6 @@ function commitMutationEffectsOnFiber(
             }
           }
         }
-        // $FlowFixMe[constant-condition]
         if (supportsPersistence) {
           commitHostRootContainerChildren(root, finishedWork);
         }
@@ -2408,7 +2369,6 @@ function commitMutationEffectsOnFiber(
       const prevOffscreenDirectParentIsHidden = offscreenDirectParentIsHidden;
       offscreenDirectParentIsHidden = offscreenSubtreeIsHidden;
       const prevMutationContext = pushMutationContext();
-      // $FlowFixMe[constant-condition]
       if (supportsResources) {
         const previousHoistableRoot = currentHoistableRoot;
         currentHoistableRoot = getHoistableRoot(
@@ -2432,7 +2392,6 @@ function commitMutationEffectsOnFiber(
       offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden;
 
       if (flags & Update) {
-        // $FlowFixMe[constant-condition]
         if (supportsPersistence) {
           commitHostPortalContainerChildren(
             finishedWork.stateNode,
@@ -2528,44 +2487,40 @@ function commitMutationEffectsOnFiber(
       const isHidden = newState !== null;
       const wasHidden = current !== null && current.memoizedState !== null;
 
-      if (disableLegacyMode || finishedWork.mode & ConcurrentMode) {
-        // Before committing the children, track on the stack whether this
-        // offscreen subtree was already hidden, so that we don't unmount the
-        // effects again.
-        const prevOffscreenSubtreeIsHidden = offscreenSubtreeIsHidden;
-        const prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden;
-        const prevOffscreenDirectParentIsHidden = offscreenDirectParentIsHidden;
-        offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden || isHidden;
-        offscreenDirectParentIsHidden =
-          prevOffscreenDirectParentIsHidden || isHidden;
-        offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden || wasHidden;
-        recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-        offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
-        offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden;
-        offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden;
+      // Before committing the children, track on the stack whether this
+      // offscreen subtree was already hidden, so that we don't unmount the
+      // effects again.
+      const prevOffscreenSubtreeIsHidden = offscreenSubtreeIsHidden;
+      const prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden;
+      const prevOffscreenDirectParentIsHidden = offscreenDirectParentIsHidden;
+      offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden || isHidden;
+      offscreenDirectParentIsHidden =
+        prevOffscreenDirectParentIsHidden || isHidden;
+      offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden || wasHidden;
+      recursivelyTraverseMutationEffects(root, finishedWork, lanes);
+      offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
+      offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden;
+      offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden;
 
-        if (
-          // If this was the root of the reappear.
-          wasHidden &&
-          !isHidden &&
-          !prevOffscreenSubtreeIsHidden &&
-          !prevOffscreenSubtreeWasHidden &&
-          enableProfilerTimer &&
-          enableProfilerCommitHooks &&
-          enableComponentPerformanceTrack &&
-          (finishedWork.mode & ProfileMode) !== NoMode &&
-          componentEffectStartTime >= 0 &&
-          componentEffectEndTime >= 0 &&
-          componentEffectEndTime - componentEffectStartTime > 0.05
-        ) {
-          logComponentReappeared(
-            finishedWork,
-            componentEffectStartTime,
-            componentEffectEndTime,
-          );
-        }
-      } else {
-        recursivelyTraverseMutationEffects(root, finishedWork, lanes);
+      if (
+        // If this was the root of the reappear.
+        wasHidden &&
+        !isHidden &&
+        !prevOffscreenSubtreeIsHidden &&
+        !prevOffscreenSubtreeWasHidden &&
+        enableProfilerTimer &&
+        enableProfilerCommitHooks &&
+        enableComponentPerformanceTrack &&
+        (finishedWork.mode & ProfileMode) !== NoMode &&
+        componentEffectStartTime >= 0 &&
+        componentEffectEndTime >= 0 &&
+        componentEffectEndTime - componentEffectStartTime > 0.05
+      ) {
+        logComponentReappeared(
+          finishedWork,
+          componentEffectStartTime,
+          componentEffectEndTime,
+        );
       }
 
       commitReconciliationEffects(finishedWork, lanes);
@@ -2593,43 +2548,48 @@ function commitMutationEffectsOnFiber(
             !offscreenSubtreeIsHidden &&
             !offscreenSubtreeWasHidden
           ) {
-            if (
-              disableLegacyMode ||
-              (finishedWork.mode & ConcurrentMode) !== NoMode
-            ) {
-              // Disappear the layout effects of all the children
-              let layoutEffectTraversalFlags: LayoutEffectTraversalFlags;
-              // $FlowFixMe[constant-condition]
-              if (supportsSingletons) {
-                layoutEffectTraversalFlags = IncludeHostSingletons;
-              } else {
-                layoutEffectTraversalFlags = NoLayoutEffectTraversalFlags;
-              }
-              recursivelyTraverseDisappearLayoutEffects(
-                finishedWork,
-                layoutEffectTraversalFlags,
-              );
-
-              if (
-                enableProfilerTimer &&
-                enableProfilerCommitHooks &&
-                enableComponentPerformanceTrack &&
-                (finishedWork.mode & ProfileMode) !== NoMode &&
-                componentEffectStartTime >= 0 &&
-                componentEffectEndTime >= 0 &&
-                componentEffectEndTime - componentEffectStartTime > 0.05
-              ) {
-                logComponentDisappeared(
-                  finishedWork,
-                  componentEffectStartTime,
-                  componentEffectEndTime,
-                );
-              }
+            // Disappear the layout effects of all the children
+            let layoutEffectTraversalFlags: LayoutEffectTraversalFlags;
+            if (supportsSingletons) {
+              layoutEffectTraversalFlags = IncludeHostSingletons;
+            } else {
+              layoutEffectTraversalFlags = NoLayoutEffectTraversalFlags;
             }
+            const newOffscreenSubtreeIsHidden =
+              // $FlowFixMe[constant-condition]
+              isHidden || offscreenSubtreeIsHidden;
+            const newOffscreenSubtreeWasHidden =
+              // $FlowFixMe[constant-condition]
+              wasHidden || offscreenSubtreeWasHidden;
+            const prevSubtreeIsHidden = offscreenSubtreeIsHidden;
+            const prevSubtreeWasHidden = offscreenSubtreeWasHidden;
+            offscreenSubtreeIsHidden = newOffscreenSubtreeIsHidden;
+            offscreenSubtreeWasHidden = newOffscreenSubtreeWasHidden;
+            recursivelyTraverseDisappearLayoutEffects(
+              finishedWork,
+              layoutEffectTraversalFlags,
+            );
+
+            if (
+              enableProfilerTimer &&
+              enableProfilerCommitHooks &&
+              enableComponentPerformanceTrack &&
+              (finishedWork.mode & ProfileMode) !== NoMode &&
+              componentEffectStartTime >= 0 &&
+              componentEffectEndTime >= 0 &&
+              componentEffectEndTime - componentEffectStartTime > 0.05
+            ) {
+              logComponentDisappeared(
+                finishedWork,
+                componentEffectStartTime,
+                componentEffectEndTime,
+              );
+            }
+            offscreenSubtreeIsHidden = prevSubtreeIsHidden;
+            offscreenSubtreeWasHidden = prevSubtreeWasHidden;
           }
         }
 
-        // $FlowFixMe[constant-condition]
         if (supportsMutation) {
           // If it's trying to unhide but the parent is still hidden, then we should not unhide.
           if (isHidden || !offscreenDirectParentIsHidden) {
@@ -2726,10 +2686,13 @@ function commitMutationEffectsOnFiber(
       break;
     }
     case Fragment:
-      if (enableFragmentRefs) {
-        if (current && current.stateNode !== null) {
-          updateFragmentInstanceFiber(finishedWork, current.stateNode);
+      if (flags & Ref) {
+        if (!offscreenSubtreeWasHidden && current !== null) {
+          safelyDetachRef(current, current.return);
         }
+      }
+      if (current && current.stateNode !== null) {
+        updateFragmentInstanceFiber(finishedWork, current.stateNode);
       }
     // Fallthrough
     default: {
@@ -2921,25 +2884,19 @@ function commitAfterMutationEffectsOnFiber(
       break;
     }
     case OffscreenComponent: {
-      const isModernRoot =
-        disableLegacyMode || (finishedWork.mode & ConcurrentMode) !== NoMode;
-      if (isModernRoot) {
-        const isHidden = finishedWork.memoizedState !== null;
-        if (isHidden) {
-          // The Offscreen tree is hidden. Skip over its after mutation effects.
-        } else {
-          // The Offscreen tree is visible.
-          const wasHidden = current.memoizedState !== null;
-          if (wasHidden) {
-            commitEnterViewTransitions(finishedWork, false);
-            // If it was previous hidden then the children are treated as enter
-            // not updates so we don't need to visit these children.
-          } else {
-            recursivelyTraverseAfterMutationEffects(root, finishedWork, lanes);
-          }
-        }
+      const isHidden = finishedWork.memoizedState !== null;
+      if (isHidden) {
+        // The Offscreen tree is hidden. Skip over its after mutation effects.
       } else {
-        recursivelyTraverseAfterMutationEffects(root, finishedWork, lanes);
+        // The Offscreen tree is visible.
+        const wasHidden = current.memoizedState !== null;
+        if (wasHidden) {
+          commitEnterViewTransitions(finishedWork, false);
+          // If it was previous hidden then the children are treated as enter
+          // not updates so we don't need to visit these children.
+        } else {
+          recursivelyTraverseAfterMutationEffects(root, finishedWork, lanes);
+        }
       }
       break;
     }
@@ -3085,7 +3042,6 @@ function disappearLayoutEffects(
       break;
     }
     case HostSingleton: {
-      // $FlowFixMe[constant-condition]
       if (supportsSingletons) {
         const includeHostSingletons =
           (layoutEffectTraversalFlags & IncludeHostSingletons) !==
@@ -3097,18 +3053,46 @@ function disappearLayoutEffects(
       }
       // Expected fallthrough to HostComponent
     }
-    case HostHoistable:
     case HostComponent: {
       // TODO (Offscreen) Check: flags & RefStatic
       safelyDetachRef(finishedWork, finishedWork.return);
 
       if (
-        enableFragmentRefs &&
-        (finishedWork.tag === HostComponent ||
-          finishedWork.tag === HostSingleton ||
-          (enableFragmentRefsTextNodes && finishedWork.tag === HostText))
+        // HostHoistable shares this case via fallthrough but must not be
+        // attributed to fragment instances. HostText has its own case below.
+        finishedWork.tag === HostComponent ||
+        finishedWork.tag === HostSingleton
       ) {
         commitFragmentInstanceDeletionEffects(finishedWork);
+      }
+
+      recursivelyTraverseDisappearLayoutEffects(
+        finishedWork,
+        layoutEffectTraversalFlags,
+      );
+      break;
+    }
+    case HostText: {
+      commitFragmentInstanceDeletionEffects(finishedWork);
+      break;
+    }
+    case HostHoistable: {
+      // TODO (Offscreen) Check: flags & RefStatic
+      safelyDetachRef(finishedWork, finishedWork.return);
+
+      if (supportsResources) {
+        // We only act on Hoistable Instances (memoizedState === null).
+        // Resources (memoizedState !== null) are ref-counted and intentionally
+        // remain in the document across Activity visibility transitions;
+        // they are released only on actual deletion.
+        const instance = finishedWork.stateNode;
+        if (
+          finishedWork.memoizedState === null &&
+          instance !== null &&
+          !offscreenSubtreeWasHidden
+        ) {
+          unmountHoistable(instance);
+        }
       }
 
       recursivelyTraverseDisappearLayoutEffects(
@@ -3146,9 +3130,7 @@ function disappearLayoutEffects(
       break;
     }
     case Fragment: {
-      if (enableFragmentRefs) {
-        safelyDetachRef(finishedWork, finishedWork.return);
-      }
+      safelyDetachRef(finishedWork, finishedWork.return);
       // Fallthrough
     }
     default: {
@@ -3269,7 +3251,6 @@ function reappearLayoutEffects(
     //  ...
     // }
     case HostSingleton: {
-      // $FlowFixMe[constant-condition]
       if (supportsSingletons) {
         const includeHostSingletons =
           (layoutEffectTraversalFlags & IncludeHostSingletons) !==
@@ -3288,13 +3269,10 @@ function reappearLayoutEffects(
       }
       // Fallthrough
     }
-    case HostHoistable:
     case HostComponent: {
-      // TODO: Enable HostText for RN
       if (
-        enableFragmentRefs &&
-        (finishedWork.tag === HostComponent ||
-          finishedWork.tag === HostSingleton)
+        finishedWork.tag === HostComponent ||
+        finishedWork.tag === HostSingleton
       ) {
         commitFragmentInstanceInsertionEffects(finishedWork);
       }
@@ -3308,6 +3286,60 @@ function reappearLayoutEffects(
       // (eg DOM renderer may schedule auto-focus for inputs and form controls).
       // These effects should only be committed when components are first mounted,
       // aka when there is no current/alternate.
+      if (includeWorkInProgressEffects && current === null && flags & Update) {
+        commitHostMount(finishedWork);
+      }
+
+      // TODO: Check flags & Ref
+      safelyAttachRef(finishedWork, finishedWork.return);
+      break;
+    }
+    case HostText: {
+      commitFragmentInstanceInsertionEffects(finishedWork);
+      break;
+    }
+    case HostHoistable: {
+      if (supportsResources) {
+        // The reappear traversal runs whenever an Activity transitions from
+        // hidden to visible. We piggy-back on it (rather than adding a
+        // separate recursive traversal) to insert hoistable metadata such as
+        // <title> and <meta> into the document.
+        //
+        // We only act on Hoistable Instances (memoizedState === null).
+        // Resources stay mounted across Activity visibility transitions.
+        //
+        // The parentNode guard makes this idempotent and safe under StrictMode
+        // dev double-invoke: if the instance is already attached we skip.
+        //
+        // Note: this runs in the layout phase. A useLayoutEffect on an earlier
+        // sibling can therefore observe document.title before the hoistable
+        // is re-attached. Moving this to the mutation phase would require an
+        // additional unconditional traversal of the Activity subtree (the
+        // mutation traversal is gated by subtreeFlags and would skip an
+        // unchanged hoistable). This is the same tradeoff as for HostSingleton.
+        const instance = finishedWork.stateNode;
+        if (
+          finishedWork.memoizedState === null &&
+          instance !== null &&
+          !offscreenSubtreeIsHidden
+        ) {
+          // currentHoistableRoot is only maintained during the mutation phase.
+          // Derive the hoistable root from the instance's owner document so
+          // this works in the layout phase too. Hoistable Instances are
+          // hoisted to document.head, which always lives in ownerDocument.
+          mountHoistable(
+            getHoistableRoot(instance.ownerDocument),
+            finishedWork.type,
+            instance,
+          );
+        }
+      }
+      recursivelyTraverseReappearLayoutEffects(
+        finishedRoot,
+        finishedWork,
+        layoutEffectTraversalFlags,
+      );
+
       if (includeWorkInProgressEffects && current === null && flags & Update) {
         commitHostMount(finishedWork);
       }
@@ -3413,9 +3445,7 @@ function reappearLayoutEffects(
       break;
     }
     case Fragment: {
-      if (enableFragmentRefs) {
-        safelyAttachRef(finishedWork, finishedWork.return);
-      }
+      safelyAttachRef(finishedWork, finishedWork.return);
       // Fallthrough
     }
     default: {
@@ -3834,7 +3864,6 @@ function commitPassiveMountOnFiber(
       }
 
       if (isViewTransitionEligible) {
-        // $FlowFixMe[constant-condition]
         if (supportsMutation && rootViewTransitionNameCanceled) {
           restoreRootViewTransitionName(finishedRoot.containerInfo);
         }
@@ -4094,30 +4123,18 @@ function commitPassiveMountOnFiber(
             endTime,
           );
         } else {
-          if (disableLegacyMode || finishedWork.mode & ConcurrentMode) {
-            // The effects are currently disconnected. Since the tree is hidden,
-            // don't connect them. This also applies to the initial render.
-            // "Atomic" effects are ones that need to fire on every commit,
-            // even during pre-rendering. An example is updating the reference
-            // count on cache instances.
-            recursivelyTraverseAtomicPassiveEffects(
-              finishedRoot,
-              finishedWork,
-              committedLanes,
-              committedTransitions,
-              endTime,
-            );
-          } else {
-            // Legacy Mode: Fire the effects even if the tree is hidden.
-            instance._visibility |= OffscreenPassiveEffectsConnected;
-            recursivelyTraversePassiveMountEffects(
-              finishedRoot,
-              finishedWork,
-              committedLanes,
-              committedTransitions,
-              endTime,
-            );
-          }
+          // The effects are currently disconnected. Since the tree is hidden,
+          // don't connect them. This also applies to the initial render.
+          // "Atomic" effects are ones that need to fire on every commit,
+          // even during pre-rendering. An example is updating the reference
+          // count on cache instances.
+          recursivelyTraverseAtomicPassiveEffects(
+            finishedRoot,
+            finishedWork,
+            committedLanes,
+            committedTransitions,
+            endTime,
+          );
         }
       } else {
         // Tree is visible
@@ -4456,31 +4473,18 @@ export function reconnectPassiveEffects(
             endTime,
           );
         } else {
-          if (disableLegacyMode || finishedWork.mode & ConcurrentMode) {
-            // The effects are currently disconnected. Since the tree is hidden,
-            // don't connect them. This also applies to the initial render.
-            // "Atomic" effects are ones that need to fire on every commit,
-            // even during pre-rendering. An example is updating the reference
-            // count on cache instances.
-            recursivelyTraverseAtomicPassiveEffects(
-              finishedRoot,
-              finishedWork,
-              committedLanes,
-              committedTransitions,
-              endTime,
-            );
-          } else {
-            // Legacy Mode: Fire the effects even if the tree is hidden.
-            instance._visibility |= OffscreenPassiveEffectsConnected;
-            recursivelyTraverseReconnectPassiveEffects(
-              finishedRoot,
-              finishedWork,
-              committedLanes,
-              committedTransitions,
-              includeWorkInProgressEffects,
-              endTime,
-            );
-          }
+          // The effects are currently disconnected. Since the tree is hidden,
+          // don't connect them. This also applies to the initial render.
+          // "Atomic" effects are ones that need to fire on every commit,
+          // even during pre-rendering. An example is updating the reference
+          // count on cache instances.
+          recursivelyTraverseAtomicPassiveEffects(
+            finishedRoot,
+            finishedWork,
+            committedLanes,
+            committedTransitions,
+            endTime,
+          );
         }
       } else {
         // Tree is visible
@@ -4810,7 +4814,6 @@ function accumulateSuspenseyCommitOnFiber(
     }
     case HostRoot:
     case HostPortal: {
-      // $FlowFixMe[constant-condition]
       if (supportsResources) {
         const previousHoistableRoot = currentHoistableRoot;
         const container: Container = fiber.stateNode.containerInfo;
@@ -5392,82 +5395,4 @@ function commitPassiveUnmountInsideDeletedTreeOnFiber(
   popComponentEffectDuration(prevEffectDuration);
   popComponentEffectDidSpawnUpdate(prevEffectDidSpawnUpdate);
   popComponentEffectErrors(prevEffectErrors);
-}
-
-export function invokeLayoutEffectMountInDEV(fiber: Fiber): void {
-  if (__DEV__) {
-    // We don't need to re-check StrictEffectsMode here.
-    // This function is only called if that check has already passed.
-    switch (fiber.tag) {
-      case FunctionComponent:
-      case ForwardRef:
-      case SimpleMemoComponent: {
-        commitHookEffectListMount(HookLayout | HookHasEffect, fiber);
-        break;
-      }
-      case ClassComponent: {
-        commitClassDidMount(fiber);
-        break;
-      }
-    }
-  }
-}
-
-export function invokePassiveEffectMountInDEV(fiber: Fiber): void {
-  if (__DEV__) {
-    // We don't need to re-check StrictEffectsMode here.
-    // This function is only called if that check has already passed.
-    switch (fiber.tag) {
-      case FunctionComponent:
-      case ForwardRef:
-      case SimpleMemoComponent: {
-        commitHookEffectListMount(HookPassive | HookHasEffect, fiber);
-        break;
-      }
-    }
-  }
-}
-
-export function invokeLayoutEffectUnmountInDEV(fiber: Fiber): void {
-  if (__DEV__) {
-    // We don't need to re-check StrictEffectsMode here.
-    // This function is only called if that check has already passed.
-    switch (fiber.tag) {
-      case FunctionComponent:
-      case ForwardRef:
-      case SimpleMemoComponent: {
-        commitHookEffectListUnmount(
-          HookLayout | HookHasEffect,
-          fiber,
-          fiber.return,
-        );
-        break;
-      }
-      case ClassComponent: {
-        const instance = fiber.stateNode;
-        if (typeof instance.componentWillUnmount === 'function') {
-          safelyCallComponentWillUnmount(fiber, fiber.return, instance);
-        }
-        break;
-      }
-    }
-  }
-}
-
-export function invokePassiveEffectUnmountInDEV(fiber: Fiber): void {
-  if (__DEV__) {
-    // We don't need to re-check StrictEffectsMode here.
-    // This function is only called if that check has already passed.
-    switch (fiber.tag) {
-      case FunctionComponent:
-      case ForwardRef:
-      case SimpleMemoComponent: {
-        commitHookEffectListUnmount(
-          HookPassive | HookHasEffect,
-          fiber,
-          fiber.return,
-        );
-      }
-    }
-  }
 }
