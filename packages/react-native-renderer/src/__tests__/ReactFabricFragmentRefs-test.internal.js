@@ -79,6 +79,104 @@ describe('Fabric FragmentRefs', () => {
     expect(fragmentRef && fragmentRef._fragmentFiber).toBeTruthy();
   });
 
+  it('attaches a ref to Fragment with direct text children', async () => {
+    const fragmentRef = React.createRef();
+
+    await act(() =>
+      ReactFabric.render(
+        <Text>
+          <React.Fragment ref={fragmentRef}>hello</React.Fragment>
+        </Text>,
+        11,
+        null,
+        true,
+      ),
+    );
+
+    expect(fragmentRef.current).not.toBe(null);
+  });
+
+  describe('text children', () => {
+    it('skips text in observeUsing, unobserveUsing and getClientRects', async () => {
+      const fragmentRef = React.createRef();
+      const nestedRef = React.createRef();
+      const observed = [];
+      const unobserved = [];
+      const observer = {
+        observe: entry => {
+          observed.push(entry.__internalInstanceHandle.pendingProps.nativeID);
+        },
+        unobserve: entry => {
+          unobserved.push(entry.__internalInstanceHandle.pendingProps.nativeID);
+        },
+      };
+
+      await act(() =>
+        ReactFabric.render(
+          <Text>
+            <React.Fragment ref={fragmentRef}>
+              hello
+              <Text nativeID="A" ref={nestedRef}>
+                nested
+              </Text>
+            </React.Fragment>
+          </Text>,
+          11,
+          null,
+          true,
+        ),
+      );
+
+      const rect = {x: 1, y: 2, width: 3, height: 4};
+      nestedRef.current.getBoundingClientRect = jest.fn(() => rect);
+
+      fragmentRef.current.observeUsing(observer);
+      expect(observed).toEqual(['A']);
+      fragmentRef.current.unobserveUsing(observer);
+      expect(unobserved).toEqual(['A']);
+      expect(fragmentRef.current.getClientRects()).toEqual([rect]);
+    });
+
+    it('compareDocumentPosition resolves text children', async () => {
+      const fragmentRef = React.createRef();
+      const otherRef = React.createRef();
+
+      await act(() =>
+        ReactFabric.render(
+          <Text>
+            <React.Fragment ref={fragmentRef}>hello</React.Fragment>
+            <Text ref={otherRef}>other</Text>
+          </Text>,
+          11,
+          null,
+          true,
+        ),
+      );
+
+      // The mocked public text instance has no compareDocumentPosition,
+      // so provide one to verify the text child is resolved.
+      const textFiber = fragmentRef.current._fragmentFiber.child;
+      const compareDocumentPosition = jest.fn(() => 4);
+      textFiber.stateNode.publicInstance = {compareDocumentPosition};
+
+      const previousNode = global.Node;
+      global.Node = {
+        DOCUMENT_POSITION_DISCONNECTED: 1,
+        DOCUMENT_POSITION_PRECEDING: 2,
+        DOCUMENT_POSITION_FOLLOWING: 4,
+        DOCUMENT_POSITION_CONTAINS: 8,
+        DOCUMENT_POSITION_CONTAINED_BY: 16,
+        DOCUMENT_POSITION_IMPLEMENTATION_SPECIFIC: 32,
+      };
+      try {
+        fragmentRef.current.compareDocumentPosition(otherRef.current);
+      } finally {
+        global.Node = previousNode;
+      }
+      expect(compareDocumentPosition).toHaveBeenCalledWith(otherRef.current);
+    });
+  });
+
   describe('observers', () => {
     it('observes children, newly added children', async () => {
       let logs = [];
