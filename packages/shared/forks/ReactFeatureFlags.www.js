@@ -98,6 +98,7 @@ export const enableReactTestRendererWarning: boolean = false;
 export const enableViewTransitionForPersistenceMode: boolean = false;
 
 export const enableGestureTransition: boolean = false;
+export const enableOptimisticTransitions: boolean = false;
 
 export const enableFizzBlockingRender: boolean = true;
 export const enableSrcObject: boolean = false;

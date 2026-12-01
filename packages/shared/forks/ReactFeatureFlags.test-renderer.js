@@ -64,6 +64,7 @@ export const enableViewTransition: boolean = true;
 export const enableViewTransitionParentEnterExit = __EXPERIMENTAL__;
 export const enableViewTransitionForPersistenceMode: boolean = false;
 export const enableGestureTransition: boolean = false;
+export const enableOptimisticTransitions: boolean = false;
 export const enableScrollEndPolyfill: boolean = true;
 export const enableSuspenseyImages: boolean = false;
 export const enableFizzBlockingRender: boolean = true;

@@ -231,6 +231,14 @@ export function useOptimistic<S, A>(
   return dispatcher.useOptimistic(passthrough, reducer);
 }
 
+export function useOptimisticTransition<S, A>(
+  passthrough: S,
+  reducer: ?(S, A) => S,
+): [S, (A) => void] {
+  const dispatcher = resolveDispatcher();
+  return dispatcher.useOptimisticTransition(passthrough, reducer);
+}
+
 export function useActionState<S, P>(
   action: (Awaited<S>, P) => S,
   initialState: Awaited<S>,

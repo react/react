@@ -584,6 +584,56 @@ describe('ReactDOMFiberAsync', () => {
     expect(container.textContent).toBe('new');
   });
 
+  // @gate enableOptimisticTransitions
+  it('an urgent optimistic update in a popstate is not applied on top of an optimistic transition', async () => {
+    let resolveAction;
+    function App() {
+      const [isPending, startTransition] = React.useTransition();
+      const [route, setOptimisticRoute] =
+        React.unstable_useOptimisticTransition('home');
+      function onPopstate() {
+        startTransition(async () => {
+          setOptimisticRoute('about');
+          await new Promise(resolve => (resolveAction = resolve));
+        });
+      }
+      React.useEffect(() => {
+        window.addEventListener('popstate', onPopstate);
+        return () => {
+          window.removeEventListener('popstate', onPopstate);
+        };
+      }, []);
+      Scheduler.log(`pending:${isPending} route:${route}`);
+      return null;
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    assertLog(['pending:false route:home']);
+
+    await act(async () => {
+      const popStateEvent = new Event('popstate');
+      // Jest is not emulating window.event correctly in the microtask
+      window.event = popStateEvent;
+      window.dispatchEvent(popStateEvent);
+      queueMicrotask(() => {
+        window.event = undefined;
+      });
+    });
+    // The popstate renders the sync lane and the transition lane together,
+    // which is blocked by the action. The pending state is reverted by the
+    // optimistic transition, so it's never shown.
+    assertLog(['pending:false route:about']);
+
+    await act(() => resolveAction());
+    assertLog(['pending:false route:home']);
+
+    await act(() => {
+      root.unmount();
+    });
+  });
+
   it('should synchronously render the transition lane scheduled in a popState', async () => {
     function App() {
       const [syncState, setSyncState] = React.useState(false);

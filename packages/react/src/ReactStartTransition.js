@@ -7,7 +7,7 @@
  * @flow
  */
 
-import type {Fiber} from 'react-reconciler/src/ReactInternalTypes';
+import type {Fiber, FiberRoot} from 'react-reconciler/src/ReactInternalTypes';
 import type {
   StartTransitionOptions,
   GestureProvider,
@@ -21,15 +21,35 @@ import {
   enableTransitionTracing,
   enableViewTransition,
   enableGestureTransition,
+  enableOptimisticTransitions,
 } from 'shared/ReactFeatureFlags';
 
 import reportGlobalError from 'shared/reportGlobalError';
 
 import noop from 'shared/noop';
 
+// State shared by every transition in the same scope: the synchronous part
+// of a startTransition call, including the startTransition calls nested
+// inside it. Updates made after an `await` are in a new scope.
+//
+// See associateWithOptimisticTransitionScope in ReactFiberHooks.
+export type TransitionScope = {
+  // The urgent optimistic updates in this scope that aren't associated with
+  // an optimistic transition update yet, and the root each one is on.
+  optimisticUpdates: null | Array<{
+    root: FiberRoot,
+    update: {revertLane: number, ...},
+  }>,
+  // The roots that have an optimistic transition update from this scope.
+  optimisticRoots: null | Array<FiberRoot>,
+};
+
 export type Transition = {
   types: null | TransitionTypes, // enableViewTransition
   gesture: null | GestureProvider, // enableGestureTransition
+  // enableOptimisticTransitions only. Missing on a transition that was
+  // started by a renderer without the feature.
+  scope: null | TransitionScope,
   name: null | string, // enableTransitionTracing only
   startTime: number, // enableTransitionTracing only
   _updatedFibers: Set<Fiber>, // DEV-only
@@ -43,7 +63,7 @@ function releaseAsyncTransition() {
 }
 
 export function startTransition(
-  scope: () => void,
+  callback: () => void,
   options?: StartTransitionOptions,
 ): void {
   const prevTransition = ReactSharedInternals.T;
@@ -62,6 +82,13 @@ export function startTransition(
   if (enableGestureTransition) {
     currentTransition.gesture = null;
   }
+  if (enableOptimisticTransitions) {
+    // A nested transition is part of the same scope as the outer one.
+    currentTransition.scope =
+      prevTransition !== null && prevTransition.scope != null
+        ? prevTransition.scope
+        : {optimisticUpdates: null, optimisticRoots: null};
+  }
   if (enableTransitionTracing) {
     currentTransition.name =
       options !== undefined && options.name !== undefined ? options.name : null;
@@ -73,7 +100,7 @@ export function startTransition(
   ReactSharedInternals.T = currentTransition;
 
   try {
-    const returnValue = scope();
+    const returnValue = callback();
     const onStartTransitionFinish = ReactSharedInternals.S;
     if (onStartTransitionFinish !== null) {
       onStartTransitionFinish(currentTransition, returnValue);
@@ -119,7 +146,7 @@ export function startTransition(
 
 export function startGestureTransition(
   provider: GestureProvider,
-  scope: () => void,
+  callback: () => void,
   options?: GestureOptions & StartTransitionOptions,
 ): () => void {
   if (!enableGestureTransition) {
@@ -145,6 +172,9 @@ export function startGestureTransition(
   if (enableGestureTransition) {
     currentTransition.gesture = provider;
   }
+  if (enableOptimisticTransitions) {
+    currentTransition.scope = {optimisticUpdates: null, optimisticRoots: null};
+  }
   if (enableTransitionTracing) {
     currentTransition.name =
       options !== undefined && options.name !== undefined ? options.name : null;
@@ -156,7 +186,7 @@ export function startGestureTransition(
   ReactSharedInternals.T = currentTransition;
 
   try {
-    const returnValue = scope();
+    const returnValue = callback();
     if (__DEV__) {
       if (
         typeof returnValue === 'object' &&

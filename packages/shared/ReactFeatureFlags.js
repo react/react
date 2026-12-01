@@ -108,6 +108,8 @@ export const enableViewTransitionForPersistenceMode: boolean = false;
 
 export const enableGestureTransition = __EXPERIMENTAL__;
 
+export const enableOptimisticTransitions = __EXPERIMENTAL__;
+
 export const enableScrollEndPolyfill = __EXPERIMENTAL__;
 
 export const enableSuspenseyImages: boolean = false;

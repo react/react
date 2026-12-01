@@ -34,6 +34,7 @@ import {
   enableViewTransition,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
+  enableOptimisticTransitions,
 } from 'shared/ReactFeatureFlags';
 import {initializeUpdateQueue} from './ReactFiberClassUpdateQueue';
 import {ConcurrentRoot} from './ReactRootTags';
@@ -107,6 +108,9 @@ function FiberRootNode(
 
   if (enableViewTransition) {
     this.transitionTypes = null;
+    if (enableOptimisticTransitions) {
+      this.transitionTypesByLane = null;
+    }
   }
 
   if (enableGestureTransition) {
