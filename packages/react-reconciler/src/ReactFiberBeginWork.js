@@ -2509,6 +2509,17 @@ function updateSuspenseComponent(
           }
         }
       }
+      const currentPrimaryChildFragment = current.child;
+      if (currentPrimaryChildFragment !== null) {
+        // Since the primary tree is being hidden and will resume in a separate
+        // render, propagate parent context changes now before we lose track of
+        // which providers changed (matching `deferHiddenOffscreenComponent`).
+        propagateParentContextChangesToDeferredTree(
+          currentPrimaryChildFragment,
+          primaryChildFragment,
+          renderLanes,
+        );
+      }
       primaryChildFragment.childLanes = getRemainingWorkInPrimaryTree(
         current,
         didPrimaryChildrenDefer,
