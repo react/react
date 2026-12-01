@@ -16,6 +16,7 @@ import {
   enableProfilerTimer,
   enableComponentPerformanceTrack,
   enableFlightWeakThenables,
+  enableFlightTee,
   enableFlightObjectReferences,
   enableFlightLedgers,
 } from 'shared/ReactFeatureFlags';
@@ -69,6 +70,8 @@ import type {
   ReactErrorInfoDev,
   ReactKey,
 } from 'shared/ReactTypes';
+import type {FlightTee, FlightTeeDispatcher} from 'shared/ReactFlightTee';
+import {FLIGHT_TEE_VERSION} from 'shared/ReactFlightTee';
 import type {ReactElement} from 'shared/ReactElementType';
 import type {LazyComponent} from 'react/src/ReactLazy';
 import type {
@@ -88,6 +91,7 @@ import {
   isServerReference,
   supportsRequestStorage,
   requestStorage,
+  captureRequestContext,
   createHints,
   createRootFormatContext,
   getChildFormatContext,
@@ -427,6 +431,13 @@ export function isAwaitInUserspace(
 
 initAsyncDebugInfo();
 
+// A tee reads each row as it's emitted, so a log that the tee's reader replays
+// runs while the server queues the log's row, with that log's request. The
+// replay isn't the request's own log, so it isn't recorded again. A log from
+// another request, or one made while serializing the log, is recorded as
+// usual.
+let requestEmittingConsoleToTee: null | Request = null;
+
 function patchConsole(consoleInst: typeof console, methodName: string) {
   const descriptor = Object.getOwnPropertyDescriptor(consoleInst, methodName);
   if (
@@ -444,6 +455,12 @@ function patchConsole(consoleInst: typeof console, methodName: string) {
       const request = resolveRequest();
       if (methodName === 'assert' && arguments[0]) {
         // assert doesn't emit anything unless first argument is falsy so we can skip it.
+      } else if (
+        enableFlightTee &&
+        request !== null &&
+        request === requestEmittingConsoleToTee
+      ) {
+        // The tee's reader is replaying the log that's being emitted.
       } else if (request !== null) {
         // Extract the stack. Not all console logs print the full stack but they have at
         // least the line it was called from. We could optimize transfer by keeping just
@@ -683,6 +700,10 @@ export type Request = {
     Chunk | BinaryChunk | typeof NEXT_TWO_CHUNKS_ARE_ATOMIC,
   >,
   completedErrorChunks: Array<Chunk>,
+  // The number of NEXT_TWO_CHUNKS_ARE_ATOMIC sentinels in
+  // completedRegularChunks, so the tee can count the queued chunks without
+  // scanning the queue on every flush.
+  completedRegularChunkPairs: number,
   writtenSymbols: Map<symbol, number>,
   writtenClientReferences: Map<ClientReferenceKey, number>,
   writtenServerReferences: Map<ServerReference<any>, number>,
@@ -699,6 +720,15 @@ export type Request = {
   onError: (error: mixed) => ?string,
   onAllReady: () => void,
   onFatalError: mixed => void,
+  // Runs a callback in the async context the request was started in, with the
+  // request's own store set. Null until startWork, and where request storage
+  // isn't supported.
+  requestContext: null | RequestContext,
+  // A Flight Client in the same process that also receives every row as it's
+  // emitted. Null when there's no tee, or once it's closed.
+  tee: null | FlightTee,
+  // The tee's methods, read once when it connects.
+  teeDispatcher: null | FlightTeeDispatcher,
   // Profiling-only
   timeOrigin: number,
   abortTime: number,
@@ -709,6 +739,8 @@ export type Request = {
   completedDebugChunks: Array<
     Chunk | BinaryChunk | typeof NEXT_TWO_CHUNKS_ARE_ATOMIC,
   >,
+  // See completedRegularChunkPairs.
+  completedDebugChunkPairs: number,
   debugDestination: null | Destination,
   environmentName: () => string,
   filterStackFrame: (
@@ -764,6 +796,11 @@ function cleanupTaintQueue(request: Request): void {
   }
   cleanupQueue.length = 0;
 }
+
+export type RequestContext = <R>(
+  callback: (request: Request) => R,
+  request: Request,
+) => R;
 
 function defaultErrorHandler(error: mixed) {
   console['error'](error);
@@ -836,6 +873,7 @@ function RequestInstance(
     Chunk | BinaryChunk | typeof NEXT_TWO_CHUNKS_ARE_ATOMIC,
   >;
   this.completedErrorChunks = [] as Array<Chunk>;
+  this.completedRegularChunkPairs = 0;
   this.writtenSymbols = new Map();
   this.writtenClientReferences = new Map();
   this.writtenServerReferences = new Map();
@@ -851,12 +889,16 @@ function RequestInstance(
   this.onError = onError === undefined ? defaultErrorHandler : onError;
   this.onAllReady = onAllReady;
   this.onFatalError = onFatalError;
+  this.requestContext = null;
+  this.tee = null;
+  this.teeDispatcher = null;
 
   if (__DEV__) {
     this.pendingDebugChunks = 0;
     this.completedDebugChunks = [] as Array<
       Chunk | BinaryChunk | typeof NEXT_TWO_CHUNKS_ARE_ATOMIC,
     >;
+    this.completedDebugChunkPairs = 0;
     this.debugDestination = null;
     this.environmentName =
       environmentName === undefined
@@ -919,6 +961,91 @@ function RequestInstance(
     null,
   );
   pingedTasks.push(rootTask);
+}
+
+// Connects a tee created by a Flight Client in the same process. It has to be
+// called right after the request is created, before any work starts.
+export function attachTee(request: Request, tee: FlightTee): void {
+  if (!enableFlightTee) {
+    return;
+  }
+  if (tee._version !== FLIGHT_TEE_VERSION) {
+    throw new Error(
+      'The tee was created by a different version of React than the one ' +
+        'rendering. The Flight Client and Server must be the same version.',
+    );
+  }
+  const teeDispatcher = tee._dispatcher;
+  if (!teeDispatcher.c(tee)) {
+    throw new Error(
+      'The tee is already being written to by another render. A tee can ' +
+        'only be passed to one render.',
+    );
+  }
+  request.tee = tee;
+  request.teeDispatcher = teeDispatcher;
+  if (__DEV__ && enableProfilerTimer) {
+    // The time origin row was emitted when the request was created.
+    teeDispatcher.w(
+      tee,
+      serializeTimeOriginRow(
+        request.timeOrigin +
+          // $FlowFixMe[prop-missing]
+          performance.timeOrigin,
+      ),
+    );
+  }
+}
+
+function teeWireRow(request: Request, row: string): void {
+  if (!enableFlightTee) {
+    return;
+  }
+  const tee = request.tee;
+  const teeDispatcher = request.teeDispatcher;
+  if (tee !== null && teeDispatcher !== null) {
+    teeDispatcher.w(tee, row);
+  }
+}
+
+// The tee gets every row when it's emitted, so it closes once nothing is left
+// to emit, even if the rows haven't been written yet. A prerender's rows wait
+// until its prelude is read, or a destination can stop flowing.
+function closeTeeIfComplete(request: Request): void {
+  if (!enableFlightTee) {
+    return;
+  }
+  const tee = request.tee;
+  const teeDispatcher = request.teeDispatcher;
+  if (tee === null || teeDispatcher === null) {
+    return;
+  }
+  // Every chunk that counts as pending and is still queued. The pair
+  // sentinels don't count.
+  const queued =
+    request.completedImportChunks.length +
+    request.completedRegularChunks.length -
+    request.completedRegularChunkPairs +
+    request.completedErrorChunks.length;
+  if (request.pendingChunks !== queued) {
+    return;
+  }
+  if (__DEV__) {
+    // What the server holds back for a debug channel also counts as pending,
+    // but the tee has no debug channel to ask for it through, so it doesn't
+    // wait for it.
+    const deferredDebugObjects = request.deferredDebugObjects;
+    const queuedDebug =
+      request.completedDebugChunks.length -
+      request.completedDebugChunkPairs +
+      (deferredDebugObjects !== null ? deferredDebugObjects.retained.size : 0);
+    if (request.pendingDebugChunks !== queuedDebug) {
+      return;
+    }
+  }
+  request.tee = null;
+  request.teeDispatcher = null;
+  teeDispatcher.C(tee);
 }
 
 export function createRequest(
@@ -1029,6 +1156,8 @@ function runWithRequest<A, R>(
 // await can be attributed to the work that started them.
 // TODO: Update the host config's storage type when removing the feature flag.
 const unitStorage: AsyncLocalStorage<Unit | void> = requestStorage as any;
+const captureUnitContext: (unit: Unit) => RequestContext =
+  captureRequestContext as any;
 
 // Avoid reading async storage during synchronous work.
 let currentUnit: null | Unit = null;
@@ -1772,7 +1901,7 @@ function serializeReadableStream(
   request.pendingChunks++;
   const startStreamRow =
     streamTask.id.toString(16) + ':' + (isByteStream ? 'r' : 'R') + '\n';
-  request.completedRegularChunks.push(stringToChunk(startStreamRow));
+  queueRegularRow(request, startStreamRow);
 
   function progress(entry: {done: boolean, value: ReactClientValue, ...}) {
     if (streamTask.status !== PENDING) {
@@ -1782,7 +1911,7 @@ function serializeReadableStream(
     if (entry.done) {
       streamTask.status = COMPLETED;
       const endStreamRow = streamTask.id.toString(16) + ':C\n';
-      request.completedRegularChunks.push(stringToChunk(endStreamRow));
+      queueRegularRow(request, endStreamRow);
       request.abortableTasks.delete(streamTask);
       request.cacheController.signal.removeEventListener('abort', abortStream);
       completeWork(request);
@@ -1887,7 +2016,7 @@ function serializeAsyncIterable(
   request.pendingChunks++;
   const startStreamRow =
     streamTask.id.toString(16) + ':' + (isIterator ? 'x' : 'X') + '\n';
-  request.completedRegularChunks.push(stringToChunk(startStreamRow));
+  queueRegularRow(request, startStreamRow);
 
   function progress(
     entry:
@@ -1918,7 +2047,7 @@ function serializeAsyncIterable(
           return;
         }
       }
-      request.completedRegularChunks.push(stringToChunk(endStreamRow));
+      queueRegularRow(request, endStreamRow);
       request.abortableTasks.delete(streamTask);
       request.cacheController.signal.removeEventListener(
         'abort',
@@ -3296,10 +3425,14 @@ function pingTask(request: Request, task: Task): void {
   pingedTasks.push(task);
   if (pingedTasks.length === 1) {
     request.flushScheduled = request.destination !== null;
+    // A ping comes from whoever resolved the thenable, which can be another
+    // request or a stream callback. Native promises resume in the context of
+    // the .then() call, but other thenables don't, so the retry runs in the
+    // request's own context instead of the caller's.
     if (request.type === PRERENDER || request.status === OPENING) {
-      scheduleMicrotask(() => performWork(request));
+      scheduleMicrotask(() => runInRequestContext(request, performWork));
     } else {
-      scheduleWork(() => performWork(request));
+      scheduleWork(() => runInRequestContext(request, performWork));
     }
   }
 }
@@ -3492,6 +3625,17 @@ function resolveModel(
     jsonValue,
   );
 
+  if (enableFlightTee && rowTee !== null && rowTeeDispatcher !== null) {
+    return resolveRenderedForTee(
+      request,
+      task,
+      value,
+      rendered,
+      rowTee,
+      rowTeeDispatcher,
+    );
+  }
+
   if (rendered === null || typeof rendered !== 'object') {
     return rendered;
   }
@@ -3530,6 +3674,317 @@ function resolveModel(
     }
   }
   return resolved;
+}
+
+// ---- The value path of a tee ----
+//
+// While a model row is built for a tee, `resolveModel` returns the row's wire
+// value as usual, and also leaves the value the tee's reader gets for the same
+// node in `teeValue`. The reader's value has to be what parsing the bytes
+// would give.
+//
+// Neither output shares an object or array with the server. The reader gets a
+// copy of each one, made from the walk's single read of each of its
+// properties, and the wire value is that same copy until one of its children
+// needs a different wire value than reader value, such as an element or a
+// string that encodes a value. So everything SSR or the bytes see was read
+// once and checked by `renderModel`, which is where taint is checked: a getter
+// is read once, and what the bytes don't carry (a symbol key, a non-enumerable
+// property, the `input` of a regex match) never reaches SSR. Like parsing, the
+// reader's copy leaves out `undefined` properties and own `__proto__` keys,
+// and is a plain object or array even for an array subclass or an object from
+// another realm. Strings that encode a value are decoded with the client's
+// decoder, and elements are created by the client's element code.
+//
+// A `$` string can't be decoded where it's returned, because decoding needs
+// the parent it goes in. The child leaves NEEDS_DECODE, and the parent decodes
+// the string into its copy.
+
+// The tee of the row being built and its dispatcher, or null outside of one.
+let rowTee: null | FlightTee = null;
+let rowTeeDispatcher: null | FlightTeeDispatcher = null;
+let teeValue: mixed = null;
+const NEEDS_DECODE = {};
+
+function resolveRenderedForTee(
+  request: Request,
+  task: Task,
+  value: ReactClientValue,
+  rendered: ReactJSONValue,
+  tee: FlightTee,
+  teeDispatcher: FlightTeeDispatcher,
+): ReactJSONValue {
+  if (typeof rendered === 'string') {
+    if (rendered.length > 0 && rendered[0] === '$') {
+      if (typeof value === 'number' || value === undefined) {
+        // NaN, Infinity, -0 and undefined decode to themselves.
+        teeValue = value;
+      } else if (
+        typeof value === 'string' &&
+        rendered.length > 1 &&
+        rendered[1] === '$'
+      ) {
+        // An escaped string. Other encodings of a string, like an error for a
+        // tainted one, are decoded.
+        teeValue = value;
+      } else {
+        teeValue = NEEDS_DECODE;
+      }
+    } else {
+      teeValue = rendered;
+    }
+    return rendered;
+  }
+  if (rendered === null || typeof rendered !== 'object') {
+    teeValue = rendered;
+    return rendered;
+  }
+  if (isArray(rendered)) {
+    // Read the first item once, as the walk without a tee does, since it can
+    // be a getter on the user's array.
+    const first = rendered[0];
+    if (first === REACT_ELEMENT_TYPE) {
+      return resolveElementForTee(request, task, rendered, tee, teeDispatcher);
+    }
+    return copyArrayForTee(request, task, rendered, first, tee, teeDispatcher);
+  }
+  return copyObjectForTee(request, task, rendered, tee, teeDispatcher);
+}
+
+function resolveElementForTee(
+  request: Request,
+  task: Task,
+  rendered: $ReadOnlyArray<ReactClientValue>,
+  tee: FlightTee,
+  teeDispatcher: FlightTeeDispatcher,
+): ReactJSONValue {
+  // Same as the client's '$' at key '0'.
+  teeDispatcher.e(tee);
+  const length = rendered.length;
+  const resolved: Array<ReactJSONValue> = new Array(length);
+  resolved[0] = resolveModel(request, task, rendered, '0', rendered[0]);
+  let type: mixed = null;
+  let key: mixed = null;
+  let props: mixed = null;
+  let owner: mixed = null;
+  let stack: mixed = null;
+  let validated: mixed = 0;
+  for (let i = 1; i < length; i++) {
+    const slot = '' + i;
+    const resolvedChild = resolveModel(
+      request,
+      task,
+      rendered,
+      slot,
+      rendered[i],
+    );
+    resolved[i] = resolvedChild;
+    let child = teeValue;
+    if (child === NEEDS_DECODE) {
+      child = teeDispatcher.d(
+        tee,
+        tee._elementFields,
+        slot,
+        resolvedChild as any,
+      );
+    }
+    switch (i) {
+      case 1:
+        type = child;
+        break;
+      case 2:
+        key = child;
+        break;
+      case 3:
+        props = child;
+        break;
+      case 4:
+        owner = child;
+        break;
+      case 5:
+        stack = child;
+        break;
+      case 6:
+        validated = child;
+        break;
+    }
+  }
+  teeValue = teeDispatcher.m(
+    tee,
+    type,
+    key,
+    props,
+    owner,
+    stack,
+    validated as any,
+  );
+  return resolved;
+}
+
+function copyArrayForTee(
+  request: Request,
+  task: Task,
+  rendered: $ReadOnlyArray<ReactClientValue>,
+  first: ReactClientValue,
+  tee: FlightTee,
+  teeDispatcher: FlightTeeDispatcher,
+): ReactJSONValue {
+  const length = rendered.length;
+  const copy: Array<any> = new Array(length);
+  // The wire value is the copy until an item's wire value differs from the
+  // reader's.
+  let resolved: null | Array<ReactJSONValue> = null;
+  for (let i = 0; i < length; i++) {
+    const resolvedChild = resolveModel(
+      request,
+      task,
+      rendered,
+      '' + i,
+      i === 0 ? first : rendered[i],
+    );
+    let teeChild = teeValue;
+    if (teeChild === NEEDS_DECODE) {
+      teeChild = teeDispatcher.d(tee, copy, '' + i, resolvedChild as any);
+    }
+    copy[i] = teeChild;
+    if (resolved !== null) {
+      resolved[i] = resolvedChild;
+    } else if (resolvedChild !== teeChild) {
+      resolved = new Array(length);
+      for (let j = 0; j < i; j++) {
+        resolved[j] = copy[j];
+      }
+      resolved[i] = resolvedChild;
+    }
+  }
+  teeValue = copy;
+  return resolved === null ? copy : resolved;
+}
+
+function copyObjectForTee(
+  request: Request,
+  task: Task,
+  rendered: {+[key: string]: ReactClientValue},
+  tee: FlightTee,
+  teeDispatcher: FlightTeeDispatcher,
+): ReactJSONValue {
+  // Only the enumerable string keys the wire carries, each read once.
+  const keys = Object.keys(rendered);
+  // Use `{}` for fast properties.
+  const copy: {[key: string]: mixed} = {} as any;
+  // The wire value is the copy until a property's wire value differs from the
+  // reader's. Until then every key is in the copy.
+  let resolved: null | {[key: string]: ReactJSONValue} = null;
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i];
+    let resolvedChild;
+    let teeChild;
+    if (key === __PROTO__) {
+      // The client drops own `__proto__` keys without reading what's under
+      // them, so only the wire walks it. The wire keeps the key, so it needs
+      // its own copy from here on.
+      const prevRowTee = rowTee;
+      rowTee = null;
+      try {
+        resolvedChild = resolveModel(
+          request,
+          task,
+          rendered,
+          key,
+          rendered[key],
+        );
+      } finally {
+        rowTee = prevRowTee;
+      }
+      teeChild = NEEDS_DECODE;
+    } else {
+      resolvedChild = resolveModel(request, task, rendered, key, rendered[key]);
+      teeChild = teeValue;
+      if (teeChild === NEEDS_DECODE) {
+        teeChild = teeDispatcher.d(tee, copy, key, resolvedChild as any);
+      }
+      // The client deletes keys whose value is undefined.
+      if (teeChild !== undefined) {
+        copy[key] = teeChild;
+      }
+    }
+    if (resolved === null) {
+      if (resolvedChild === teeChild) {
+        continue;
+      }
+      resolved = {} as any;
+      for (let j = 0; j < i; j++) {
+        const k = keys[j];
+        resolved[k] = copy[k] as any;
+      }
+    }
+    setOwnKey(resolved, key, resolvedChild);
+  }
+  teeValue = copy;
+  return resolved === null ? (copy as any) : resolved;
+}
+
+// Sets a key on a copy, including an own `__proto__` key, which simple
+// assignment would turn into a prototype instead.
+function setOwnKey(
+  object: {[key: string]: ReactJSONValue},
+  key: string,
+  value: ReactJSONValue,
+): void {
+  if (key === __PROTO__) {
+    // Match JSON's ordinary data-property semantics for this legacy key.
+    Object.defineProperty(object, key, {
+      value,
+      enumerable: true,
+      writable: true,
+      configurable: true,
+    });
+  } else {
+    object[key] = value;
+  }
+}
+
+// Emits a model row that the tee builds by value. `value` is what the row's
+// task rendered.
+function emitModelRowForTee(
+  request: Request,
+  task: Task,
+  value: ReactClientValue,
+  tee: FlightTee,
+  teeDispatcher: FlightTeeDispatcher,
+): void {
+  const row = teeDispatcher.b(tee, task.id);
+  if (row === null) {
+    emitModelRowForWire(request, task, value);
+    return;
+  }
+  const prevRowTee = rowTee;
+  const prevRowTeeDispatcher = rowTeeDispatcher;
+  const prevTeeValue = teeValue;
+  rowTee = tee;
+  rowTeeDispatcher = teeDispatcher;
+  let json: string;
+  let teeRowValue;
+  try {
+    const root = {'': value};
+    const resolved = resolveModel(request, task, root, '', value);
+    teeRowValue = teeValue;
+    if (teeRowValue === NEEDS_DECODE) {
+      teeRowValue = teeDispatcher.d(tee, {'': resolved}, '', resolved as any);
+    }
+    // $FlowFixMe[incompatible-type] stringify can return null for undefined but we never do
+    json = stringify(resolved);
+  } catch (x) {
+    teeDispatcher.a(tee, row);
+    throw x;
+  } finally {
+    rowTee = prevRowTee;
+    rowTeeDispatcher = prevRowTeeDispatcher;
+    // Don't hold on to the last value the walk set.
+    teeValue = prevTeeValue;
+  }
+  teeDispatcher.f(tee, row, teeRowValue);
+  pushModelChunk(request, task.id, json);
 }
 
 function writeToDedupeMap(
@@ -3631,14 +4086,9 @@ function serializeRowHeader(tag: string, id: number) {
   return id.toString(16) + ':' + tag;
 }
 
-function encodeReferenceChunk(
-  request: Request,
-  id: number,
-  reference: string,
-): Chunk {
+function encodeReferenceRow(id: number, reference: string): string {
   const json = stringify(reference);
-  const row = id.toString(16) + ':' + json + '\n';
-  return stringToChunk(row);
+  return id.toString(16) + ':' + json + '\n';
 }
 
 function serializeClientReference(
@@ -4146,9 +4596,7 @@ function serializeImportString(request: Request, value: string): string {
   // The client reads import metadata synchronously, so this row has to have
   // been written by the time the referencing row arrives. Import chunks are
   // flushed ahead of regular ones, which regular chunks can't guarantee.
-  request.completedImportChunks.push(
-    stringToChunk(outlinedId.toString(16) + ':' + json + '\n'),
-  );
+  queueImportRow(request, outlinedId.toString(16) + ':' + json + '\n');
   const ref = serializeByValueID(outlinedId);
   writtenStrings.set(value, ref);
   return ref;
@@ -4987,6 +5435,15 @@ function fatalError(request: Request, error: mixed): void {
     request.status = CLOSING;
     request.fatalError = error;
   }
+  if (enableFlightTee) {
+    const tee = request.tee;
+    const teeDispatcher = request.teeDispatcher;
+    if (tee !== null && teeDispatcher !== null) {
+      request.tee = null;
+      request.teeDispatcher = null;
+      teeDispatcher.X(tee, error);
+    }
+  }
   const abortReason = new Error(
     'The render was aborted due to a fatal error.',
     {
@@ -5098,6 +5555,63 @@ function serializeDebugErrorValue(
   }
 }
 
+// Each queue has one function that queues a row on it, which also hands the
+// row to the tee.
+
+function queueRegularRow(request: Request, row: string): void {
+  request.completedRegularChunks.push(stringToChunk(row));
+  teeWireRow(request, row);
+}
+
+function queueImportRow(request: Request, row: string): void {
+  request.completedImportChunks.push(stringToChunk(row));
+  teeWireRow(request, row);
+}
+
+function queueErrorRow(request: Request, row: string): void {
+  request.completedErrorChunks.push(stringToChunk(row));
+  teeWireRow(request, row);
+}
+
+function queueDebugRow(request: Request, row: string): void {
+  request.completedDebugChunks.push(stringToChunk(row));
+  teeWireRow(request, row);
+}
+
+// Queues a row whose header and content are separate chunks, behind a
+// NEXT_TWO_CHUNKS_ARE_ATOMIC sentinel, so that flushCompletedChunks writes the
+// two together. Otherwise, if the destination's backpressure flips between
+// the two writes, the content chunk would be stranded at the front of the
+// queue and the next drain would emit Import or Hint chunks between the
+// header and the content — and the Flight Client would frame those
+// intervening bytes as this row's content.
+function queueAtomicPair(
+  request: Request,
+  debug: boolean,
+  headerChunk: Chunk,
+  contentChunk: Chunk | BinaryChunk,
+): void {
+  if (__DEV__ && debug) {
+    if (enableFlightTee) {
+      request.completedDebugChunkPairs++;
+    }
+    request.completedDebugChunks.push(
+      NEXT_TWO_CHUNKS_ARE_ATOMIC,
+      headerChunk,
+      contentChunk,
+    );
+  } else {
+    if (enableFlightTee) {
+      request.completedRegularChunkPairs++;
+    }
+    request.completedRegularChunks.push(
+      NEXT_TWO_CHUNKS_ARE_ATOMIC,
+      headerChunk,
+      contentChunk,
+    );
+  }
+}
+
 function emitErrorChunk(
   request: Request,
   id: number,
@@ -5168,11 +5682,10 @@ function emitErrorChunk(
     errorInfo = {digest};
   }
   const row = serializeRowHeader('E', id) + stringify(errorInfo) + '\n';
-  const processedChunk = stringToChunk(row);
   if (__DEV__ && debug) {
-    request.completedDebugChunks.push(processedChunk);
+    queueDebugRow(request, row);
   } else {
-    request.completedErrorChunks.push(processedChunk);
+    queueErrorRow(request, row);
   }
 }
 
@@ -5311,11 +5824,10 @@ function emitImportChunk(
   debug: boolean,
 ): void {
   const row = serializeRowHeader('I', id) + json + '\n';
-  const processedChunk = stringToChunk(row);
   if (__DEV__ && debug) {
-    request.completedDebugChunks.push(processedChunk);
+    queueDebugRow(request, row);
   } else {
-    request.completedImportChunks.push(processedChunk);
+    queueImportRow(request, row);
   }
 }
 
@@ -5326,12 +5838,13 @@ function emitHintChunk<Code: HintCode>(
 ): void {
   const json: string = stringify(model);
   const row = ':H' + code + json + '\n';
-  const processedChunk = stringToChunk(row);
-  request.completedHintChunks.push(processedChunk);
+  request.completedHintChunks.push(stringToChunk(row));
+  teeWireRow(request, row);
 }
 
 function emitLedgerChunk(request: Request, row: string): void {
   request.completedLedgerChunks.push(stringToChunk(row));
+  teeWireRow(request, row);
 }
 
 function ensureLedgerDeclared(
@@ -5675,14 +6188,19 @@ function serializeLedgerTotal(
 
 function emitSymbolChunk(request: Request, id: number, name: string): void {
   const symbolReference = serializeSymbolReference(name);
-  const processedChunk = encodeReferenceChunk(request, id, symbolReference);
-  request.completedImportChunks.push(processedChunk);
+  queueImportRow(request, encodeReferenceRow(id, symbolReference));
 }
 
 function emitModelChunk(request: Request, id: number, json: string): void {
+  teeWireRow(request, pushModelChunk(request, id, json));
+}
+
+// Queues a model row without handing it to the tee, for a row the tee already
+// has by value. Returns the row.
+function pushModelChunk(request: Request, id: number, json: string): string {
   const row = id.toString(16) + ':' + json + '\n';
-  const processedChunk = stringToChunk(row);
-  request.completedRegularChunks.push(processedChunk);
+  request.completedRegularChunks.push(stringToChunk(row));
+  return row;
 }
 
 function emitDebugHaltChunk(request: Request, id: number): void {
@@ -5695,9 +6213,7 @@ function emitDebugHaltChunk(request: Request, id: number): void {
   }
   // This emits a marker that this row will never complete and should intentionally never resolve
   // even when the client stream is closed. We use just the lack of data to indicate this.
-  const row = id.toString(16) + ':\n';
-  const processedChunk = stringToChunk(row);
-  request.completedDebugChunks.push(processedChunk);
+  queueDebugRow(request, id.toString(16) + ':\n');
 }
 
 function emitDebugChunk(
@@ -5719,20 +6235,20 @@ function emitDebugChunk(
       // This is already an outlined reference so we can just emit it directly,
       // without an unnecessary indirection.
       const row = serializeRowHeader('D', id) + json + '\n';
-      request.completedRegularChunks.push(stringToChunk(row));
+      queueRegularRow(request, row);
     } else {
       // Outline the debug information to the debug channel.
       const outlinedId = request.nextChunkId++;
       const debugRow = outlinedId.toString(16) + ':' + json + '\n';
       request.pendingDebugChunks++;
-      request.completedDebugChunks.push(stringToChunk(debugRow));
+      queueDebugRow(request, debugRow);
       const row =
         serializeRowHeader('D', id) + '"$' + outlinedId.toString(16) + '"\n';
-      request.completedRegularChunks.push(stringToChunk(row));
+      queueRegularRow(request, row);
     }
   } else {
     const row = serializeRowHeader('D', id) + json + '\n';
-    request.completedRegularChunks.push(stringToChunk(row));
+    queueRegularRow(request, row);
   }
 }
 
@@ -5857,9 +6373,7 @@ function emitIOInfoChunk(
     debugIOInfo.value = value;
   }
   const json: string = serializeDebugModel(request, objectLimit, debugIOInfo);
-  const row = id.toString(16) + ':J' + json + '\n';
-  const processedChunk = stringToChunk(row);
-  request.completedDebugChunks.push(processedChunk);
+  queueDebugRow(request, id.toString(16) + ':J' + json + '\n');
 }
 
 function outlineIOInfo(request: Request, ioInfo: ReactIOInfo): void {
@@ -5994,13 +6508,32 @@ function emitTypedArrayChunk(
   typedArray: $ArrayBufferView,
   debug: boolean,
 ): void {
+  // Read the view once. The taint check and the bytes both use this read, so
+  // a `buffer` or `byteLength` getter can't answer differently for one of them.
+  let view = new Uint8Array(
+    typedArray.buffer,
+    typedArray.byteOffset,
+    typedArray.byteLength,
+  );
+  let copied = false;
+  if (enableFlightTee && request.tee !== null) {
+    // The tee reads the bytes now, but the destination reads them when they're
+    // flushed, so write a copy to both. The render can't change the bytes in
+    // between. The copy also fixes the length, which `view` tracks if
+    // `byteLength` didn't answer with a number and the buffer is resizable.
+    view = view.slice();
+    copied = true;
+  }
   if (enableTaint) {
-    if (TaintRegistryByteLengths.has(typedArray.byteLength)) {
+    if (TaintRegistryByteLengths.has(view.byteLength)) {
       // If we have had any tainted values of this length, we check
-      // to see if these bytes matches any entries in the registry.
-      const tainted = TaintRegistryValues.get(
-        binaryToComparableString(typedArray),
-      );
+      // to see if these bytes matches any entries in the registry. Check a
+      // copy, and write the copy, so that nothing that runs after the check,
+      // like an accessor on the buffer, can change the bytes.
+      if (!copied) {
+        view = view.slice();
+      }
+      const tainted = TaintRegistryValues.get(binaryToComparableString(view));
       if (tainted !== undefined) {
         throwTaintViolation(tainted.message);
       }
@@ -6012,29 +6545,17 @@ function emitTypedArrayChunk(
     request.pendingChunks++; // Extra chunk for the header.
   }
   // TODO: Convert to little endian if that's not the server default.
-  const binaryChunk = typedArrayToBinaryChunk(typedArray);
+  const binaryChunk = typedArrayToBinaryChunk(view);
   const binaryLength = byteLengthOfBinaryChunk(binaryChunk);
   const row = id.toString(16) + ':' + tag + binaryLength.toString(16) + ',';
   const headerChunk = stringToChunk(row);
-  // Push a NEXT_TWO_CHUNKS_ARE_ATOMIC sentinel before the header so that
-  // flushCompletedChunks can write the header and binary chunks atomically.
-  // Otherwise, if the destination's backpressure flips between the two writes,
-  // the content chunk would be stranded at the front of the queue and the next
-  // drain would emit Import or Hint chunks between the header and the content —
-  // and the Flight Client would frame those intervening bytes as this row's
-  // content.
-  if (__DEV__ && debug) {
-    request.completedDebugChunks.push(
-      NEXT_TWO_CHUNKS_ARE_ATOMIC,
-      headerChunk,
-      binaryChunk,
-    );
-  } else {
-    request.completedRegularChunks.push(
-      NEXT_TWO_CHUNKS_ARE_ATOMIC,
-      headerChunk,
-      binaryChunk,
-    );
+  queueAtomicPair(request, debug, headerChunk, binaryChunk);
+  if (enableFlightTee) {
+    const tee = request.tee;
+    const teeDispatcher = request.teeDispatcher;
+    if (tee !== null && teeDispatcher !== null) {
+      teeDispatcher.y(tee, id, tag.charCodeAt(0), view);
+    }
   }
 }
 
@@ -6060,19 +6581,13 @@ function emitTextChunk(
   const binaryLength = byteLengthOfChunk(textChunk);
   const row = id.toString(16) + ':T' + binaryLength.toString(16) + ',';
   const headerChunk = stringToChunk(row);
-  // See emitTypedArrayChunk for why the pair is preceded by a sentinel.
-  if (__DEV__ && debug) {
-    request.completedDebugChunks.push(
-      NEXT_TWO_CHUNKS_ARE_ATOMIC,
-      headerChunk,
-      textChunk,
-    );
-  } else {
-    request.completedRegularChunks.push(
-      NEXT_TWO_CHUNKS_ARE_ATOMIC,
-      headerChunk,
-      textChunk,
-    );
+  queueAtomicPair(request, debug, headerChunk, textChunk);
+  if (enableFlightTee) {
+    const tee = request.tee;
+    const teeDispatcher = request.teeDispatcher;
+    if (tee !== null && teeDispatcher !== null) {
+      teeDispatcher.t(tee, id, text);
+    }
   }
 }
 
@@ -6553,8 +7068,7 @@ function renderDebugModel(
     );
     request.pendingDebugChunks++;
     const id = request.nextChunkId++;
-    const processedChunk = encodeReferenceChunk(request, id, serializedValue);
-    request.completedDebugChunks.push(processedChunk);
+    queueDebugRow(request, encodeReferenceRow(id, serializedValue));
     const reference = serializeByValueID(id);
     writtenDebugObjects.set(value, reference);
     return reference;
@@ -6693,9 +7207,7 @@ function emitOutlinedDebugModelChunk(
     debugModelRoot = prevModelRoot;
   }
 
-  const row = id.toString(16) + ':' + json + '\n';
-  const processedChunk = stringToChunk(row);
-  request.completedDebugChunks.push(processedChunk);
+  queueDebugRow(request, id.toString(16) + ':' + json + '\n');
 }
 
 function outlineDebugModel(
@@ -6758,8 +7270,17 @@ function emitConsoleChunk(
     ]);
   }
   const row = ':W' + json + '\n';
-  const processedChunk = stringToChunk(row);
-  request.completedDebugChunks.push(processedChunk);
+  if (enableFlightTee && request.tee !== null) {
+    const prevRequest = requestEmittingConsoleToTee;
+    requestEmittingConsoleToTee = request;
+    try {
+      queueDebugRow(request, row);
+    } finally {
+      requestEmittingConsoleToTee = prevRequest;
+    }
+  } else {
+    queueDebugRow(request, row);
+  }
 }
 
 function emitTimeOriginChunk(request: Request, timeOrigin: number): void {
@@ -6767,10 +7288,12 @@ function emitTimeOriginChunk(request: Request, timeOrigin: number): void {
   // are relative to this time origin. This allows for more compact number encoding
   // and lower precision loss.
   request.pendingDebugChunks++;
-  const row = ':N' + timeOrigin + '\n';
-  const processedChunk = stringToChunk(row);
   // TODO: Move to its own priority queue.
-  request.completedDebugChunks.push(processedChunk);
+  queueDebugRow(request, serializeTimeOriginRow(timeOrigin));
+}
+
+function serializeTimeOriginRow(timeOrigin: number): string {
+  return ':N' + timeOrigin + '\n';
 }
 
 function forwardDebugInfo(
@@ -6974,13 +7497,13 @@ function emitTimingChunk(
     const outlinedId = request.nextChunkId++;
     const debugRow = outlinedId.toString(16) + ':' + json + '\n';
     request.pendingDebugChunks++;
-    request.completedDebugChunks.push(stringToChunk(debugRow));
+    queueDebugRow(request, debugRow);
     const row =
       serializeRowHeader('D', id) + '"$' + outlinedId.toString(16) + '"\n';
-    request.completedRegularChunks.push(stringToChunk(row));
+    queueRegularRow(request, row);
   } else {
     const row = serializeRowHeader('D', id) + json + '\n';
-    request.completedRegularChunks.push(stringToChunk(row));
+    queueRegularRow(request, row);
   }
 }
 
@@ -7026,6 +7549,9 @@ function emitChunk(
   request: Request,
   task: Task,
   value: ReactClientValue,
+  // Whether a tee can build this row by value. A stream's entries share
+  // the stream's row, so they're parsed.
+  byValue: boolean,
 ): void {
   const id = task.id;
   // For certain types we have special types, we typically outlined them but
@@ -7112,6 +7638,31 @@ function emitChunk(
   }
   if (value instanceof DataView) {
     emitTypedArrayChunk(request, id, 'V', value, false);
+    return;
+  }
+  const tee = request.tee;
+  const teeDispatcher = request.teeDispatcher;
+  if (enableFlightTee && tee !== null && teeDispatcher !== null && byValue) {
+    emitModelRowForTee(request, task, value, tee, teeDispatcher);
+    return;
+  }
+  emitModelRowForWire(request, task, value);
+}
+
+function emitModelRowForWire(
+  request: Request,
+  task: Task,
+  value: ReactClientValue,
+): void {
+  if (enableFlightTee && rowTee !== null) {
+    // A row parsed from the wire inside a row built by value.
+    const prevRowTee = rowTee;
+    rowTee = null;
+    try {
+      emitModelRowForWire(request, task, value);
+    } finally {
+      rowTee = prevRowTee;
+    }
     return;
   }
   // For anything else we need to try to serialize it using JSON.
@@ -7244,7 +7795,7 @@ function retryTaskWithRequest(request: Request, task: Task): void {
 
       // Object might contain unresolved values like additional elements.
       // This is simulating what the JSON loop would do if this was part of it.
-      emitChunk(request, task, resolvedModel);
+      emitChunk(request, task, resolvedModel, true);
     } else {
       // If the value is a string, it means it's a terminal value and we already escaped it.
       // We don't need to escape it again so it's not passed through resolveModel.
@@ -7319,7 +7870,7 @@ function tryStreamTaskWithRequest(request: Request, task: Task): void {
   }
   const parentSerializedSize = serializedSize;
   try {
-    emitChunk(request, task, task.model);
+    emitChunk(request, task, task.model, false);
   } finally {
     serializedSize = parentSerializedSize;
     if (__DEV__) {
@@ -7405,8 +7956,7 @@ function finishAbortedTask(
   // Instead of emitting an error per task.id, we emit a model that only
   // has a single value referencing the error.
   const ref = serializeByValueID(errorId);
-  const processedChunk = encodeReferenceChunk(request, task.id, ref);
-  request.completedErrorChunks.push(processedChunk);
+  queueErrorRow(request, encodeReferenceRow(task.id, ref));
 }
 
 // "Halting" a task means finishing it without emitting anything into its
@@ -7435,6 +7985,10 @@ function finishHaltedTask(task: Task, request: Request): void {
 }
 
 function flushCompletedChunks(request: Request): void {
+  // Writing doesn't change whether the tee is complete, so check before
+  // writing. The tee doesn't wait on the destination, and the ledger queue
+  // below can return early on backpressure.
+  closeTeeIfComplete(request);
   if (__DEV__ && request.debugDestination !== null) {
     const debugDestination = request.debugDestination;
     beginWriting(debugDestination);
@@ -7450,6 +8004,9 @@ function flushCompletedChunks(request: Request): void {
             );
           }
           request.pendingDebugChunks -= 2;
+          if (enableFlightTee) {
+            request.completedDebugChunkPairs--;
+          }
           writeChunk(
             debugDestination,
             debugChunks[i + 1] as any as Chunk | BinaryChunk,
@@ -7505,9 +8062,14 @@ function flushCompletedChunks(request: Request): void {
       hintChunks.splice(0, i);
 
       if (enableFlightLedgers) {
-        // Ledger rows must precede the model data they describe so a partial
-        // response cannot include data without its corresponding ledger entries.
-        // If backpressure interrupts this queue, stop before writing model rows.
+        // A render phase's ledger rows are emitted before anything can observe
+        // that the phase ended. Here, they're written before the model rows
+        // queued with them, so a partial response cannot include data without
+        // its corresponding ledger entries. If backpressure interrupts this
+        // queue, stop before writing model rows. A tee gets model rows as
+        // tasks complete and this phase's ledger rows once it ends, which is
+        // still before it closes: it only closes from a flush or a request
+        // for one, and work is completed before either.
         const ledgerChunks = request.completedLedgerChunks;
         i = 0;
         for (; i < ledgerChunks.length; i++) {
@@ -7541,6 +8103,9 @@ function flushCompletedChunks(request: Request): void {
               );
             }
             request.pendingDebugChunks -= 2;
+            if (enableFlightTee) {
+              request.completedDebugChunkPairs--;
+            }
             writeChunk(
               destination,
               debugChunks[i + 1] as any as Chunk | BinaryChunk,
@@ -7579,6 +8144,9 @@ function flushCompletedChunks(request: Request): void {
             );
           }
           request.pendingChunks -= 2;
+          if (enableFlightTee) {
+            request.completedRegularChunkPairs--;
+          }
           writeChunk(
             destination,
             regularChunks[i + 1] as any as Chunk | BinaryChunk,
@@ -7692,23 +8260,16 @@ export function startWork(request: Request): void {
   request.flushScheduled = request.destination !== null;
   // $FlowFixMe[constant-condition]
   if (supportsRequestStorage) {
-    scheduleMicrotask(() => {
-      const rootUnit = request.rootUnit;
-      if (rootUnit !== null) {
-        const prevUnit = currentUnit;
-        currentUnit = rootUnit;
-        try {
-          unitStorage.run(rootUnit, performWork, request);
-        } finally {
-          currentUnit = prevUnit;
-        }
-      } else {
-        requestStorage.run(request, performWork, request);
-      }
-    });
-  } else {
-    scheduleMicrotask(() => performWork(request));
+    // Capture the caller's async context with the request's own store set.
+    // The first pass, pings and scheduled flushes all run in it. With Ledgers
+    // the store is the root unit, which exists once the root task does.
+    const rootUnit = request.rootUnit;
+    request.requestContext =
+      rootUnit !== null
+        ? captureUnitContext(rootUnit)
+        : captureRequestContext(request);
   }
+  scheduleMicrotask(() => runInRequestContext(request, performFirstPass));
   scheduleWork(() => {
     if (request.status === OPENING) {
       request.status = OPEN;
@@ -7716,7 +8277,39 @@ export function startWork(request: Request): void {
   });
 }
 
+function performFirstPass(request: Request): void {
+  const rootUnit = request.rootUnit;
+  if (rootUnit !== null) {
+    const prevUnit = currentUnit;
+    currentUnit = rootUnit;
+    try {
+      performWork(request);
+    } finally {
+      currentUnit = prevUnit;
+    }
+  } else {
+    performWork(request);
+  }
+}
+
+// Work Flight schedules for itself runs in the async context the request was
+// started in, not the context of whatever triggered it.
+function runInRequestContext(
+  request: Request,
+  callback: (request: Request) => void,
+): void {
+  const requestContext = request.requestContext;
+  if (requestContext !== null) {
+    requestContext(callback, request);
+  } else {
+    callback(request);
+  }
+}
+
 function enqueueFlush(request: Request): void {
+  // The tee doesn't wait on a destination, so it can close even when there's
+  // nothing to flush to.
+  closeTeeIfComplete(request);
   if (
     request.flushScheduled === false &&
     // If there are pinged tasks we are going to flush anyway after work completes
@@ -7729,11 +8322,13 @@ function enqueueFlush(request: Request): void {
     request.flushScheduled = true;
     // Unlike startWork and pingTask we intetionally use scheduleWork
     // here even during prerenders to allow as much batching as possible
-    scheduleWork(() => {
-      request.flushScheduled = false;
-      flushCompletedChunks(request);
-    });
+    scheduleWork(() => runInRequestContext(request, performScheduledFlush));
   }
+}
+
+function performScheduledFlush(request: Request): void {
+  request.flushScheduled = false;
+  flushCompletedChunks(request);
 }
 
 function callOnAllReadyIfReady(request: Request): void {
@@ -7854,6 +8449,12 @@ export function attachAbortSignal(request: Request, signal: AbortSignal): void {
   );
 }
 
+// Unlike pings and flushes, the whole abort path runs in the caller's async
+// context, including the work scheduled to finish aborted or halted tasks. The
+// caller caused the abort, and DEV async tracking records the cause of each
+// promise settled here (such as the cache signal's rejections) from the
+// context it settles in. The request's context has no such cause, so running
+// there would drop the awaited I/O from the stacks of aborted tasks.
 export function abort(request: Request, reason: mixed): void {
   // We define any status below OPEN as OPEN equivalent
   if (request.status > OPEN) {
