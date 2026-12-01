@@ -110,7 +110,11 @@ function reload() {
   node.innerHTML = '';
 
   setTimeout(() => {
-    root = createRoot(node);
+    root = createRoot(node, {
+      // The default indicator calls navigation.navigate(), which crashes the
+      // Electron renderer when called from the isolated preload world.
+      onDefaultTransitionIndicator: () => {},
+    });
     root.render(
       createElement(DevTools, {
         bridge: bridge as any as FrontendBridge,
