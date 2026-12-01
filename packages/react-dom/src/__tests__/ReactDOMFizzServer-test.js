@@ -4542,46 +4542,143 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
-  it('does not hydrate a head script against the importMap option script', async () => {
+  describe('hydrating head scripts with the importMap option', () => {
     const importMap = {
       imports: {foo: './path/to/foo.js'},
     };
-    function App() {
-      return (
-        <html>
-          <head>
-            <script id="data" type="application/json">
-              {'{"ok":true}'}
-            </script>
-          </head>
-          <body>
-            <div>hello world</div>
-          </body>
-        </html>
+
+    // Fizz writes the importMap option into the head outside the React tree,
+    // ahead of the app's head children. This hydrates `script` as the first
+    // head child, then unmounts it to check that it owned its own node.
+    async function hydrateAndUnmountHeadScript(script, options) {
+      function App({showScript}) {
+        return (
+          <html>
+            <head>{showScript ? script : null}</head>
+            <body>
+              <div>hello world</div>
+            </body>
+          </html>
+        );
+      }
+      await act(() => {
+        renderToPipeableStream(<App showScript={true} />, options).pipe(
+          writable,
+        );
+      });
+
+      const importMapScript = document.head.querySelector(
+        'script[type="importmap"]',
+      );
+      expect(importMapScript.textContent).toBe(JSON.stringify(importMap));
+      const appScript = document.getElementById('app-script');
+
+      const errors = [];
+      const root = ReactDOMClient.hydrateRoot(
+        document,
+        <App showScript={true} />,
+        {
+          onRecoverableError(error) {
+            errors.push(error.message);
+          },
+        },
+      );
+      await waitForAll([]);
+      expect(errors).toEqual([]);
+      expect(document.head.querySelectorAll('#app-script').length).toBe(1);
+      expect(document.getElementById('app-script')).toBe(appScript);
+
+      root.render(<App showScript={false} />);
+      await waitForAll([]);
+      expect(document.getElementById('app-script')).toBe(null);
+      expect(document.head.querySelector('script[type="importmap"]')).toBe(
+        importMapScript,
       );
     }
-    await act(() => {
-      renderToPipeableStream(<App />, {importMap}).pipe(writable);
+
+    it('hydrates a JSON script without claiming the importMap script', async () => {
+      await hydrateAndUnmountHeadScript(
+        <script id="app-script" type="application/json">
+          {'{"ok":true}'}
+        </script>,
+        {importMap},
+      );
     });
 
-    const importMapScript = document.head.querySelector(
-      'script[type="importmap"]',
-    );
-    const dataScript = document.getElementById('data');
-    const errors = [];
-    ReactDOMClient.hydrateRoot(document, <App />, {
-      onRecoverableError(error) {
-        errors.push(error.message);
-      },
+    // In production this used to hydrate without an error, because
+    // dangerouslySetInnerHTML isn't compared, and unmounting the script then
+    // removed the import map.
+    it('hydrates a dangerouslySetInnerHTML script without claiming the importMap script', async () => {
+      await hydrateAndUnmountHeadScript(
+        <script
+          id="app-script"
+          dangerouslySetInnerHTML={{__html: 'window.theme = "dark"'}}
+        />,
+        {importMap},
+      );
     });
-    await waitForAll([]);
 
-    expect(errors).toEqual([]);
-    expect(document.head.querySelector('script[type="importmap"]')).toBe(
-      importMapScript,
-    );
-    expect(document.getElementById('data')).toBe(dataScript);
-    expect(document.head.querySelectorAll('script#data').length).toBe(1);
+    it('hydrates a script with a src without claiming the importMap script', async () => {
+      await hydrateAndUnmountHeadScript(
+        <script id="app-script" src="/sync.js" />,
+        {importMap},
+      );
+    });
+
+    it('hydrates a head script without claiming an importMap script with a nonce', async () => {
+      await hydrateAndUnmountHeadScript(
+        <script id="app-script" type="application/json">
+          {'{"ok":true}'}
+        </script>,
+        {importMap, nonce: 'R4nd0m'},
+      );
+    });
+
+    it('hydrates a script without claiming the importMap script outside of a document', async () => {
+      function App({showScript}) {
+        return (
+          <>
+            {showScript ? (
+              <script id="app-script" type="application/json">
+                {'{"ok":true}'}
+              </script>
+            ) : null}
+            <div>hello world</div>
+          </>
+        );
+      }
+      await act(() => {
+        renderToPipeableStream(<App showScript={true} />, {importMap}).pipe(
+          writable,
+        );
+      });
+      const importMapScript = container.querySelector(
+        'script[type="importmap"]',
+      );
+      expect(importMapScript).not.toBe(null);
+      const appScript = document.getElementById('app-script');
+
+      const errors = [];
+      const root = ReactDOMClient.hydrateRoot(
+        container,
+        <App showScript={true} />,
+        {
+          onRecoverableError(error) {
+            errors.push(error.message);
+          },
+        },
+      );
+      await waitForAll([]);
+      expect(errors).toEqual([]);
+      expect(document.getElementById('app-script')).toBe(appScript);
+
+      root.render(<App showScript={false} />);
+      await waitForAll([]);
+      expect(document.getElementById('app-script')).toBe(null);
+      expect(container.querySelector('script[type="importmap"]')).toBe(
+        importMapScript,
+      );
+    });
   });
 
   it('hydrates an importmap script rendered by the app', async () => {
