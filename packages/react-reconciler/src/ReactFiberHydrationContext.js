@@ -384,10 +384,6 @@ export const HydrationMismatchException: mixed = new Error(
 );
 
 function throwOnHydrationMismatch(fiber: Fiber, fromText: boolean = false) {
-  const hydrationWait = waitForHydrationIfBlocked(getRootHostContainer());
-  if (hydrationWait !== null) {
-    throw hydrationWait;
-  }
   let diff = '';
   if (__DEV__) {
     // Consume the diff root for this mismatch.
@@ -477,6 +473,14 @@ function tryToClaimNextHydratableInstance(fiber: Fiber): void {
     !nextInstance ||
     !tryHydrateInstance(fiber, nextInstance, currentHostContext)
   ) {
+    // The document parser may not have reached the shell yet. Hydration
+    // inside an existing boundary keeps its normal mismatch recovery.
+    if (rootOrSingletonContext) {
+      const hydrationWait = waitForHydrationIfBlocked(getRootHostContainer());
+      if (hydrationWait !== null) {
+        throw hydrationWait;
+      }
+    }
     if (shouldKeepWarning) {
       warnNonHydratedInstance(fiber, nextInstance);
     }
