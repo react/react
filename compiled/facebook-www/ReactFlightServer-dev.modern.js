@@ -597,7 +597,11 @@ __DEV__ &&
         descriptor = Object.getOwnPropertyDescriptor(originalMethod, "name");
         var wrapperMethod = function () {
           var request = currentRequest ? currentRequest : null;
-          if (("assert" !== methodName || !arguments[0]) && null !== request) {
+          if (
+            ("assert" !== methodName || !arguments[0]) &&
+            null !== request &&
+            0 < request.abortableTasks.size
+          ) {
             a: {
               var error = Error("react-stack-top-frame");
               collectedStackTrace = null;
