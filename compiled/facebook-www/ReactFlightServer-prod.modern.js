@@ -1261,6 +1261,22 @@ function serializeBlob(request, blob) {
 function escapeStringValue(value) {
   return "$" === value[0] ? "$" + value : value;
 }
+var surrogateCodeUnit = /[\uD800-\uDFFF]/;
+function isWellFormedString(value) {
+  if ("function" === typeof value.isWellFormed) return value.isWellFormed();
+  var start = value.search(surrogateCodeUnit);
+  if (-1 === start) return !0;
+  for (; start < value.length; start++) {
+    var code = value.charCodeAt(start);
+    if (!(55296 > code || 57343 < code)) {
+      if (56319 < code) return !1;
+      code = start + 1 < value.length ? value.charCodeAt(start + 1) : 0;
+      if (56320 > code || 57343 < code) return !1;
+      start++;
+    }
+  }
+  return !0;
+}
 function serializeImportString(request, value) {
   if (16 > value.length) return escapeStringValue(value);
   var writtenStrings = request.writtenImportStrings,
@@ -1498,7 +1514,9 @@ function renderModelDestructive(
       "Z" === value[value.length - 1] &&
       parent[parentPropertyName] instanceof Date
         ? "$D" + value
-        : 1024 <= value.length && null !== byteLengthOfChunk
+        : 1024 <= value.length &&
+            null !== byteLengthOfChunk &&
+            isWellFormedString(value)
           ? (request.pendingChunks++,
             (task = request.nextChunkId++),
             emitTextChunk(request, task, value, !1),
@@ -1717,7 +1735,9 @@ function emitTextChunk(request, id, text, debug) {
 }
 function emitChunk(request, task, value) {
   var id = task.id;
-  "string" === typeof value && null !== byteLengthOfChunk
+  "string" === typeof value &&
+  null !== byteLengthOfChunk &&
+  isWellFormedString(value)
     ? emitTextChunk(request, id, value, !1)
     : value instanceof ArrayBuffer
       ? emitTypedArrayChunk(request, id, "A", new Uint8Array(value), !1)
