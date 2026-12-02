@@ -37,6 +37,7 @@ import {
   isChildPublicInstance,
 } from './ReactNativePublicCompat';
 import {getPublicInstanceFromInternalInstanceHandle} from './ReactFiberConfigFabric';
+import {flushSync} from './ReactFabricFlushSync';
 
 // Module provided by RN:
 import {
@@ -216,6 +217,7 @@ export {
   dispatchCommand,
   sendAccessibilityEvent,
   render,
+  flushSync,
   // Deprecated - this function is being renamed to stopSurface, use that instead.
   // TODO (T47576999): Delete this once it's no longer called from native code.
   unmountComponentAtNode,
