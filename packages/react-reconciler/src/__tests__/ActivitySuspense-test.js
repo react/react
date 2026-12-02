@@ -736,6 +736,191 @@ describe('Activity Suspense', () => {
     );
   });
 
+  test('update to a hidden tree is not dropped when it was deferred again before the tree is revealed', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return <AsyncText text={'Outer' + step} />;
+    }
+
+    let setStep;
+    function Child() {
+      const [step, _setStep] = useState(0);
+      setStep = _setStep;
+      if (step === 1) {
+        return <AsyncText text="Async1" />;
+      }
+      return <Text text={'Step' + step} />;
+    }
+
+    function App({mode}) {
+      return (
+        <>
+          <Outer />
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Activity mode={mode}>
+              <span>
+                <Child />
+              </span>
+            </Activity>
+          </Suspense>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('Outer0');
+    await act(() => {
+      root.render(<App mode="visible" />);
+    });
+    assertLog(['Outer0', 'Step0']);
+
+    await act(async () => {
+      // Hide the tree at idle priority, so the idle lane becomes one of its
+      // base lanes. Stop before the hidden tree is prerendered.
+      ReactNoop.idleUpdates(() => {
+        root.render(<App mode="hidden" />);
+      });
+      await waitForPaint(['Outer0']);
+
+      // Schedule an urgent update inside the hidden tree, and then an idle
+      // update on top of it, with an idle update outside that suspends.
+      ReactNoop.discreteUpdates(() => {
+        setStep(1);
+      });
+      ReactNoop.idleUpdates(() => {
+        setStep(2);
+        setOuter(1);
+      });
+      // The urgent render defers the hidden tree again. Both lanes are now
+      // base lanes of the hidden tree.
+      ReactNoop.flushSync();
+      assertLog([]);
+
+      // Reveal the tree urgently. The urgent update alone suspends.
+      ReactNoop.flushSync(() => {
+        root.render(<App mode="visible" />);
+      });
+      assertLog(['Outer0', 'Suspend! [Async1]', 'Loading...']);
+    });
+    assertLog([
+      // The boundary is retried without the idle update.
+      'Suspend! [Async1]',
+      // The idle update can't finish yet. It includes the update to the
+      // revealed tree.
+      'Suspend! [Outer1]',
+      'Step2',
+      'Suspend! [Async1]',
+      'Suspend! [Outer1]',
+      'Step2',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        Outer0
+        <span hidden={true}>Step0</span>
+        Loading...
+      </>,
+    );
+
+    // Finish the idle update. With it, there's nothing left for the boundary
+    // to wait for.
+    await act(() => {
+      resolveText('Outer1');
+    });
+    assertLog(['Outer1', 'Step2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        Outer1
+        <span>Step2</span>
+      </>,
+    );
+  });
+
+  test('update to a hidden tree is not dropped when a prerender suspends without it', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return <AsyncText text={'Outer' + step} />;
+    }
+
+    let setStep;
+    function Child() {
+      const [step, _setStep] = useState(0);
+      setStep = _setStep;
+      if (step === 1) {
+        return <AsyncText text="Async1" />;
+      }
+      return <Text text={'Step' + step} />;
+    }
+
+    function App({mode}) {
+      return (
+        <>
+          <Outer />
+          <Activity mode={mode}>
+            <span>
+              <Child />
+            </span>
+          </Activity>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('Outer0');
+    await act(() => {
+      root.render(<App mode="visible" />);
+    });
+    assertLog(['Outer0', 'Step0']);
+
+    await act(async () => {
+      // Hide the tree at idle priority, so the idle lane becomes one of its
+      // base lanes. Stop before the hidden tree is prerendered.
+      ReactNoop.idleUpdates(() => {
+        root.render(<App mode="hidden" />);
+      });
+      await waitForPaint(['Outer0']);
+
+      // Schedule an urgent update inside the hidden tree, and then an idle
+      // update on top of it, with an idle update outside that suspends.
+      ReactNoop.discreteUpdates(() => {
+        setStep(1);
+      });
+      ReactNoop.idleUpdates(() => {
+        setStep(2);
+        setOuter(1);
+      });
+    });
+    assertLog([
+      // The idle update can't finish yet.
+      'Suspend! [Outer1]',
+      // The hidden tree is prerendered with the urgent update alone, and
+      // suspends.
+      'Suspend! [Async1]',
+      'Suspend! [Outer1]',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        Outer0
+        <span hidden={true}>Step0</span>
+      </>,
+    );
+
+    // Finish the idle update. The hidden tree is prerendered again with it.
+    await act(() => {
+      resolveText('Outer1');
+    });
+    assertLog(['Outer1', 'Step2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        Outer1
+        <span hidden={true}>Step2</span>
+      </>,
+    );
+  });
+
   test('boundary that suspends in a hidden tree does not keep the root busy', async () => {
     let setStep;
     function Child() {
