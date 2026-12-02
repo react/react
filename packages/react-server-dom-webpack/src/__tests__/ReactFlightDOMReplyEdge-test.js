@@ -587,6 +587,35 @@ describe('ReactFlightDOMReplyEdge', () => {
     ).toEqual([]);
   });
 
+  it('errors a byte stream that is given an empty chunk', async () => {
+    const rejections = [];
+    const onRejection = reason => rejections.push(reason);
+    process.on('unhandledRejection', onRejection);
+    let readError = null;
+    try {
+      const body = new FormData();
+      body.set('0', '"$r1"');
+      body.append('S1', '"$o5"');
+      body.append('S1', 'C');
+      body.set('5', new Blob([]));
+      const result = await ReactServerDOMServer.decodeReply(
+        body,
+        webpackServerMap,
+      );
+      const reader = result.getReader();
+      await reader.read().then(null, error => (readError = error));
+      // Let a rejection that nothing handles be reported.
+      for (let i = 0; i < 8; i++) {
+        await new Promise(resolve => setImmediate(resolve));
+      }
+    } finally {
+      process.off('unhandledRejection', onRejection);
+    }
+    expect(readError).not.toBe(null);
+    expect(readError.message).toBe('Invalid data for bytes stream.');
+    expect(rejections).toEqual([]);
+  });
+
   it('drops a stream entry that finishes loading after the consumer canceled the stream', async () => {
     // The entry is a typed array whose bytes are still being read when the
     // consumer cancels. Enqueueing it afterwards would throw.
