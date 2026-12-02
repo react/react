@@ -1092,6 +1092,23 @@ export function markHiddenUpdate(
   update.lane = lane | OffscreenLane;
 }
 
+export function getLanesWithHiddenUpdates(
+  root: FiberRoot,
+  lanes: Lanes,
+): Lanes {
+  const hiddenUpdates = root.hiddenUpdates;
+  let lanesWithHiddenUpdates = NoLanes;
+  while (lanes > 0) {
+    const index = pickArbitraryLaneIndex(lanes);
+    const lane = 1 << index;
+    if (hiddenUpdates[index] !== null) {
+      lanesWithHiddenUpdates |= lane;
+    }
+    lanes &= ~lane;
+  }
+  return lanesWithHiddenUpdates;
+}
+
 export function getBumpedLaneForHydration(
   root: FiberRoot,
   renderLanes: Lanes,

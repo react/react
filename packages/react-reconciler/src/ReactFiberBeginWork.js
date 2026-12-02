@@ -155,6 +155,8 @@ import {
   laneToLanes,
   removeLanes,
   mergeLanes,
+  intersectLanes,
+  getLanesWithHiddenUpdates,
   getBumpedLaneForHydration,
   pickArbitraryLane,
 } from './ReactFiberLane';
@@ -261,6 +263,7 @@ import {
   markSkippedUpdateLanes,
   markRenderDerivedCause,
   getWorkInProgressRoot,
+  getWorkInProgressRootRenderLanes,
   peekDeferredLane,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
@@ -2295,8 +2298,37 @@ function getRemainingWorkInPrimaryTree(
   primaryTreeDidDefer: boolean,
   renderLanes: Lanes,
 ) {
-  let remainingLanes =
-    current !== null ? removeLanes(current.childLanes, renderLanes) : NoLanes;
+  let remainingLanes = NoLanes;
+  if (current !== null) {
+    remainingLanes = removeLanes(current.childLanes, renderLanes);
+    // The render lanes can include lanes that the root is not rendering, like
+    // the base lanes of a tree that is being revealed. An update that was made
+    // while the tree was hidden is not a base update, even if it shares a lane
+    // with one, so it was skipped unless its lane is also being rendered by
+    // the root. Keep those lanes so that we come back to this boundary when
+    // the root gets to them.
+    //
+    // Only keep the lanes that still have hidden updates on the root. Those
+    // lanes are still pending on the root. Any other work in these lanes will
+    // be included as a base lane when the boundary is retried. The root has
+    // already finished those lanes, so if we kept them, the root would render
+    // them again, this boundary would suspend again and keep them again, and
+    // the root would never run out of work.
+    const lanesNotRenderedByRoot = removeLanes(
+      renderLanes,
+      getWorkInProgressRootRenderLanes(),
+    );
+    const root = getWorkInProgressRoot();
+    if (lanesNotRenderedByRoot !== NoLanes && root !== null) {
+      remainingLanes = mergeLanes(
+        remainingLanes,
+        getLanesWithHiddenUpdates(
+          root,
+          intersectLanes(current.childLanes, lanesNotRenderedByRoot),
+        ),
+      );
+    }
+  }
   if (primaryTreeDidDefer) {
     // A useDeferredValue hook spawned a deferred task inside the primary tree.
     // Ensure that we retry this component at the deferred priority.

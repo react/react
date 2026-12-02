@@ -736,6 +736,56 @@ describe('Activity Suspense', () => {
     );
   });
 
+  test('boundary that suspends in a hidden tree does not keep the root busy', async () => {
+    let setStep;
+    function Child() {
+      const [step, _setStep] = useState(0);
+      setStep = _setStep;
+      if (step === 1) {
+        return <AsyncText text="Async1" />;
+      }
+      return <Text text={'Step' + step} />;
+    }
+
+    function App({mode}) {
+      return (
+        <Activity mode={mode}>
+          <Suspense fallback={<Text text="Loading..." />}>
+            <span>
+              <Child />
+            </span>
+          </Suspense>
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App mode="visible" />);
+    });
+    assertLog(['Step0']);
+
+    // Hide the tree and update a component inside it in the same transition.
+    // The update is not made to a hidden tree, so when the tree is prerendered
+    // the transition lane is a base lane with ordinary pending work in it.
+    await act(() => {
+      startTransition(() => {
+        setStep(1);
+        root.render(<App mode="hidden" />);
+      });
+    });
+    // The prerender suspends. The transition lane has already finished on the
+    // root, so we must not ask the root to render it again. If we did, every
+    // attempt would suspend and ask again.
+    assertLog(['Suspend! [Async1]', 'Loading...']);
+
+    await act(() => {
+      resolveText('Async1');
+    });
+    assertLog(['Async1']);
+    expect(root).toMatchRenderedOutput(<span hidden={true}>Async1</span>);
+  });
+
   test('detect updates to a hidden tree during a concurrent event', async () => {
     // This is a pretty complex test case. It relates to how we detect if an
     // update is made to a hidden tree: when scheduling the update, we walk up
