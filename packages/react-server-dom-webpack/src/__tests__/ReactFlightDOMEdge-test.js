@@ -5262,4 +5262,23 @@ describe('ReactFlightDOMEdge', () => {
     expect(result).toBeInstanceOf(Error);
     expect(result.message).toBe('module failed');
   });
+
+  it('describes a value that cannot be serialized inside an object that contains itself', async () => {
+    const model = {name: 'cyclic', unsupported: Symbol('local')};
+    model.self = model;
+    const errors = [];
+    await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap, {
+        onError(error) {
+          errors.push(error.message);
+        },
+      }),
+    );
+    expect(errors).toEqual([
+      'Only global symbols received from Symbol.for(...) can be passed to Client Components. ' +
+        'The symbol Symbol.for(local) cannot be found among global symbols.\n' +
+        '  {name: "cyclic", unsupported: Symbol(local), self: ...}\n' +
+        '                                ^^^^^^^^^^^^^',
+    ]);
+  });
 });
