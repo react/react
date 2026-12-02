@@ -176,7 +176,6 @@ export const deleteChildFromFragmentInstance =
 //     (optional)
 // -------------------
 export const cloneInstance = $$$config.cloneInstance;
-export const cloneTextInstance = null;
 export const createContainerChildSet = $$$config.createContainerChildSet;
 export const appendChildToContainerChildSet =
   $$$config.appendChildToContainerChildSet;
