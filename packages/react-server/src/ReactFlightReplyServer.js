@@ -1497,6 +1497,13 @@ function parseReadableStream<T>(
       flightController.error(new Error('Invalid data for bytes stream.'));
       return;
     }
+    if (type === 'bytes' && (value as any).byteLength === 0) {
+      // A byte stream throws when it is given an empty chunk. The encoder
+      // never writes one, because the stream it reads from cannot hold one.
+      // The close may already have been requested, so fail the stream here.
+      fail(new Error('Invalid data for bytes stream.'));
+      return;
+    }
     controller.enqueue(value);
   }
   function fail(error: mixed): void {
