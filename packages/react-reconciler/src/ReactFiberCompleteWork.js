@@ -38,7 +38,6 @@ import {
   enableProfilerTimer,
   enableTransitionTracing,
   passChildrenWhenCloningPersistedNodes,
-  disableLegacyMode,
   enableViewTransition,
   enableViewTransitionParentEnterExit,
   enableSuspenseyImages,
@@ -66,23 +65,15 @@ import {
   MemoComponent,
   SimpleMemoComponent,
   LazyComponent,
-  IncompleteClassComponent,
-  IncompleteFunctionComponent,
   ScopeComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
   CacheComponent,
   TracingMarkerComponent,
-  Throw,
   ViewTransitionComponent,
   ActivityComponent,
 } from './ReactWorkTags';
-import {
-  NoMode,
-  ConcurrentMode,
-  ProfileMode,
-  SuspenseyImagesMode,
-} from './ReactTypeOfMode';
+import {NoMode, ProfileMode, SuspenseyImagesMode} from './ReactTypeOfMode';
 import {
   Placement,
   Update,
@@ -207,7 +198,6 @@ function markUpdate(workInProgress: Fiber) {
  * it received an update that requires a clone of the tree above.
  */
 function markCloned(workInProgress: Fiber) {
-  // $FlowFixMe[constant-condition]
   if (supportsPersistence) {
     workInProgress.flags |= Cloned;
   }
@@ -248,7 +238,6 @@ function appendAllChildren(
   needsVisibilityToggle: boolean,
   isHidden: boolean,
 ) {
-  // $FlowFixMe[constant-condition]
   if (supportsMutation) {
     // We only have the top Fiber that was created but we need recurse down its
     // children to find all the terminal nodes.
@@ -258,7 +247,6 @@ function appendAllChildren(
         appendInitialChild(parent, node.stateNode);
       } else if (
         node.tag === HostPortal ||
-        // $FlowFixMe[constant-condition]
         (supportsSingletons ? node.tag === HostSingleton : false)
       ) {
         // If we have a portal child, then we don't want to traverse
@@ -285,7 +273,6 @@ function appendAllChildren(
       node.sibling.return = node.return;
       node = node.sibling;
     }
-    // $FlowFixMe[constant-condition]
   } else if (supportsPersistence) {
     // We only have the top Fiber that was created but we need recurse down its
     // children to find all the terminal nodes.
@@ -363,7 +350,6 @@ function appendAllChildrenToContainer(
   // about their presence, we track and return if they were added to the
   // child set.
   let hasOffscreenComponentChild = false;
-  // $FlowFixMe[constant-condition]
   if (supportsPersistence) {
     // We only have the top Fiber that was created but we need recurse down its
     // children to find all the terminal nodes.
@@ -435,7 +421,6 @@ function appendAllChildrenToContainer(
 }
 
 function updateHostContainer(current: null | Fiber, workInProgress: Fiber) {
-  // $FlowFixMe[constant-condition]
   if (supportsPersistence) {
     if (doesRequireClone(current, workInProgress)) {
       const portalOrRoot: {
@@ -467,7 +452,6 @@ function updateHostComponent(
   newProps: Props,
   renderLanes: Lanes,
 ) {
-  // $FlowFixMe[constant-condition]
   if (supportsMutation) {
     // If we have an alternate, that means this is an update and we need to
     // schedule a side-effect to do the updates.
@@ -479,7 +463,6 @@ function updateHostComponent(
     }
 
     markUpdate(workInProgress);
-    // $FlowFixMe[constant-condition]
   } else if (supportsPersistence) {
     const currentInstance = current.stateNode;
     const oldProps = current.memoizedProps;
@@ -677,13 +660,11 @@ function updateHostText(
   oldText: string,
   newText: string,
 ) {
-  // $FlowFixMe[constant-condition]
   if (supportsMutation) {
     // If the text differs, mark it as an update. All the work in done in commitWork.
     if (oldText !== newText) {
       markUpdate(workInProgress);
     }
-    // $FlowFixMe[constant-condition]
   } else if (supportsPersistence) {
     if (oldText !== newText) {
       // If the text content differs, we'll create a new text instance for it.
@@ -1091,12 +1072,6 @@ function completeWork(
   // for hydration.
   popTreeContext(workInProgress);
   switch (workInProgress.tag) {
-    case IncompleteFunctionComponent: {
-      if (disableLegacyMode) {
-        break;
-      }
-      // Fallthrough
-    }
     case LazyComponent:
     case SimpleMemoComponent:
     case FunctionComponent:
@@ -1198,7 +1173,6 @@ function completeWork(
       return null;
     }
     case HostHoistable: {
-      // $FlowFixMe[constant-condition]
       if (supportsResources) {
         // The branching here is more complicated than you might expect because
         // a HostHoistable sometimes corresponds to a Resource and sometimes
@@ -1268,7 +1242,6 @@ function completeWork(
             const oldProps = current.memoizedProps;
             // This is an Instance
             // We may have props to update on the Hoistable instance.
-            // $FlowFixMe[constant-condition]
             if (supportsMutation) {
               if (oldProps !== newProps) {
                 markUpdate(workInProgress);
@@ -1300,13 +1273,11 @@ function completeWork(
       // Fall through
     }
     case HostSingleton: {
-      // $FlowFixMe[constant-condition]
       if (supportsSingletons) {
         popHostContext(workInProgress);
         const rootContainerInstance = getRootHostContainer();
         const type = workInProgress.type;
         if (current !== null && workInProgress.stateNode != null) {
-          // $FlowFixMe[constant-condition]
           if (supportsMutation) {
             const oldProps = current.memoizedProps;
             if (oldProps !== newProps) {
@@ -1693,19 +1664,6 @@ function completeWork(
       popProvider(context, workInProgress);
       bubbleProperties(workInProgress);
       return null;
-    case IncompleteClassComponent: {
-      if (disableLegacyMode) {
-        break;
-      }
-      // Same as class component case. I put it down here so that the tags are
-      // sequential to ensure this switch is compiled to a jump table.
-      const Component = workInProgress.type;
-      if (isLegacyContextProvider(Component)) {
-        popLegacyContext(workInProgress);
-      }
-      bubbleProperties(workInProgress);
-      return null;
-    }
     case SuspenseListComponent: {
       popSuspenseListContext(workInProgress);
 
@@ -1989,11 +1947,7 @@ function completeWork(
         }
       }
 
-      if (
-        !nextIsHidden ||
-        (!disableLegacyMode &&
-          (workInProgress.mode & ConcurrentMode) === NoMode)
-      ) {
+      if (!nextIsHidden) {
         bubbleProperties(workInProgress);
       } else {
         // Don't bubble properties for hidden children unless we're rendering
@@ -2096,12 +2050,6 @@ function completeWork(
         bubbleProperties(workInProgress);
       }
       return null;
-    }
-    case Throw: {
-      if (!disableLegacyMode) {
-        // Only Legacy Mode completes an errored node.
-        return null;
-      }
     }
   }
 

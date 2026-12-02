@@ -87,6 +87,9 @@ describe('ReactFlightDOM', () => {
     Suspense = React.Suspense;
     ReactDOMClient = require('react-dom/client');
     ReactDOMFizzServer = require('react-dom/server.node');
+    jest.mock('react-server-dom-webpack/client', () =>
+      require('react-server-dom-webpack/client.browser'),
+    );
     ReactServerDOMClient = require('react-server-dom-webpack/client');
 
     ErrorBoundary = class extends React.Component {
@@ -733,7 +736,7 @@ describe('ReactFlightDOM', () => {
     function dotting() {
       return ClientModule.Component.deep;
     }
-    expect(dotting).toThrowError(
+    expect(dotting).toThrow(
       'Cannot access Component.deep on the server. ' +
         'You cannot dot into a client module from a server component. ' +
         'You can only pass the imported name through.',
@@ -748,7 +751,7 @@ describe('ReactFlightDOM', () => {
       const mod = await ClientModule;
       return await Promise.resolve(mod.Component);
     }
-    await expect(awaitExport()).rejects.toThrowError(
+    await expect(awaitExport()).rejects.toThrow(
       `Cannot await or return from a thenable. ` +
         `You cannot await a client module from a server component.`,
     );
@@ -762,7 +765,7 @@ describe('ReactFlightDOM', () => {
     function read() {
       return ClientModule[symbol];
     }
-    expect(read).toThrowError(
+    expect(read).toThrow(
       'Cannot read Symbol exports. ' +
         'Only named exports are supported on a client module imported on the server.',
     );
@@ -795,7 +798,7 @@ describe('ReactFlightDOM', () => {
     function dotting() {
       return ClientModule.Context.Provider;
     }
-    expect(dotting).not.toThrowError();
+    expect(dotting).not.toThrow();
   });
 
   it('can render a client Context.Provider from a server component', async () => {
@@ -3232,7 +3235,7 @@ describe('ReactFlightDOM', () => {
     ]);
 
     await 1;
-    jest.advanceTimersByTime('100');
+    jest.advanceTimersByTime(100);
     expect(await race).toBe('timeout');
   });
 
@@ -3384,5 +3387,321 @@ describe('ReactFlightDOM', () => {
     expect(errors).toEqual(['STOP']);
 
     // We expect it to get to the end here rather than hang on the reader.
+  });
+
+  describe('hooks in streamed values', () => {
+    async function render(model, options) {
+      const {writable, readable} = getTestStream();
+      const {pipe} = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(model, webpackMap, {
+          identifierPrefix: 'stream-',
+          ...options,
+        }),
+      );
+      pipe(writable);
+      return ReactServerDOMClient.createFromReadableStream(readable);
+    }
+
+    function Item({children}) {
+      return <span id={FlightReact.useId()}>{children}</span>;
+    }
+
+    it('supports hooks in components yielded from an async iterable', async () => {
+      async function* items() {
+        yield <Item>first</Item>;
+        yield <Item>second</Item>;
+      }
+
+      const model = await render({items: items()});
+      const iterator = model.items[Symbol.asyncIterator]();
+      const first = await iterator.next();
+      const second = await iterator.next();
+      expect(first.done).toBe(false);
+      expect(second.done).toBe(false);
+      expect(await iterator.next()).toEqual({done: true, value: undefined});
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <div>
+            {first.value}
+            {second.value}
+          </div>,
+        );
+      });
+      expect(container.innerHTML).toBe(
+        '<div><span id="_stream-S_1_">first</span>' +
+          '<span id="_stream-S_2_">second</span></div>',
+      );
+    });
+
+    it.each([false, true])(
+      'supports hooks in an async iterator return value with a preceding yield: %s',
+      async includeYield => {
+        async function* items() {
+          if (includeYield) {
+            yield 'first';
+          }
+          return <Item>returned</Item>;
+        }
+
+        const model = await render({items: items()});
+        const iterator = model.items[Symbol.asyncIterator]();
+        if (includeYield) {
+          expect(await iterator.next()).toEqual({done: false, value: 'first'});
+        }
+        const returned = await iterator.next();
+        expect(returned.done).toBe(true);
+
+        const container = document.createElement('div');
+        const root = ReactDOMClient.createRoot(container);
+        await act(() => {
+          root.render(returned.value);
+        });
+        expect(container.innerHTML).toBe(
+          '<span id="_stream-S_1_">returned</span>',
+        );
+      },
+    );
+
+    it('supports hooks in components emitted by a ReadableStream', async () => {
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(<Item>first</Item>);
+          controller.enqueue(<Item>second</Item>);
+          controller.close();
+        },
+      });
+
+      const model = await render({stream});
+      const reader = model.stream.getReader();
+      const first = await reader.read();
+      const second = await reader.read();
+      expect(first.done).toBe(false);
+      expect(second.done).toBe(false);
+      expect(await reader.read()).toEqual({done: true, value: undefined});
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <div>
+            {first.value}
+            {second.value}
+          </div>,
+        );
+      });
+      expect(container.innerHTML).toBe(
+        '<div><span id="_stream-S_1_">first</span>' +
+          '<span id="_stream-S_2_">second</span></div>',
+      );
+    });
+
+    it('renders synchronous iterator thenables immediately and restores outer hooks', async () => {
+      const events = [];
+      function LoggedItem({children}) {
+        events.push(children);
+        return <Item>{children}</Item>;
+      }
+      const items = {
+        [Symbol.asyncIterator]() {
+          let index = 0;
+          return {
+            next() {
+              const done = index++ !== 0;
+              const label = done ? 'returned' : 'yielded';
+              return {
+                then(resolve) {
+                  events.push('before ' + label);
+                  resolve({done, value: <LoggedItem>{label}</LoggedItem>});
+                  events.push('after ' + label);
+                },
+              };
+            },
+          };
+        },
+      };
+
+      const model = await render({
+        items,
+        sibling: <LoggedItem>sibling</LoggedItem>,
+      });
+      expect(events).toEqual([
+        'before yielded',
+        'yielded',
+        'before returned',
+        'returned',
+        'after returned',
+        'after yielded',
+        'sibling',
+      ]);
+      const iterator = model.items[Symbol.asyncIterator]();
+      const yielded = await iterator.next();
+      const returned = await iterator.next();
+      expect(yielded.done).toBe(false);
+      expect(returned.done).toBe(true);
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <div>
+            {yielded.value}
+            {returned.value}
+            {model.sibling}
+          </div>,
+        );
+      });
+      expect(container.innerHTML).toBe(
+        '<div><span id="_stream-S_1_">yielded</span>' +
+          '<span id="_stream-S_2_">returned</span>' +
+          '<span id="_stream-S_3_">sibling</span></div>',
+      );
+    });
+
+    // @gate __DEV__
+    it('supports hooks in the cause of an asynchronously rejected error', async () => {
+      const error = new Error('outer', {cause: <Item>cause</Item>});
+      const errors = [];
+      const model = await render(
+        {failure: Promise.reject(error)},
+        {
+          onError(reason) {
+            errors.push(reason);
+          },
+        },
+      );
+      expect(errors).toEqual([error]);
+      const failure = await Promise.resolve(model.failure).catch(
+        reason => reason,
+      );
+      expect(failure.message).toBe('outer');
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(failure.cause);
+      });
+      expect(container.innerHTML).toBe('<span id="_stream-S_1_">cause</span>');
+    });
+  });
+  // Strings that are written as text chunks are encoded as UTF-8, which can't
+  // represent an unpaired surrogate. The encoder replaces it with U+FFFD, so
+  // these strings have to stay in the JSON payload, where JSON.stringify
+  // escapes them and JSON.parse restores them.
+  describe('unpaired surrogates', () => {
+    async function render(model) {
+      const {writable, readable} = getTestStream();
+      const {pipe} = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(model, webpackMap),
+      );
+      pipe(writable);
+      return ReactServerDOMClient.createFromReadableStream(readable);
+    }
+
+    async function renderToText(model) {
+      const writable = new Stream.PassThrough();
+      writable.setEncoding('utf8');
+      let text = '';
+      writable.on('data', chunk => {
+        text += chunk;
+      });
+      const ended = new Promise(resolve => writable.on('end', resolve));
+      const {pipe} = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(model, webpackMap),
+      );
+      pipe(writable);
+      await ended;
+      return text;
+    }
+
+    it('preserves an unpaired surrogate in a string model', async () => {
+      const text = 'a\uD800b';
+      expect(await render(text)).toBe(text);
+    });
+
+    it('preserves an unpaired surrogate in a small string', async () => {
+      const text = 'a'.repeat(16) + '\uDFFF';
+      const model = await render({text});
+      expect(model.text).toBe(text);
+    });
+
+    it('preserves an unpaired surrogate in a large string', async () => {
+      // Strings of this size are normally written as a separate text chunk.
+      const text = 'a'.repeat(1024) + '\uD800' + 'b'.repeat(1024);
+      const model = await render({text});
+      expect(model.text).toBe(text);
+    });
+
+    it('preserves an unpaired surrogate in a streamed string', async () => {
+      // Chunks of a ReadableStream are written as their own rows, so a string
+      // chunk becomes a text chunk instead of part of the model.
+      const text = 'a\uD800b';
+      const stream = new ReadableStream({
+        start(controller) {
+          controller.enqueue(text);
+          controller.close();
+        },
+      });
+      const model = await render({stream});
+      const reader = model.stream.getReader();
+      expect(await reader.read()).toEqual({done: false, value: text});
+    });
+
+    it('preserves surrogate pairs in a large string', async () => {
+      const text = 'a'.repeat(1024) + '\u{1F600}\u{10FFFF}';
+      const model = await render({text});
+      expect(model.text).toBe(text);
+      // A well-formed string still gets its own text chunk.
+      expect(await renderToText({text})).toMatch(/[0-9a-f]+:T[0-9a-f]+,/);
+    });
+
+    it('finds unpaired surrogates without a native isWellFormed', async () => {
+      const isWellFormed = String.prototype.isWellFormed;
+      delete String.prototype.isWellFormed;
+      try {
+        const prefix = 'a'.repeat(1024);
+        const model = {
+          high: prefix + '\uD800b',
+          low: prefix + 'b\uDC00',
+          highAtEnd: prefix + '\u{1F600}\uD800',
+          reversed: prefix + '\uDE00\uD83D',
+          pairs: prefix + '\u{1F600}\u{10FFFF}',
+        };
+        const result = await render(model);
+        expect(result).toEqual(model);
+        // Only the well-formed string gets its own text chunk.
+        const textRows = (await renderToText(model)).match(
+          /[0-9a-f]+:T[0-9a-f]+,/g,
+        );
+        expect(textRows.length).toBe(1);
+      } finally {
+        // eslint-disable-next-line no-extend-native
+        String.prototype.isWellFormed = isWellFormed;
+      }
+    });
+
+    it('counts large strings with an unpaired surrogate towards the debug object limit', async () => {
+      // The component ignores its props, so they can only reach the output as
+      // debug info.
+      function Component() {
+        return null;
+      }
+      const props = {};
+      const count = 20;
+      for (let i = 0; i < count; i++) {
+        props['p' + i] = 'marker-' + i + '-' + 'a'.repeat(1024) + '\uD800';
+      }
+      const output = await renderToText(<Component {...props} />);
+      if (__DEV__) {
+        expect(output).toContain('marker-0-');
+        // Once the limit is reached, the rest are deferred.
+        expect(output).toContain('"$Y');
+        expect(output).not.toContain('marker-' + (count - 1) + '-');
+      } else {
+        expect(output).not.toContain('marker-');
+      }
+    });
   });
 });

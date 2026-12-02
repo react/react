@@ -29,8 +29,8 @@ const {createResponse, createStreamState, processBinaryChunk, getRoot, close} =
   // $FlowFixMe[prop-missing]
   // $FlowFixMe[incompatible-type]
   ReactFlightClient({
-    createStringDecoder() {
-      return new TextDecoder();
+    createStringDecoder(preserveByteOrderMark: boolean = false) {
+      return new TextDecoder('utf-8', {ignoreBOM: preserveByteOrderMark});
     },
     readPartialStringChunk(decoder: TextDecoder, buffer: Uint8Array): string {
       return decoder.decode(buffer, decoderOptions);
@@ -82,6 +82,9 @@ function read<T>(source: Source, options: ReadOptions): Thenable<T> {
       ? // $FlowFixMe[incompatible-type]
         options.debugChannel.onMessage
       : undefined,
+    undefined,
+    undefined,
+    undefined,
   );
   const streamState = createStreamState(response, source);
   for (let i = 0; i < source.length; i++) {

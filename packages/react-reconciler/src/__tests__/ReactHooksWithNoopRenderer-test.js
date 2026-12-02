@@ -234,7 +234,7 @@ describe('ReactHooksWithNoopRenderer', () => {
 
   it('throws when called outside the render phase', async () => {
     expect(() => useState(0)).toThrow(
-      "Cannot read property 'useState' of null",
+      "Cannot read properties of null (reading 'useState')",
     );
     assertConsoleErrorDev([
       'Invalid hook call. Hooks can only be called inside of the body of a function component. This could happen for' +
@@ -928,7 +928,7 @@ describe('ReactHooksWithNoopRenderer', () => {
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Count: 8" />);
     });
 
-    // Regression test for https://github.com/facebook/react/issues/14360
+    // Regression test for https://github.com/react/react/issues/14360
     it('handles dispatches with mixed priorities', async () => {
       const INCREMENT = 'INCREMENT';
 
@@ -1651,45 +1651,6 @@ describe('ReactHooksWithNoopRenderer', () => {
 
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Count: 1" />);
     });
-
-    // @gate !disableLegacyMode
-    it(
-      'in legacy mode, useEffect is deferred and updates finish synchronously ' +
-        '(in a single batch)',
-      async () => {
-        function Counter(props) {
-          const [count, updateCount] = useState('(empty)');
-          useEffect(() => {
-            // Update multiple times. These should all be batched together in
-            // a single render.
-            updateCount(props.count);
-            updateCount(props.count);
-            updateCount(props.count);
-            updateCount(props.count);
-            updateCount(props.count);
-            updateCount(props.count);
-          }, [props.count]);
-          return <Text text={'Count: ' + count} />;
-        }
-        await act(() => {
-          ReactNoop.flushSync(() => {
-            ReactNoop.renderLegacySyncRoot(<Counter count={0} />);
-          });
-
-          // Even in legacy mode, effects are deferred until after paint
-          assertLog(['Count: (empty)']);
-          expect(ReactNoop).toMatchRenderedOutput(
-            <span prop="Count: (empty)" />,
-          );
-        });
-
-        // effects get forced on exiting act()
-        // There were multiple updates, but there should only be a
-        // single render
-        assertLog(['Count: 0']);
-        expect(ReactNoop).toMatchRenderedOutput(<span prop="Count: 0" />);
-      },
-    );
 
     it('flushSync is not allowed', async () => {
       function Counter(props) {
@@ -3546,7 +3507,7 @@ describe('ReactHooksWithNoopRenderer', () => {
       expect(counter.current.count).toBe(0);
     });
 
-    // Regression test for https://github.com/facebook/react/issues/14782
+    // Regression test for https://github.com/react/react/issues/14782
     it('automatically updates when deps are not specified', async () => {
       const INCREMENT = 'INCREMENT';
 

@@ -45,8 +45,9 @@ import type {TemporaryReferenceSet} from './ReactFlightTemporaryReferences';
 import {
   enableProfilerTimer,
   enableComponentPerformanceTrack,
-  enableAsyncDebugInfo,
   enableFlightWeakThenables,
+  enableFlightObjectReferences,
+  enableFlightLedgers,
 } from 'shared/ReactFeatureFlags';
 
 import {
@@ -64,11 +65,13 @@ import {
   rendererVersion,
   rendererPackageName,
   checkEvalAvailabilityOnceDev,
+  usedWithSSR,
 } from './ReactFlightClientConfig';
 
 import {
   createBoundServerReference,
   registerBoundServerReference,
+  createServerObjectReference,
 } from './ReactFlightReplyClient';
 
 import {readTemporaryReference} from './ReactFlightTemporaryReferences';
@@ -91,7 +94,29 @@ import {
   REACT_ELEMENT_TYPE,
   ASYNC_ITERATOR,
   REACT_FRAGMENT_TYPE,
+  REACT_LEDGER_TOTAL_TYPE,
 } from 'shared/ReactSymbols';
+
+import type {
+  LedgerKind,
+  LedgerCell,
+  Ledger,
+  LedgerUnitDeclaration,
+  LedgerReferencesRow,
+  UnitRecord,
+  LedgerGraph,
+  DecodedLedgerTotal,
+} from 'react-server/src/ReactFlightLedgers';
+import {
+  BIT_LEDGER,
+  MASK_LEDGER,
+  MIN_LEDGER,
+  MAX_LEDGER,
+  SET_LEDGER,
+  createLedgerCell,
+  cloneLedgerCellValue,
+  readLedgerTotal,
+} from 'react-server/src/ReactFlightLedgers';
 
 import getComponentNameFromType from 'shared/getComponentNameFromType';
 
@@ -159,6 +184,7 @@ const PENDING_WEAK = 'pending_weak';
 const BLOCKED = 'blocked';
 const RESOLVED_MODEL = 'resolved_model';
 const RESOLVED_MODULE = 'resolved_module';
+const RESOLVED_LEDGER = 'resolved_ledger';
 const INITIALIZED = 'fulfilled';
 const ERRORED = 'rejected';
 // Means it never resolves, even when the connection closes. The shared
@@ -171,6 +197,9 @@ const __PROTO__ = '__proto__';
 
 const ObjectPrototype = Object.prototype;
 const ArrayPrototype = Array.prototype;
+
+type RESPONSE_SYMBOL_TYPE = 'RESPONSE_SYMBOL'; // Fake symbol type.
+const RESPONSE_SYMBOL: RESPONSE_SYMBOL_TYPE = Symbol() as any;
 
 type PendingChunk<T> = {
   status: 'pending',
@@ -197,12 +226,13 @@ type BlockedChunk<T> = {
   _children: Array<SomeChunk<any>> | ProfilingResult, // Profiling-only
   _debugChunk: null, // DEV-only
   _debugInfo: ReactDebugInfo, // DEV-only
+  _receivedDebugInfo: null | Set<ReactDebugInfoEntry>, // DEV-only
   then(resolve: (T) => mixed, reject?: (mixed) => mixed): void,
 };
 type ResolvedModelChunk<T> = {
   status: 'resolved_model',
   value: UninitializedModel,
-  reason: Response,
+  reason: {[RESPONSE_SYMBOL_TYPE]: Response},
   _children: Array<SomeChunk<any>> | ProfilingResult, // Profiling-only
   _debugChunk: null | SomeChunk<ReactDebugInfoEntry>, // DEV-only
   _debugInfo: ReactDebugInfo, // DEV-only
@@ -212,6 +242,15 @@ type ResolvedModuleChunk<T> = {
   status: 'resolved_module',
   value: ClientReference<T>,
   reason: null,
+  _children: Array<SomeChunk<any>> | ProfilingResult, // Profiling-only
+  _debugChunk: null, // DEV-only
+  _debugInfo: ReactDebugInfo, // DEV-only
+  then(resolve: (T) => mixed, reject?: (mixed) => mixed): void,
+};
+type ResolvedLedgerChunk<T> = {
+  status: 'resolved_ledger',
+  value: LedgerTotalRecord,
+  reason: null | Response, // DEV-only
   _children: Array<SomeChunk<any>> | ProfilingResult, // Profiling-only
   _debugChunk: null, // DEV-only
   _debugInfo: ReactDebugInfo, // DEV-only
@@ -261,6 +300,7 @@ type SomeChunk<T> =
   | BlockedChunk<T>
   | ResolvedModelChunk<T>
   | ResolvedModuleChunk<T>
+  | ResolvedLedgerChunk<T>
   | InitializedChunk<T>
   | ErroredChunk<T>
   | HaltedChunk<T>;
@@ -276,6 +316,7 @@ function ReactPromise(status: any, value: any, reason: any) {
   if (__DEV__) {
     this._debugChunk = null;
     this._debugInfo = [];
+    this._receivedDebugInfo = null;
   }
 }
 // We subclass Promise.prototype so that we get other methods like .catch
@@ -296,8 +337,11 @@ function reactPromiseThen<T>(
     case RESOLVED_MODULE:
       initializeModuleChunk(chunk);
       break;
+    case RESOLVED_LEDGER:
+      initializeLedgerChunk(chunk);
+      break;
   }
-  if (__DEV__ && enableAsyncDebugInfo) {
+  if (__DEV__) {
     // Because only native Promises get picked up when we're awaiting we need to wrap
     // this in a native Promise in DEV. This means that these callbacks are no longer sync
     // but the lazy initialization is still sync and the .value can be inspected after,
@@ -389,13 +433,23 @@ type Response = {
   _closedReason: mixed,
   _allowPartialStream: boolean,
   _tempRefs: void | TemporaryReferenceSet, // the set temporary references can be resolved from
+  _ledgers: null | ResponseLedgers,
+  // Runs hints and module preinits in the reader's context. Null when the rows
+  // come from a stream, where they run in the context that reads the stream.
+  // Only builds used with SSR have a reader in the same process.
+  _readerContext: null | ((task: () => void) => void),
   _timeOrigin: number, // Profiling-only
   _pendingInitialRender: null | TimeoutID, // Profiling-only,
   _pendingChunks: number, // DEV-only
+  // Null means a readable debug channel was supplied, so missing metadata must
+  // not be ignored. Otherwise, the set records missing chunk IDs. Closing the
+  // response clears _debugChannel, so this preserves the original choice.
+  _missingChunks: null | Set<number>, // DEV-only
   _weakResponse: WeakResponse, // DEV-only
   _debugRootOwner?: null | ReactComponentInfo, // DEV-only
   _debugRootStack?: null | Error, // DEV-only
   _debugRootTask?: null | ConsoleTask, // DEV-only
+  _debugRequestId: string | void, // DEV-only
   _debugStartTime: number, // DEV-only
   _debugEndTime: null | number, // DEV-only
   _debugIOStarted: boolean, // DEV-only
@@ -464,6 +518,9 @@ function readChunk<T>(chunk: SomeChunk<T>): T {
     case RESOLVED_MODULE:
       initializeModuleChunk(chunk);
       break;
+    case RESOLVED_LEDGER:
+      initializeLedgerChunk(chunk);
+      break;
   }
   // The status might have changed after initialization.
   switch (chunk.status) {
@@ -480,13 +537,19 @@ function readChunk<T>(chunk: SomeChunk<T>): T {
   }
 }
 
+// Returns a strong reference that keeps a response alive while nothing else
+// does. In DEV a response is only held weakly once no chunks are pending.
+export function retainResponse(weakResponse: WeakResponse): mixed {
+  return unwrapWeakResponse(weakResponse);
+}
+
 export function getRoot<T>(weakResponse: WeakResponse): Thenable<T> {
   const response = unwrapWeakResponse(weakResponse);
   const chunk = getChunk(response, 0);
   return chunk as any;
 }
 
-function createPendingChunk<T>(response: Response): PendingChunk<T> {
+function retainPendingChunk(response: Response): void {
   if (__DEV__) {
     // Retain a strong reference to the Response while we wait for the result.
     if (response._pendingChunks++ === 0) {
@@ -497,6 +560,10 @@ function createPendingChunk<T>(response: Response): PendingChunk<T> {
       }
     }
   }
+}
+
+function createPendingChunk<T>(response: Response): PendingChunk<T> {
+  retainPendingChunk(response);
   // $FlowFixMe[invalid-constructor] Flow doesn't support functions as constructors
   return new ReactPromise(PENDING, null, null);
 }
@@ -863,7 +930,7 @@ function createResolvedModelChunk<T>(
   value: UninitializedModel,
 ): ResolvedModelChunk<T> {
   // $FlowFixMe[invalid-constructor] Flow doesn't support functions as constructors
-  return new ReactPromise(RESOLVED_MODEL, value, response);
+  return new ReactPromise(RESOLVED_MODEL, value, {[RESPONSE_SYMBOL]: response});
 }
 
 function createResolvedModuleChunk<T>(
@@ -927,7 +994,9 @@ function createResolvedIteratorResultChunk<T>(
   const iteratorResultJSON =
     (done ? '{"done":true,"value":' : '{"done":false,"value":') + value + '}';
   // $FlowFixMe[invalid-constructor] Flow doesn't support functions as constructors
-  return new ReactPromise(RESOLVED_MODEL, iteratorResultJSON, response);
+  return new ReactPromise(RESOLVED_MODEL, iteratorResultJSON, {
+    [RESPONSE_SYMBOL]: response,
+  });
 }
 
 function resolveIteratorResultChunk<T>(
@@ -961,7 +1030,7 @@ function resolveModelChunk<T>(
   const resolvedChunk: ResolvedModelChunk<T> = chunk as any;
   resolvedChunk.status = RESOLVED_MODEL;
   resolvedChunk.value = value;
-  resolvedChunk.reason = response;
+  resolvedChunk.reason = {[RESPONSE_SYMBOL]: response};
   if (resolveListeners !== null) {
     // This is unfortunate that we're reading this eagerly if
     // we already have listeners attached since they might no
@@ -1019,14 +1088,28 @@ type InitializationReference = {
   path: Array<string>,
   isDebug?: boolean, // DEV-only
 };
-type InitializationHandler = {
+type PendingInitializationHandler = {
   parent: null | InitializationHandler,
   chunk: null | BlockedChunk<any>,
   value: any,
-  reason: any,
+  // The controller of a stream whose chunk is blocked on its debug info. Null
+  // for every other model.
+  reason: null | FlightStreamController,
   deps: number,
-  errored: boolean,
+  errored: false,
 };
+type ErroredInitializationHandler = {
+  parent: null | InitializationHandler,
+  chunk: null | BlockedChunk<any>,
+  value: null,
+  // The error the handler was rejected with.
+  reason: mixed,
+  deps: number,
+  errored: true,
+};
+type InitializationHandler =
+  | PendingInitializationHandler
+  | ErroredInitializationHandler;
 let initializingHandler: null | InitializationHandler = null;
 let initializingChunk: null | BlockedChunk<any> = null;
 let isInitializingDebugInfo: boolean = false;
@@ -1112,13 +1195,14 @@ function initializeDebugChunk(
   }
 }
 
-function initializeModelChunk<T>(chunk: ResolvedModelChunk<T>): void {
-  const prevHandler = initializingHandler;
-  const prevChunk = initializingChunk;
+// Moves a chunk to BLOCKED and makes it the chunk being initialized, before its
+// model is parsed or built. The caller saves `initializingHandler` and
+// `initializingChunk` before this and restores them once the chunk is complete.
+function beginChunkInitialization<T>(
+  response: Response,
+  chunk: ResolvedModelChunk<T> | PendingChunk<T> | PendingWeakChunk<T>,
+): BlockedChunk<T> {
   initializingHandler = null;
-
-  const resolvedModel = chunk.value;
-  const response = chunk.reason;
 
   // We go to the BLOCKED state until we've fully resolved this.
   // We do this before parsing in case we try to initialize the same chunk
@@ -1139,45 +1223,129 @@ function initializeModelChunk<T>(chunk: ResolvedModelChunk<T>): void {
     // TODO: The chunk might have transitioned to ERRORED now.
     // Should we return early if that happens?
   }
+  return cyclicChunk;
+}
+
+// Completes a chunk once its model's value exists. The chunk is initialized now,
+// or stays BLOCKED until the references the value is waiting on resolve, or
+// errors if the value's handler errored.
+function completeChunkInitialization<T>(
+  response: Response,
+  cyclicChunk: BlockedChunk<T>,
+  value: T,
+): void {
+  const handler = initializingHandler;
+  if (handler !== null) {
+    if (handler.errored) {
+      // The handler errored during the parse, so `cyclicChunk` errors with
+      // the same reason. `triggerErrorOnChunk` also rejects the references
+      // that nested parses queued on `cyclicChunk` during the parse. No value
+      // will arrive for them. `initializeDebugChunk` can have errored
+      // `cyclicChunk` before the parse. That error stays.
+      if ((cyclicChunk as any).status === BLOCKED) {
+        triggerErrorOnChunk(response, cyclicChunk, handler.reason);
+      }
+      return;
+    }
+    // Record on the handler which chunk it completes, and with what value,
+    // before the listeners below are examined. `resolveBlockedCycle` walks
+    // from a reference to its handler and on to that handler's chunk. A cycle
+    // that closes through `cyclicChunk` is only found once `handler.chunk` is
+    // `cyclicChunk`.
+    handler.value = value;
+    handler.chunk = cyclicChunk;
+  }
+
+  const listeners = cyclicChunk.value;
+  const rejectListeners = cyclicChunk.reason;
+  cyclicChunk.value = null;
+  cyclicChunk.reason = null;
+  if (listeners !== null) {
+    // These listeners were added to `cyclicChunk` while its model was
+    // parsing. They come from models that were parsed nested inside that
+    // parse and that pointed back at `cyclicChunk`. They fall in two groups.
+    //
+    // A reference whose handler is transitively waiting on `cyclicChunk` is a
+    // cycle. Neither side can complete before the other, so one of them has
+    // to accept the value as it is now. The reference receives the current
+    // object, and the outstanding references fill it in place.
+    //
+    // Every other listener waits. Its handler is not waiting on
+    // `cyclicChunk`, so it can receive the value once the model has resolved
+    // its own references, like any reference into a blocked chunk does.
+    // Handing it the value now would complete that handler with an object
+    // that still has references outstanding. Function listeners have no
+    // handler and always wait.
+    let cyclic: null | Array<InitializationReference> = null;
+    let deferred: null | Array<InitializationReference | (T => mixed)> = null;
+    for (let i = 0; i < listeners.length; i++) {
+      const listener = listeners[i];
+      if (
+        typeof listener !== 'function' &&
+        resolveBlockedCycle(cyclicChunk, listener) !== null
+      ) {
+        if (cyclic === null) {
+          cyclic = [];
+        }
+        cyclic.push(listener);
+        // A reference is queued for rejection as the same object that is
+        // queued for resolution. It is fulfilled below, so its rejection
+        // entry goes.
+        if (rejectListeners !== null) {
+          const rejectionIdx = rejectListeners.indexOf(listener);
+          if (rejectionIdx !== -1) {
+            rejectListeners.splice(rejectionIdx, 1);
+          }
+        }
+      } else {
+        if (deferred === null) {
+          deferred = [];
+        }
+        deferred.push(listener);
+      }
+    }
+    // Put the deferred listeners back on `cyclicChunk` before any cyclic
+    // reference is fulfilled. Fulfilling one can complete `cyclicChunk`, and
+    // completion wakes what is queued on it at that moment.
+    if (deferred !== null) {
+      cyclicChunk.value = deferred;
+      cyclicChunk.reason = rejectListeners;
+    }
+    if (cyclic !== null) {
+      for (let i = 0; i < cyclic.length; i++) {
+        fulfillReference(response, cyclic[i], value, cyclicChunk);
+      }
+    }
+  }
+
+  if ((cyclicChunk as any).status !== BLOCKED) {
+    // Fulfilling a cyclic reference completed `cyclicChunk`, or failed and
+    // errored it. A failure rejects the reference's handler. The rejection
+    // reaches `cyclicChunk`, directly or through the cycle, because
+    // `handler.chunk` is set.
+    return;
+  }
+  if (handler !== null && handler.deps > 0) {
+    // The model references chunks that have not resolved yet. `cyclicChunk`
+    // stays BLOCKED, with the deferred listeners queued on it, until the last
+    // of those resolves.
+    return;
+  }
+  initializeBlockedChunk(response, cyclicChunk, value, null);
+}
+
+function initializeModelChunk<T>(chunk: ResolvedModelChunk<T>): void {
+  const prevHandler = initializingHandler;
+  const prevChunk = initializingChunk;
+
+  const resolvedModel = chunk.value;
+  const response = chunk.reason[RESPONSE_SYMBOL];
+
+  const cyclicChunk = beginChunkInitialization(response, chunk);
 
   try {
     const value: T = parseModel(response, resolvedModel);
-    // Invoke any listeners added while resolving this model. I.e. cyclic
-    // references. This may or may not fully resolve the model depending on
-    // if they were blocked.
-    const resolveListeners = cyclicChunk.value;
-    if (resolveListeners !== null) {
-      cyclicChunk.value = null;
-      cyclicChunk.reason = null;
-      for (let i = 0; i < resolveListeners.length; i++) {
-        const listener = resolveListeners[i];
-        if (typeof listener === 'function') {
-          listener(value);
-        } else {
-          fulfillReference(response, listener, value, cyclicChunk);
-        }
-      }
-    }
-    if (initializingHandler !== null) {
-      if (initializingHandler.errored) {
-        throw initializingHandler.reason;
-      }
-      if (initializingHandler.deps > 0) {
-        // We discovered new dependencies on modules that are not yet resolved.
-        // We have to keep the BLOCKED state until they're resolved.
-        initializingHandler.value = value;
-        initializingHandler.chunk = cyclicChunk;
-        return;
-      }
-    }
-    const initializedChunk: InitializedChunk<T> = chunk as any;
-    initializedChunk.status = INITIALIZED;
-    initializedChunk.value = value;
-    initializedChunk.reason = null;
-
-    if (__DEV__) {
-      processChunkDebugInfo(response, initializedChunk, value);
-    }
+    completeChunkInitialization(response, cyclicChunk, value);
   } catch (error) {
     const erroredChunk: ErroredChunk<T> = chunk as any;
     erroredChunk.status = ERRORED;
@@ -1187,6 +1355,168 @@ function initializeModelChunk<T>(chunk: ResolvedModelChunk<T>): void {
     if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
       initializingChunk = prevChunk;
     }
+  }
+}
+
+// A model row whose value a caller outside the client builds directly, instead
+// of the client parsing it from JSON. See `beginRow`.
+export type RowInitialization = {
+  chunk: BlockedChunk<any>,
+  // What the chunk was before the row began, to restore if it aborts.
+  prevStatus: typeof PENDING | typeof PENDING_WEAK,
+  id: number,
+  resolveListeners: null | Array<InitializationReference | (any => mixed)>,
+  rejectListeners: null | Array<InitializationReference | (mixed => mixed)>,
+  prevHandler: null | InitializationHandler,
+  prevChunk: null | BlockedChunk<any>,
+  // Set by `failRow` when a step of the build threw. The row then errors at
+  // `endRow`, as a model whose parse threw does.
+  errored: boolean,
+  error: mixed,
+};
+
+// Begins initializing the model row `id`, whose value the caller builds by
+// calling `decodeModelString`, `beginElement` and `completeElement` before it
+// calls `endRow`. This does what `resolveModelChunk` and `initializeModelChunk`
+// do together, with the build in place of the parse. Returns null if the row
+// has already resolved, e.g. because it's a stream, so it can only be parsed,
+// or if the response has been garbage collected.
+// Rows can nest: each `beginRow` is paired with its own `endRow` or `abortRow`.
+export function beginRow(
+  weakResponse: WeakResponse,
+  id: number,
+): null | RowInitialization {
+  if (hasGCedResponse(weakResponse)) {
+    return null;
+  }
+  const response = unwrapWeakResponse(weakResponse);
+  const chunks = response._chunks;
+  let chunk: void | SomeChunk<any> = chunks.get(id);
+  let prevStatus: typeof PENDING | typeof PENDING_WEAK = PENDING;
+  if (!chunk) {
+    // Nothing has asked for this row yet, so it was never pending.
+    chunk = createBlockedChunk(response);
+    chunks.set(id, chunk);
+  } else if (chunk.status === PENDING || chunk.status === PENDING_WEAK) {
+    prevStatus = chunk.status;
+    releasePendingChunk(response, chunk);
+  } else {
+    return null;
+  }
+  const resolveListeners = chunk.value;
+  const rejectListeners = chunk.reason;
+  const prevHandler = initializingHandler;
+  const prevChunk = initializingChunk;
+  return {
+    chunk: beginChunkInitialization(response, chunk as any),
+    prevStatus,
+    id,
+    resolveListeners,
+    rejectListeners,
+    prevHandler,
+    prevChunk,
+    errored: false,
+    error: null,
+  };
+}
+
+// Records that a step of a row's build threw. The caller keeps building, and
+// `endRow` errors the row with the first such error.
+export function failRow(row: RowInitialization, error: mixed): void {
+  if (!row.errored) {
+    row.errored = true;
+    row.error = error;
+  }
+}
+
+// Ends a row begun with `beginRow`, given the value the caller built. Listeners
+// that were waiting on the row before it began are woken the way
+// `resolveModelChunk` wakes them.
+export function endRow(
+  weakResponse: WeakResponse,
+  streamState: StreamState,
+  row: RowInitialization,
+  value: mixed,
+): void {
+  const response = unwrapWeakResponse(weakResponse);
+  const chunk = row.chunk;
+  try {
+    if (row.errored) {
+      throw row.error;
+    }
+    completeChunkInitialization(response, chunk, value);
+  } catch (error) {
+    if ((chunk as SomeChunk<any>).status === BLOCKED) {
+      // Also rejects the references that rows built inside this one queued
+      // on it. They can be reached without going through this row.
+      triggerErrorOnChunk(response, chunk, error);
+    } else {
+      const erroredChunk: ErroredChunk<any> = chunk as any;
+      erroredChunk.status = ERRORED;
+      erroredChunk.reason = error;
+    }
+  } finally {
+    initializingHandler = row.prevHandler;
+    if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
+      initializingChunk = row.prevChunk;
+    }
+  }
+  if (row.resolveListeners !== null) {
+    wakeChunkIfInitialized(
+      response,
+      chunk,
+      row.resolveListeners,
+      row.rejectListeners,
+    );
+  }
+  if (__DEV__) {
+    // After the listeners, like the listener `resolveModelChunk` adds.
+    resolveChunkDebugInfo(response, streamState, chunk);
+  }
+}
+
+function concatListeners<L>(
+  first: null | Array<L>,
+  second: null | Array<L>,
+): null | Array<L> {
+  if (first === null) {
+    return second;
+  }
+  if (second === null) {
+    return first;
+  }
+  return first.concat(second);
+}
+
+// Abandons a row begun with `beginRow` whose build threw. The row goes back to
+// pending, so the row the server emits for it next, usually an error, resolves
+// it as it would on the wire. It keeps the listeners it had before, and the
+// references that rows built inside it queued on it, since those rows can be
+// reached without going through this one. If the response has already closed,
+// no row will come, so it settles the way closing settled every pending chunk.
+export function abortRow(
+  weakResponse: WeakResponse,
+  row: RowInitialization,
+): void {
+  const chunk: SomeChunk<any> = row.chunk;
+  initializingHandler = row.prevHandler;
+  if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
+    initializingChunk = row.prevChunk;
+  }
+  if (chunk.status !== BLOCKED) {
+    return;
+  }
+  const pendingChunk: PendingChunk<any> | PendingWeakChunk<any> = chunk as any;
+  pendingChunk.status = row.prevStatus as any;
+  pendingChunk.value = concatListeners(row.resolveListeners, chunk.value);
+  pendingChunk.reason = concatListeners(row.rejectListeners, chunk.reason);
+  const response = unwrapWeakResponse(weakResponse);
+  if (row.prevStatus === PENDING) {
+    // `beginRow` released it. Retain the Response again while it waits.
+    retainPendingChunk(response);
+  }
+  if (response._closed) {
+    settleChunkOnClose(response, pendingChunk, row.id, response._closedReason);
   }
 }
 
@@ -1206,6 +1536,30 @@ function initializeModuleChunk<T>(chunk: ResolvedModuleChunk<T>): void {
 
 // Report that any missing chunks in the model is now going to throw this
 // error upon read. Also notify any pending promises.
+function settleChunkOnClose(
+  response: Response,
+  chunk: SomeChunk<any>,
+  id: number,
+  error: mixed,
+): void {
+  // If this chunk was already resolved or errored, it won't
+  // trigger an error but if it wasn't then we need to
+  // because we won't be getting any new data to resolve it.
+  if (chunk.status === PENDING) {
+    if (__DEV__ && response._missingChunks !== null) {
+      response._missingChunks.add(id);
+    }
+    triggerErrorOnChunk(response, chunk, error);
+  } else if (enableFlightWeakThenables && chunk.status === PENDING_WEAK) {
+    // A weak Promise reference may never be emitted by the server. It
+    // stays forever pending instead of erroring.
+    haltChunk(response, chunk);
+  } else if (chunk.status === INITIALIZED && chunk.reason !== null) {
+    // $FlowFixMe[incompatible-type]: The error method should accept mixed.
+    chunk.reason.error(error);
+  }
+}
+
 export function reportGlobalError(
   weakResponse: WeakResponse,
   error: Error,
@@ -1217,19 +1571,9 @@ export function reportGlobalError(
   const response = unwrapWeakResponse(weakResponse);
   response._closed = true;
   response._closedReason = error;
-  response._chunks.forEach(chunk => {
-    // If this chunk was already resolved or errored, it won't
-    // trigger an error but if it wasn't then we need to
-    // because we won't be getting any new data to resolve it.
-    if (chunk.status === PENDING) {
-      triggerErrorOnChunk(response, chunk, error);
-    } else if (enableFlightWeakThenables && chunk.status === PENDING_WEAK) {
-      // A weak Promise reference may never be emitted by the server. It
-      // stays forever pending instead of erroring.
-      haltChunk(response, chunk);
-    } else if (chunk.status === INITIALIZED && chunk.reason !== null) {
-      chunk.reason.error(error);
-    }
+  resolveLedgerTotalsAtClose(response);
+  response._chunks.forEach((chunk, id) => {
+    settleChunkOnClose(response, chunk, id, error);
   });
   if (__DEV__) {
     const debugChannel = response._debugChannel;
@@ -1280,10 +1624,11 @@ function getTaskName(type: mixed): string {
     type !== null &&
     type.$$typeof === REACT_LAZY_TYPE
   ) {
-    if (type._init === readChunk) {
-      // This is a lazy node created by Flight. It is probably a client reference.
-      // We use the "use client" string to indicate that this is the boundary into
-      // the client. There will only be one for any given owner chain.
+    if (type._payload instanceof ReactPromise) {
+      // This is a lazy node created by Flight, i.e. it wraps a chunk. It is
+      // probably a client reference. We use the "use client" string to indicate
+      // that this is the boundary into the client. There will only be one for
+      // any given owner chain.
       return '"use client"';
     }
     // We don't want to eagerly initialize the initializer in DEV mode so we can't
@@ -1374,16 +1719,6 @@ function initializeElement(
   }
 
   if (lazyNode !== null) {
-    // In case the JSX runtime has validated the lazy type as a static child, we
-    // need to transfer this information to the element.
-    if (
-      lazyNode._store &&
-      lazyNode._store.validated &&
-      !element._store.validated
-    ) {
-      element._store.validated = lazyNode._store.validated;
-    }
-
     // If the lazy node is initialized, we move its debug info to the inner
     // value.
     if (lazyNode._payload.status === INITIALIZED && lazyNode._debugInfo) {
@@ -1405,6 +1740,50 @@ function initializeElement(
   // TODO: We should be freezing the element but currently, we might write into
   // _debugInfo later. We could move it into _store which remains mutable.
   Object.freeze(element.props);
+}
+
+// Enters the scope of an element whose props are about to be parsed or built.
+// `createElement` leaves it. A caller building an element from its parts calls
+// this before decoding any of the element's props, owner or debug stack, and
+// `completeElement` after.
+export function beginElement(): void {
+  if (initializingHandler !== null) {
+    // We we already have an initializing handler and we're abound to enter
+    // a new element, we need to shadow it because we're now in a new scope.
+    // This is effectively the "begin" or "push" phase of Element parsing.
+    initializingHandler = {
+      parent: initializingHandler,
+      chunk: null,
+      value: null,
+      reason: null,
+      deps: 0,
+      errored: false,
+    };
+  }
+}
+
+// Creates an element from its parts, and leaves the scope `beginElement`
+// entered. This is the same code that creates an element from a wire tuple.
+export function completeElement(
+  weakResponse: WeakResponse,
+  type: mixed,
+  key: mixed,
+  props: mixed,
+  owner: ?ReactComponentInfo, // DEV-only
+  stack: ?ReactStackTrace, // DEV-only
+  validated: 0 | 1 | 2, // DEV-only
+):
+  | React$Element<any>
+  | LazyComponent<React$Element<any>, SomeChunk<React$Element<any>>> {
+  return createElement(
+    unwrapWeakResponse(weakResponse),
+    type,
+    key,
+    props,
+    owner,
+    stack,
+    validated,
+  );
 }
 
 function createElement(
@@ -1535,6 +1914,29 @@ function createElement(
   return element;
 }
 
+function transferValidation(store: {validated: 0 | 1 | 2}, value: mixed): void {
+  if (store.validated && typeof value === 'object' && value !== null) {
+    // Only elements and lazy nodes carry key validation. Any other value, e.g.
+    // an array of children, needs to have its own items validated instead.
+    const $$typeof = (value as any).$$typeof;
+    if ($$typeof === REACT_ELEMENT_TYPE || $$typeof === REACT_LAZY_TYPE) {
+      const valueStore = (value as any)._store;
+      if (valueStore && !valueStore.validated) {
+        valueStore.validated = store.validated;
+      }
+    }
+  }
+}
+
+function readChunkAndTransferValidation<T>(
+  store: {validated: 0 | 1 | 2},
+  payload: SomeChunk<T>,
+): T {
+  const value: T = readChunk(payload);
+  transferValidation(store, value);
+  return value;
+}
+
 function createLazyChunkWrapper<T>(
   chunk: SomeChunk<T>,
   validated: 0 | 1 | 2, // DEV-only
@@ -1547,8 +1949,16 @@ function createLazyChunkWrapper<T>(
   if (__DEV__) {
     // Forward the live array
     lazyType._debugInfo = chunk._debugInfo;
-    // Initialize a store for key validation by the JSX runtime.
-    lazyType._store = {validated: validated};
+    // Initialize a store for key validation by the JSX runtime. It can only
+    // validate the lazy node itself, because the value it refers to might not
+    // exist yet at that point, e.g. if it's an outlined row that hasn't been
+    // initialized. So the validation is transferred to the value when the lazy
+    // node is unwrapped. If the value is another lazy node, unwrapping that one
+    // forwards the validation further.
+    const store = {validated: validated};
+    lazyType._store = store;
+    // $FlowFixMe[incompatible-type] `bind` loses the type argument.
+    lazyType._init = readChunkAndTransferValidation.bind(null, store);
   }
   return lazyType;
 }
@@ -1558,6 +1968,11 @@ function getChunk(response: Response, id: number): SomeChunk<any> {
   let chunk = chunks.get(id);
   if (!chunk) {
     if (response._closed) {
+      if (__DEV__ && response._missingChunks !== null) {
+        // We record this missing chunk here because it did not exist when the
+        // response closed.
+        response._missingChunks.add(id);
+      }
       if (response._allowPartialStream) {
         // For partial streams, chunks accessed after close should be HALTED
         // (never resolve).
@@ -1592,6 +2007,77 @@ function getWeakChunk(response: Response, id: number): SomeChunk<any> {
     chunks.set(id, chunk);
   }
   return chunk;
+}
+
+// Moves a blocked chunk to INITIALIZED and wakes whatever is waiting on it. The
+// other `initialize*Chunk` functions start from a resolved chunk and parse it.
+// This one starts from a chunk whose model is already parsed and whose
+// references have all resolved.
+function initializeBlockedChunk<T>(
+  response: Response,
+  chunk: BlockedChunk<T>,
+  value: T,
+  reason: InitializedChunk<T>['reason'],
+): void {
+  const resolveListeners = chunk.value;
+  if (__DEV__) {
+    // Only a blocked chunk receives debug info, so release the set here.
+    chunk._receivedDebugInfo = null;
+  }
+  const initializedChunk: InitializedChunk<T> = chunk as any;
+  initializedChunk.status = INITIALIZED;
+  initializedChunk.value = value;
+  initializedChunk.reason = reason;
+  if (resolveListeners !== null) {
+    wakeChunk(response, resolveListeners, value, initializedChunk);
+  } else if (__DEV__) {
+    processChunkDebugInfo(response, initializedChunk, value);
+  }
+}
+
+// Initializes the handler's chunk once the handler has no references left to
+// wait on. `handler.chunk` is null while the handler's model is still parsing.
+// `initializeModelChunk` handles that case when the parse ends.
+function initializeChunkIfUnblocked(
+  response: Response,
+  handler: InitializationHandler,
+): void {
+  if (handler.deps !== 0 || handler.errored) {
+    return;
+  }
+  const chunk = handler.chunk;
+  if (chunk === null) {
+    return;
+  }
+  // `BlockedChunk` is the chunk's type at the time the handler recorded it.
+  // The chunk can have errored since, or a cyclic reference can have completed
+  // it, so its status is read again here.
+  if ((chunk as SomeChunk<any>).status !== BLOCKED) {
+    return;
+  }
+  // `handler.reason` is the controller of a stream whose chunk was blocked on
+  // its debug info, and null otherwise. It becomes the initialized chunk's
+  // `reason` either way.
+  initializeBlockedChunk(response, chunk, handler.value, handler.reason);
+}
+
+// The parent to decode an element's own fields against when there is no wire
+// tuple: the props ('3'), owner ('4') and debug stack ('5'), keyed by the slot
+// each has in the tuple. A reference into one of these fields fills in the
+// element created by `completeElement`, and nothing else. It is frozen, so
+// writing to it throws instead of retaining a value. Only a reader in the same
+// process as the server builds elements from their parts, and only builds used
+// with SSR have one, so the checks for it are behind `usedWithSSR`.
+export const ELEMENT_FIELDS: {+[key: string]: empty} = Object.freeze({});
+
+// Whether `parentObject` holds the fields of an element: the element's wire
+// tuple, or `ELEMENT_FIELDS`.
+function isElementFields(parentObject: Object): boolean {
+  return (
+    // $FlowFixMe[constant-condition]
+    (usedWithSSR && parentObject === ELEMENT_FIELDS) ||
+    parentObject[0] === REACT_ELEMENT_TYPE
+  );
 }
 
 function fulfillReference(
@@ -1727,7 +2213,11 @@ function fulfillReference(
     }
 
     const mappedValue = map(response, value, parentObject, key);
-    if (key !== __PROTO__) {
+    if (
+      key !== __PROTO__ &&
+      // $FlowFixMe[constant-condition]
+      (!usedWithSSR || parentObject !== ELEMENT_FIELDS)
+    ) {
       parentObject[key] = mappedValue;
     }
 
@@ -1737,11 +2227,11 @@ function fulfillReference(
       handler.value = mappedValue;
     }
 
-    // If the parent object is an unparsed React element tuple, we also need to
-    // update the props and owner of the parsed element object (i.e.
-    // handler.value).
+    // If the parent object is an unparsed React element tuple, or stands for
+    // the fields of an element built from its parts, we also need to update the
+    // props and owner of the parsed element object (i.e. handler.value).
     if (
-      parentObject[0] === REACT_ELEMENT_TYPE &&
+      isElementFields(parentObject) &&
       typeof handler.value === 'object' &&
       handler.value !== null &&
       handler.value.$$typeof === REACT_ELEMENT_TYPE
@@ -1749,7 +2239,7 @@ function fulfillReference(
       const element: any = handler.value;
       switch (key) {
         case '3':
-          if (__DEV__) {
+          if (__DEV__ && !reference.isDebug) {
             transferReferencedDebugInfo(handler.chunk, fulfilledChunk);
           }
           element.props = mappedValue;
@@ -1767,7 +2257,7 @@ function fulfillReference(
           }
           break;
         default:
-          if (__DEV__) {
+          if (__DEV__ && !reference.isDebug) {
             transferReferencedDebugInfo(handler.chunk, fulfilledChunk);
           }
           break;
@@ -1781,25 +2271,7 @@ function fulfillReference(
   }
 
   handler.deps--;
-
-  if (handler.deps === 0) {
-    const chunk = handler.chunk;
-    if (chunk === null || chunk.status !== BLOCKED) {
-      return;
-    }
-    const resolveListeners = chunk.value;
-    const initializedChunk: InitializedChunk<any> = chunk as any;
-    initializedChunk.status = INITIALIZED;
-    initializedChunk.value = handler.value;
-    initializedChunk.reason = handler.reason; // Used by streaming chunks
-    if (resolveListeners !== null) {
-      wakeChunk(response, resolveListeners, handler.value, initializedChunk);
-    } else {
-      if (__DEV__) {
-        processChunkDebugInfo(response, initializedChunk, handler.value);
-      }
-    }
-  }
+  initializeChunkIfUnblocked(response, handler);
 }
 
 function rejectReference(
@@ -1814,9 +2286,10 @@ function rejectReference(
     return;
   }
   const blockedValue = handler.value;
-  handler.errored = true;
-  handler.value = null;
-  handler.reason = error;
+  const erroredHandler: ErroredInitializationHandler = handler as any;
+  erroredHandler.errored = true;
+  erroredHandler.value = null;
+  erroredHandler.reason = error;
   const chunk = handler.chunk;
   if (chunk === null || chunk.status !== BLOCKED) {
     return;
@@ -1868,7 +2341,7 @@ function waitForReference<T>(
   ) {
     if (
       referencedChunk.status === PENDING &&
-      parentObject[0] === REACT_ELEMENT_TYPE &&
+      isElementFields(parentObject) &&
       (key === '4' || key === '5')
     ) {
       // If the parent object is an unparsed React element tuple, and this is a reference
@@ -1935,6 +2408,15 @@ function loadServerReference<A: Iterable<any>, T>(
   parentObject: Object,
   key: string,
 ): (...A) => Promise<T> {
+  if (key === 'then') {
+    // This should never happen because we always serialize objects with then-functions
+    // as "thenable" which reduces to a chunk with no other fields.
+    return null as any;
+  }
+  const id = metaData.id;
+  if (typeof id !== 'string') {
+    return null as any;
+  }
   if (!response._serverReferenceConfig) {
     // In the normal case, we can't load this Server Reference in the current environment and
     // we just return a proxy to it.
@@ -1947,27 +2429,27 @@ function loadServerReference<A: Iterable<any>, T>(
   }
   // If we have a module mapping we can load the real version of this Server Reference.
   const serverReference: ClientReference<T> =
-    resolveServerReference<$FlowFixMe>(
-      response._serverReferenceConfig,
-      metaData.id,
-    );
+    resolveServerReference<$FlowFixMe>(response._serverReferenceConfig, id);
 
+  const bound = metaData.bound;
   let promise: null | Thenable<any> = preloadModule(serverReference);
   if (!promise) {
-    if (!metaData.bound) {
+    if (bound instanceof ReactPromise) {
+      promise = Promise.resolve(bound);
+    } else {
+      // We only await the bound arguments when they are one of our own chunks.
+      // Anything else could be a foreign thenable whose `then` we must not call.
       const resolvedValue = requireModule(serverReference) as any;
       registerBoundServerReference(
         resolvedValue,
-        metaData.id,
-        metaData.bound,
+        id,
+        bound,
         response._encodeFormAction,
       );
       return resolvedValue;
-    } else {
-      promise = Promise.resolve(metaData.bound);
     }
-  } else if (metaData.bound) {
-    promise = Promise.all([promise, metaData.bound]);
+  } else if (bound instanceof ReactPromise) {
+    promise = Promise.all([promise, bound]);
   }
 
   let handler: InitializationHandler;
@@ -1988,21 +2470,28 @@ function loadServerReference<A: Iterable<any>, T>(
   function fulfill(): void {
     let resolvedValue = requireModule(serverReference) as any;
 
-    if (metaData.bound) {
-      // This promise is coming from us and should have initilialized by now.
-      const boundArgs: Array<any> = (metaData.bound as any).value.slice(0);
+    if (bound) {
+      // This promise is coming from us and should have initialized by now.
+      const promiseValue = (bound as any).value;
+      const boundArgs: Array<any> = isArray(promiseValue)
+        ? promiseValue.slice(0)
+        : [];
       boundArgs.unshift(null); // this
       resolvedValue = resolvedValue.bind.apply(resolvedValue, boundArgs);
     }
 
     registerBoundServerReference(
       resolvedValue,
-      metaData.id,
-      metaData.bound,
+      id,
+      bound,
       response._encodeFormAction,
     );
 
-    if (key !== __PROTO__) {
+    if (
+      key !== __PROTO__ &&
+      // $FlowFixMe[constant-condition]
+      (!usedWithSSR || parentObject !== ELEMENT_FIELDS)
+    ) {
       parentObject[key] = resolvedValue;
     }
 
@@ -2012,11 +2501,11 @@ function loadServerReference<A: Iterable<any>, T>(
       handler.value = resolvedValue;
     }
 
-    // If the parent object is an unparsed React element tuple, we also need to
-    // update the props and owner of the parsed element object (i.e.
-    // handler.value).
+    // If the parent object is an unparsed React element tuple, or stands for
+    // the fields of an element built from its parts, we also need to update the
+    // props and owner of the parsed element object (i.e. handler.value).
     if (
-      parentObject[0] === REACT_ELEMENT_TYPE &&
+      isElementFields(parentObject) &&
       typeof handler.value === 'object' &&
       handler.value !== null &&
       handler.value.$$typeof === REACT_ELEMENT_TYPE
@@ -2035,25 +2524,7 @@ function loadServerReference<A: Iterable<any>, T>(
     }
 
     handler.deps--;
-
-    if (handler.deps === 0) {
-      const chunk = handler.chunk;
-      if (chunk === null || chunk.status !== BLOCKED) {
-        return;
-      }
-      const resolveListeners = chunk.value;
-      const initializedChunk: InitializedChunk<T> = chunk as any;
-      initializedChunk.status = INITIALIZED;
-      initializedChunk.value = handler.value;
-      initializedChunk.reason = null;
-      if (resolveListeners !== null) {
-        wakeChunk(response, resolveListeners, handler.value, initializedChunk);
-      } else {
-        if (__DEV__) {
-          processChunkDebugInfo(response, initializedChunk, handler.value);
-        }
-      }
-    }
+    initializeChunkIfUnblocked(response, handler);
   }
 
   function reject(error: mixed): void {
@@ -2064,9 +2535,10 @@ function loadServerReference<A: Iterable<any>, T>(
       return;
     }
     const blockedValue = handler.value;
-    handler.errored = true;
-    handler.value = null;
-    handler.reason = error;
+    const erroredHandler: ErroredInitializationHandler = handler as any;
+    erroredHandler.errored = true;
+    erroredHandler.value = null;
+    erroredHandler.reason = error;
     const chunk = handler.chunk;
     if (chunk === null || chunk.status !== BLOCKED) {
       return;
@@ -2108,6 +2580,28 @@ function loadServerReference<A: Iterable<any>, T>(
   return null as any;
 }
 
+function loadServerObjectReference(
+  response: Response,
+  metaData: {id: any, $$reference?: Object},
+  parentObject: Object,
+  key: string,
+): mixed {
+  // A Server Reference to an object is always opaque on the client, even if
+  // we have a module mapping for Server References: unlike a function
+  // reference, the module that produced it is only meant to be evaluated in a
+  // true server environment. The reference can only be passed back to the
+  // server, where it resolves to the object.
+  // The server reuses this metadata when the same object occurs again.
+  // Cache its handle so reference equality is preserved within this response.
+  const existingReference = metaData.$$reference;
+  if (existingReference !== undefined) {
+    return existingReference;
+  }
+  const reference = createServerObjectReference(metaData.id);
+  metaData.$$reference = reference;
+  return reference;
+}
+
 function resolveLazy(value: any): mixed {
   while (
     typeof value === 'object' &&
@@ -2126,30 +2620,46 @@ function resolveLazy(value: any): mixed {
 }
 
 function transferReferencedDebugInfo(
-  parentChunk: null | SomeChunk<any>,
+  receivingChunk: null | BlockedChunk<any>,
   referencedChunk: SomeChunk<any>,
 ): void {
   if (__DEV__) {
-    // We add the debug info to the initializing chunk since the resolution of
-    // that promise is also blocked by the referenced debug info. By adding it
-    // to both we can track it even if the array/element/lazy is extracted, or
-    // if the root is rendered as is.
-    if (parentChunk !== null) {
+    // We add the debug info to the receiving chunk since the resolution of that
+    // promise is also blocked by the referenced debug info. By adding it to
+    // both we can track it even if the array/element/lazy is extracted, or if
+    // the root is rendered as is.
+    if (receivingChunk !== null) {
       const referencedDebugInfo = referencedChunk._debugInfo;
-      const parentDebugInfo = parentChunk._debugInfo;
+      const receivingDebugInfo = receivingChunk._debugInfo;
+      // The receiving chunk takes each entry only once. A repeated entry
+      // carries no information. An entry repeats in two ways:
+      //
+      // - the receiving chunk references the same chunk more than once
+      // - two referenced chunks carry the same entry
+      //
+      // Without the set, the entries multiply along a chain of references.
+      let receivedDebugInfo = receivingChunk._receivedDebugInfo;
+      if (receivedDebugInfo === null) {
+        receivedDebugInfo = receivingChunk._receivedDebugInfo = new Set();
+      }
       for (let i = 0; i < referencedDebugInfo.length; ++i) {
         const debugInfoEntry = referencedDebugInfo[i];
         if (debugInfoEntry.name != null) {
           debugInfoEntry as ReactComponentInfo;
           // We're not transferring Component info since we use Component info
           // in Debug info to fill in gaps between Fibers for the parent stack.
-        } else {
-          parentDebugInfo.push(debugInfoEntry);
+        } else if (!receivedDebugInfo.has(debugInfoEntry)) {
+          receivedDebugInfo.add(debugInfoEntry);
+          receivingDebugInfo.push(debugInfoEntry);
         }
       }
     }
   }
 }
+
+// Most references have no path, so they can all share the same empty array.
+// It's never mutated because only paths with entries get spliced in place.
+const EMPTY_REFERENCE_PATH: Array<string> = [];
 
 function getOutlinedModel<T>(
   response: Response,
@@ -2158,9 +2668,25 @@ function getOutlinedModel<T>(
   key: string,
   map: (response: Response, model: any, parentObject: Object, key: string) => T,
 ): T {
-  const path = reference.split(':');
-  const id = parseInt(path[0], 16);
+  // parseInt stops at the ':' so we only need to split when there's a path.
+  const id = parseInt(reference, 16);
+  const path =
+    reference.indexOf(':') === -1 ? EMPTY_REFERENCE_PATH : reference.split(':');
   const chunk = getChunk(response, id);
+  if (
+    __DEV__ &&
+    response._closed &&
+    isElementFields(parentObject) &&
+    // Slots 4 and 5 hold the element's owner and debug stack.
+    (key === '4' || key === '5')
+  ) {
+    const missingChunks = response._missingChunks;
+    // An unwired debug channel can leave owner and stack records absent. They
+    // remain optional when a lazy element is first initialized after close.
+    if (missingChunks !== null && missingChunks.has(id)) {
+      return null as any;
+    }
+  }
   if (enableProfilerTimer && enableComponentPerformanceTrack) {
     if (initializingChunk !== null && isArray(initializingChunk._children)) {
       initializingChunk._children.push(chunk);
@@ -2234,9 +2760,11 @@ function getOutlinedModel<T>(
               // This is an error. Instead of erroring directly, we're going to encode this on
               // an initialization handler so that we can catch it at the nearest Element.
               if (initializingHandler) {
-                initializingHandler.errored = true;
-                initializingHandler.value = null;
-                initializingHandler.reason = referencedChunk.reason;
+                const erroredHandler: ErroredInitializationHandler =
+                  initializingHandler as any;
+                erroredHandler.errored = true;
+                erroredHandler.value = null;
+                erroredHandler.reason = referencedChunk.reason;
               } else {
                 initializingHandler = {
                   parent: null,
@@ -2292,10 +2820,7 @@ function getOutlinedModel<T>(
 
       const chunkValue = map(response, value, parentObject, key);
       if (__DEV__) {
-        if (
-          parentObject[0] === REACT_ELEMENT_TYPE &&
-          (key === '4' || key === '5')
-        ) {
+        if (isElementFields(parentObject) && (key === '4' || key === '5')) {
           // If we're resolving the "owner" or "stack" slot of an Element array,
           // we don't call transferReferencedDebugInfo because this reference is
           // to a debug chunk.
@@ -2343,9 +2868,11 @@ function getOutlinedModel<T>(
       // This is an error. Instead of erroring directly, we're going to encode this on
       // an initialization handler so that we can catch it at the nearest Element.
       if (initializingHandler) {
-        initializingHandler.errored = true;
-        initializingHandler.value = null;
-        initializingHandler.reason = chunk.reason;
+        const erroredHandler: ErroredInitializationHandler =
+          initializingHandler as any;
+        erroredHandler.errored = true;
+        erroredHandler.value = null;
+        erroredHandler.reason = chunk.reason;
       } else {
         initializingHandler = {
           parent: null,
@@ -2444,7 +2971,17 @@ function extractIterator(response: Response, model: Array<any>): Iterator<any> {
   return model[Symbol.iterator]();
 }
 
-function createModel(response: Response, model: any): any {
+function createModel(
+  response: Response,
+  model: any,
+  parentObject: Object,
+  key: string,
+): any {
+  if (key === 'then' && typeof model === 'function') {
+    // This should never happen because we always serialize objects with then-functions
+    // as "thenable" which reduces to a chunk with no other fields.
+    return null;
+  }
   return model;
 }
 
@@ -2486,6 +3023,25 @@ function getInferredFunctionApproximate(code: string): () => void {
   return function () {};
 }
 
+// Decodes a `$` string in a model that a caller outside the client builds, inside
+// `beginRow` and `endRow`. `parentObject` and `key` say where the value goes, so
+// a reference that hasn't resolved yet can fill it in later. For an element's
+// props, owner and debug stack, pass `ELEMENT_FIELDS` as the parent, with the
+// key of the matching wire tuple slot ('3', '4' or '5').
+export function decodeModelString(
+  weakResponse: WeakResponse,
+  parentObject: Object,
+  key: string,
+  value: string,
+): any {
+  return parseModelString(
+    unwrapWeakResponse(weakResponse),
+    parentObject,
+    key,
+    value,
+  );
+}
+
 function parseModelString(
   response: Response,
   parentObject: Object,
@@ -2495,19 +3051,10 @@ function parseModelString(
   if (value[0] === '$') {
     if (value === '$') {
       // A very common symbol.
-      if (initializingHandler !== null && key === '0') {
-        // We we already have an initializing handler and we're abound to enter
-        // a new element, we need to shadow it because we're now in a new scope.
-        // This is effectively the "begin" or "push" phase of Element parsing.
-        // We'll pop later when we parse the array itself.
-        initializingHandler = {
-          parent: initializingHandler,
-          chunk: null,
-          value: null,
-          reason: null,
-          deps: 0,
-          errored: false,
-        };
+      if (key === '0') {
+        // This is the first slot of an element tuple. We'll pop later when we
+        // parse the array itself.
+        beginElement();
       }
       return REACT_ELEMENT_TYPE;
     }
@@ -2567,6 +3114,27 @@ function parseModelString(
         // Symbol
         return Symbol.for(value.slice(2));
       }
+      case 'y': {
+        if (enableFlightLedgers) {
+          // The total's declaration arrives before any model references to it.
+          const record = getResponseLedgers(response).totals.get(
+            parseInt(value.slice(2), 16),
+          );
+          if (record !== undefined) {
+            const chunk = record.chunk;
+            if (enableProfilerTimer && enableComponentPerformanceTrack) {
+              if (
+                initializingChunk !== null &&
+                isArray(initializingChunk._children)
+              ) {
+                initializingChunk._children.push(chunk);
+              }
+            }
+            return chunk;
+          }
+        }
+        return undefined;
+      }
       case 'h': {
         // Server Reference
         const ref = value.slice(2);
@@ -2577,6 +3145,20 @@ function parseModelString(
           key,
           loadServerReference,
         );
+      }
+      case 'H': {
+        if (enableFlightObjectReferences) {
+          // Server Reference to an object
+          const ref = value.slice(2);
+          return getOutlinedModel(
+            response,
+            ref,
+            parentObject,
+            key,
+            loadServerObjectReference,
+          );
+        }
+        return undefined;
       }
       case 'T': {
         // Temporary Reference
@@ -2841,6 +3423,7 @@ function ResponseInstance(
   debugStartTime: void | number, // DEV-only
   debugEndTime: void | number, // DEV-only
   debugChannel: void | DebugChannel, // DEV-only
+  debugRequestId: string | void, // DEV-only
 ) {
   const chunks: Map<number, SomeChunk<any>> = new Map();
   this._bundlerConfig = bundlerConfig;
@@ -2850,17 +3433,29 @@ function ResponseInstance(
   this._encodeFormAction = encodeFormAction;
   this._nonce = nonce;
   this._chunks = chunks;
-  this._stringDecoder = createStringDecoder();
+  // Preserve a leading U+FEFF instead of consuming it as an encoding signature.
+  this._stringDecoder = createStringDecoder(true);
   this._closed = false;
   this._closedReason = null;
   this._allowPartialStream = allowPartialStream;
   this._tempRefs = temporaryReferences;
+  if (enableFlightLedgers) {
+    this._ledgers = null;
+  }
+  // $FlowFixMe[constant-condition]
+  if (usedWithSSR) {
+    this._readerContext = null;
+  }
   if (enableProfilerTimer && enableComponentPerformanceTrack) {
     this._timeOrigin = 0;
     this._pendingInitialRender = null;
   }
   if (__DEV__) {
     this._pendingChunks = 0;
+    this._missingChunks =
+      debugChannel === undefined || !debugChannel.hasReadable
+        ? new Set()
+        : null;
     this._weakResponse = {
       weak: new WeakRef(this),
       response: this,
@@ -2895,19 +3490,18 @@ function ResponseInstance(
         '"use ' + rootEnv.toLowerCase() + '"',
       );
     }
-    if (enableAsyncDebugInfo) {
-      // Track the start of the fetch to the best of our knowledge.
-      // Note: createFromFetch allows this to be marked at the start of the fetch
-      // where as if you use createFromReadableStream from the body of the fetch
-      // then the start time is when the headers resolved.
-      this._debugStartTime =
-        debugStartTime == null ? performance.now() : debugStartTime;
-      this._debugIOStarted = false;
-      // We consider everything before the first setTimeout task to be cached data
-      // and is not considered I/O required to load the stream.
-      setTimeout(markIOStarted.bind(this), 0);
-    }
+    // Track the start of the fetch to the best of our knowledge.
+    // Note: createFromFetch allows this to be marked at the start of the fetch
+    // where as if you use createFromReadableStream from the body of the fetch
+    // then the start time is when the headers resolved.
+    this._debugStartTime =
+      debugStartTime == null ? performance.now() : debugStartTime;
+    this._debugIOStarted = false;
+    // We consider everything before the first setTimeout task to be cached data
+    // and is not considered I/O required to load the stream.
+    setTimeout(markIOStarted.bind(this), 0);
     this._debugEndTime = debugEndTime === undefined ? null : debugEndTime;
+    this._debugRequestId = debugRequestId;
     this._debugFindSourceMapURL = findSourceMapURL;
     this._debugChannel = debugChannel;
     this._blockedConsole = null;
@@ -2951,6 +3545,7 @@ export function createResponse(
   debugStartTime: void | number, // DEV-only
   debugEndTime: void | number, // DEV-only
   debugChannel: void | DebugChannel, // DEV-only
+  debugRequestId: string | void, // DEV-only
 ): WeakResponse {
   if (__DEV__) {
     // We use eval to create fake function stacks which includes Component stacks.
@@ -2977,6 +3572,7 @@ export function createResponse(
       debugStartTime,
       debugEndTime,
       debugChannel,
+      debugRequestId,
     ),
   );
 }
@@ -3002,7 +3598,7 @@ export function createStreamState(
     _rowLength: 0,
     _buffer: [],
   } as Omit<StreamState, '_debugInfo' | '_debugTargetChunkSize'> as any;
-  if (__DEV__ && enableAsyncDebugInfo) {
+  if (__DEV__) {
     const response = unwrapWeakResponse(weakResponse);
     // Create an entry for the I/O to load the stream itself.
     const debugValuePromise = Promise.resolve(streamDebugValue);
@@ -3037,7 +3633,7 @@ function incrementChunkDebugInfo(
   streamState: StreamState,
   chunkLength: number,
 ): void {
-  if (__DEV__ && enableAsyncDebugInfo) {
+  if (__DEV__) {
     const debugInfo: ReactIOInfo = streamState._debugInfo;
     const endTime = performance.now();
     const previousEndTime = debugInfo.end;
@@ -3105,7 +3701,7 @@ function resolveChunkDebugInfo(
   streamState: StreamState,
   chunk: SomeChunk<any>,
 ): void {
-  if (__DEV__ && enableAsyncDebugInfo) {
+  if (__DEV__) {
     // Only include stream information after a macrotask. Any chunk processed
     // before that is considered cached data.
     if (response._debugIOStarted) {
@@ -3224,20 +3820,45 @@ function resolveModule(
 ): void {
   const chunks = response._chunks;
   const chunk = chunks.get(id);
-  const clientReferenceMetadata: ClientReferenceMetadata = parseModel(
-    response,
-    model,
-  );
+  const prevHandler = initializingHandler;
+  initializingHandler = null;
+  let clientReferenceMetadata: ClientReferenceMetadata;
+  try {
+    clientReferenceMetadata = parseModel(response, model);
+    if (initializingHandler !== null) {
+      // We resolve the client reference below and have nothing to wait on,
+      // so the metadata can't reference a row that hasn't arrived.
+      throw new Error(
+        'A client reference was blocked on a row that has not been received yet. ' +
+          'This is a bug in React.',
+      );
+    }
+  } finally {
+    initializingHandler = prevHandler;
+  }
   const clientReference = resolveClientReference<$FlowFixMe>(
     response._bundlerConfig,
     clientReferenceMetadata,
   );
 
-  prepareDestinationForModule(
-    response._moduleLoading,
-    response._nonce,
-    clientReferenceMetadata,
-  );
+  // $FlowFixMe[constant-condition]
+  const readerContext = usedWithSSR ? response._readerContext : null;
+  if (readerContext === null) {
+    prepareDestinationForModule(
+      response._moduleLoading,
+      response._nonce,
+      clientReferenceMetadata,
+    );
+  } else {
+    readerContext(
+      prepareDestinationForModule.bind(
+        null,
+        response._moduleLoading,
+        response._nonce,
+        clientReferenceMetadata,
+      ),
+    );
+  }
 
   // TODO: Add an option to encode modules that are lazy loaded.
   // For now we preload all modules as early as possible since it's likely
@@ -3787,7 +4408,332 @@ function resolveHint<Code: HintCode>(
   model: UninitializedModel,
 ): void {
   const hintModel: HintModel<Code> = parseModel(response, model);
-  dispatchHint(code, hintModel);
+  // $FlowFixMe[constant-condition]
+  const readerContext = usedWithSSR ? response._readerContext : null;
+  if (readerContext === null) {
+    dispatchHint(code, hintModel);
+  } else {
+    readerContext(dispatchHint.bind(null, code, hintModel));
+  }
+}
+
+// Ledger rows form a graph alongside the model. We can decode them without
+// initializing model chunks, preserving the laziness of the main response.
+// Once the stream closes, each total is computed from this graph on demand.
+
+// The shared record plus the chunk the total resolves through.
+type LedgerTotalRecord = {
+  chunk: SomeChunk<mixed>,
+  type: Ledger<empty>,
+  pendingCaptureUnits: Array<UnitRecord>,
+  graph: null | LedgerGraph,
+  cell: null | LedgerCell,
+  visitedUnits: null | WeakSet<UnitRecord>,
+  entries: null | Array<mixed>,
+};
+
+type ResponseLedgers = {
+  totals: Map<number, LedgerTotalRecord>,
+  types: Map<number, Ledger<empty>>,
+  units: Map<number, UnitRecord>,
+  isTracking: boolean,
+  dirtyUnits: null | UnitRecord,
+  // A closed graph can never change again.
+  closed: boolean,
+};
+
+function getResponseLedgers(response: Response): ResponseLedgers {
+  let ledgers = response._ledgers;
+  if (ledgers === null) {
+    response._ledgers = ledgers = {
+      totals: new Map(),
+      types: new Map(),
+      units: new Map(),
+      isTracking: false,
+      dirtyUnits: null,
+      closed: false,
+    };
+  }
+  return ledgers;
+}
+
+// Ending the main stream makes every total available. Finish totals with
+// waiting readers or earlier polls so they can release their graphs; leave
+// unread totals lazy.
+//
+// Even if the stream closes early (due to an abort, an error, Partial
+// Prefetching, etc) we still compute the totals for what was already decoded.
+function resolveLedgerTotalsAtClose(response: Response): void {
+  if (!enableFlightLedgers) {
+    return;
+  }
+  const ledgers = response._ledgers;
+  if (ledgers !== null) {
+    ledgers.closed = true;
+    ledgers.totals.forEach(record => {
+      const chunk = record.chunk;
+      if (chunk.status === PENDING) {
+        releasePendingChunk(response, chunk);
+        const resolveListeners = chunk.value;
+        const rejectListeners = chunk.reason;
+        const resolvedChunk: ResolvedLedgerChunk<mixed> = chunk as any;
+        resolvedChunk.status = RESOLVED_LEDGER;
+        resolvedChunk.value = record;
+        // Only DEV needs the response, to process debug info. Holding it in
+        // production would keep the whole response alive for as long as an
+        // unread total is.
+        resolvedChunk.reason = __DEV__ ? response : null;
+        if (resolveListeners !== null) {
+          initializeLedgerChunk(resolvedChunk);
+          wakeChunkIfInitialized(
+            response,
+            chunk,
+            resolveListeners,
+            rejectListeners,
+          );
+        } else if (record.cell !== null) {
+          // Forwarding may have polled this total without subscribing to its
+          // promise. Finalize it now so the token can release the response graph.
+          initializeLedgerChunk(resolvedChunk);
+        }
+      }
+    });
+  }
+}
+
+function initializeLedgerChunk<T>(chunk: ResolvedLedgerChunk<T>): void {
+  const record = chunk.value;
+  const response = chunk.reason;
+  const state = cloneLedgerCellValue(readLedgerTotal(record));
+  // An unwritten min/max ledger resolves to undefined.
+  const total = state === null ? undefined : state;
+  const initializedChunk: InitializedChunk<mixed> = chunk as any;
+  initializedChunk.status = INITIALIZED;
+  initializedChunk.value = total;
+  initializedChunk.reason = null;
+  if (__DEV__ && response !== null) {
+    processChunkDebugInfo(response, initializedChunk, total);
+  }
+}
+
+function resolveLedgerType(response: Response, id: number, row: string): void {
+  let kind: LedgerKind;
+  switch (row.charCodeAt(0)) {
+    case 48 /* "0" */:
+      kind = BIT_LEDGER;
+      break;
+    case 49 /* "1" */:
+      kind = MASK_LEDGER;
+      break;
+    case 50 /* "2" */:
+      kind = MIN_LEDGER;
+      break;
+    case 51 /* "3" */:
+      kind = MAX_LEDGER;
+      break;
+    case 52 /* "4" */:
+      kind = SET_LEDGER;
+      break;
+    default:
+      return;
+  }
+  getResponseLedgers(response).types.set(id, {kind});
+}
+
+function resolveLedgerTotal(response: Response, id: number, row: string): void {
+  const typeId = parseInt(row, 16);
+  const ledgers = getResponseLedgers(response);
+  const type = ledgers.types.get(typeId);
+  if (type === undefined) {
+    return;
+  }
+  const chunk: SomeChunk<mixed> = createPendingChunk(response);
+  const record: LedgerTotalRecord = {
+    chunk,
+    type,
+    pendingCaptureUnits: [],
+    graph: ledgers,
+    cell: null,
+    visitedUnits: null,
+    entries: null,
+  };
+  ledgers.totals.set(id, record);
+  // Marked so a server serializing this total into its own response forwards
+  // the record instead of awaiting the chunk.
+  // TODO: Stamping fields onto a ReactPromise gives total chunks a second
+  // shape and stores these fields outside the object. A dedicated chunk
+  // constructor would avoid both at the cost of duplicating the pending
+  // bookkeeping; not worth it for the few totals a response declares.
+  const decoded: DecodedLedgerTotal = chunk as any;
+  decoded.$$typeof = REACT_LEDGER_TOTAL_TYPE;
+  decoded.total = record;
+}
+
+function getOrCreateUnit(ledgers: ResponseLedgers, id: number): UnitRecord {
+  let unit = ledgers.units.get(id);
+  if (unit === undefined) {
+    unit = {
+      children: null,
+      capturedLedgers: null,
+      cells: null,
+      references: null,
+      isQueued: false,
+      nextDirty: null,
+      newEntries: null,
+    };
+    ledgers.units.set(id, unit);
+  }
+  return unit;
+}
+
+// Coalesce changes until the next poll. Every started total consumes the same
+// queue before it is cleared; later readers use their cached reductions.
+function markUnitDirty(ledgers: ResponseLedgers, unit: UnitRecord): void {
+  if (!ledgers.isTracking || unit.isQueued) {
+    return;
+  }
+  unit.isQueued = true;
+  unit.nextDirty = ledgers.dirtyUnits;
+  ledgers.dirtyUnits = unit;
+}
+
+// Creator and total declarations arrive first. Reuse references may create a
+// placeholder earlier; fill that same record so existing edges stay connected.
+function resolveUnitDeclaration(
+  response: Response,
+  id: number,
+  row: string,
+): void {
+  const declaration: LedgerUnitDeclaration = parseModel(response, row);
+  const ledgers = getResponseLedgers(response);
+  const units = ledgers.units;
+  const unit = getOrCreateUnit(ledgers, id);
+  const creatorId = declaration[0];
+  if (creatorId !== null) {
+    const creator = units.get(parseInt(creatorId, 16));
+    if (creator !== undefined) {
+      let children = creator.children;
+      if (children === null) {
+        creator.children = children = [];
+      }
+      children.push(unit);
+      markUnitDirty(ledgers, creator);
+    }
+  }
+  const totalIds = declaration[1];
+  if (totalIds.length !== 0) {
+    // This unit starts a capture occurrence for each listed total. Occurrences
+    // can arrive after earlier polls, so queue them for the next traversal.
+    const totals = ledgers.totals;
+    const list: Array<Ledger<empty>> = [];
+    for (let i = 0; i < totalIds.length; i++) {
+      const record = totals.get(parseInt(totalIds[i], 16));
+      if (record !== undefined) {
+        list.push(record.type);
+        record.pendingCaptureUnits.push(unit);
+      }
+    }
+    unit.capturedLedgers = list;
+  }
+  markUnitDirty(ledgers, unit);
+}
+
+function resolveLedgerDelta(response: Response, id: number, row: string): void {
+  // The type declaration determines the decoded payload's shape.
+  const delta: [string, any] = parseModel(response, row);
+  const ledgers = getResponseLedgers(response);
+  const unit = ledgers.units.get(id);
+  if (unit === undefined) {
+    return;
+  }
+  const type = ledgers.types.get(parseInt(delta[0], 16));
+  if (type === undefined) {
+    return;
+  }
+  markUnitDirty(ledgers, unit);
+  let cells = unit.cells;
+  if (cells === null) {
+    unit.cells = cells = new Map();
+  }
+  let cell = cells.get(type);
+  if (cell === undefined) {
+    cells.set(type, (cell = createLedgerCell(type)));
+  }
+  switch (cell.kind) {
+    case BIT_LEDGER:
+      cell.state = true;
+      break;
+    case MASK_LEDGER: {
+      const state: number = delta[1];
+      cell.state = (cell.state | state) >>> 0;
+      break;
+    }
+    case MIN_LEDGER: {
+      const state: number = delta[1];
+      const previous = cell.state;
+      if (previous === null || state < previous) {
+        cell.state = state;
+      }
+      break;
+    }
+    case MAX_LEDGER: {
+      const state: number = delta[1];
+      const previous = cell.state;
+      if (previous === null || state > previous) {
+        cell.state = state;
+      }
+      break;
+    }
+    default: {
+      const entries: Array<mixed> = delta[1];
+      const state = cell.state;
+      // A queued unit records its new entries for the totals that already
+      // visited it.
+      let added: void | Array<mixed>;
+      if (unit.isQueued) {
+        let newEntries = unit.newEntries;
+        if (newEntries === null) {
+          unit.newEntries = newEntries = new Map();
+        }
+        added = newEntries.get(type);
+        if (added === undefined) {
+          newEntries.set(type, (added = []));
+        }
+      }
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (added === undefined) {
+          state.add(entry);
+        } else if (!state.has(entry)) {
+          state.add(entry);
+          added.push(entry);
+        }
+      }
+    }
+  }
+}
+
+function resolveUnitReferences(
+  response: Response,
+  id: number,
+  row: string,
+): void {
+  const references: LedgerReferencesRow = parseModel(response, row);
+  const ledgers = getResponseLedgers(response);
+  const units = ledgers.units;
+  const unit = units.get(id);
+  if (unit === undefined) {
+    return;
+  }
+  markUnitDirty(ledgers, unit);
+  let list = unit.references;
+  if (list === null) {
+    unit.references = list = [];
+  }
+  for (let i = 0; i < references.length; i++) {
+    const target = getOrCreateUnit(ledgers, parseInt(references[i], 16));
+    list.push(target);
+  }
 }
 
 const supportsCreateTask = __DEV__ && !!(console as any).createTask;
@@ -4266,8 +5212,12 @@ function resolveDebugModel(
     // We shouldn't really get debug info late. It's too late to add it after we resolved.
     return;
   }
-  if (parentChunk.status === RESOLVED_MODULE) {
-    // We don't expect to get debug info on modules.
+  if (
+    // Modules don't carry debug rows.
+    parentChunk.status === RESOLVED_MODULE ||
+    // Ledger totals are outside the model chunk map, so debug rows can't target them.
+    parentChunk.status === RESOLVED_LEDGER
+  ) {
     return;
   }
   const previousChunk = parentChunk._debugChunk;
@@ -4588,6 +5538,7 @@ function logComponentInfo(
       childrenEndTime,
       response._rootEnvironmentName,
       root.reason,
+      response._debugRequestId,
     );
   } else {
     logComponentRender(
@@ -4597,6 +5548,7 @@ function logComponentInfo(
       componentEndTime,
       childrenEndTime,
       response._rootEnvironmentName,
+      response._debugRequestId,
     );
   }
 }
@@ -4789,6 +5741,7 @@ function flushComponentPerformance(
                     endTime,
                     env,
                     thenable.value,
+                    response._debugRequestId,
                   );
                   break;
                 case ERRORED:
@@ -4799,6 +5752,7 @@ function flushComponentPerformance(
                     endTime,
                     env,
                     thenable.reason,
+                    response._debugRequestId,
                   );
                   break;
                 default:
@@ -4812,6 +5766,7 @@ function flushComponentPerformance(
                     endTime,
                     env,
                     undefined,
+                    response._debugRequestId,
                   );
                   break;
               }
@@ -4823,6 +5778,7 @@ function flushComponentPerformance(
                 endTime,
                 env,
                 undefined,
+                response._debugRequestId,
               );
             }
           }
@@ -4847,6 +5803,7 @@ function flushComponentPerformance(
               componentEndTime,
               childrenEndTime,
               env,
+              response._debugRequestId,
             );
             componentEndTime = time; // The end time of previous component is the start time of the next.
             // Track the root most component of the result for deduping logging.
@@ -4866,7 +5823,14 @@ function flushComponentPerformance(
             if (endTime > childrenEndTime) {
               childrenEndTime = endTime;
             }
-            logComponentAwaitAborted(asyncInfo, trackIdx, time, endTime, env);
+            logComponentAwaitAborted(
+              asyncInfo,
+              trackIdx,
+              time,
+              endTime,
+              env,
+              response._debugRequestId,
+            );
           }
         }
       }
@@ -5060,10 +6024,7 @@ function processFullStringRow(
       return;
     }
     case 78 /* "N" */: {
-      if (
-        enableProfilerTimer &&
-        (enableComponentPerformanceTrack || enableAsyncDebugInfo)
-      ) {
+      if (enableProfilerTimer) {
         // Track the time origin for future debug info. We track it relative
         // to the current environment's time space.
         const timeOrigin: number = +row;
@@ -5083,7 +6044,7 @@ function processFullStringRow(
       // Fallthrough to share the error with Console entries.
     }
     case 74 /* "J" */: {
-      if (enableProfilerTimer && enableAsyncDebugInfo) {
+      if (enableProfilerTimer) {
         resolveIOInfo(response, id, row);
         return;
       }
@@ -5124,6 +6085,41 @@ function processFullStringRow(
       stopStream(response, id, row);
       return;
     }
+    case 75 /* "K" */: {
+      if (enableFlightLedgers) {
+        resolveLedgerType(response, id, row);
+        return;
+      }
+      // Fallthrough to be treated as model data.
+    }
+    case 89 /* "Y" */: {
+      if (enableFlightLedgers) {
+        resolveLedgerTotal(response, id, row);
+        return;
+      }
+      // Fallthrough to be treated as model data.
+    }
+    case 81 /* "Q" */: {
+      if (enableFlightLedgers) {
+        resolveUnitDeclaration(response, id, row);
+        return;
+      }
+      // Fallthrough to be treated as model data.
+    }
+    case 90 /* "Z" */: {
+      if (enableFlightLedgers) {
+        resolveLedgerDelta(response, id, row);
+        return;
+      }
+      // Fallthrough to be treated as model data.
+    }
+    case 70 /* "F" */: {
+      if (enableFlightLedgers) {
+        resolveUnitReferences(response, id, row);
+        return;
+      }
+      // Fallthrough to be treated as model data.
+    }
     // Fallthrough
     default: /* """ "{" "[" "t" "f" "n" "0" - "9" */ {
       if (__DEV__ && row === '') {
@@ -5135,6 +6131,58 @@ function processFullStringRow(
       return;
     }
   }
+}
+
+// The entry points for a tee (see shared/ReactFlightTee) that a string row
+// can't take. A tee gets whole rows from a Flight Server in the same process,
+// in emit order. It reads each string row with processStringChunk, and the
+// length-prefixed rows arrive here instead, without their framing.
+
+export function processWireText(
+  weakResponse: WeakResponse,
+  streamState: StreamState,
+  id: number,
+  text: string,
+): void {
+  if (hasGCedResponse(weakResponse)) {
+    return;
+  }
+  const response = unwrapWeakResponse(weakResponse);
+  incrementChunkDebugInfo(streamState, text.length);
+  resolveText(response, id, text, streamState);
+}
+
+export function processWireBinary(
+  weakResponse: WeakResponse,
+  streamState: StreamState,
+  id: number,
+  tag: number,
+  bytes: Uint8Array,
+): void {
+  if (hasGCedResponse(weakResponse)) {
+    return;
+  }
+  const response = unwrapWeakResponse(weakResponse);
+  incrementChunkDebugInfo(streamState, bytes.byteLength);
+  // The server's destination still has to write these bytes, so copy them, as
+  // reading them from a stream would. The copy also owns its whole buffer.
+  const copy = bytes.slice();
+  if (tag === 98 /* "b" */) {
+    resolveBuffer(response, id, copy, streamState);
+  } else {
+    processFullBinaryRow(response, streamState, id, tag, [], copy);
+  }
+}
+
+// Hints and module preinits dispatch into the ambient renderer, which Fizz
+// finds through AsyncLocalStorage. A tee's rows arrive in the server's
+// render, so the tee routes them to its reader's context instead.
+export function setReaderContext(
+  weakResponse: WeakResponse,
+  runInReaderContext: null | ((task: () => void) => void),
+): void {
+  const response = unwrapWeakResponse(weakResponse);
+  response._readerContext = runInReaderContext;
 }
 
 export function processBinaryChunk(
@@ -5508,6 +6556,16 @@ function reviveModel(
   return value;
 }
 
+// Ledger rows only arrive on the main stream, so its totals are final once it
+// ends, even if a separate debug channel is still open. Entry points that read
+// a debug channel call this when the main stream ends; close() calls it too.
+export function resolveLedgerTotals(weakResponse: WeakResponse): void {
+  if (hasGCedResponse(weakResponse)) {
+    return;
+  }
+  resolveLedgerTotalsAtClose(unwrapWeakResponse(weakResponse));
+}
+
 export function close(weakResponse: WeakResponse): void {
   // In case there are any remaining unresolved chunks, they won't be resolved
   // now. So we either error or halt them depending on whether partial streams
@@ -5521,11 +6579,16 @@ export function close(weakResponse: WeakResponse): void {
   if (response._allowPartialStream) {
     // For partial streams, we halt pending chunks instead of erroring them.
     response._closed = true;
-    response._chunks.forEach(chunk => {
+    // Resolve totals for the received prefix before halting unfinished chunks.
+    resolveLedgerTotalsAtClose(response);
+    response._chunks.forEach((chunk, id) => {
       if (
         chunk.status === PENDING ||
         (enableFlightWeakThenables && chunk.status === PENDING_WEAK)
       ) {
+        if (__DEV__ && response._missingChunks !== null) {
+          response._missingChunks.add(id);
+        }
         haltChunk(response, chunk);
       } else if (chunk.status === INITIALIZED && chunk.reason !== null) {
         // Stream chunk - close gracefully instead of erroring.
