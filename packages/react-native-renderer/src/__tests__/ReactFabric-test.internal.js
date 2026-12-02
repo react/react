@@ -1415,3 +1415,20 @@ describe('ReactFabric flushSync', () => {
     assertLog(['render:1', 'layout:1', 'after']);
   });
 });
+
+describe('ReactFabric initialization', () => {
+  it('loads react-native/setup-env when the renderer is required', () => {
+    jest.resetModules();
+    const setupEnv = jest.fn();
+    jest.doMock('react-native/setup-env', () => {
+      setupEnv();
+      return {};
+    });
+
+    require('react-native/Libraries/ReactPrivate/InitializeNativeFabricUIManager');
+    expect(setupEnv).not.toHaveBeenCalled();
+
+    require('react-native-renderer/fabric');
+    expect(setupEnv).toHaveBeenCalledTimes(1);
+  });
+});
