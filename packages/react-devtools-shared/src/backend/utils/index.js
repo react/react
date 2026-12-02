@@ -84,6 +84,11 @@ export function copyWithRename(
   const updated = isArray(obj) ? obj.slice() : {...obj};
   if (index + 1 === oldPath.length) {
     const newKey = newPath[index];
+    if (String(oldKey) === String(newKey)) {
+      // Renaming a key to itself is a no-op. Without this guard the
+      // delete/splice below would remove the entry we just "renamed".
+      return updated;
+    }
     // $FlowFixMe[incompatible-use] number or string is fine here
     updated[newKey] = updated[oldKey];
     if (isArray(updated)) {

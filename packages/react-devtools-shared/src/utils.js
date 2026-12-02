@@ -669,6 +669,10 @@ export function renamePathInObject(
     if (parent) {
       const lastOld = oldPath[length - 1];
       const lastNew = newPath[length - 1];
+      if (String(lastOld) === String(lastNew)) {
+        // Renaming a key to itself is a no-op.
+        return;
+      }
       parent[lastNew] = parent[lastOld];
       if (isArray(parent)) {
         parent.splice(lastOld as any as number, 1);
