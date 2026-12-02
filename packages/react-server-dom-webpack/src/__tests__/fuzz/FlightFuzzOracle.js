@@ -361,6 +361,17 @@ function observeAsyncIterable(state, metadata, {received, path}) {
         handleResult(state, check, error, true);
         return;
       }
+      if (result.done && result.value === undefined && !check.done) {
+        const expectation = check.getExpectation(
+          createModelLookup(state.fixture),
+        );
+        if (expectation.mayHaveEnded) {
+          // The server ended the iterable when it failed to write an earlier
+          // item, and this read came after that.
+          check.done = true;
+          return;
+        }
+      }
       expect(result.done).toBe(done);
       handleResult(state, check, result.value);
     };
