@@ -921,7 +921,13 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
         () => 'every outcome, render and stream item',
       );
       fixture.expectedErrors.forEach((thrower, error) => {
-        if (!reported.includes(error)) {
+        // A row that fails to be written is not written to the end, so the
+        // writer may never reach what comes after the unwritable value.
+        if (
+          fixture.unwritable !== null && error !== fixture.unwritable
+            ? false
+            : !reported.includes(error)
+        ) {
           throw new Error(
             'The writer never reported "' +
               error.message +
@@ -2234,6 +2240,56 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
         }),
     );
 
+    if (host !== 'reply') {
+      it('a Promise whose value cannot be written', () =>
+        runGraph({
+          nodes: {
+            bad: {unwritable: true},
+            shared: {object: {}},
+            value: {object: {field0: 'shared', field1: 'bad'}},
+            failing: {promise: 'value'},
+            data: {array: ['shared']},
+          },
+          roots: {entry: 'failing', other: 'data'},
+        }));
+
+      it('a value that cannot be written inside a cycle of two Promises', () =>
+        runGraph({
+          nodes: {
+            bad: {unwritable: true},
+            first: {object: {field0: 'second', field1: 'laterPromise'}},
+            second: {object: {field0: 'first', field1: 'bad'}},
+            firstPromise: {promise: 'first'},
+            laterPromise: {promise: 'second'},
+          },
+          roots: {entry: 'firstPromise', other: 'laterPromise'},
+        }));
+
+      it('a Set with an entry that cannot be written', () =>
+        runGraph({
+          nodes: {
+            bad: {unwritable: true},
+            shared: {object: {}},
+            set: {set: ['shared', 'bad']},
+            holder: {promise: 'set'},
+            data: {array: ['shared']},
+          },
+          roots: {entry: 'holder', other: 'data'},
+        }));
+
+      it('a stream item that cannot be written', () =>
+        runGraph({
+          nodes: {
+            bad: {unwritable: true},
+            shared: {object: {}},
+            first: {array: ['shared']},
+            second: {array: ['shared', 'bad']},
+            source: {stream: ['first', 'second']},
+          },
+          roots: {entry: 'source', other: 'shared'},
+        }));
+    }
+
     // The reply host fails this until entries after a stream ends are dropped.
     // eslint-disable-next-line jest/no-disabled-tests
     it.skip('a failed stream item behind an item that waits for another stream', () =>
@@ -2413,6 +2469,8 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
     'error',
     'rejected promise',
     'failing stream',
+    // encodeReply rejects as a whole when writing a value throws.
+    'unwritable value',
   ];
 
   describe('generated graphs', () => {
@@ -2485,6 +2543,7 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
 // rejections, canceled and byte streams, and the response options. Symbols are
 // generated as opaque leaves, and FormData is left out.
 const REPLY_TEMPORARY_WITHOUT = [
+  'unwritable value',
   'module',
   'failing module',
   'bound function',
