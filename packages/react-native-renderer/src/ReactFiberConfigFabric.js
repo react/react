@@ -224,6 +224,11 @@ export function createInstance(
   };
 }
 
+function enableStableFabricTextIdentity(): boolean {
+  const flag = ReactNativeFeatureFlags.enableStableFabricTextIdentity;
+  return flag != null && flag();
+}
+
 export function createTextInstance(
   text: string,
   rootContainerInstance: Container,
@@ -246,10 +251,7 @@ export function createTextInstance(
     internalInstanceHandle, // instance handle
   );
 
-  if (
-    ReactNativeFeatureFlags.enableStableFabricTextIdentity != null &&
-    ReactNativeFeatureFlags.enableStableFabricTextIdentity()
-  ) {
+  if (enableStableFabricTextIdentity()) {
     return {node, canonical: {}};
   }
   return {node};
@@ -543,13 +545,20 @@ export function cloneTextInstance(
   hostContext: HostContext,
   internalInstanceHandle: InternalInstanceHandle,
 ): TextInstance {
-  const canonical = instance.canonical;
-  if (canonical === undefined) {
+  if (!enableStableFabricTextIdentity()) {
     return createTextInstance(
       text,
       rootContainer,
       hostContext,
       internalInstanceHandle,
+    );
+  }
+
+  const canonical = instance.canonical;
+  if (canonical === undefined) {
+    throw new Error(
+      'Expected to have an instance by this point. This error is likely ' +
+        'caused by a bug in React. Please file an issue.',
     );
   }
   return {
