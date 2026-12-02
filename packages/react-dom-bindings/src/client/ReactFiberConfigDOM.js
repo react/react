@@ -4455,6 +4455,32 @@ function getNextHydratable(node: ?Node) {
 export function getNextHydratableSibling(
   instance: HydratableInstance,
 ): null | HydratableInstance {
+  if (instance.nodeType === ELEMENT_NODE && instance.nodeName === 'INPUT') {
+    // A submitter with a bound Server Action carries the name
+    // "$ACTION_REF_<id>" and Fizz emits its hidden form fields
+    // ("$ACTION_<id>:<key>") as siblings immediately after it. When the
+    // submitter is the last child of its parent, hydration finishes the
+    // parent with those fields still unconsumed, which would otherwise be
+    // reported as a hydration mismatch. Skip past the fields owned by this
+    // submitter so the parent completes cleanly. The fields stay in the DOM
+    // for the form submission. Only fields with the matching prefix are
+    // skipped; any other trailing node still mismatches.
+    const name = (instance as any).getAttribute('name');
+    if (name !== null && name.startsWith('$ACTION_REF_')) {
+      const fieldPrefix = '$ACTION_' + name.slice('$ACTION_REF_'.length) + ':';
+      let next: ?Node = instance.nextSibling;
+      while (
+        next !== null &&
+        next.nodeType === ELEMENT_NODE &&
+        next.nodeName === 'INPUT' &&
+        (next as any).type === 'hidden' &&
+        ((next as any).getAttribute('name') || '').startsWith(fieldPrefix)
+      ) {
+        next = next.nextSibling;
+      }
+      return getNextHydratable(next);
+    }
+  }
   return getNextHydratable(instance.nextSibling);
 }
 
