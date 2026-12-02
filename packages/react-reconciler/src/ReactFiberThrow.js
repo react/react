@@ -254,6 +254,33 @@ function markSuspenseBoundaryShouldCapture(
   suspenseBoundary.lanes = rootRenderLanes;
 }
 
+function addRetryQueuesOfUnwoundBoundaries(
+  returnFiber: Fiber | null,
+  boundary: Fiber,
+  retryQueue: RetryQueue,
+): void {
+  // A Suspense boundary between the fiber that suspended and the boundary that
+  // caught it is showing its fallback in this render, and is unwound along
+  // with the rest of the catching boundary's content. It caught wakeables of
+  // its own, and its content can be tried again as soon as one of them
+  // resolves, even if what its fallback is waiting for never does. That
+  // boundary is not going to commit, so nothing would listen for them. Retry
+  // the catching boundary when they resolve, too.
+  let unwoundFiber = returnFiber;
+  while (unwoundFiber !== null && unwoundFiber !== boundary) {
+    if (unwoundFiber.tag === SuspenseComponent) {
+      const unwoundRetryQueue: RetryQueue | null =
+        unwoundFiber.updateQueue as any;
+      if (unwoundRetryQueue !== null) {
+        unwoundRetryQueue.forEach(unwoundWakeable => {
+          retryQueue.add(unwoundWakeable);
+        });
+      }
+    }
+    unwoundFiber = unwoundFiber.return;
+  }
+}
+
 function throwException(
   root: FiberRoot,
   returnFiber: Fiber | null,
@@ -352,13 +379,20 @@ function throwException(
             if (isSuspenseyResource) {
               suspenseBoundary.flags |= ScheduleRetry;
             } else {
-              const retryQueue: RetryQueue | null =
+              let retryQueue: RetryQueue | null =
                 suspenseBoundary.updateQueue as any;
               if (retryQueue === null) {
-                suspenseBoundary.updateQueue = new Set([wakeable]);
+                retryQueue = new Set([wakeable]);
+                suspenseBoundary.updateQueue = retryQueue;
               } else {
                 retryQueue.add(wakeable);
               }
+
+              addRetryQueuesOfUnwoundBoundaries(
+                returnFiber,
+                suspenseBoundary,
+                retryQueue,
+              );
 
               attachPingListener(root, wakeable, rootRenderLanes);
             }
@@ -373,21 +407,30 @@ function throwException(
             } else {
               const offscreenQueue: OffscreenQueue | null =
                 suspenseBoundary.updateQueue as any;
+              let retryQueue: RetryQueue | null;
               if (offscreenQueue === null) {
+                retryQueue = new Set([wakeable]);
                 const newOffscreenQueue: OffscreenQueue = {
                   transitions: null,
                   markerInstances: null,
-                  retryQueue: new Set([wakeable]),
+                  retryQueue,
                 };
                 suspenseBoundary.updateQueue = newOffscreenQueue;
               } else {
-                const retryQueue = offscreenQueue.retryQueue;
+                retryQueue = offscreenQueue.retryQueue;
                 if (retryQueue === null) {
-                  offscreenQueue.retryQueue = new Set([wakeable]);
+                  retryQueue = new Set([wakeable]);
+                  offscreenQueue.retryQueue = retryQueue;
                 } else {
                   retryQueue.add(wakeable);
                 }
               }
+
+              addRetryQueuesOfUnwoundBoundaries(
+                returnFiber,
+                suspenseBoundary,
+                retryQueue,
+              );
 
               attachPingListener(root, wakeable, rootRenderLanes);
             }
