@@ -355,7 +355,14 @@ describe('ReactFlightFuzz oracle', () => {
   });
 });
 
-describe.each(['node', 'edge', 'reply'])('ReactFlightFuzz (%s)', host => {
+const hosts = ['node', 'edge', 'reply'];
+if (require('shared/ReactFeatureFlags').enableFlightTee) {
+  // The tee host renders with the Turbopack Node build, the only one that has
+  // a tee, and reads the render through the tee instead of through its bytes.
+  hosts.push('tee');
+}
+
+describe.each(hosts)('ReactFlightFuzz (%s)', host => {
   let React;
   let ReactServer;
   let ReactDOMServer;
@@ -369,6 +376,10 @@ describe.each(['node', 'edge', 'reply'])('ReactFlightFuzz (%s)', host => {
     jest.resetModules();
     jest.useRealTimers();
     jest.mock('react', () => require('react/react.react-server'));
+    if (host === 'tee') {
+      loadTeeModules();
+      return;
+    }
     const serverBuild = host === 'reply' ? 'node' : host;
     jest.doMock('react-server-dom-webpack/server', () =>
       require('react-server-dom-webpack/server.' + serverBuild),
@@ -386,6 +397,29 @@ describe.each(['node', 'edge', 'reply'])('ReactFlightFuzz (%s)', host => {
     ReactServerDOMClient = require(
       'react-server-dom-webpack/client.' + (host === 'reply' ? 'edge' : host),
     );
+    ReactDOMServer = require('react-dom/server.edge');
+  }
+
+  function loadTeeModules() {
+    jest.doMock('react-server-dom-turbopack/server', () =>
+      require('react-server-dom-turbopack/server.node'),
+    );
+    const TurbopackMock = require('../../../react-server-dom-turbopack/src/__tests__/utils/TurbopackMock');
+    // The cases register their modules through WebpackMock. Give them the
+    // Turbopack mock under the same names.
+    WebpackMock = {
+      clientExports: (moduleExports, chunkId, chunkFilename, blockOnChunk) =>
+        TurbopackMock.clientExports(moduleExports, chunkFilename, blockOnChunk),
+      serverExports: TurbopackMock.serverExports,
+      webpackMap: TurbopackMock.turbopackMap,
+      webpackServerMap: TurbopackMock.turbopackServerMap,
+    };
+    ReactServerDOMServer = require('react-server-dom-turbopack/server.node');
+    ReactServer = require('react');
+    jest.resetModules();
+    __unmockReact();
+    React = require('react');
+    ReactServerDOMClient = require('react-server-dom-turbopack/client.node');
     ReactDOMServer = require('react-dom/server.edge');
   }
 
