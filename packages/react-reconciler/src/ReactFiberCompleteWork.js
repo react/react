@@ -1453,11 +1453,7 @@ function completeWork(
     }
     case HostText: {
       const newText = newProps;
-      if (
-        current &&
-        (supportsPersistence ? current.stateNode : workInProgress.stateNode) !=
-          null
-      ) {
+      if (current && workInProgress.stateNode != null) {
         const oldText = current.memoizedProps;
         // If we have an alternate, that means this is an update and we need
         // to schedule a side-effect to do the updates.
