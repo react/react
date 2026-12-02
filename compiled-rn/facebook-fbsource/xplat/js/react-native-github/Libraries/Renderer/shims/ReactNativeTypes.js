@@ -7,7 +7,7 @@
  * @noformat
  * @nolint
  * @flow strict
- * @generated SignedSource<<e98f2799fc8b1c559fda763a0c36b39f>>
+ * @generated SignedSource<<f37cc5cc99a5347fb443d0f0dc736152>>
  */
 
 import type {
@@ -163,6 +163,7 @@ export type ReactFabricType = {
     options: ?RenderRootOptions,
   ): ?React.ElementRef<React.ElementType>,
   unmountComponentAtNode(containerTag: number): void,
+  readonly flushSync: (<R>(fn: () => R) => R) & ((fn: void) => void),
   getNodeFromInternalInstanceHandle(
     internalInstanceHandle: InternalInstanceHandle,
   ): ?Node,

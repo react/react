@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<fdfb61e2ce30f4bbf89c879886f988d7>>
+ * @generated SignedSource<<51ac606699a97134fb406b7e54565707>>
  */
 
 "use strict";
@@ -13299,16 +13299,16 @@ batchedUpdatesImpl = function (fn, a) {
   return fn(a);
 };
 var roots = new Map(),
-  internals$jscomp$inline_1510 = {
+  internals$jscomp$inline_1515 = {
     bundleType: 0,
-    version: "19.3.0-native-fb-92bb0678-20261124",
+    version: "19.3.0-native-fb-7d301100-20261202",
     rendererPackageName: "react-native-renderer",
     currentDispatcherRef: ReactSharedInternals,
-    reconcilerVersion: "19.3.0-native-fb-92bb0678-20261124"
+    reconcilerVersion: "19.3.0-native-fb-7d301100-20261202"
   };
 null !== extraDevToolsConfig &&
-  (internals$jscomp$inline_1510.rendererConfig = extraDevToolsConfig);
-internals$jscomp$inline_1510.getLaneLabelMap = function () {
+  (internals$jscomp$inline_1515.rendererConfig = extraDevToolsConfig);
+internals$jscomp$inline_1515.getLaneLabelMap = function () {
   for (
     var map = new Map(), lane = 1, index$175 = 0;
     31 > index$175;
@@ -13320,20 +13320,20 @@ internals$jscomp$inline_1510.getLaneLabelMap = function () {
   }
   return map;
 };
-internals$jscomp$inline_1510.injectProfilingHooks = function (profilingHooks) {
+internals$jscomp$inline_1515.injectProfilingHooks = function (profilingHooks) {
   injectedProfilingHooks = profilingHooks;
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_1854 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_1860 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_1854.isDisabled &&
-    hook$jscomp$inline_1854.supportsFiber
+    !hook$jscomp$inline_1860.isDisabled &&
+    hook$jscomp$inline_1860.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_1854.inject(
-        internals$jscomp$inline_1510
+      (rendererID = hook$jscomp$inline_1860.inject(
+        internals$jscomp$inline_1515
       )),
-        (injectedHook = hook$jscomp$inline_1854);
+        (injectedHook = hook$jscomp$inline_1860);
     } catch (err) {}
 }
 exports.createPortal = function (children, containerTag) {
@@ -13375,6 +13375,18 @@ exports.findNodeHandle = function (componentOrHandle) {
   return null == componentOrHandle
     ? componentOrHandle
     : reactPrivateInterface.getNativeTagFromPublicInstance(componentOrHandle);
+};
+exports.flushSync = function (fn) {
+  var previousTransition = ReactSharedInternals.T,
+    previousUpdatePriority = currentUpdatePriority;
+  try {
+    if (((ReactSharedInternals.T = null), (currentUpdatePriority = 2), fn))
+      return fn();
+  } finally {
+    (ReactSharedInternals.T = previousTransition),
+      (currentUpdatePriority = previousUpdatePriority),
+      0 === (executionContext & 6) && flushSyncWorkAcrossRoots_impl(0);
+  }
 };
 exports.getNodeFromInternalInstanceHandle = function (internalInstanceHandle) {
   return (

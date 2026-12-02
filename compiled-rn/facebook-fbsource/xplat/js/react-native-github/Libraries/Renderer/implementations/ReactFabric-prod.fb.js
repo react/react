@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<f49bbc5f566ce90d154c3194fcad479e>>
+ * @generated SignedSource<<3c4794997150adc25e824519126d5b06>>
  */
 
 "use strict";
@@ -11295,26 +11295,26 @@ batchedUpdatesImpl = function (fn, a) {
   return fn(a);
 };
 var roots = new Map(),
-  internals$jscomp$inline_1187 = {
+  internals$jscomp$inline_1192 = {
     bundleType: 0,
-    version: "19.3.0-native-fb-92bb0678-20261124",
+    version: "19.3.0-native-fb-7d301100-20261202",
     rendererPackageName: "react-native-renderer",
     currentDispatcherRef: ReactSharedInternals,
-    reconcilerVersion: "19.3.0-native-fb-92bb0678-20261124"
+    reconcilerVersion: "19.3.0-native-fb-7d301100-20261202"
   };
 null !== extraDevToolsConfig &&
-  (internals$jscomp$inline_1187.rendererConfig = extraDevToolsConfig);
+  (internals$jscomp$inline_1192.rendererConfig = extraDevToolsConfig);
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_1497 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_1503 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_1497.isDisabled &&
-    hook$jscomp$inline_1497.supportsFiber
+    !hook$jscomp$inline_1503.isDisabled &&
+    hook$jscomp$inline_1503.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_1497.inject(
-        internals$jscomp$inline_1187
+      (rendererID = hook$jscomp$inline_1503.inject(
+        internals$jscomp$inline_1192
       )),
-        (injectedHook = hook$jscomp$inline_1497);
+        (injectedHook = hook$jscomp$inline_1503);
     } catch (err) {}
 }
 exports.createPortal = function (children, containerTag) {
@@ -11356,6 +11356,18 @@ exports.findNodeHandle = function (componentOrHandle) {
   return null == componentOrHandle
     ? componentOrHandle
     : reactPrivateInterface.getNativeTagFromPublicInstance(componentOrHandle);
+};
+exports.flushSync = function (fn) {
+  var previousTransition = ReactSharedInternals.T,
+    previousUpdatePriority = currentUpdatePriority;
+  try {
+    if (((ReactSharedInternals.T = null), (currentUpdatePriority = 2), fn))
+      return fn();
+  } finally {
+    (ReactSharedInternals.T = previousTransition),
+      (currentUpdatePriority = previousUpdatePriority),
+      0 === (executionContext & 6) && flushSyncWorkAcrossRoots_impl(0);
+  }
 };
 exports.getNodeFromInternalInstanceHandle = function (internalInstanceHandle) {
   return (

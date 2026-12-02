@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<d9b9d928afa73410360db8041fde2694>>
+ * @generated SignedSource<<d85489654c70f6804229501e02a3d499>>
  */
 
 "use strict";
@@ -19823,10 +19823,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-native-fb-92bb0678-20261124",
+        version: "19.3.0-native-fb-7d301100-20261202",
         rendererPackageName: "react-native-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-native-fb-92bb0678-20261124"
+        reconcilerVersion: "19.3.0-native-fb-7d301100-20261202"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);
@@ -19923,6 +19923,25 @@ __DEV__ &&
         : reactPrivateInterface.getNativeTagFromPublicInstance(
             componentOrHandle
           );
+    };
+    exports.flushSync = function (fn) {
+      var previousTransition = ReactSharedInternals.T,
+        previousUpdatePriority = currentUpdatePriority;
+      try {
+        if (
+          ((ReactSharedInternals.T = null),
+          (currentUpdatePriority = DiscreteEventPriority),
+          fn)
+        )
+          return fn();
+      } finally {
+        (ReactSharedInternals.T = previousTransition),
+          (currentUpdatePriority = previousUpdatePriority),
+          flushSyncWork() &&
+            console.error(
+              "flushSync was called from inside a lifecycle method. React cannot flush when React is already rendering. Consider moving this call to a scheduler task or micro task."
+            );
+      }
     };
     exports.getNodeFromInternalInstanceHandle =
       getNodeFromInternalInstanceHandle;
