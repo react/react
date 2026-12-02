@@ -425,6 +425,52 @@ describe('ReactDOMFiber', () => {
     expect(container.innerHTML).toBe('<div></div>');
   });
 
+  it('should render falsy numeric portal children on updates', async () => {
+    const portalContainer = document.createElement('div');
+    const falsyValues = [0, 0n, NaN];
+
+    function SingleChild({value}) {
+      return <div>{ReactDOM.createPortal(value, portalContainer)}</div>;
+    }
+
+    await act(() => {
+      root.render(<SingleChild value={1} />);
+    });
+    expect(portalContainer.textContent).toBe('1');
+
+    for (let i = 0; i < falsyValues.length; i++) {
+      const value = falsyValues[i];
+      await act(() => {
+        root.render(<SingleChild value={value} />);
+      });
+      expect(portalContainer.textContent).toBe(String(value));
+    }
+
+    function ArrayChild({value}) {
+      return (
+        <div>
+          {[
+            ReactDOM.createPortal(value, portalContainer, 'portal'),
+            <span key="span">sibling</span>,
+          ]}
+        </div>
+      );
+    }
+
+    await act(() => {
+      root.render(<ArrayChild value={1} />);
+    });
+    expect(portalContainer.textContent).toBe('1');
+
+    for (let i = 0; i < falsyValues.length; i++) {
+      const value = falsyValues[i];
+      await act(() => {
+        root.render(<ArrayChild value={value} />);
+      });
+      expect(portalContainer.textContent).toBe(String(value));
+    }
+  });
+
   it('should unmount empty portal component wherever it appears', async () => {
     const portalContainer = document.createElement('div');
     let instance;
