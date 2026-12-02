@@ -25,6 +25,9 @@ const nodeTypes = [
   'special',
   'host',
   'module',
+  // An object with a property that throws when the server reads it, so the
+  // row it is in fails.
+  'unwritable',
   'error',
   'array',
   'object',
@@ -170,6 +173,7 @@ const graphOperations = [
   'aggregate error',
   'fragment',
   'failing module',
+  'unwritable value',
   'after eof',
   'root promise',
 ];
@@ -542,6 +546,16 @@ function generateGraph(seed, {without = [], extra = []} = {}) {
         }
         break;
       }
+      case 'unwritable value': {
+        // One is enough to fail a row. With two, the first failure could
+        // keep the writer from ever reaching the second.
+        const unwritable = names.find(name => 'unwritable' in nodes[name]);
+        addReference(
+          pickFrom(containers),
+          unwritable === undefined ? add({unwritable: true}) : unwritable,
+        );
+        break;
+      }
       case 'after eof': {
         options.afterEof = true;
         break;
@@ -625,6 +639,23 @@ function generateGraph(seed, {without = [], extra = []} = {}) {
       pickFrom(containers.filter(name => reached.has(name))),
       pickFrom(missing),
     );
+  }
+  // In DEV the server also writes the cause and the errors of an Error. When
+  // it fails to, it writes the Error with a placeholder message, and the row
+  // does not fail. That is not what this node is for, so a case where an
+  // Error leads to it gets an ordinary value in its place.
+  const unwritableName = names.find(name => 'unwritable' in nodes[name]);
+  if (unwritableName !== undefined) {
+    const errorProperties = names
+      .filter(name => 'error' in nodes[name])
+      .flatMap(name => getReferencedNodes(nodes[name]));
+    if (
+      getReachableNodes({nodes, roots}, {roots: errorProperties}).has(
+        unwritableName,
+      )
+    ) {
+      nodes[unwritableName] = {value: 'written'};
+    }
   }
   return {nodes, roots, ...options};
 }
