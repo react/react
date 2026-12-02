@@ -443,10 +443,8 @@ describe('Activity Suspense', () => {
       });
     });
     assertLog([
-      // The high priority render suspends again
-      'Suspend! [B0]',
-      // There's still pending work in another lane, so we should attempt
-      // that, too.
+      // The hidden tree is attempted once both lanes have been deferred, so it
+      // includes both updates.
       'Suspend! [B1]',
     ]);
     expect(root).toMatchRenderedOutput(<span hidden={true}>A0</span>);
