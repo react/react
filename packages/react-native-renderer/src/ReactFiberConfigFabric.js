@@ -121,7 +121,7 @@ export type TextInstance = {
   // Reference to the shadow node.
   node: Node,
   // Shared by all persistent versions of this text instance when enabled.
-  textIdentity?: {publicInstance?: PublicTextInstance},
+  canonical?: {publicInstance?: PublicTextInstance},
   publicInstance?: PublicTextInstance,
 };
 export type HydratableInstance = Instance | TextInstance;
@@ -250,7 +250,7 @@ export function createTextInstance(
     ReactNativeFeatureFlags.enableStableFabricTextIdentity != null &&
     ReactNativeFeatureFlags.enableStableFabricTextIdentity()
   ) {
-    return {node, textIdentity: {}};
+    return {node, canonical: {}};
   }
   return {node};
 }
@@ -327,11 +327,11 @@ function getPublicTextInstance(
   textInstance: TextInstance,
   internalInstanceHandle: InternalInstanceHandle,
 ): PublicTextInstance {
-  const identity = textInstance.textIdentity ?? textInstance;
-  if (identity.publicInstance == null) {
-    identity.publicInstance = createPublicTextInstance(internalInstanceHandle);
+  const canonical = textInstance.canonical ?? textInstance;
+  if (canonical.publicInstance == null) {
+    canonical.publicInstance = createPublicTextInstance(internalInstanceHandle);
   }
-  return identity.publicInstance;
+  return canonical.publicInstance;
 }
 
 export function getPublicInstanceFromInternalInstanceHandle(
@@ -543,8 +543,8 @@ export function cloneTextInstance(
   hostContext: HostContext,
   internalInstanceHandle: InternalInstanceHandle,
 ): TextInstance {
-  const textIdentity = instance.textIdentity;
-  if (textIdentity === undefined) {
+  const canonical = instance.canonical;
+  if (canonical === undefined) {
     return createTextInstance(
       text,
       rootContainer,
@@ -554,7 +554,7 @@ export function cloneTextInstance(
   }
   return {
     node: cloneNodeWithNewProps(instance.node, {text}),
-    textIdentity,
+    canonical,
   };
 }
 
@@ -929,8 +929,11 @@ export function commitNewChildToFragmentInstance(
   childInstance: Instance | TextInstance,
   fragmentInstance: FragmentInstanceType,
 ): void {
-  // Text nodes are not observable
-  if (childInstance.canonical == null) {
+  // Text nodes are not observable.
+  if (
+    childInstance.canonical == null ||
+    !('viewConfig' in childInstance.canonical)
+  ) {
     return;
   }
   const instance: Instance = childInstance as any;
@@ -955,8 +958,11 @@ export function deleteChildFromFragmentInstance(
   childInstance: Instance | TextInstance,
   fragmentInstance: FragmentInstanceType,
 ): void {
-  // Text nodes are not observable
-  if (childInstance.canonical == null) {
+  // Text nodes are not observable.
+  if (
+    childInstance.canonical == null ||
+    !('viewConfig' in childInstance.canonical)
+  ) {
     return;
   }
   const instance: Instance = childInstance as any;
