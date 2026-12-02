@@ -31,6 +31,8 @@ async function createFixture(
   const valueMetadata = new Map();
   const bytes = new Map();
   const expectedErrors = new Map();
+  // The error that an unwritable value throws, if the writer reaches it.
+  let unwritable = null;
 
   const values = {};
   const getValue = name => {
@@ -160,6 +162,34 @@ async function createFixture(
           reference,
           evaluateEvent === null ? [loadEvent] : [loadEvent, evaluateEvent],
         );
+        break;
+      }
+      case 'unwritable': {
+        // Reading the property throws, which fails the row that the server
+        // is writing. Nothing else here reads it: the metadata keeps the
+        // checks from looking inside.
+        const error = createError('cannot write ' + name);
+        const object = {};
+        Object.defineProperty(object, 'field0', {
+          enumerable: true,
+          get() {
+            throw error;
+          },
+        });
+        values[name] = object;
+        valueMetadata.set(object, {type: 'unwritable'});
+        // The failure needs no event of its own. It is there as soon as the
+        // row is written.
+        const writeEvent = createEvent('write ' + name, () => {}, {
+          error: valueMetadata.get(error),
+        });
+        writeEvent.released = true;
+        writeEvent.isWrite = true;
+        requiredEvents.set(object, [writeEvent]);
+        if (serializedNodes.has(name)) {
+          unwritable = error;
+          expectedErrors.set(error, 'thrown while writing ' + name);
+        }
         break;
       }
       case 'error':
@@ -411,6 +441,7 @@ async function createFixture(
     valueMetadata,
     bytes,
     expectedErrors,
+    unwritable,
     unrelatedEvent,
     rootPromise,
     resolvedModel: rootPromise === null ? null : model,
@@ -561,14 +592,22 @@ async function createFixture(
   // Client-side cancellation must not break later server writes.
   function createCanceledStream(items, {label = 'canceled stream'} = {}) {
     let controller;
+    let abandoned = false;
     const stream = new ReadableStream({
       start(c) {
         controller = c;
         controller.enqueue(items[0]);
       },
+      cancel() {
+        // The server gives up on a stream when it fails to write an item.
+        abandoned = true;
+      },
     });
     events.push(
       createEvent('enqueue into ' + label + ' after cancellation', () => {
+        if (abandoned) {
+          return;
+        }
         controller.enqueue({discarded: true});
         controller.close();
       }),
@@ -601,9 +640,19 @@ async function createFixture(
   function createStream(items, {label = 'stream', failure} = {}) {
     let controller;
     let produced = 0;
-    const stream = new ReadableStream({start: c => (controller = c)});
+    let abandoned = false;
+    const stream = new ReadableStream({
+      start: c => (controller = c),
+      cancel() {
+        // The server gives up on a stream when it fails to write an item.
+        abandoned = true;
+      },
+    });
     const streamEvents = [];
     const pump = () => {
+      if (abandoned) {
+        return;
+      }
       while (produced < items.length && streamEvents[produced].released) {
         controller.enqueue(items[produced++]);
       }
