@@ -498,6 +498,100 @@ describe('Activity Suspense', () => {
     expect(root).toMatchRenderedOutput(<span>Visible</span>);
   });
 
+  test('update in a suspended lane is not dropped when a prerender suspends', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return <AsyncText text={'Outer' + step} />;
+    }
+
+    let setText;
+    let setStep;
+    function Child() {
+      const [text, _setText] = useState('A');
+      setText = _setText;
+
+      const [step, _setStep] = useState(0);
+      setStep = _setStep;
+
+      return <AsyncText text={text + step} />;
+    }
+
+    function App() {
+      return (
+        <>
+          <Outer />
+          <Activity mode="hidden">
+            <span>
+              <Child />
+            </span>
+          </Activity>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('Outer0');
+    resolveText('A0');
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Outer0', 'A0']);
+
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setOuter(1);
+        setStep(1);
+      });
+      ReactNoop.flushSync(() => {
+        setText('B');
+      });
+    });
+    assertLog([
+      // The idle update suspends outside the hidden tree, so its lane can't
+      // finish yet.
+      'Suspend! [Outer1]',
+      // The hidden tree is prerendered without the idle update, and suspends.
+      'Suspend! [B0]',
+      'Suspend! [Outer1]',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        Outer0
+        <span hidden={true}>A0</span>
+      </>,
+    );
+
+    await act(() => {
+      resolveText('Outer1');
+    });
+    assertLog([
+      'Outer1',
+      // There's still pending work in the idle lane inside the hidden tree, so
+      // we should attempt that, too.
+      'Suspend! [B1]',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        Outer1
+        <span hidden={true}>A0</span>
+      </>,
+    );
+
+    // Resolve the data and finish rendering
+    await act(() => {
+      resolveText('B1');
+    });
+    assertLog(['B1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        Outer1
+        <span hidden={true}>B1</span>
+      </>,
+    );
+  });
+
   test('detect updates to a hidden tree during a concurrent event', async () => {
     // This is a pretty complex test case. It relates to how we detect if an
     // update is made to a hidden tree: when scheduling the update, we walk up
