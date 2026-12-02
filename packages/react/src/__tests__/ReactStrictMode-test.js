@@ -1094,5 +1094,217 @@ describe('context legacy', () => {
         expect(console.log).toHaveBeenCalledWith('foo cleanup 1');
       }
     });
+
+    it('double invokes effects when a StrictMode subtree is mounted during an update', async () => {
+      let layoutCreate = 0;
+      let layoutCleanup = 0;
+      let effectCreate = 0;
+      let effectCleanup = 0;
+
+      function Child() {
+        React.useLayoutEffect(() => {
+          layoutCreate++;
+          return () => {
+            layoutCleanup++;
+          };
+        }, []);
+
+        React.useEffect(() => {
+          effectCreate++;
+          return () => {
+            effectCleanup++;
+          };
+        }, []);
+
+        return null;
+      }
+
+      function App({show}) {
+        return (
+          <div>
+            {show && (
+              <div>
+                <React.StrictMode>
+                  <Child />
+                </React.StrictMode>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+
+      await act(() => {
+        root.render(<App show={false} />);
+      });
+
+      expect(layoutCreate).toBe(0);
+      expect(layoutCleanup).toBe(0);
+      expect(effectCreate).toBe(0);
+      expect(effectCleanup).toBe(0);
+
+      await act(() => {
+        root.render(<App show={true} />);
+      });
+      expect(layoutCreate).toBe(__DEV__ ? 2 : 1);
+      expect(layoutCleanup).toBe(__DEV__ ? 1 : 0);
+
+      expect(effectCreate).toBe(__DEV__ ? 2 : 1);
+      expect(effectCleanup).toBe(__DEV__ ? 1 : 0);
+    });
+
+    it('double invokes effects when a StrictMode subtree is mounted inside a keyed Fragment during an update', async () => {
+      let create = 0;
+      let cleanup = 0;
+
+      function Child() {
+        React.useEffect(() => {
+          create++;
+          return () => {
+            cleanup++;
+          };
+        }, []);
+
+        return null;
+      }
+
+      function App({show}) {
+        return (
+          <div>
+            {show && (
+              <React.Fragment key="new">
+                <React.StrictMode>
+                  <Child />
+                </React.StrictMode>
+              </React.Fragment>
+            )}
+          </div>
+        );
+      }
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+
+      await act(() => {
+        root.render(<App show={false} />);
+      });
+
+      await act(() => {
+        root.render(<App show={true} />);
+      });
+
+      expect(create).toBe(__DEV__ ? 2 : 1);
+      expect(cleanup).toBe(__DEV__ ? 1 : 0);
+    });
+
+    it('double invokes effects when a StrictMode subtree is mounted inside a component wrapper during an update', async () => {
+      let create = 0;
+      let cleanup = 0;
+
+      function Child() {
+        React.useEffect(() => {
+          create++;
+          return () => {
+            cleanup++;
+          };
+        }, []);
+
+        return null;
+      }
+
+      function Wrap({children}) {
+        return <div>{children}</div>;
+      }
+
+      function App({show}) {
+        return (
+          <div>
+            {show && (
+              <Wrap>
+                <React.StrictMode>
+                  <Child />
+                </React.StrictMode>
+              </Wrap>
+            )}
+          </div>
+        );
+      }
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+
+      await act(() => {
+        root.render(<App show={false} />);
+      });
+
+      await act(() => {
+        root.render(<App show={true} />);
+      });
+
+      expect(create).toBe(__DEV__ ? 2 : 1);
+      expect(cleanup).toBe(__DEV__ ? 1 : 0);
+    });
+
+    it('does not double invoke effects of non-strict siblings when a StrictMode subtree is mounted during an update', async () => {
+      let normalCreate = 0;
+      let normalCleanup = 0;
+      let strictCreate = 0;
+      let strictCleanup = 0;
+
+      function NormalChild() {
+        React.useEffect(() => {
+          normalCreate++;
+          return () => {
+            normalCleanup++;
+          };
+        }, []);
+
+        return null;
+      }
+
+      function StrictChild() {
+        React.useEffect(() => {
+          strictCreate++;
+          return () => {
+            strictCleanup++;
+          };
+        }, []);
+
+        return null;
+      }
+
+      function App({show}) {
+        return (
+          <div>
+            {show && (
+              <div>
+                <NormalChild />
+                <React.StrictMode>
+                  <StrictChild />
+                </React.StrictMode>
+              </div>
+            )}
+          </div>
+        );
+      }
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+
+      await act(() => {
+        root.render(<App show={false} />);
+      });
+
+      await act(() => {
+        root.render(<App show={true} />);
+      });
+
+      expect(normalCreate).toBe(1);
+      expect(normalCleanup).toBe(0);
+      expect(strictCreate).toBe(__DEV__ ? 2 : 1);
+      expect(strictCleanup).toBe(__DEV__ ? 1 : 0);
+    });
   });
 });
