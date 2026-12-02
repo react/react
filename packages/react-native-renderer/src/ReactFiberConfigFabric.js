@@ -30,6 +30,7 @@ import {
 
 // Modules provided by RN:
 import {
+  ReactNativeFeatureFlags,
   ReactNativeViewConfigRegistry,
   deepFreezeAndThrowOnMutationInDev,
   createPublicInstance,
@@ -119,8 +120,8 @@ export type Instance = {
 export type TextInstance = {
   // Reference to the shadow node.
   node: Node,
-  // Text instances are never cloned, so we don't need to keep a "canonical"
-  // reference to make sure all clones of the instance point to the same values.
+  // Shared by all persistent versions of this text instance when enabled.
+  textIdentity?: {publicInstance?: PublicTextInstance},
   publicInstance?: PublicTextInstance,
 };
 export type HydratableInstance = Instance | TextInstance;
@@ -245,9 +246,13 @@ export function createTextInstance(
     internalInstanceHandle, // instance handle
   );
 
-  return {
-    node: node,
-  };
+  if (
+    ReactNativeFeatureFlags.enableStableFabricTextIdentity != null &&
+    ReactNativeFeatureFlags.enableStableFabricTextIdentity()
+  ) {
+    return {node, textIdentity: {}};
+  }
+  return {node};
 }
 
 export function finalizeInitialChildren(
@@ -322,12 +327,11 @@ function getPublicTextInstance(
   textInstance: TextInstance,
   internalInstanceHandle: InternalInstanceHandle,
 ): PublicTextInstance {
-  if (textInstance.publicInstance == null) {
-    textInstance.publicInstance = createPublicTextInstance(
-      internalInstanceHandle,
-    );
+  const identity = textInstance.textIdentity ?? textInstance;
+  if (identity.publicInstance == null) {
+    identity.publicInstance = createPublicTextInstance(internalInstanceHandle);
   }
-  return textInstance.publicInstance;
+  return identity.publicInstance;
 }
 
 export function getPublicInstanceFromInternalInstanceHandle(
@@ -529,6 +533,28 @@ export function cloneInstance(
   return {
     node: clone,
     canonical: instance.canonical,
+  };
+}
+
+export function cloneTextInstance(
+  instance: TextInstance,
+  text: string,
+  rootContainer: Container,
+  hostContext: HostContext,
+  internalInstanceHandle: InternalInstanceHandle,
+): TextInstance {
+  const textIdentity = instance.textIdentity;
+  if (textIdentity === undefined) {
+    return createTextInstance(
+      text,
+      rootContainer,
+      hostContext,
+      internalInstanceHandle,
+    );
+  }
+  return {
+    node: cloneNodeWithNewProps(instance.node, {text}),
+    textIdentity,
   };
 }
 

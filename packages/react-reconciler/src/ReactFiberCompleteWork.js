@@ -107,6 +107,7 @@ import {
   supportsResources,
   supportsSingletons,
   cloneInstance,
+  cloneTextInstance,
   cloneHiddenInstance,
   cloneHiddenTextInstance,
   createContainerChildSet,
@@ -667,16 +668,24 @@ function updateHostText(
     }
   } else if (supportsPersistence) {
     if (oldText !== newText) {
-      // If the text content differs, we'll create a new text instance for it.
       const rootContainerInstance = getRootHostContainer();
       const currentHostContext = getHostContext();
       markCloned(workInProgress);
-      workInProgress.stateNode = createTextInstance(
-        newText,
-        rootContainerInstance,
-        currentHostContext,
-        workInProgress,
-      );
+      workInProgress.stateNode =
+        cloneTextInstance != null
+          ? cloneTextInstance(
+              current.stateNode,
+              newText,
+              rootContainerInstance,
+              currentHostContext,
+              workInProgress,
+            )
+          : createTextInstance(
+              newText,
+              rootContainerInstance,
+              currentHostContext,
+              workInProgress,
+            );
     } else {
       workInProgress.stateNode = current.stateNode;
     }
@@ -1444,7 +1453,11 @@ function completeWork(
     }
     case HostText: {
       const newText = newProps;
-      if (current && workInProgress.stateNode != null) {
+      if (
+        current &&
+        (supportsPersistence ? current.stateNode : workInProgress.stateNode) !=
+          null
+      ) {
         const oldText = current.memoizedProps;
         // If we have an alternate, that means this is an update and we need
         // to schedule a side-effect to do the updates.
