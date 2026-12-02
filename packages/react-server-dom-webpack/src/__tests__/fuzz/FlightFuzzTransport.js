@@ -130,6 +130,36 @@ function startFlightResponse({
         deliver();
       };
     }
+  } else if (host === 'tee') {
+    // The client reads the render through a tee, in the same process. The
+    // bytes are still written, and are thrown away.
+    const {Writable} = require('stream');
+    const {finished} = require('stream/promises');
+    const tee = ReactServerDOMClient.createTee(manifest);
+    send = () => {};
+    end = () => {};
+    const output = new Writable({
+      write(bytes, encoding, done) {
+        done();
+      },
+      final(done) {
+        serverDone = true;
+        done();
+      },
+    });
+    serverCompletion = finished(output, {cleanup: true}).catch(error => {
+      if (!disposed) {
+        errors.push(error);
+      }
+    });
+    const writer = ReactServerDOMServer.renderToPipeableStream(
+      model,
+      WebpackMock.webpackMap,
+      {...options, tee},
+    );
+    abort = reason => writer.abort(reason);
+    writer.pipe(output);
+    root = ReactServerDOMClient.createFromTee(tee);
   } else if (host === 'node') {
     const {PassThrough, Writable} = require('stream');
     const {finished} = require('stream/promises');
