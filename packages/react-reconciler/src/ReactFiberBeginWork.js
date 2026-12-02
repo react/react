@@ -1153,8 +1153,14 @@ function updateActivityComponent(
         // We must push the suspense handler context *before* attempting to
         // hydrate, to avoid a mismatch in case it errors.
         pushDehydratedActivitySuspenseHandler(workInProgress);
-        const dehydrated: ActivityInstance =
-          claimNextHydratableActivityInstance(workInProgress);
+
+        let dehydrated: ActivityInstance;
+        try {
+          dehydrated = claimNextHydratableActivityInstance(workInProgress);
+        } catch (error) {
+          popSuspenseHandler(workInProgress);
+          throw error;
+        }
         return mountDehydratedActivityComponent(
           workInProgress,
           dehydrated,
