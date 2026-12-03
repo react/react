@@ -3969,6 +3969,90 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
+  // @gate enableLegacyCache
+  it('update is not lost when it is dispatched after a paused render bailed out with another update waiting', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = React.useState(0);
+      setOuter = _setOuter;
+      if (step === 0) {
+        return <Text text="Outer0" />;
+      }
+      return <AsyncText text={'Outer' + step} />;
+    }
+
+    let setCount;
+    function Counter() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return <Text text={'Count' + count} />;
+    }
+
+    let setLast;
+    function Last() {
+      const [step, _setLast] = React.useState(0);
+      setLast = _setLast;
+      if (step === 0) {
+        return <Text text="Last0" />;
+      }
+      return <AsyncText text={'Last' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Outer />
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Counter />
+            <Last />
+          </Suspense>
+        </>,
+      );
+    });
+    assertLog(['Outer0', 'Count0', 'Last0']);
+
+    await act(async () => {
+      // Outer suspends outside of a boundary, so this render can't commit. We
+      // yield, and come back later to prerender the siblings.
+      setOuter(1);
+      setLast(1);
+      await waitFor(['Suspend! [Outer1]']);
+
+      // Update Counter in the same lane while the render is paused. The update
+      // waits for the render to finish before it's added to the queue.
+      setCount(n => n + 1);
+
+      // The render continues. Counter has no update in its queue yet, so it
+      // bails out. Then Last suspends, and the render is paused again.
+      await waitFor(['Suspend! [Last1]']);
+
+      // Update Counter again. The first update is still waiting, so this one
+      // must not be computed as if the queue were empty.
+      setCount(n => n + 1);
+    });
+    assertLog([
+      'Loading...',
+      'Suspend! [Outer1]',
+      'Count2',
+      'Suspend! [Last1]',
+      'Loading...',
+    ]);
+
+    await act(() => {
+      resolveText('Outer1');
+      resolveText('Last1');
+    });
+    assertLog(['Outer1', 'Count2', 'Last1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer1" />
+        <span prop="Count2" />
+        <span prop="Last1" />
+      </>,
+    );
+  });
+
   it('can rerender after resolving a promise', async () => {
     const promise = Promise.resolve(null);
     const root = ReactNoop.createRoot();
