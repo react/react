@@ -3569,6 +3569,156 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
+  // @gate enableLegacyCache
+  it('update behind a fallback is not dropped when a render that skipped it is thrown away', async () => {
+    let setA;
+    function A() {
+      const [step, _setA] = React.useState(0);
+      setA = _setA;
+      return <Text text={'A' + step} />;
+    }
+
+    let setB;
+    function B() {
+      const [step, _setB] = React.useState(0);
+      setB = _setB;
+      if (step === 0) {
+        return <Text text="B0" />;
+      }
+      return <AsyncText text={'B' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Loading..." />}>
+          <A />
+          <B />
+        </Suspense>,
+      );
+    });
+    assertLog(['A0', 'B0']);
+
+    // An idle update suspends. The content is hidden behind the fallback,
+    // and the idle lane is one of its base lanes.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setB(1);
+      });
+    });
+    assertLog(['Suspend! [B1]', 'Loading...', 'Suspend! [B1]']);
+
+    await act(() => {
+      // Update A behind the fallback at idle priority, and B urgently.
+      ReactNoop.idleUpdates(() => {
+        setA(n => n + 1);
+      });
+      setB(2);
+    });
+    assertLog([
+      // The urgent render tries the content again, with the idle lane among
+      // its lanes. It renders A without the idle update, and B suspends.
+      'Suspend! [B2]',
+      'Suspend! [B2]',
+      // The idle render
+      'A1',
+      'Suspend! [B2]',
+      'A1',
+      'Suspend! [B2]',
+    ]);
+
+    await act(() => resolveText('B2'));
+    assertLog(['A1', 'B2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A1" />
+        <span prop="B2" />
+      </>,
+    );
+
+    // The next update is on top of the one that was behind the fallback.
+    await act(() => {
+      setA(n => n + 1);
+    });
+    assertLog(['A2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A2" />
+        <span prop="B2" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update that was committed is not rolled back when a render that applied it was thrown away', async () => {
+    let setA;
+    function A() {
+      const [n, _setA] = React.useState(3);
+      setA = _setA;
+      return <Text text={'A' + n} />;
+    }
+
+    let setB;
+    function B() {
+      const [step, _setB] = React.useState(0);
+      setB = _setB;
+      if (step === 0) {
+        return <Text text="B0" />;
+      }
+      return <AsyncText text={'B' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <A />
+          <Suspense fallback={<Text text="Loading..." />}>
+            <B />
+          </Suspense>
+        </>,
+      );
+    });
+    assertLog(['A3', 'B0']);
+
+    await act(async () => {
+      // An idle update adds 1.
+      ReactNoop.idleUpdates(() => {
+        setA(n => n + 1);
+      });
+      // A transition resets every value but 3. It also updates B, which
+      // suspends.
+      startTransition(() => {
+        setA(n => (n === 3 ? 3 : 0));
+        setB(1);
+      });
+      // The transition renders first. Without the idle update A is still 3,
+      // so A bails out. B suspends, and the render is thrown away.
+      await waitForAll(['Suspend! [B1]', 'Loading...']);
+
+      // The transition is rendered again, and committed.
+      await resolveText('B1');
+      await waitForPaint(['B1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="A3" />
+          <span prop="B1" />
+        </>,
+      );
+
+      // The idle update is rendered. The transition's update comes after it
+      // in the queue and was already committed, so it is applied too.
+      await waitForPaint(['A0']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="A0" />
+          <span prop="B1" />
+        </>,
+      );
+    });
+    assertLog([]);
+  });
+
   it('can rerender after resolving a promise', async () => {
     const promise = Promise.resolve(null);
     const root = ReactNoop.createRoot();
