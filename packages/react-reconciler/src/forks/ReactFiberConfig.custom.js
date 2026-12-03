@@ -188,6 +188,8 @@ export const finalizeContainerChildren = $$$config.finalizeContainerChildren;
 export const replaceContainerChildren = $$$config.replaceContainerChildren;
 export const cloneHiddenInstance = $$$config.cloneHiddenInstance;
 export const cloneHiddenTextInstance = $$$config.cloneHiddenTextInstance;
+export const isViewTransitionEnabledInPersistenceMode =
+  $$$config.isViewTransitionEnabledInPersistenceMode;
 
 // -------------------
 //     Hydration
