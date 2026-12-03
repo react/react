@@ -133,6 +133,7 @@ import {
   enqueueConcurrentHookUpdate,
   enqueueConcurrentHookUpdateAndEagerlyBailout,
   enqueueConcurrentRenderForLane,
+  getConcurrentlyUpdatedLanes,
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
 import {now} from './Scheduler';
@@ -270,6 +271,12 @@ let workInProgressHook: Hook | null = null;
 // finished evaluating this component. This is an optimization so we know
 // whether we need to clear render phase updates after a throw.
 let didScheduleRenderPhaseUpdate: boolean = false;
+// The lanes of the updates that the component being rendered applied without
+// changing the state. Used by bailoutHooks.
+let noOpUpdateLanes: Lanes = NoLanes;
+// Whether the component being rendered skipped an update, or applied one that
+// changed the state. Used by bailoutHooks.
+let didSkipUpdateOrChangeState: boolean = false;
 // Where an update was scheduled only during the current render pass. This
 // gets reset after each attempt.
 // TODO: Maybe there's some way to consolidate this with
@@ -507,6 +514,8 @@ export function renderWithHooks<Props, SecondArg>(
 ): any {
   renderLanes = nextRenderLanes;
   currentlyRenderingFiber = workInProgress;
+  noOpUpdateLanes = NoLanes;
+  didSkipUpdateOrChangeState = false;
 
   if (__DEV__) {
     hookTypesDev =
@@ -894,11 +903,7 @@ export function checkDidRenderIdHook(): boolean {
   return didRenderIdHook;
 }
 
-export function bailoutHooks(
-  current: Fiber,
-  workInProgress: Fiber,
-  lanes: Lanes,
-): void {
+export function bailoutHooks(current: Fiber, workInProgress: Fiber): void {
   workInProgress.updateQueue = current.updateQueue;
   // TODO: Don't need to reset the flags here, because they're reset in the
   // complete phase (bubbleProperties).
@@ -912,7 +917,35 @@ export function bailoutHooks(
   } else {
     workInProgress.flags &= ~(PassiveEffect | UpdateEffect);
   }
-  current.lanes = removeLanes(current.lanes, lanes);
+  // The component rendered and its state did not change. If every update was
+  // applied and none of them changed the state, remove their lanes from the
+  // current fiber, so that the next update can bail out early if the queue is
+  // empty.
+  //
+  // This render may still be thrown away. Then the current fiber is what the
+  // next render starts from. That is fine for a useState update that did not
+  // change the state: it was at the front of the queue, so whenever it is
+  // applied, it is applied to the same state, and does nothing. Those updates
+  // were removed from the current hooks when they were applied (see
+  // updateReducerImpl), so the lanes have no updates left.
+  //
+  // It is not fine for anything else. An update that was skipped still has
+  // to render in its lane. So does an update that changed the state, even if
+  // a later one changed it back: a later render may apply only one of them.
+  // So does a useReducer action, even if it did not change the state: a later
+  // render may apply it with a different reducer. In those cases the current
+  // fiber keeps all of its lanes.
+  if (!didSkipUpdateOrChangeState) {
+    // Keep the lanes of updates that were dispatched during this render.
+    // Those are not in a queue yet: they are added when the render is over.
+    // Until then, the lanes on the fiber are the only sign that the queue is
+    // not empty, so that the next update does not compute its state eagerly
+    // without them.
+    current.lanes = removeLanes(
+      current.lanes,
+      removeLanes(noOpUpdateLanes, getConcurrentlyUpdatedLanes()),
+    );
+  }
 }
 
 export function resetHooksAfterThrow(): void {
@@ -1366,7 +1399,12 @@ function updateReducerImpl<S, A>(
     let newBaseQueueLast: Update<S, A> | null = null;
     let update = first;
     let didReadFromEntangledAsyncAction = false;
+    // How many updates are in the queue, and how many of them we applied
+    // without changing the state. See below.
+    let updateCount = 0;
+    let noOpUpdateCount = 0;
     do {
+      updateCount++;
       // An extra OffscreenLane bit is added to updates that were made to
       // a hidden tree, so that we can distinguish them from updates that were
       // already there when the tree was hidden.
@@ -1525,12 +1563,26 @@ function updateReducerImpl<S, A>(
         if (shouldDoubleInvokeUserFnsInHooksDEV) {
           reducer(newState, action);
         }
+        const prevState = newState;
         if (update.hasEagerState) {
           // If this update is a state update (not a reducer) and was processed eagerly,
           // we can use the eagerly computed state
           newState = update.eagerState as any as S;
         } else {
           newState = reducer(newState, action);
+        }
+        // Track whether this update changed the state. An action for a
+        // reducer that can change between renders always counts as a change:
+        // a later render may apply it with a different reducer. So does an
+        // optimistic update: it stays in the queue until it is reverted, and
+        // a later render may apply it to a different state.
+        if (
+          revertLane === NoLane &&
+          (reducer as any) === basicStateReducer &&
+          is(prevState, newState)
+        ) {
+          noOpUpdateCount++;
+          noOpUpdateLanes = mergeLanes(noOpUpdateLanes, updateLane);
         }
       }
       update = update.next;
@@ -1541,6 +1593,18 @@ function updateReducerImpl<S, A>(
       newBaseState = newState;
     } else {
       newBaseQueueLast.next = newBaseQueueFirst as any;
+    }
+
+    if (noOpUpdateCount === updateCount) {
+      // We applied every update, and none of them changed the state. They are
+      // done, even if this render is thrown away: whenever a later render
+      // applied them, it would apply them to the same state, and they would
+      // do nothing again. Remove them from the current hook now, so that
+      // bailoutHooks can remove their lanes from the current fiber. A lane
+      // leaves a fiber only together with its updates.
+      current.baseQueue = null;
+    } else {
+      didSkipUpdateOrChangeState = true;
     }
 
     // Mark that the fiber performed work, but only if the new state is
