@@ -263,7 +263,7 @@ import {
   markSkippedUpdateLanes,
   markRenderDerivedCause,
   getWorkInProgressRoot,
-  getWorkInProgressRootRenderLanes,
+  getWorkInProgressRootEntangledRenderLanes,
   peekDeferredLane,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
@@ -646,7 +646,7 @@ function removeLanesExceptHiddenUpdates(
   let remainingLanes = removeLanes(pendingLanes, lanes);
   const lanesNotRenderedByRoot = removeLanes(
     lanes,
-    getWorkInProgressRootRenderLanes(),
+    getWorkInProgressRootEntangledRenderLanes(),
   );
   const root = getWorkInProgressRoot();
   if (lanesNotRenderedByRoot !== NoLanes && root !== null) {

@@ -472,6 +472,12 @@ let workInProgressRootDidAttachPingListener: boolean = false;
 // Most things in begin/complete phases should deal with entangledRenderLanes.
 export let entangledRenderLanes: Lanes = NoLanes;
 
+// The lanes that we started working on at the root, and the lanes that they
+// are entangled with. This is what entangledRenderLanes is at the root. It does
+// not change when we enter a hidden subtree, so it does not include the base
+// lanes of that subtree.
+let workInProgressRootEntangledRenderLanes: Lanes = NoLanes;
+
 // Whether to root completed, errored, suspended, etc.
 let workInProgressRootExitStatus: RootExitStatus = RootInProgress;
 // The work left over by components that were visited during this render. Only
@@ -762,6 +768,10 @@ export function getCommittingRoot(): FiberRoot | null {
 
 export function getWorkInProgressRootRenderLanes(): Lanes {
   return workInProgressRootRenderLanes;
+}
+
+export function getWorkInProgressRootEntangledRenderLanes(): Lanes {
+  return workInProgressRootEntangledRenderLanes;
 }
 
 export function hasPendingCommitEffects(): boolean {
@@ -2229,7 +2239,8 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   // which is currently suspended. We should be able to render the Transition
   // and Sync lane in the same batch, but at Transition priority, because the
   // Sync lane already suspended.
-  entangledRenderLanes = getEntangledLanes(root, lanes);
+  entangledRenderLanes = workInProgressRootEntangledRenderLanes =
+    getEntangledLanes(root, lanes);
 
   finishQueueingConcurrentUpdates();
 
