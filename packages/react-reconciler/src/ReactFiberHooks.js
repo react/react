@@ -134,6 +134,7 @@ import {
   enqueueConcurrentHookUpdate,
   enqueueConcurrentHookUpdateAndEagerlyBailout,
   enqueueConcurrentRenderForLane,
+  getConcurrentlyUpdatedLanes,
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
 import {now} from './Scheduler';
@@ -945,7 +946,15 @@ export function bailoutHooks(
   // Whether or not this render is thrown away, the state of the current fiber
   // is what the next render would compute. Remove the lanes so that the next
   // update can bail out early if the queue is empty.
-  current.lanes = removeLanes(current.lanes, lanes);
+  //
+  // Keep the lanes of updates that were dispatched during this render. Those
+  // are not in a queue yet: they are added when the render is over. Until
+  // then, the lanes on the fiber are the only sign that the queue is not
+  // empty, so that the next update does not compute its state without them.
+  current.lanes = removeLanes(
+    current.lanes,
+    removeLanes(lanes, getConcurrentlyUpdatedLanes()),
+  );
 }
 
 export function resetHooksAfterThrow(): void {
