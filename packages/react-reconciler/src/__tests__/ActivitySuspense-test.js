@@ -592,6 +592,51 @@ describe('Activity Suspense', () => {
     );
   });
 
+  test('hidden tree is retried when a nested fallback suspends', async () => {
+    let setText;
+    function Child() {
+      const [text, _setText] = useState('A');
+      setText = _setText;
+      return <AsyncText text={text} />;
+    }
+
+    function App() {
+      return (
+        <Activity mode="hidden">
+          <Suspense fallback={<AsyncText text="Loading..." />}>
+            <span>
+              <Child />
+            </span>
+          </Suspense>
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('A');
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['A']);
+    expect(root).toMatchRenderedOutput(<span hidden={true}>A</span>);
+
+    // The content suspends, and so does the fallback of the boundary around
+    // it. The hidden tree is left as it was.
+    await act(() => {
+      setText('B');
+    });
+    assertLog(['Suspend! [B]', 'Suspend! [Loading...]']);
+    expect(root).toMatchRenderedOutput(<span hidden={true}>A</span>);
+
+    // The content's data arrives. The fallback that suspended is no longer
+    // needed, so its data should not be what we wait for.
+    await act(() => {
+      resolveText('B');
+    });
+    assertLog(['B']);
+    expect(root).toMatchRenderedOutput(<span hidden={true}>B</span>);
+  });
+
   test('detect updates to a hidden tree during a concurrent event', async () => {
     // This is a pretty complex test case. It relates to how we detect if an
     // update is made to a hidden tree: when scheduling the update, we walk up
