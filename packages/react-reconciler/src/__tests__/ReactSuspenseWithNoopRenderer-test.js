@@ -3719,6 +3719,256 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     assertLog([]);
   });
 
+  // @gate enableLegacyCache
+  it('update that was committed is not rolled back when a render that applied every update was thrown away', async () => {
+    let setA;
+    function A({label}) {
+      const [n, _setA] = React.useState(0);
+      setA = _setA;
+      return <Text text={label + n} />;
+    }
+
+    let setB;
+    function B() {
+      const [step, _setB] = React.useState(0);
+      setB = _setB;
+      if (step === 0) {
+        return <Text text="B0" />;
+      }
+      return <AsyncText text={'B' + step} />;
+    }
+
+    let setLabel;
+    function App() {
+      const [label, _setLabel] = React.useState('A');
+      setLabel = _setLabel;
+      return (
+        <Suspense fallback={<Text text="Loading..." />}>
+          <A label={label} />
+          <B />
+        </Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['A0', 'B0']);
+
+    // An idle update suspends. The content is hidden behind the fallback.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setB(1);
+      });
+    });
+    assertLog(['Suspend! [B1]', 'Loading...', 'Suspend! [B1]']);
+
+    // An urgent update behind the fallback adds 1. B still suspends, so the
+    // attempt is thrown away, and the update stays in the queue.
+    await act(() => {
+      ReactNoop.flushSync(() => {
+        setA(n => n + 1);
+      });
+    });
+    assertLog(['A1', 'Suspend! [B1]', 'A1', 'Suspend! [B1]']);
+
+    // An idle update behind the fallback takes 1 away. The idle render
+    // applies both updates, the state is what it was, and A bails out. B
+    // still suspends, so this attempt is thrown away too.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setA(n => n - 1);
+      });
+    });
+    assertLog(['Suspend! [B1]', 'Suspend! [B1]']);
+
+    await act(() => resolveText('B1'));
+    assertLog(['B1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A0" />
+        <span prop="B1" />
+      </>,
+    );
+
+    // The parent gives A new props, urgently. Both updates were on screen
+    // already, so both are applied.
+    await act(() => {
+      ReactNoop.flushSync(() => {
+        setLabel('a');
+      });
+    });
+    assertLog(['a0', 'B1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="a0" />
+        <span prop="B1" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update that was committed is shown when a render that cancelled it out was thrown away', async () => {
+    let setChild;
+    function Child() {
+      const [step, _setChild] = React.useState(0);
+      setChild = _setChild;
+      if (step === 1) {
+        return <AsyncText text="C1" />;
+      }
+      return <Text text={'C' + step} />;
+    }
+
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = React.useState(0);
+      setOuter = _setOuter;
+      if (step === 0) {
+        return <Text text="O0" />;
+      }
+      return <AsyncText text={'O' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Child />
+          </Suspense>
+          <Outer />
+        </>,
+      );
+    });
+    assertLog(['C0', 'O0']);
+
+    // An update suspends. The content is hidden behind the fallback.
+    await act(() => {
+      setChild(1);
+    });
+    assertLog(['Suspend! [C1]', 'Loading...', 'Suspend! [C1]']);
+
+    // An idle update behind the fallback sets the state back, together with
+    // an update outside that suspends. The idle render applies both updates
+    // to Child, the state is what it was, and Child bails out. Outer suspends,
+    // so the render is thrown away.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setChild(0);
+        setOuter(1);
+      });
+    });
+    assertLog(['Suspend! [O1]']);
+
+    // The data for the first update arrives. It was committed and the idle
+    // update was not, so the content is shown with the first update alone.
+    await act(() => resolveText('C1'));
+    assertLog([
+      'C1',
+      // The idle render
+      'C0',
+      'Suspend! [O1]',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="C1" />
+        <span prop="O0" />
+      </>,
+    );
+
+    await act(() => resolveText('O1'));
+    assertLog(['C0', 'O1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="C0" />
+        <span prop="O1" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update that was committed is shown when an update in the same lane cancelled it out in a render that was thrown away', async () => {
+    let setChild;
+    function Child() {
+      const [step, _setChild] = React.useState(0);
+      setChild = _setChild;
+      if (step === 1) {
+        return <AsyncText text="C1" />;
+      }
+      return <Text text={'C' + step} />;
+    }
+
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = React.useState(0);
+      setOuter = _setOuter;
+      if (step === 0) {
+        return <Text text="O0" />;
+      }
+      return <AsyncText text={'O' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Child />
+          </Suspense>
+          <Outer />
+        </>,
+      );
+    });
+    assertLog(['C0', 'O0']);
+
+    // An idle update suspends. The content is hidden behind the fallback.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setChild(1);
+      });
+    });
+    assertLog(['Suspend! [C1]', 'Loading...', 'Suspend! [C1]']);
+
+    // Another idle update behind the fallback sets the state back, together
+    // with an update outside that suspends. Both updates to Child are in the
+    // idle lane, but only the second was made while Child was hidden. The
+    // idle render applies both, the state is what it was, and Child bails
+    // out. Outer suspends, so the render is thrown away.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setChild(0);
+        setOuter(1);
+      });
+    });
+    assertLog(['Suspend! [O1]']);
+
+    // The data for the first update arrives. It was committed and the second
+    // one was not, so the content is shown with the first update alone.
+    await act(() => resolveText('C1'));
+    assertLog([
+      'C1',
+      // The idle render
+      'C0',
+      'Suspend! [O1]',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="C1" />
+        <span prop="O0" />
+      </>,
+    );
+
+    await act(() => resolveText('O1'));
+    assertLog(['C0', 'O1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="C0" />
+        <span prop="O1" />
+      </>,
+    );
+  });
+
   it('can rerender after resolving a promise', async () => {
     const promise = Promise.resolve(null);
     const root = ReactNoop.createRoot();
