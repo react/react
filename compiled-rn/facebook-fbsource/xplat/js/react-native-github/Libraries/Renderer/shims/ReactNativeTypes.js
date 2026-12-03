@@ -7,7 +7,7 @@
  * @noformat
  * @nolint
  * @flow strict
- * @generated SignedSource<<f37cc5cc99a5347fb443d0f0dc736152>>
+ * @generated SignedSource<<32401a8b5121a0972a11d32474e47418>>
  */
 
 import type {
@@ -103,19 +103,18 @@ export type InspectorData = Readonly<{
   componentStack: string,
 }>;
 
-export type TouchedViewDataAtPoint = Readonly<
-  {
-    pointerY: number,
-    touchedViewTag?: number,
-    frame: Readonly<{
-      top: number,
-      left: number,
-      width: number,
-      height: number,
-    }>,
-    closestPublicInstance?: PublicInstance,
-  } & InspectorData,
->;
+export type TouchedViewDataAtPoint = Readonly<{
+  ...InspectorData,
+  pointerY: number,
+  touchedViewTag?: number,
+  frame: Readonly<{
+    top: number,
+    left: number,
+    width: number,
+    height: number,
+  }>,
+  closestPublicInstance?: PublicInstance,
+}>;
 
 export type RenderRootOptions = {
   onUncaughtError?: (
