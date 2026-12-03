@@ -5083,10 +5083,17 @@ function serializeDebugErrorValue(
       errorInfo.errors = serializeByValueID(errorsId);
     }
     // +1 compared to the stack alone since errorInfo itself also counts
-    // against the limit.
+    // against the limit. A name or message of 1,024 characters or more also
+    // counts against the limit, so budget for those too. Otherwise, with no
+    // stack frames and a long message, there's nothing left for the stack
+    // array itself, it gets deferred as "$Y", and the client crashes
+    // reviving it as a stack trace (`frame.join is not a function`).
+    const largeStringCount =
+      (typeof name === 'string' && name.length >= 1024 ? 1 : 0) +
+      (message.length >= 1024 ? 1 : 0);
     const id = outlineDebugModel(
       request,
-      {objectLimit: stack.length * 2 + 2},
+      {objectLimit: stack.length * 2 + 2 + largeStringCount},
       errorInfo,
     );
     return '$Z' + id.toString(16);
