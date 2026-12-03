@@ -911,6 +911,17 @@ export function bailoutHooks(
   } else {
     workInProgress.flags &= ~(PassiveEffect | UpdateEffect);
   }
+  if (workInProgress.lanes !== NoLanes) {
+    // This render skipped an update, so the queues still hold updates: the
+    // ones that were skipped, and the ones after them, which were applied but
+    // have to be applied again by the next render. If this render is thrown
+    // away, the current fiber is what the next render starts from, and it
+    // needs its lanes for those updates. Leave it alone.
+    //
+    // An update can be skipped even in one of the render lanes: an update to
+    // a hidden tree is skipped by the base lanes of the tree.
+    return;
+  }
   current.lanes = removeLanes(current.lanes, lanes);
 }
 
