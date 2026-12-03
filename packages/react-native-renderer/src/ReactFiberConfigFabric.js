@@ -69,6 +69,7 @@ import {
 } from './ReactNativeFiberInspector';
 
 import {passChildrenWhenCloningPersistedNodes} from 'shared/ReactFeatureFlags';
+import {viewTransitionEnabled} from './ReactNativeFeatureFlags';
 import {REACT_CONTEXT_TYPE} from 'shared/ReactSymbols';
 import type {ReactContext} from 'shared/ReactTypes';
 
@@ -553,6 +554,10 @@ export function cloneHiddenTextInstance(
   text: string,
 ): TextInstance {
   throw new Error('Not yet implemented.');
+}
+
+export function isViewTransitionEnabledInPersistenceMode(): boolean {
+  return viewTransitionEnabled();
 }
 
 export function createContainerChildSet(): ChildSet {

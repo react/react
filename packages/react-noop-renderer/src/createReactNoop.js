@@ -981,6 +981,10 @@ function createReactNoop(
       });
       return clone;
     },
+
+    isViewTransitionEnabledInPersistenceMode(): boolean {
+      return false;
+    },
   };
 
   const hostConfig: HostConfig = useMutation
