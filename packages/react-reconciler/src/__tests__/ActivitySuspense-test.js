@@ -971,6 +971,84 @@ describe('Activity Suspense', () => {
     expect(root).toMatchRenderedOutput(<span hidden={true}>Async1</span>);
   });
 
+  test('update to a hidden tree is not skipped when its lane is entangled with the lanes being rendered', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return <AsyncText text={'Outer' + step} />;
+    }
+
+    let setChild;
+    function Child() {
+      const [text, _setChild] = useState('');
+      setChild = _setChild;
+      return <Text text={'Child[' + text + ']'} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('hidden');
+      setMode = _setMode;
+      return (
+        <>
+          <Outer />
+          <Activity mode={mode}>
+            <span>
+              <Child />
+            </span>
+          </Activity>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('Outer0');
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Outer0', 'Child[]']);
+
+    // A transition updates Child, which is hidden, and Outer, which suspends.
+    await act(() => {
+      startTransition(() => {
+        setOuter(1);
+        setChild(text => text + 'A');
+      });
+    });
+    assertLog(['Suspend! [Outer1]']);
+
+    // A second transition updates Child too, and reveals the tree. Both
+    // transitions updated Child, so they are entangled: they are rendered
+    // together.
+    await act(() => {
+      startTransition(() => {
+        setChild(text => text + 'B');
+        setMode('visible');
+      });
+    });
+    assertLog(['Suspend! [Outer1]', 'Child[AB]']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        Outer0
+        <span hidden={true}>Child[]</span>
+      </>,
+    );
+
+    // Finish both transitions. The tree is revealed with both updates.
+    await act(async () => {
+      await resolveText('Outer1');
+      await waitForPaint(['Outer1', 'Child[AB]']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          Outer1
+          <span>Child[AB]</span>
+        </>,
+      );
+    });
+    assertLog([]);
+  });
+
   test('detect updates to a hidden tree during a concurrent event', async () => {
     // This is a pretty complex test case. It relates to how we detect if an
     // update is made to a hidden tree: when scheduling the update, we walk up
