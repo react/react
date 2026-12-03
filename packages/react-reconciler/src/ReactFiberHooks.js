@@ -61,6 +61,7 @@ import {
   includesOnlyNonUrgentLanes,
   mergeLanes,
   removeLanes,
+  getHighestPriorityLane,
   intersectLanes,
   isTransitionLane,
   markRootEntangled,
@@ -922,6 +923,27 @@ export function bailoutHooks(
     // a hidden tree is skipped by the base lanes of the tree.
     return;
   }
+  const pendingLanes = current.lanes;
+  if (
+    isCurrentTreeHidden() ||
+    getHighestPriorityLane(pendingLanes) !== pendingLanes
+  ) {
+    // This render applied every update, and the state did not change. But a
+    // later render could apply only some of the updates, and then the state
+    // does change. If this render is thrown away, the current fiber needs its
+    // lanes so that such a render does not skip it. Leave it alone.
+    //
+    // That is possible if the fiber has work in more than one lane. It is
+    // also possible inside a tree that has base lanes, which is content
+    // behind a fallback or in a hidden tree: an update that was made while
+    // the tree was hidden is skipped by a render that only has its lane as a
+    // base lane, even if another update in the same lane is applied.
+    return;
+  }
+  // This render applied every update, and they can only be applied together.
+  // Whether or not this render is thrown away, the state of the current fiber
+  // is what the next render would compute. Remove the lanes so that the next
+  // update can bail out early if the queue is empty.
   current.lanes = removeLanes(current.lanes, lanes);
 }
 
