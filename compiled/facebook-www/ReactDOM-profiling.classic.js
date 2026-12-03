@@ -6734,6 +6734,13 @@ function updateSimpleMemoComponent(
     renderLanes
   );
 }
+function getPendingLanesOfHiddenChildren(current) {
+  var lanes = 0;
+  for (current = current.child; null !== current; )
+    (lanes = lanes | current.lanes | current.childLanes),
+      (current = current.sibling);
+  return lanes;
+}
 function updateOffscreenComponent(
   current,
   workInProgress,
@@ -6754,25 +6761,23 @@ function updateOffscreenComponent(
     "hidden" === nextProps.mode ||
     "unstable-defer-without-hiding" === nextProps.mode
   ) {
-    if (0 !== (workInProgress.flags & 128)) {
-      prevState =
-        null !== prevState ? prevState.baseLanes | renderLanes : renderLanes;
-      if (null !== current) {
-        nextChildren = workInProgress.child = current.child;
-        for (nextProps = 0; null !== nextChildren; )
-          (nextProps =
-            nextProps | nextChildren.lanes | nextChildren.childLanes),
-            (nextChildren = nextChildren.sibling);
-        nextChildren = nextProps & ~prevState;
-      } else (nextChildren = 0), (workInProgress.child = null);
-      return deferHiddenOffscreenComponent(
-        current,
-        workInProgress,
-        prevState,
-        renderLanes,
-        nextChildren
+    if (0 !== (workInProgress.flags & 128))
+      return (
+        (nextChildren =
+          null !== prevState ? prevState.baseLanes | renderLanes : renderLanes),
+        null !== current
+          ? ((workInProgress.child = current.child),
+            (prevState =
+              getPendingLanesOfHiddenChildren(current) & ~nextChildren))
+          : ((prevState = 0), (workInProgress.child = null)),
+        deferHiddenOffscreenComponent(
+          current,
+          workInProgress,
+          nextChildren,
+          renderLanes,
+          prevState
+        )
       );
-    }
     if (0 !== (renderLanes & 536870912))
       (workInProgress.memoizedState = { baseLanes: 0, cachePool: null }),
         null !== current &&
@@ -6787,13 +6792,20 @@ function updateOffscreenComponent(
         pushOffscreenSuspenseHandler(workInProgress);
     else
       return (
-        (nextChildren = workInProgress.lanes = 536870912),
+        (workInProgress.lanes = 536870912),
+        (nextChildren =
+          null !== prevState ? prevState.baseLanes | renderLanes : renderLanes),
+        (prevState = 536870912),
+        null !== current &&
+          ((nextProps =
+            getPendingLanesOfHiddenChildren(current) & ~nextChildren),
+          (prevState |= nextProps)),
         deferHiddenOffscreenComponent(
           current,
           workInProgress,
-          null !== prevState ? prevState.baseLanes | renderLanes : renderLanes,
+          nextChildren,
           renderLanes,
-          nextChildren
+          prevState
         )
       );
   } else if (null !== prevState) {
@@ -9602,6 +9614,37 @@ function completeWork(current, workInProgress, renderLanes) {
   }
   throw Error(formatProdErrorMessage(156, workInProgress.tag));
 }
+function transferRetryQueueToCapturingBoundary(unwoundBoundary) {
+  unwoundBoundary = unwoundBoundary.updateQueue;
+  if (null !== unwoundBoundary) {
+    var capturingBoundary = suspenseHandlerStackCursor.current;
+    if (null !== capturingBoundary && 0 !== (capturingBoundary.flags & 65536)) {
+      if (22 === capturingBoundary.tag) {
+        var offscreenQueue = capturingBoundary.updateQueue;
+        if (null === offscreenQueue) {
+          var capturingRetryQueue = new Set();
+          capturingBoundary.updateQueue = {
+            transitions: null,
+            markerInstances: null,
+            retryQueue: capturingRetryQueue
+          };
+        } else
+          (capturingRetryQueue = offscreenQueue.retryQueue),
+            null === capturingRetryQueue &&
+              ((capturingRetryQueue = new Set()),
+              (offscreenQueue.retryQueue = capturingRetryQueue));
+      } else
+        (capturingRetryQueue = capturingBoundary.updateQueue),
+          null === capturingRetryQueue &&
+            ((capturingRetryQueue = new Set()),
+            (capturingBoundary.updateQueue = capturingRetryQueue));
+      var targetRetryQueue = capturingRetryQueue;
+      unwoundBoundary.forEach(function (wakeable) {
+        targetRetryQueue.add(wakeable);
+      });
+    }
+  }
+}
 function unwindWork(current, workInProgress) {
   popTreeContext(workInProgress);
   switch (workInProgress.tag) {
@@ -9659,12 +9702,15 @@ function unwindWork(current, workInProgress) {
         resetHydrationState();
       }
       current = workInProgress.flags;
-      return current & 65536
-        ? ((workInProgress.flags = (current & -65537) | 128),
+      if (current & 65536)
+        return (
+          (workInProgress.flags = (current & -65537) | 128),
           0 !== (workInProgress.mode & 2) &&
             transferActualDuration(workInProgress),
-          workInProgress)
-        : null;
+          workInProgress
+        );
+      transferRetryQueueToCapturingBoundary(workInProgress);
+      return null;
     case 19:
       return (
         popSuspenseListContext(workInProgress),
@@ -17855,20 +17901,20 @@ function debounceScrollEnd(targetInst, nativeEvent, nativeEventTarget) {
     (nativeEventTarget[internalScrollTimer] = targetInst));
 }
 for (
-  var i$jscomp$inline_2149 = 0;
-  i$jscomp$inline_2149 < simpleEventPluginEvents.length;
-  i$jscomp$inline_2149++
+  var i$jscomp$inline_2160 = 0;
+  i$jscomp$inline_2160 < simpleEventPluginEvents.length;
+  i$jscomp$inline_2160++
 ) {
-  var eventName$jscomp$inline_2150 =
-      simpleEventPluginEvents[i$jscomp$inline_2149],
-    domEventName$jscomp$inline_2151 =
-      eventName$jscomp$inline_2150.toLowerCase(),
-    capitalizedEvent$jscomp$inline_2152 =
-      eventName$jscomp$inline_2150[0].toUpperCase() +
-      eventName$jscomp$inline_2150.slice(1);
+  var eventName$jscomp$inline_2161 =
+      simpleEventPluginEvents[i$jscomp$inline_2160],
+    domEventName$jscomp$inline_2162 =
+      eventName$jscomp$inline_2161.toLowerCase(),
+    capitalizedEvent$jscomp$inline_2163 =
+      eventName$jscomp$inline_2161[0].toUpperCase() +
+      eventName$jscomp$inline_2161.slice(1);
   registerSimpleEvent(
-    domEventName$jscomp$inline_2151,
-    "on" + capitalizedEvent$jscomp$inline_2152
+    domEventName$jscomp$inline_2162,
+    "on" + capitalizedEvent$jscomp$inline_2163
   );
 }
 registerSimpleEvent(ANIMATION_CANCEL, "onAnimationCancel");
@@ -22941,16 +22987,16 @@ function getCrossOriginStringAs(as, input) {
   if ("string" === typeof input)
     return "use-credentials" === input ? input : "";
 }
-var isomorphicReactPackageVersion$jscomp$inline_2404 = React.version;
+var isomorphicReactPackageVersion$jscomp$inline_2415 = React.version;
 if (
-  "19.3.0-www-classic-9ebee98d-20261201" !==
-  isomorphicReactPackageVersion$jscomp$inline_2404
+  "19.3.0-www-classic-f0e50bd4-20261204" !==
+  isomorphicReactPackageVersion$jscomp$inline_2415
 )
   throw Error(
     formatProdErrorMessage(
       527,
-      isomorphicReactPackageVersion$jscomp$inline_2404,
-      "19.3.0-www-classic-9ebee98d-20261201"
+      isomorphicReactPackageVersion$jscomp$inline_2415,
+      "19.3.0-www-classic-f0e50bd4-20261204"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -22966,27 +23012,27 @@ Internals.Events = [
     return fn(a);
   }
 ];
-var internals$jscomp$inline_2406 = {
+var internals$jscomp$inline_2417 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-9ebee98d-20261201",
+  version: "19.3.0-www-classic-f0e50bd4-20261204",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-9ebee98d-20261201"
+  reconcilerVersion: "19.3.0-www-classic-f0e50bd4-20261204"
 };
 enableSchedulingProfiler &&
-  ((internals$jscomp$inline_2406.getLaneLabelMap = getLaneLabelMap),
-  (internals$jscomp$inline_2406.injectProfilingHooks = injectProfilingHooks));
+  ((internals$jscomp$inline_2417.getLaneLabelMap = getLaneLabelMap),
+  (internals$jscomp$inline_2417.injectProfilingHooks = injectProfilingHooks));
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_2943 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_2954 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_2943.isDisabled &&
-    hook$jscomp$inline_2943.supportsFiber
+    !hook$jscomp$inline_2954.isDisabled &&
+    hook$jscomp$inline_2954.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_2943.inject(
-        internals$jscomp$inline_2406
+      (rendererID = hook$jscomp$inline_2954.inject(
+        internals$jscomp$inline_2417
       )),
-        (injectedHook = hook$jscomp$inline_2943);
+        (injectedHook = hook$jscomp$inline_2954);
     } catch (err) {}
 }
 function defaultOnDefaultTransitionIndicator() {
@@ -23414,7 +23460,7 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-classic-9ebee98d-20261201";
+exports.version = "19.3.0-www-classic-f0e50bd4-20261204";
 "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
   "function" ===
     typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

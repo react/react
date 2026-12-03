@@ -4736,6 +4736,13 @@ module.exports = function ($$$config) {
       renderLanes
     );
   }
+  function getPendingLanesOfHiddenChildren(current) {
+    var lanes = 0;
+    for (current = current.child; null !== current; )
+      (lanes = lanes | current.lanes | current.childLanes),
+        (current = current.sibling);
+    return lanes;
+  }
   function updateOffscreenComponent(
     current,
     workInProgress,
@@ -4756,25 +4763,25 @@ module.exports = function ($$$config) {
       "hidden" === nextProps.mode ||
       "unstable-defer-without-hiding" === nextProps.mode
     ) {
-      if (0 !== (workInProgress.flags & 128)) {
-        prevState =
-          null !== prevState ? prevState.baseLanes | renderLanes : renderLanes;
-        if (null !== current) {
-          nextChildren = workInProgress.child = current.child;
-          for (nextProps = 0; null !== nextChildren; )
-            (nextProps =
-              nextProps | nextChildren.lanes | nextChildren.childLanes),
-              (nextChildren = nextChildren.sibling);
-          nextChildren = nextProps & ~prevState;
-        } else (nextChildren = 0), (workInProgress.child = null);
-        return deferHiddenOffscreenComponent(
-          current,
-          workInProgress,
-          prevState,
-          renderLanes,
-          nextChildren
+      if (0 !== (workInProgress.flags & 128))
+        return (
+          (nextChildren =
+            null !== prevState
+              ? prevState.baseLanes | renderLanes
+              : renderLanes),
+          null !== current
+            ? ((workInProgress.child = current.child),
+              (prevState =
+                getPendingLanesOfHiddenChildren(current) & ~nextChildren))
+            : ((prevState = 0), (workInProgress.child = null)),
+          deferHiddenOffscreenComponent(
+            current,
+            workInProgress,
+            nextChildren,
+            renderLanes,
+            prevState
+          )
         );
-      }
       if (0 !== (renderLanes & 536870912))
         (workInProgress.memoizedState = { baseLanes: 0, cachePool: null }),
           null !== current &&
@@ -4789,15 +4796,22 @@ module.exports = function ($$$config) {
           pushOffscreenSuspenseHandler(workInProgress);
       else
         return (
-          (nextChildren = workInProgress.lanes = 536870912),
+          (workInProgress.lanes = 536870912),
+          (nextChildren =
+            null !== prevState
+              ? prevState.baseLanes | renderLanes
+              : renderLanes),
+          (prevState = 536870912),
+          null !== current &&
+            ((nextProps =
+              getPendingLanesOfHiddenChildren(current) & ~nextChildren),
+            (prevState |= nextProps)),
           deferHiddenOffscreenComponent(
             current,
             workInProgress,
-            null !== prevState
-              ? prevState.baseLanes | renderLanes
-              : renderLanes,
+            nextChildren,
             renderLanes,
-            nextChildren
+            prevState
           )
         );
     } else if (null !== prevState) {
@@ -7734,6 +7748,40 @@ module.exports = function ($$$config) {
     }
     throw Error(formatProdErrorMessage(156, workInProgress.tag));
   }
+  function transferRetryQueueToCapturingBoundary(unwoundBoundary) {
+    unwoundBoundary = unwoundBoundary.updateQueue;
+    if (null !== unwoundBoundary) {
+      var capturingBoundary = suspenseHandlerStackCursor.current;
+      if (
+        null !== capturingBoundary &&
+        0 !== (capturingBoundary.flags & 65536)
+      ) {
+        if (22 === capturingBoundary.tag) {
+          var offscreenQueue = capturingBoundary.updateQueue;
+          if (null === offscreenQueue) {
+            var capturingRetryQueue = new Set();
+            capturingBoundary.updateQueue = {
+              transitions: null,
+              markerInstances: null,
+              retryQueue: capturingRetryQueue
+            };
+          } else
+            (capturingRetryQueue = offscreenQueue.retryQueue),
+              null === capturingRetryQueue &&
+                ((capturingRetryQueue = new Set()),
+                (offscreenQueue.retryQueue = capturingRetryQueue));
+        } else
+          (capturingRetryQueue = capturingBoundary.updateQueue),
+            null === capturingRetryQueue &&
+              ((capturingRetryQueue = new Set()),
+              (capturingBoundary.updateQueue = capturingRetryQueue));
+        var targetRetryQueue = capturingRetryQueue;
+        unwoundBoundary.forEach(function (wakeable) {
+          targetRetryQueue.add(wakeable);
+        });
+      }
+    }
+  }
   function unwindWork(current, workInProgress) {
     popTreeContext(workInProgress);
     switch (workInProgress.tag) {
@@ -7787,9 +7835,12 @@ module.exports = function ($$$config) {
           resetHydrationState();
         }
         current = workInProgress.flags;
-        return current & 65536
-          ? ((workInProgress.flags = (current & -65537) | 128), workInProgress)
-          : null;
+        if (current & 65536)
+          return (
+            (workInProgress.flags = (current & -65537) | 128), workInProgress
+          );
+        transferRetryQueueToCapturingBoundary(workInProgress);
+        return null;
       case 19:
         return (
           popSuspenseListContext(workInProgress),
@@ -8340,21 +8391,49 @@ module.exports = function ($$$config) {
     collectMeasurements,
     stopAtNestedViewTransitions
   ) {
-    if (!supportsMutation) return !1;
-    for (var inViewport = !1; null !== child; ) {
+    if (!supportsMutation) {
+      if (isViewTransitionEnabledInPersistenceMode()) {
+        for (; null !== child; ) {
+          if (5 === child.tag) {
+            var instance = child.stateNode;
+            shouldStartViewTransition = !0;
+            applyViewTransitionName(
+              instance,
+              0 === viewTransitionHostInstanceIdx
+                ? name
+                : name + "_" + viewTransitionHostInstanceIdx,
+              className
+            );
+            viewTransitionHostInstanceIdx++;
+          } else if (22 !== child.tag || null === child.memoizedState)
+            (30 === child.tag && stopAtNestedViewTransitions) ||
+              applyViewTransitionToHostInstancesRecursive(
+                child.child,
+                name,
+                className,
+                collectMeasurements,
+                stopAtNestedViewTransitions
+              );
+          child = child.sibling;
+        }
+        return !0;
+      }
+      return !1;
+    }
+    for (instance = !1; null !== child; ) {
       if (5 === child.tag) {
-        var instance = child.stateNode;
+        var instance$149 = child.stateNode;
         if (null !== collectMeasurements) {
-          var measurement = measureInstance(instance);
+          var measurement = measureInstance(instance$149);
           collectMeasurements.push(measurement);
-          wasInstanceInViewport(measurement) && (inViewport = !0);
+          wasInstanceInViewport(measurement) && (instance = !0);
         } else
-          inViewport ||
-            (wasInstanceInViewport(measureInstance(instance)) &&
-              (inViewport = !0));
+          instance ||
+            (wasInstanceInViewport(measureInstance(instance$149)) &&
+              (instance = !0));
         shouldStartViewTransition = !0;
         applyViewTransitionName(
-          instance,
+          instance$149,
           0 === viewTransitionHostInstanceIdx
             ? name
             : name + "_" + viewTransitionHostInstanceIdx,
@@ -8370,10 +8449,10 @@ module.exports = function ($$$config) {
             collectMeasurements,
             stopAtNestedViewTransitions
           ) &&
-            (inViewport = !0));
+            (instance = !0));
       child = child.sibling;
     }
-    return inViewport;
+    return instance;
   }
   function restoreViewTransitionOnHostInstances(
     child,
@@ -8700,22 +8779,58 @@ module.exports = function ($$$config) {
     previousMeasurements,
     stopAtNestedViewTransitions
   ) {
-    if (!supportsMutation) return !1;
-    for (var inViewport = !1; null !== child; ) {
+    if (!supportsMutation) {
+      if (isViewTransitionEnabledInPersistenceMode()) {
+        for (; null !== child; ) {
+          if (5 === child.tag) {
+            var instance = child.stateNode;
+            if (
+              null == previousMeasurements ||
+              viewTransitionHostInstanceIdx >= previousMeasurements.length
+            )
+              parentViewTransition.flags |= 32;
+            0 !== (parentViewTransition.flags & 4) &&
+              applyViewTransitionName(
+                instance,
+                0 === viewTransitionHostInstanceIdx
+                  ? newName
+                  : newName + "_" + viewTransitionHostInstanceIdx,
+                className
+              );
+            viewTransitionHostInstanceIdx++;
+          } else if (22 !== child.tag || null === child.memoizedState)
+            30 === child.tag && stopAtNestedViewTransitions
+              ? (parentViewTransition.flags |= child.flags & 32)
+              : measureViewTransitionHostInstancesRecursive(
+                  parentViewTransition,
+                  child.child,
+                  newName,
+                  oldName,
+                  className,
+                  previousMeasurements,
+                  stopAtNestedViewTransitions
+                );
+          child = child.sibling;
+        }
+        return !0;
+      }
+      return !1;
+    }
+    for (instance = !1; null !== child; ) {
       if (5 === child.tag) {
-        var instance = child.stateNode;
+        var instance$150 = child.stateNode;
         if (
           null !== previousMeasurements &&
           viewTransitionHostInstanceIdx < previousMeasurements.length
         ) {
           var previousMeasurement =
               previousMeasurements[viewTransitionHostInstanceIdx],
-            nextMeasurement = measureInstance(instance);
+            nextMeasurement = measureInstance(instance$150);
           if (
             wasInstanceInViewport(previousMeasurement) ||
             wasInstanceInViewport(nextMeasurement)
           )
-            inViewport = !0;
+            instance = !0;
           0 === (parentViewTransition.flags & 4) &&
             hasInstanceChanged(previousMeasurement, nextMeasurement) &&
             (parentViewTransition.flags |= 4);
@@ -8724,17 +8839,17 @@ module.exports = function ($$$config) {
         } else parentViewTransition.flags |= 32;
         0 !== (parentViewTransition.flags & 4) &&
           applyViewTransitionName(
-            instance,
+            instance$150,
             0 === viewTransitionHostInstanceIdx
               ? newName
               : newName + "_" + viewTransitionHostInstanceIdx,
             className
           );
-        (inViewport && 0 !== (parentViewTransition.flags & 4)) ||
+        (instance && 0 !== (parentViewTransition.flags & 4)) ||
           (null === viewTransitionCancelableChildren &&
             (viewTransitionCancelableChildren = []),
           viewTransitionCancelableChildren.push(
-            instance,
+            instance$150,
             0 === viewTransitionHostInstanceIdx
               ? oldName
               : oldName + "_" + viewTransitionHostInstanceIdx,
@@ -8752,10 +8867,10 @@ module.exports = function ($$$config) {
               className,
               previousMeasurements,
               stopAtNestedViewTransitions
-            ) && (inViewport = !0);
+            ) && (instance = !0);
       child = child.sibling;
     }
-    return inViewport;
+    return instance;
   }
   function measureNestedViewTransitions(changedParent, gesture) {
     for (changedParent = changedParent.child; null !== changedParent; ) {
@@ -10018,15 +10133,15 @@ module.exports = function ($$$config) {
         _eventPayloads$ii = null !== current && null !== current.memoizedState;
         var prevOffscreenSubtreeIsHidden = offscreenSubtreeIsHidden,
           prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden,
-          prevOffscreenDirectParentIsHidden$161 = offscreenDirectParentIsHidden;
+          prevOffscreenDirectParentIsHidden$163 = offscreenDirectParentIsHidden;
         offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden || ii;
         offscreenDirectParentIsHidden =
-          prevOffscreenDirectParentIsHidden$161 || ii;
+          prevOffscreenDirectParentIsHidden$163 || ii;
         offscreenSubtreeWasHidden =
           prevOffscreenSubtreeWasHidden || _eventPayloads$ii;
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
         offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
-        offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden$161;
+        offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden$163;
         offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden;
         commitReconciliationEffects(finishedWork);
         flags & 8192 &&
@@ -10811,14 +10926,14 @@ module.exports = function ($$$config) {
           );
         break;
       case 22:
-        var instance$167 = finishedWork.stateNode,
-          current$168 = finishedWork.alternate;
+        var instance$169 = finishedWork.stateNode,
+          current$170 = finishedWork.alternate;
         null !== finishedWork.memoizedState
           ? (isViewTransitionEligible &&
-              null !== current$168 &&
-              null === current$168.memoizedState &&
-              restoreEnterOrExitViewTransitions(current$168),
-            instance$167._visibility & 2
+              null !== current$170 &&
+              null === current$170.memoizedState &&
+              restoreEnterOrExitViewTransitions(current$170),
+            instance$169._visibility & 2
               ? recursivelyTraversePassiveMountEffects(
                   finishedRoot,
                   finishedWork,
@@ -10830,17 +10945,17 @@ module.exports = function ($$$config) {
                   finishedWork
                 ))
           : (isViewTransitionEligible &&
-              null !== current$168 &&
-              null !== current$168.memoizedState &&
+              null !== current$170 &&
+              null !== current$170.memoizedState &&
               restoreEnterOrExitViewTransitions(finishedWork),
-            instance$167._visibility & 2
+            instance$169._visibility & 2
               ? recursivelyTraversePassiveMountEffects(
                   finishedRoot,
                   finishedWork,
                   committedLanes,
                   committedTransitions
                 )
-              : ((instance$167._visibility |= 2),
+              : ((instance$169._visibility |= 2),
                 recursivelyTraverseReconnectPassiveEffects(
                   finishedRoot,
                   finishedWork,
@@ -10850,9 +10965,9 @@ module.exports = function ($$$config) {
                 )));
         flags & 2048 &&
           commitOffscreenPassiveMountEffects(
-            current$168,
+            current$170,
             finishedWork,
-            instance$167
+            instance$169
           );
         break;
       case 24:
@@ -10948,9 +11063,9 @@ module.exports = function ($$$config) {
             );
           break;
         case 22:
-          var instance$171 = finishedWork.stateNode;
+          var instance$173 = finishedWork.stateNode;
           null !== finishedWork.memoizedState
-            ? instance$171._visibility & 2
+            ? instance$173._visibility & 2
               ? recursivelyTraverseReconnectPassiveEffects(
                   finishedRoot,
                   finishedWork,
@@ -10962,7 +11077,7 @@ module.exports = function ($$$config) {
                   finishedRoot,
                   finishedWork
                 )
-            : ((instance$171._visibility |= 2),
+            : ((instance$173._visibility |= 2),
               recursivelyTraverseReconnectPassiveEffects(
                 finishedRoot,
                 finishedWork,
@@ -10975,7 +11090,7 @@ module.exports = function ($$$config) {
             commitOffscreenPassiveMountEffects(
               finishedWork.alternate,
               finishedWork,
-              instance$171
+              instance$173
             );
           break;
         case 24:
@@ -12177,8 +12292,8 @@ module.exports = function ($$$config) {
         workLoopSync();
         exitStatus = workInProgressRootExitStatus;
         break;
-      } catch (thrownValue$188) {
-        handleThrow(root, thrownValue$188);
+      } catch (thrownValue$190) {
+        handleThrow(root, thrownValue$190);
       }
     while (1);
     lanes && root.shellSuspendCounter++;
@@ -12299,8 +12414,8 @@ module.exports = function ($$$config) {
         }
         workLoopConcurrentByScheduler();
         break;
-      } catch (thrownValue$190) {
-        handleThrow(root, thrownValue$190);
+      } catch (thrownValue$192) {
+        handleThrow(root, thrownValue$192);
       }
     while (1);
     lastContextDependency = currentlyRenderingFiber$1 = null;
@@ -13687,6 +13802,8 @@ module.exports = function ($$$config) {
     replaceContainerChildren = $$$config.replaceContainerChildren,
     cloneHiddenInstance = $$$config.cloneHiddenInstance,
     cloneHiddenTextInstance = $$$config.cloneHiddenTextInstance,
+    isViewTransitionEnabledInPersistenceMode =
+      $$$config.isViewTransitionEnabledInPersistenceMode,
     isSuspenseInstancePending = $$$config.isSuspenseInstancePending,
     isSuspenseInstanceFallback = $$$config.isSuspenseInstanceFallback,
     getSuspenseInstanceFallbackErrorDetails =
@@ -14793,7 +14910,7 @@ module.exports = function ($$$config) {
       version: rendererVersion,
       rendererPackageName: rendererPackageName,
       currentDispatcherRef: ReactSharedInternals,
-      reconcilerVersion: "19.3.0-www-classic-9ebee98d-20261201"
+      reconcilerVersion: "19.3.0-www-classic-f0e50bd4-20261204"
     };
     null !== extraDevToolsConfig &&
       (internals.rendererConfig = extraDevToolsConfig);
