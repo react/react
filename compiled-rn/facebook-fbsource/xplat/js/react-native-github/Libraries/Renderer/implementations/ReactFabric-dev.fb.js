@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<d85489654c70f6804229501e02a3d499>>
+ * @generated SignedSource<<df4631eeeb6db7dd1bb1d2391cfd7e17>>
  */
 
 "use strict";
@@ -1341,6 +1341,17 @@ __DEV__ &&
         internalInstanceHandle.stateNode &&
         internalInstanceHandle.stateNode.node
       );
+    }
+    function viewTransitionEnabled() {
+      if (null == _viewTransitionEnabled) {
+        var isEnabled =
+          null != reactPrivateInterface.ReactNativeFeatureFlags
+            ? reactPrivateInterface.ReactNativeFeatureFlags
+                .viewTransitionEnabled
+            : null;
+        _viewTransitionEnabled = "function" === typeof isEnabled && isEnabled();
+      }
+      return _viewTransitionEnabled;
     }
     function shim$1() {
       throw Error(
@@ -7717,6 +7728,13 @@ __DEV__ &&
         renderLanes
       );
     }
+    function getPendingLanesOfHiddenChildren(current) {
+      var lanes = 0;
+      for (current = current.child; null !== current; )
+        (lanes = lanes | current.lanes | current.childLanes),
+          (current = current.sibling);
+      return lanes;
+    }
     function updateOffscreenComponent(
       current,
       workInProgress,
@@ -7734,27 +7752,25 @@ __DEV__ &&
           _transitions: null
         });
       if ("hidden" === nextProps.mode) {
-        if (0 !== (workInProgress.flags & 128)) {
-          prevState =
-            null !== prevState
-              ? prevState.baseLanes | renderLanes
-              : renderLanes;
-          if (null !== current) {
-            nextProps = workInProgress.child = current.child;
-            for (nextChildren = 0; null !== nextProps; )
-              (nextChildren =
-                nextChildren | nextProps.lanes | nextProps.childLanes),
-                (nextProps = nextProps.sibling);
-            nextProps = nextChildren & ~prevState;
-          } else (nextProps = 0), (workInProgress.child = null);
-          return deferHiddenOffscreenComponent(
-            current,
-            workInProgress,
-            prevState,
-            renderLanes,
-            nextProps
+        if (0 !== (workInProgress.flags & 128))
+          return (
+            (nextProps =
+              null !== prevState
+                ? prevState.baseLanes | renderLanes
+                : renderLanes),
+            null !== current
+              ? ((workInProgress.child = current.child),
+                (nextChildren =
+                  getPendingLanesOfHiddenChildren(current) & ~nextProps))
+              : ((nextChildren = 0), (workInProgress.child = null)),
+            deferHiddenOffscreenComponent(
+              current,
+              workInProgress,
+              nextProps,
+              renderLanes,
+              nextChildren
+            )
           );
-        }
         if (0 !== (renderLanes & 536870912))
           (workInProgress.memoizedState = { baseLanes: 0, cachePool: null }),
             null !== current &&
@@ -7768,15 +7784,22 @@ __DEV__ &&
             pushOffscreenSuspenseHandler(workInProgress);
         else
           return (
-            (nextProps = workInProgress.lanes = 536870912),
+            (workInProgress.lanes = 536870912),
+            (nextProps =
+              null !== prevState
+                ? prevState.baseLanes | renderLanes
+                : renderLanes),
+            (nextChildren = 536870912),
+            null !== current &&
+              ((prevState =
+                getPendingLanesOfHiddenChildren(current) & ~nextProps),
+              (nextChildren |= prevState)),
             deferHiddenOffscreenComponent(
               current,
               workInProgress,
-              null !== prevState
-                ? prevState.baseLanes | renderLanes
-                : renderLanes,
+              nextProps,
               renderLanes,
-              nextProps
+              nextChildren
             )
           );
       } else
@@ -10702,6 +10725,40 @@ __DEV__ &&
           "). This error is likely caused by a bug in React. Please file an issue."
       );
     }
+    function transferRetryQueueToCapturingBoundary(unwoundBoundary) {
+      unwoundBoundary = unwoundBoundary.updateQueue;
+      if (null !== unwoundBoundary) {
+        var capturingBoundary = suspenseHandlerStackCursor.current;
+        if (
+          null !== capturingBoundary &&
+          0 !== (capturingBoundary.flags & 65536)
+        ) {
+          if (22 === capturingBoundary.tag) {
+            var offscreenQueue = capturingBoundary.updateQueue;
+            if (null === offscreenQueue) {
+              var capturingRetryQueue = new Set();
+              capturingBoundary.updateQueue = {
+                transitions: null,
+                markerInstances: null,
+                retryQueue: capturingRetryQueue
+              };
+            } else
+              (capturingRetryQueue = offscreenQueue.retryQueue),
+                null === capturingRetryQueue &&
+                  ((capturingRetryQueue = new Set()),
+                  (offscreenQueue.retryQueue = capturingRetryQueue));
+          } else
+            (capturingRetryQueue = capturingBoundary.updateQueue),
+              null === capturingRetryQueue &&
+                ((capturingRetryQueue = new Set()),
+                (capturingBoundary.updateQueue = capturingRetryQueue));
+          var targetRetryQueue = capturingRetryQueue;
+          unwoundBoundary.forEach(function (wakeable) {
+            targetRetryQueue.add(wakeable);
+          });
+        }
+      }
+    }
     function unwindWork(current, workInProgress) {
       switch (workInProgress.tag) {
         case 1:
@@ -10759,12 +10816,15 @@ __DEV__ &&
               "Threw in newly mounted dehydrated component. This is likely a bug in React. Please file an issue."
             );
           current = workInProgress.flags;
-          return current & 65536
-            ? ((workInProgress.flags = (current & -65537) | 128),
+          if (current & 65536)
+            return (
+              (workInProgress.flags = (current & -65537) | 128),
               0 !== (workInProgress.mode & 2) &&
                 transferActualDuration(workInProgress),
-              workInProgress)
-            : null;
+              workInProgress
+            );
+          transferRetryQueueToCapturingBoundary(workInProgress);
+          return null;
         case 19:
           return (
             popSuspenseListContext(workInProgress),
@@ -11449,7 +11509,7 @@ __DEV__ &&
       collectMeasurements,
       stopAtNestedViewTransitions
     ) {
-      if (enableViewTransitionForPersistenceMode) {
+      if (viewTransitionEnabled()) {
         for (; null !== child; ) {
           if (5 === child.tag) {
             var instance = child.stateNode;
@@ -11744,7 +11804,7 @@ __DEV__ &&
       previousMeasurements,
       stopAtNestedViewTransitions
     ) {
-      if (enableViewTransitionForPersistenceMode) {
+      if (viewTransitionEnabled()) {
         for (; null !== child; ) {
           if (5 === child.tag) {
             var instance = child.stateNode;
@@ -17458,6 +17518,7 @@ __DEV__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart &&
       __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart(Error());
+    require("react-native/setup-env");
     var React = require("react"),
       reactPrivateInterface = require("react-native/react-private-interface"),
       dynamicFlagsUntyped = require("ReactNativeInternalFeatureFlags"),
@@ -17467,8 +17528,6 @@ __DEV__ &&
       enableObjectFiber = dynamicFlagsUntyped.enableObjectFiber,
       passChildrenWhenCloningPersistedNodes =
         dynamicFlagsUntyped.passChildrenWhenCloningPersistedNodes,
-      enableViewTransitionForPersistenceMode =
-        dynamicFlagsUntyped.enableViewTransitionForPersistenceMode,
       enableConditionalUseWarning =
         dynamicFlagsUntyped.enableConditionalUseWarning,
       REACT_LEGACY_ELEMENT_TYPE = Symbol.for("react.element"),
@@ -17583,7 +17642,8 @@ __DEV__ &&
         componentStack: closestInstance
       };
     };
-    var isSuspenseInstancePending = shim$1,
+    var _viewTransitionEnabled = null,
+      isSuspenseInstancePending = shim$1,
       isSuspenseInstanceFallback = shim$1,
       getSuspenseInstanceFallbackErrorDetails = shim$1,
       registerSuspenseInstanceRetry = shim$1,
@@ -19823,10 +19883,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-native-fb-7d301100-20261202",
+        version: "19.3.0-native-fb-f0e50bd4-20261204",
         rendererPackageName: "react-native-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-native-fb-7d301100-20261202"
+        reconcilerVersion: "19.3.0-native-fb-f0e50bd4-20261204"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);
