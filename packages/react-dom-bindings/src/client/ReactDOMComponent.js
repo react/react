@@ -47,7 +47,7 @@ import {
   updateTextarea,
   restoreControlledTextareaState,
 } from './ReactDOMTextarea';
-import {setSrcObject} from './ReactDOMSrcObject';
+import {setMediaElementSrcObject, setSrcObject} from './ReactDOMSrcObject';
 import {validateTextNesting} from './validateDOMNesting';
 import setTextContent from './setTextContent';
 import {
@@ -461,6 +461,15 @@ function setProp(
       }
     // fallthrough
     case 'src': {
+      if (
+        enableSrcObject &&
+        (tag === 'video' || tag === 'audio') &&
+        (domElement as any as HTMLMediaElement).srcObject != null
+      ) {
+        // A previous object-valued src may have been attached through srcObject.
+        // Clear it before applying the next src value, including null.
+        (domElement as any as HTMLMediaElement).srcObject = null;
+      }
       if (enableSrcObject && typeof value === 'object' && value !== null) {
         // Some tags support object sources like Blob, File, MediaSource and MediaStream.
         if (tag === 'img' || tag === 'video' || tag === 'audio') {
@@ -2715,18 +2724,40 @@ function diffHydratedGenericElement(
         if (enableSrcObject && typeof value === 'object' && value !== null) {
           // Some tags support object sources like Blob, File, MediaSource and MediaStream.
           if (tag === 'img' || tag === 'video' || tag === 'audio') {
-            try {
-              // Test if this is a compatible object
-              URL.revokeObjectURL(URL.createObjectURL(value as any));
-              hydrateSrcObjectAttribute(
-                domElement,
-                value,
-                extraAttributes,
-                serverDifferences,
-              );
-              continue;
-            } catch (x) {
-              // If not, just fall through to the normal toString flow.
+            const size = (value as any).size;
+            const type = (value as any).type;
+            if (typeof size === 'number' && typeof type === 'string') {
+              // Blob and File values are rendered as data URLs on the server.
+              // Keep the server URL during hydration when it matches the Blob.
+              let canHydrateBlob = true;
+              try {
+                URL.revokeObjectURL(URL.createObjectURL(value as any));
+              } catch (x) {
+                canHydrateBlob = false;
+                if (setMediaElementSrcObject(domElement, tag, value)) {
+                  extraAttributes.delete('src');
+                  continue;
+                }
+              }
+              if (canHydrateBlob) {
+                hydrateSrcObjectAttribute(
+                  domElement,
+                  value,
+                  extraAttributes,
+                  serverDifferences,
+                );
+                continue;
+              }
+            } else {
+              // Unlike Blob and File, these sources have no server-rendered data
+              // URL to preserve. Apply them as we would during a client render.
+              try {
+                setSrcObject(domElement, tag, value);
+                extraAttributes.delete('src');
+                continue;
+              } catch (x) {
+                // If the source is unsupported, use the normal toString flow.
+              }
             }
           } else {
             if (__DEV__) {
