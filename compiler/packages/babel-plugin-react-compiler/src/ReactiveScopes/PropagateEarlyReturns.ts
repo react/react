@@ -164,18 +164,23 @@ class Transform extends ReactiveFunctionTransform<State> {
         const symbolTemp = createTemporaryPlace(this.env, loc);
         const forTemp = createTemporaryPlace(this.env, loc);
         const argTemp = createTemporaryPlace(this.env, loc);
+        const hasSymbolBinding =
+          this.env.programContext.scope.hasReference('Symbol');
+        const globalTemp = hasSymbolBinding
+          ? createTemporaryPlace(this.env, loc)
+          : symbolTemp;
         scopeBlock.instructions = [
           {
             kind: 'instruction',
             instruction: {
               id: makeInstructionId(0),
               loc,
-              lvalue: {...symbolTemp},
+              lvalue: {...globalTemp},
               value: {
                 kind: 'LoadGlobal',
                 binding: {
                   kind: 'Global',
-                  name: 'Symbol',
+                  name: hasSymbolBinding ? 'globalThis' : 'Symbol',
                 },
                 loc,
               },
@@ -261,6 +266,23 @@ class Transform extends ReactiveFunctionTransform<State> {
             },
           },
         ];
+        if (hasSymbolBinding) {
+          // Load `globalThis.Symbol`, since `Symbol` may be shadowed
+          scopeBlock.instructions.splice(1, 0, {
+            kind: 'instruction',
+            instruction: {
+              id: makeInstructionId(0),
+              loc,
+              lvalue: {...symbolTemp},
+              value: {
+                kind: 'PropertyLoad',
+                object: {...globalTemp},
+                property: makePropertyLiteral('Symbol'),
+                loc,
+              },
+            },
+          });
+        }
       } else {
         /*
          * Not the outermost scope, but we save the early return information in case there are other

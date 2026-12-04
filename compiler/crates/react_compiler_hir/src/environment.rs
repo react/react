@@ -71,6 +71,9 @@ pub struct Environment {
     pub instrument_gating_name: Option<String>,
     pub hook_guard_name: Option<String>,
 
+    /// Whether the program declares its own `Symbol`
+    pub has_symbol_binding: bool,
+
     // Renames: tracks variable renames from lowering (original_name → new_name)
     // keyed by binding declaration position, for applying back to the Babel AST.
     pub renames: Vec<BindingRename>,
@@ -188,6 +191,7 @@ impl Environment {
             instrument_fn_name: None,
             instrument_gating_name: None,
             hook_guard_name: None,
+            has_symbol_binding: false,
             renames: Vec::new(),
             reference_node_ids: FxHashSet::default(),
             hoisted_identifiers: FxHashSet::default(),
@@ -235,6 +239,7 @@ impl Environment {
             instrument_fn_name: self.instrument_fn_name.clone(),
             instrument_gating_name: self.instrument_gating_name.clone(),
             hook_guard_name: self.hook_guard_name.clone(),
+            has_symbol_binding: self.has_symbol_binding,
             renames: Vec::new(),
             reference_node_ids: FxHashSet::default(),
             hoisted_identifiers: FxHashSet::default(),

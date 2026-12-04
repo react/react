@@ -360,39 +360,9 @@ pub fn codegen_function(
                                                     computed: true,
                                                 },
                                             )),
-                                            right: Box::new(Expression::CallExpression(
-                                                ast_expr::CallExpression {
-                                                    base: BaseNode::typed("CallExpression"),
-                                                    callee: Box::new(Expression::MemberExpression(
-                                                        ast_expr::MemberExpression {
-                                                            base: BaseNode::typed(
-                                                                "MemberExpression",
-                                                            ),
-                                                            object: Box::new(
-                                                                Expression::Identifier(
-                                                                    make_identifier("Symbol"),
-                                                                ),
-                                                            ),
-                                                            property: Box::new(
-                                                                Expression::Identifier(
-                                                                    make_identifier("for"),
-                                                                ),
-                                                            ),
-                                                            computed: false,
-                                                        },
-                                                    )),
-                                                    arguments: vec![Expression::StringLiteral(
-                                                        StringLiteral {
-                                                            base: BaseNode::typed("StringLiteral"),
-                                                            value: MEMO_CACHE_SENTINEL
-                                                                .to_string()
-                                                                .into(),
-                                                        },
-                                                    )],
-                                                    type_parameters: None,
-                                                    type_arguments: None,
-                                                    optional: None,
-                                                },
+                                            right: Box::new(symbol_for(
+                                                cx.env,
+                                                MEMO_CACHE_SENTINEL,
                                             )),
                                         },
                                     )),
@@ -1045,7 +1015,7 @@ fn codegen_reactive_scope(
                 })),
                 computed: true,
             })),
-            right: Box::new(symbol_for(MEMO_CACHE_SENTINEL)),
+            right: Box::new(symbol_for(cx.env, MEMO_CACHE_SENTINEL)),
         })
     } else {
         change_exprs
@@ -1144,7 +1114,7 @@ fn codegen_reactive_scope(
                 base: BaseNode::typed("BinaryExpression"),
                 operator: AstBinaryOperator::StrictNeq,
                 left: Box::new(Expression::Identifier(make_identifier(&name))),
-                right: Box::new(symbol_for(EARLY_RETURN_SENTINEL)),
+                right: Box::new(symbol_for(cx.env, EARLY_RETURN_SENTINEL)),
             })),
             consequent: Box::new(Statement::BlockStatement(BlockStatement {
                 base: BaseNode::typed("BlockStatement"),
@@ -3821,12 +3791,22 @@ fn codegen_label(id: BlockId) -> String {
     format!("bb{}", id.0)
 }
 
-fn symbol_for(name: &str) -> Expression {
+fn symbol_for(env: &Environment, name: &str) -> Expression {
+    let mut symbol = Expression::Identifier(make_identifier("Symbol"));
+    if env.has_symbol_binding {
+        // Avoid resolving to a `Symbol` declared by the program
+        symbol = Expression::MemberExpression(ast_expr::MemberExpression {
+            base: BaseNode::typed("MemberExpression"),
+            object: Box::new(Expression::Identifier(make_identifier("globalThis"))),
+            property: Box::new(symbol),
+            computed: false,
+        });
+    }
     Expression::CallExpression(ast_expr::CallExpression {
         base: BaseNode::typed("CallExpression"),
         callee: Box::new(Expression::MemberExpression(ast_expr::MemberExpression {
             base: BaseNode::typed("MemberExpression"),
-            object: Box::new(Expression::Identifier(make_identifier("Symbol"))),
+            object: Box::new(symbol),
             property: Box::new(Expression::Identifier(make_identifier("for"))),
             computed: false,
         })),

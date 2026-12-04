@@ -210,6 +210,11 @@ fn apply_early_return_to_scope(
     let symbol_temp = create_temporary_place_id(env, loc);
     let for_temp = create_temporary_place_id(env, loc);
     let arg_temp = create_temporary_place_id(env, loc);
+    let global_temp = if env.has_symbol_binding {
+        create_temporary_place_id(env, loc)
+    } else {
+        symbol_temp
+    };
 
     let original_instructions = std::mem::take(&mut scope_block.instructions);
 
@@ -218,14 +223,19 @@ fn apply_early_return_to_scope(
         ReactiveStatement::Instruction(ReactiveInstruction {
             id: EvaluationOrder(0),
             lvalue: Some(Place {
-                identifier: symbol_temp,
+                identifier: global_temp,
                 effect: Effect::Unknown,
                 reactive: false,
                 loc: None, // GeneratedSource
             }),
             value: ReactiveValue::Instruction(InstructionValue::LoadGlobal {
                 binding: NonLocalBinding::Global {
-                    name: "Symbol".to_string(),
+                    name: if env.has_symbol_binding {
+                        "globalThis"
+                    } else {
+                        "Symbol"
+                    }
+                    .to_string(),
                 },
                 loc,
             }),
@@ -342,6 +352,33 @@ fn apply_early_return_to_scope(
             },
         }),
     ];
+    if env.has_symbol_binding {
+        // Load `globalThis.Symbol`, since `Symbol` may be shadowed
+        scope_block.instructions.insert(
+            1,
+            ReactiveStatement::Instruction(ReactiveInstruction {
+                id: EvaluationOrder(0),
+                lvalue: Some(Place {
+                    identifier: symbol_temp,
+                    effect: Effect::Unknown,
+                    reactive: false,
+                    loc: None, // GeneratedSource
+                }),
+                value: ReactiveValue::Instruction(InstructionValue::PropertyLoad {
+                    object: Place {
+                        identifier: global_temp,
+                        effect: Effect::Unknown,
+                        reactive: false,
+                        loc: None, // GeneratedSource
+                    },
+                    property: PropertyLiteral::String("Symbol".to_string()),
+                    loc,
+                }),
+                effects: None,
+                loc,
+            }),
+        );
+    }
 }
 
 // =============================================================================

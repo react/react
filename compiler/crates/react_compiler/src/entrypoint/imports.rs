@@ -61,6 +61,7 @@ pub struct ProgramContext {
     pub instrument_fn_name: Option<String>,
     pub instrument_gating_name: Option<String>,
     pub hook_guard_name: Option<String>,
+    pub has_symbol_binding: bool,
 
     // Variable renames from lowering, to be applied back to the Babel AST
     pub renames: Vec<react_compiler_hir::environment::BindingRename>,
@@ -101,6 +102,7 @@ impl ProgramContext {
             instrument_fn_name: None,
             instrument_gating_name: None,
             hook_guard_name: None,
+            has_symbol_binding: false,
             renames: Vec::new(),
             timing: TimingData::new(profiling),
             debug_enabled,
@@ -141,6 +143,7 @@ impl ProgramContext {
         // Babel's generateUid() which checks all scopes.
         for binding in &scope.bindings {
             self.known_referenced_names.insert(binding.name.clone());
+            self.has_symbol_binding |= binding.name == "Symbol";
         }
     }
 
