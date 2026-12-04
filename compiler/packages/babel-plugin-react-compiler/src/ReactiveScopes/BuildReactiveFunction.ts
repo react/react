@@ -314,8 +314,8 @@ class Driver {
           !this.cx.isScheduled(terminal.fallthrough)
             ? terminal.fallthrough
             : null;
-        if (fallthroughId !== null) {
-          const scheduleId = this.cx.schedule(fallthroughId, 'switch');
+        if (!this.cx.isScheduled(terminal.fallthrough)) {
+          const scheduleId = this.cx.schedule(terminal.fallthrough, 'switch');
           scheduleIds.push(scheduleId);
         }
 
@@ -1410,7 +1410,7 @@ class Context {
           type,
         };
       }
-      hasPrecedingLoop ||= target.type === 'loop';
+      hasPrecedingLoop ||= target.type === 'loop' || target.type === 'switch';
     }
 
     CompilerError.invariant(false, {
