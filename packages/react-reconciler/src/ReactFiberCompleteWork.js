@@ -1746,6 +1746,13 @@ function completeWork(
                   suspended.updateQueue as any;
                 workInProgress.updateQueue = retryQueue;
                 scheduleRetryEffect(workInProgress, retryQueue);
+                if (retryQueue === null) {
+                  // Something that has no thenable, like an image that has to
+                  // load before the commit, asks for a retry instead. The row
+                  // is about to be reset, so the list has to retry for it.
+                  // This is scheduled at the end of the second pass.
+                  workInProgress.flags |= suspended.flags & ScheduleRetry;
+                }
 
                 // Rerender the whole list, but this time, we'll force fallbacks
                 // to stay in place.
@@ -1795,6 +1802,12 @@ function completeWork(
           }
         } else {
           cutOffTailIfNeeded(renderState, false);
+          if (workInProgress.flags & ScheduleRetry) {
+            // A row that is not going to commit asked for a retry: either a row
+            // that was reset for the second pass, or a row in the tail that
+            // suspended outside of any boundary (see throwException).
+            scheduleRetryEffect(workInProgress, null);
+          }
         }
         // Next we're going to render the tail.
       } else {
@@ -1809,6 +1822,12 @@ function completeWork(
             // get lost if this row ends up dropped during a second pass.
             const retryQueue: RetryQueue | null = suspended.updateQueue as any;
             workInProgress.updateQueue = retryQueue;
+            if (retryQueue === null) {
+              // Something that has no thenable, like an image that has to
+              // load before the commit, asks for a retry instead. Transfer
+              // that, too.
+              workInProgress.flags |= suspended.flags & ScheduleRetry;
+            }
             scheduleRetryEffect(workInProgress, retryQueue);
 
             cutOffTailIfNeeded(renderState, true);
