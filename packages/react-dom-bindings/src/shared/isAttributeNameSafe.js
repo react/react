@@ -7,8 +7,6 @@
  * @flow
  */
 
-import hasOwnProperty from 'shared/hasOwnProperty';
-
 const ATTRIBUTE_NAME_START_CHAR =
   ':A-Z_a-z\\u00C0-\\u00D6\\u00D8-\\u00F6\\u00F8-\\u02FF\\u0370-\\u037D\\u037F-\\u1FFF\\u200C-\\u200D\\u2070-\\u218F\\u2C00-\\u2FEF\\u3001-\\uD7FF\\uF900-\\uFDCF\\uFDF0-\\uFFFD';
 export const ATTRIBUTE_NAME_CHAR: string =
@@ -18,21 +16,21 @@ const VALID_ATTRIBUTE_NAME_REGEX: RegExp = new RegExp(
   '^[' + ATTRIBUTE_NAME_START_CHAR + '][' + ATTRIBUTE_NAME_CHAR + ']*$',
 );
 
-const illegalAttributeNameCache: {[string]: boolean} = {};
-const validatedAttributeNameCache: {[string]: boolean} = {};
+const illegalAttributeNameCache: Set<string> = new Set();
+const validatedAttributeNameCache: Set<string> = new Set();
 
 export default function isAttributeNameSafe(attributeName: string): boolean {
-  if (hasOwnProperty.call(validatedAttributeNameCache, attributeName)) {
+  if (validatedAttributeNameCache.has(attributeName)) {
     return true;
   }
-  if (hasOwnProperty.call(illegalAttributeNameCache, attributeName)) {
+  if (illegalAttributeNameCache.has(attributeName)) {
     return false;
   }
   if (VALID_ATTRIBUTE_NAME_REGEX.test(attributeName)) {
-    validatedAttributeNameCache[attributeName] = true;
+    validatedAttributeNameCache.add(attributeName);
     return true;
   }
-  illegalAttributeNameCache[attributeName] = true;
+  illegalAttributeNameCache.add(attributeName);
   if (__DEV__) {
     console.error('Invalid attribute name: `%s`', attributeName);
   }
