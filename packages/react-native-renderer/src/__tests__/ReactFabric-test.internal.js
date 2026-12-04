@@ -1243,6 +1243,227 @@ describe('ReactFabric', () => {
   });
 });
 
+describe('ReactFabric text updates', () => {
+  let RCTText;
+
+  function setUp(enableTextInstanceCloning) {
+    jest.resetModules();
+
+    require('react-native/Libraries/ReactPrivate/InitializeNativeFabricUIManager');
+    jest
+      .spyOn(
+        require('react-native/Libraries/ReactPrivate/ReactNativeFeatureFlags'),
+        'enableTextInstanceCloning',
+      )
+      .mockReturnValue(enableTextInstanceCloning);
+
+    React = require('react');
+    ReactFabric = require('react-native-renderer/fabric');
+    ReactNativePrivateInterface = require('react-native/react-private-interface');
+    fabricUIManager = ReactNativePrivateInterface.fabricUIManager;
+    ({act, assertConsoleErrorDev} = require('internal-test-utils'));
+
+    RCTText =
+      ReactNativePrivateInterface.ReactNativeViewConfigRegistry.register(
+        'RCTText',
+        () => ({
+          validAttributes: {},
+          uiViewClassName: 'RCTText',
+        }),
+      );
+  }
+
+  function rawTextCreateNodeCalls() {
+    return fabricUIManager.createNode.mock.calls.filter(
+      call => call[1] === 'RCTRawText',
+    );
+  }
+
+  it('creates a new text node when the text changes with the flag off', async () => {
+    setUp(false);
+
+    await act(() => {
+      ReactFabric.render(<RCTText>{'a'}</RCTText>, 11, null, true);
+    });
+    expect(rawTextCreateNodeCalls().length).toBe(1);
+    const firstTag = rawTextCreateNodeCalls()[0][0];
+
+    await act(() => {
+      ReactFabric.render(<RCTText>{'b'}</RCTText>, 11, null, true);
+    });
+    expect(rawTextCreateNodeCalls().length).toBe(2);
+    expect(rawTextCreateNodeCalls()[1][0]).not.toBe(firstTag);
+    expect(fabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
+ RCTText {}
+   RCTRawText {"text":"b"}`);
+  });
+
+  it('clones the text node when the text changes', async () => {
+    setUp(true);
+
+    await act(() => {
+      ReactFabric.render(<RCTText>{'a'}</RCTText>, 11, null, true);
+    });
+    expect(rawTextCreateNodeCalls().length).toBe(1);
+    const firstTag = rawTextCreateNodeCalls()[0][0];
+    const firstNode = fabricUIManager.createNode.mock.results.find(
+      result => result.value.viewName === 'RCTRawText',
+    ).value;
+
+    await act(() => {
+      ReactFabric.render(<RCTText>{'b'}</RCTText>, 11, null, true);
+    });
+    expect(rawTextCreateNodeCalls().length).toBe(1);
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledWith(
+      firstNode,
+      {text: 'b'},
+    );
+    const clonedNode =
+      fabricUIManager.cloneNodeWithNewProps.mock.results[0].value;
+    expect(clonedNode.reactTag).toBe(firstTag);
+    // The previous tree is immutable.
+    expect(firstNode.props).toEqual({text: 'a'});
+    expect(fabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
+ RCTText {}
+   RCTRawText {"text":"b"}`);
+
+    // Rendering the same text again doesn't clone it.
+    await act(() => {
+      ReactFabric.render(<RCTText>{'b'}</RCTText>, 11, null, true);
+    });
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the public text instance when the text changes', async () => {
+    setUp(true);
+    jest.spyOn(ReactNativePrivateInterface, 'createPublicTextInstance');
+
+    await act(() => {
+      ReactFabric.render(<RCTText>{'a'}</RCTText>, 11, null, true);
+    });
+    const internalInstanceHandle = rawTextCreateNodeCalls()[0][4];
+    const publicInstance =
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+        internalInstanceHandle,
+      );
+
+    const texts = ['b', 'c', 'd'];
+    for (let i = 0; i < texts.length; i++) {
+      const text = texts[i];
+      await act(() => {
+        ReactFabric.render(<RCTText>{text}</RCTText>, 11, null, true);
+      });
+      expect(
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+          internalInstanceHandle,
+        ),
+      ).toBe(publicInstance);
+    }
+    expect(
+      ReactNativePrivateInterface.createPublicTextInstance,
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the public text instance when it is first read after a text change', async () => {
+    setUp(true);
+    jest.spyOn(ReactNativePrivateInterface, 'createPublicTextInstance');
+
+    await act(() => {
+      ReactFabric.render(<RCTText>{'a'}</RCTText>, 11, null, true);
+    });
+    // The handle passed to the native node stays the fiber from the first
+    // render, which can point at an older text instance than the current one.
+    const internalInstanceHandle = rawTextCreateNodeCalls()[0][4];
+
+    await act(() => {
+      ReactFabric.render(<RCTText>{'b'}</RCTText>, 11, null, true);
+    });
+    const publicInstance =
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+        internalInstanceHandle,
+      );
+    const publicInstanceFromAlternate =
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+        internalInstanceHandle.alternate,
+      );
+    expect(publicInstanceFromAlternate).toBe(publicInstance);
+
+    const texts = ['c', 'd'];
+    for (let i = 0; i < texts.length; i++) {
+      const text = texts[i];
+      await act(() => {
+        ReactFabric.render(<RCTText>{text}</RCTText>, 11, null, true);
+      });
+      expect(
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+          internalInstanceHandle,
+        ),
+      ).toBe(publicInstance);
+      expect(
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+          internalInstanceHandle.alternate,
+        ),
+      ).toBe(publicInstance);
+    }
+    expect(
+      ReactNativePrivateInterface.createPublicTextInstance,
+    ).toHaveBeenCalledTimes(1);
+  });
+
+  it('has no public text instance after a cloned text is unmounted', async () => {
+    setUp(true);
+
+    await act(() => {
+      ReactFabric.render(<RCTText>{'a'}</RCTText>, 11, null, true);
+    });
+    const internalInstanceHandle = rawTextCreateNodeCalls()[0][4];
+    await act(() => {
+      ReactFabric.render(<RCTText>{'b'}</RCTText>, 11, null, true);
+    });
+    expect(
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+        internalInstanceHandle,
+      ),
+    ).not.toBe(null);
+
+    await act(() => {
+      ReactFabric.render(null, 11, null, true);
+    });
+    expect(
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+        internalInstanceHandle,
+      ),
+    ).toBe(null);
+  });
+
+  it('does not warn again about text outside of <Text> when cloning it', async () => {
+    setUp(true);
+    const View =
+      ReactNativePrivateInterface.ReactNativeViewConfigRegistry.register(
+        'RCTView',
+        () => ({
+          validAttributes: {},
+          uiViewClassName: 'RCTView',
+        }),
+      );
+
+    await act(() => {
+      ReactFabric.render(<View>{'a'}</View>, 11, null, true);
+    });
+    assertConsoleErrorDev([
+      'Text strings must be rendered within a <Text> component.\n' +
+        '    in RCTView (at **)',
+    ]);
+
+    await act(() => {
+      ReactFabric.render(<View>{'b'}</View>, 11, null, true);
+    });
+    expect(rawTextCreateNodeCalls().length).toBe(1);
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('ReactFabric flushSync', () => {
   const FabricDefaultPriority = 0;
   const FabricDiscretePriority = 1;

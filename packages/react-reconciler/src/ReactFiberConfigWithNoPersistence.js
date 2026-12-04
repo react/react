@@ -21,6 +21,7 @@ function shim(...args: any): empty {
 // Persistence (when unsupported)
 export const supportsPersistence: boolean = false;
 export const cloneInstance = shim;
+export const cloneTextInstance = shim;
 export const createContainerChildSet = shim;
 export const appendChildToContainerChildSet = shim;
 export const finalizeContainerChildren = shim;
@@ -28,3 +29,5 @@ export const replaceContainerChildren = shim;
 export const cloneHiddenInstance = shim;
 export const cloneHiddenTextInstance = shim;
 export const isViewTransitionEnabledInPersistenceMode: () => boolean = shim;
+export const isTextInstanceCloningEnabledInPersistenceMode: () => boolean =
+  shim;

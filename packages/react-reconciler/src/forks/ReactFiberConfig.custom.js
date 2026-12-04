@@ -181,6 +181,7 @@ export const deleteChildFromFragmentInstance =
 //     (optional)
 // -------------------
 export const cloneInstance = $$$config.cloneInstance;
+export const cloneTextInstance = $$$config.cloneTextInstance;
 export const createContainerChildSet = $$$config.createContainerChildSet;
 export const appendChildToContainerChildSet =
   $$$config.appendChildToContainerChildSet;
@@ -190,6 +191,8 @@ export const cloneHiddenInstance = $$$config.cloneHiddenInstance;
 export const cloneHiddenTextInstance = $$$config.cloneHiddenTextInstance;
 export const isViewTransitionEnabledInPersistenceMode =
   $$$config.isViewTransitionEnabledInPersistenceMode;
+export const isTextInstanceCloningEnabledInPersistenceMode =
+  $$$config.isTextInstanceCloningEnabledInPersistenceMode;
 
 // -------------------
 //     Hydration

@@ -945,6 +945,34 @@ function createReactNoop(
       container.children = newChildren;
     },
 
+    cloneTextInstance(instance: TextInstance, newText: string): TextInstance {
+      const clone = {
+        text:
+          instance.context === UPPERCASE_CONTEXT
+            ? newText.toUpperCase()
+            : newText,
+        id: instance.id,
+        parent: instance.parent,
+        hidden: false,
+        context: instance.context,
+      };
+      // Hide from unit tests
+      Object.defineProperty(clone, 'id', {
+        value: clone.id,
+        enumerable: false,
+      });
+      Object.defineProperty(clone, 'parent', {
+        value: clone.parent,
+        enumerable: false,
+      });
+      Object.defineProperty(clone, 'context', {
+        value: clone.context,
+        enumerable: false,
+      });
+      hostCloneCounter++;
+      return clone;
+    },
+
     cloneHiddenInstance(
       instance: Instance,
       type: string,
@@ -984,6 +1012,10 @@ function createReactNoop(
 
     isViewTransitionEnabledInPersistenceMode(): boolean {
       return false;
+    },
+
+    isTextInstanceCloningEnabledInPersistenceMode(): boolean {
+      return true;
     },
   };
 

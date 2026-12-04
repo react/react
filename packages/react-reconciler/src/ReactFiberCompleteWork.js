@@ -107,6 +107,8 @@ import {
   supportsResources,
   supportsSingletons,
   cloneInstance,
+  cloneTextInstance,
+  isTextInstanceCloningEnabledInPersistenceMode,
   cloneHiddenInstance,
   cloneHiddenTextInstance,
   createContainerChildSet,
@@ -667,16 +669,25 @@ function updateHostText(
     }
   } else if (supportsPersistence) {
     if (oldText !== newText) {
-      // If the text content differs, we'll create a new text instance for it.
-      const rootContainerInstance = getRootHostContainer();
-      const currentHostContext = getHostContext();
       markCloned(workInProgress);
-      workInProgress.stateNode = createTextInstance(
-        newText,
-        rootContainerInstance,
-        currentHostContext,
-        workInProgress,
-      );
+      if (isTextInstanceCloningEnabledInPersistenceMode()) {
+        // Clone the text instance with the new text, so the host node keeps
+        // its identity (e.g. its tag in React Native).
+        workInProgress.stateNode = cloneTextInstance(
+          current.stateNode,
+          newText,
+        );
+      } else {
+        // Otherwise, we'll create a new text instance for it.
+        const rootContainerInstance = getRootHostContainer();
+        const currentHostContext = getHostContext();
+        workInProgress.stateNode = createTextInstance(
+          newText,
+          rootContainerInstance,
+          currentHostContext,
+          workInProgress,
+        );
+      }
     } else {
       workInProgress.stateNode = current.stateNode;
     }

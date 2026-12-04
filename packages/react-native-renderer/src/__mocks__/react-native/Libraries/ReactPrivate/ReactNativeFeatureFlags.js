@@ -11,4 +11,7 @@ module.exports = {
   viewTransitionEnabled(): boolean {
     return false;
   },
+  enableTextInstanceCloning(): boolean {
+    return false;
+  },
 };
