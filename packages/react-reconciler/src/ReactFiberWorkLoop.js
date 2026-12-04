@@ -3475,7 +3475,15 @@ function completeRoot(
   completedRenderStartTime: number, // Profiling-only
   completedRenderEndTime: number, // Profiling-only
 ): void {
-  root.cancelPendingCommit = null;
+  const cancelPendingCommit = root.cancelPendingCommit;
+  if (cancelPendingCommit !== null) {
+    // This commit was delayed by the renderer (e.g. waiting on suspensey CSS or
+    // images) and the renderer has now told us it's ready. Run the cleanup
+    // instead of only dropping it so any timers it scheduled are cleared and
+    // stop retaining the suspended state, and the DOM it references.
+    root.cancelPendingCommit = null;
+    cancelPendingCommit();
+  }
 
   do {
     // `flushPassiveEffects` will call `flushSyncUpdateQueue` at the end, which
