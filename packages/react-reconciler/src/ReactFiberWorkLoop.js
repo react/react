@@ -5323,6 +5323,25 @@ function doubleInvokeEffectsOnFiber(root: FiberRoot, fiber: Fiber) {
   }
 }
 
+function recursivelyDoubleInvokeEffectsInDEV(
+  root: FiberRoot,
+  parentFiber: Fiber,
+) {
+  let child = parentFiber.child;
+
+  while (child !== null) {
+    if (child.type === REACT_STRICT_MODE_TYPE) {
+      runWithFiberInDEV(child, doubleInvokeEffectsOnFiber, root, child);
+    } else if (child.tag !== OffscreenComponent) {
+      recursivelyDoubleInvokeEffectsInDEV(root, child);
+    } else if (child.memoizedState === null) {
+      recursivelyDoubleInvokeEffectsInDEV(root, child);
+    }
+
+    child = child.sibling;
+  }
+}
+
 function doubleInvokeEffectsInDEVIfNecessary(
   root: FiberRoot,
   fiber: Fiber,
@@ -5331,12 +5350,17 @@ function doubleInvokeEffectsInDEVIfNecessary(
   const isStrictModeFiber = fiber.type === REACT_STRICT_MODE_TYPE;
   const isInStrictMode = parentIsInStrictMode || isStrictModeFiber;
 
-  // First case: the fiber **is not** of type OffscreenComponent. No
-  // special rules apply to double invoking effects.
+  // First case: the fiber is not an OffscreenComponent.
   if (fiber.tag !== OffscreenComponent) {
     if (fiber.flags & PlacementDEV) {
       if (isInStrictMode) {
         runWithFiberInDEV(fiber, doubleInvokeEffectsOnFiber, root, fiber);
+      } else if (
+        fiber.return !== null &&
+        fiber.return.tag !== HostRoot &&
+        fiber.return.alternate !== null
+      ) {
+        recursivelyDoubleInvokeEffectsInDEV(root, fiber);
       }
     } else {
       recursivelyTraverseAndDoubleInvokeEffectsInDEV(
@@ -5348,20 +5372,13 @@ function doubleInvokeEffectsInDEVIfNecessary(
     return;
   }
 
-  // Second case: the fiber **is** of type OffscreenComponent.
-  // This branch contains cases specific to Offscreen.
+  // Second case: the fiber is an OffscreenComponent.
   if (fiber.memoizedState === null) {
     // Only consider Offscreen that is visible.
     // TODO (Offscreen) Handle manual mode.
     if (isInStrictMode && fiber.flags & (Visibility | PlacementDEV)) {
-      // Double invoke effects on Offscreen's subtree
-      // if it is visible and its visibility has changed.
-      // However, we also need to consider newly hydrated Offscreen because their
-      // visibility flags might not have changed.
       runWithFiberInDEV(fiber, doubleInvokeEffectsOnFiber, root, fiber);
     } else if (fiber.subtreeFlags & PlacementDEV) {
-      // Something in the subtree could have been suspended.
-      // We need to continue traversal and find newly inserted fibers.
       runWithFiberInDEV(
         fiber,
         recursivelyTraverseAndDoubleInvokeEffectsInDEV,
