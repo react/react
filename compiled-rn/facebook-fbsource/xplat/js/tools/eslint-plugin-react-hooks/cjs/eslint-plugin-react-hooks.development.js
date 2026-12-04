@@ -12,7 +12,7 @@
  * @lightSyntaxTransform
  * @preventMunge
  * @oncall react_core
- * @generated SignedSource<<7b1a1ba8a36d1d71f92436bb79bb0a0c>>
+ * @generated SignedSource<<a5b261e0714cbd6494a3e63c76ad994e>>
  */
 
 'use strict';
@@ -35112,8 +35112,8 @@ class Driver {
                     !this.cx.isScheduled(terminal.fallthrough)
                     ? terminal.fallthrough
                     : null;
-                if (fallthroughId !== null) {
-                    const scheduleId = this.cx.schedule(fallthroughId, 'switch');
+                if (!this.cx.isScheduled(terminal.fallthrough)) {
+                    const scheduleId = this.cx.schedule(terminal.fallthrough, 'switch');
                     scheduleIds.push(scheduleId);
                 }
                 const cases = [];
@@ -35893,13 +35893,13 @@ let Context$2 = class Context {
         return __classPrivateFieldGet(this, _Context_scheduled, "f").has(block) || __classPrivateFieldGet(this, _Context_catchHandlers, "f").has(block);
     }
     getBreakTarget(block) {
-        let hasPrecedingLoop = false;
+        let hasInterveningBreakable = false;
         for (let i = __classPrivateFieldGet(this, _Context_controlFlowStack, "f").length - 1; i >= 0; i--) {
             const target = __classPrivateFieldGet(this, _Context_controlFlowStack, "f")[i];
             if (target.block === block) {
                 let type;
                 if (target.type === 'loop') {
-                    type = hasPrecedingLoop ? 'labeled' : 'unlabeled';
+                    type = hasInterveningBreakable ? 'labeled' : 'unlabeled';
                 }
                 else if (i === __classPrivateFieldGet(this, _Context_controlFlowStack, "f").length - 1) {
                     type = 'implicit';
@@ -35912,7 +35912,7 @@ let Context$2 = class Context {
                     type,
                 };
             }
-            hasPrecedingLoop || (hasPrecedingLoop = target.type === 'loop');
+            hasInterveningBreakable || (hasInterveningBreakable = target.type === 'loop' || target.type === 'switch');
         }
         CompilerError.invariant(false, {
             reason: 'Expected a break target',

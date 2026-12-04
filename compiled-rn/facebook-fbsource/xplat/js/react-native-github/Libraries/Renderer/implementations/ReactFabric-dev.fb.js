@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<ca41d8dc0f5af7b6847b0b22c881b045>>
+ * @generated SignedSource<<0a4164bad715db4ac2a923cd30968015>>
  */
 
 "use strict";
@@ -19883,10 +19883,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-native-fb-65cb72f3-20261203",
+        version: "19.3.0-native-fb-1b7f0e29-20261204",
         rendererPackageName: "react-native-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-native-fb-65cb72f3-20261203"
+        reconcilerVersion: "19.3.0-native-fb-1b7f0e29-20261204"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);

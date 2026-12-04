@@ -1,7 +1,7 @@
 {
   "name": "eslint-plugin-react-hooks",
   "description": "ESLint rules for React Hooks",
-  "version": "0.0.0-experimental-65cb72f3-20261203",
+  "version": "0.0.0-experimental-1b7f0e29-20261204",
   "repository": {
     "type": "git",
     "url": "https://github.com/react/react.git",

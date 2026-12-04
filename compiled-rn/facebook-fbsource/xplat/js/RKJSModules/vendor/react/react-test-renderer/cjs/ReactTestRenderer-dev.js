@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<da86e7113db379a0384a13eca102ec33>>
+ * @generated SignedSource<<da0748e222315b182fc9d0356eaa0f01>>
  */
 
 "use strict";
@@ -16935,10 +16935,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-native-fb-65cb72f3-20261203",
+        version: "19.3.0-native-fb-1b7f0e29-20261204",
         rendererPackageName: "react-test-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-native-fb-65cb72f3-20261203"
+        reconcilerVersion: "19.3.0-native-fb-1b7f0e29-20261204"
       };
       internals.overrideHookState = overrideHookState;
       internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -17076,5 +17076,5 @@ __DEV__ &&
     exports.unstable_batchedUpdates = function (fn, a) {
       return fn(a);
     };
-    exports.version = "19.3.0-native-fb-65cb72f3-20261203";
+    exports.version = "19.3.0-native-fb-1b7f0e29-20261204";
   })();
