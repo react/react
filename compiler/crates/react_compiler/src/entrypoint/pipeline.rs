@@ -55,6 +55,7 @@ pub fn compile_fn(
     env.instrument_fn_name = context.instrument_fn_name.clone();
     env.instrument_gating_name = context.instrument_gating_name.clone();
     env.hook_guard_name = context.hook_guard_name.clone();
+    env.has_symbol_binding = context.has_symbol_binding;
     env.seed_uid_known_names(&context.known_referenced_names());
 
     env.reference_node_ids = scope_info.ref_node_id_to_binding.keys().copied().collect();
@@ -1208,6 +1209,8 @@ pub fn compile_outlined_fn(
 
     // Build scope info without changing the identifiers' source offsets.
     let scope_info = build_outlined_scope_info(&mut outlined_decl);
+    context.has_symbol_binding |= scope_info.bindings.iter().any(|b| b.name == "Symbol");
+    env.has_symbol_binding = context.has_symbol_binding;
 
     let func_node = react_compiler_lowering::FunctionNode::FunctionDeclaration(&outlined_decl);
     let mut hir = react_compiler_lowering::lower(&func_node, fn_name, &scope_info, &mut env)?;
