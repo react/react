@@ -505,6 +505,48 @@ describe('ReactSuspenseyCommitPhase', () => {
     );
   });
 
+  // @gate enableSuspenseyImages
+  it("host instances in a Suspense boundary don't suspend during prerendering", async () => {
+    function App({mode}) {
+      const content = useMemo(
+        () => (
+          <Suspense fallback={<Text text="Loading..." />}>
+            <SuspenseyImage src="A" />
+          </Suspense>
+        ),
+        [],
+      );
+      return <Activity mode={mode}>{content}</Activity>;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App mode="hidden" />);
+    });
+    // The prerender commits even though the image is still loading, because
+    // it's hidden. It does not show the fallback, and it is not retried.
+    assertLog(['Image requested [A]']);
+    expect(root).toMatchRenderedOutput(
+      <suspensey-thing hidden={true} src="A" />,
+    );
+
+    // Reveal the prerendered content. This update should suspend, because the
+    // image that is being revealed still hasn't loaded.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App mode="visible" />);
+      });
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput(
+      <suspensey-thing hidden={true} src="A" />,
+    );
+
+    // Now resolve the image. The transition should complete.
+    resolveSuspenseyThing('A');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+  });
+
   // FIXME: Should pass with `enableYieldingBeforePassive`
   // @gate !enableYieldingBeforePassive && enableSuspenseyImages
   it('runs passive effects after suspended commit resolves', async () => {
