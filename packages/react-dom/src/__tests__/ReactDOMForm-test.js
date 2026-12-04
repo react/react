@@ -2401,4 +2401,67 @@ describe('ReactDOMForm', () => {
 
     assertLog(['[unrelated form] pending: false, state: 1']);
   });
+
+  it('form actions should not leak internal thenable after resolving when nested state changes', async () => {
+    const formRef = React.createRef();
+    let resolveAction;
+    let rerenderTargetStatus;
+    let lastStatus;
+
+    const MemoStatus = React.memo(function MemoStatus() {
+      const {pending} = useFormStatus();
+      Scheduler.log(`[memo] pending: ${pending}`);
+      return null;
+    });
+
+    function TargetStatus() {
+      const status = useFormStatus();
+      const [counter, setCounter] = useState(0);
+      lastStatus = status;
+      rerenderTargetStatus = () => setCounter(n => n + 1);
+      Scheduler.log(`[target] pending: ${status.pending}, state: ${counter}`);
+      return null;
+    }
+
+    function App() {
+      async function action() {
+        return new Promise(resolve => {
+          resolveAction = resolve;
+        });
+      }
+
+      return (
+        <form action={action} ref={formRef}>
+          <input type="submit" />
+          <TargetStatus />
+          <MemoStatus />
+        </form>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    assertLog(['[target] pending: false, state: 0', '[memo] pending: false']);
+
+    await submit(formRef.current);
+    assertLog(['[target] pending: true, state: 0', '[memo] pending: true']);
+
+    await act(() => resolveAction());
+    assertLog(['[target] pending: false, state: 0', '[memo] pending: false']);
+    expect(lastStatus).toEqual({
+      pending: false,
+      data: null,
+      method: null,
+      action: null,
+    });
+
+    await act(() => rerenderTargetStatus());
+    assertLog(['[target] pending: false, state: 1']);
+    expect(lastStatus).toEqual({
+      pending: false,
+      data: null,
+      method: null,
+      action: null,
+    });
+  });
 });

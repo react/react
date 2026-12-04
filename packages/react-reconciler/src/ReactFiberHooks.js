@@ -849,7 +849,7 @@ export function renderTransitionAwareHostComponentWithHooks(
   workInProgress: Fiber,
   lanes: Lanes,
 ): TransitionStatus {
-  return renderWithHooks(
+  const newState = renderWithHooks(
     current,
     workInProgress,
     TransitionAwareHostComponent,
@@ -857,6 +857,20 @@ export function renderTransitionAwareHostComponentWithHooks(
     null,
     lanes,
   );
+  // TransitionAwareHostComponent unwraps a fulfilled Thenable via useThenable()
+  // into its return value without updating the hook. Replace the Thenable on
+  // the work-in-progress state hook so subsequent bailouts (pushHostContext)
+  // and lazy context propagation (propagateParentContextChanges) read a
+  // TransitionStatus instead of React's internal Thenable wrapper.
+  const stateHook: Hook | null = workInProgress.memoizedState;
+  if (stateHook !== null && stateHook.memoizedState !== newState) {
+    stateHook.memoizedState = newState;
+    if (stateHook.baseQueue === null) {
+      stateHook.baseState = newState;
+    }
+    stateHook.queue.lastRenderedState = newState;
+  }
+  return newState;
 }
 
 export function TransitionAwareHostComponent(): TransitionStatus {
