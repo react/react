@@ -609,6 +609,42 @@ describe('ReactSuspenseyCommitPhase', () => {
   });
 
   // @gate enableSuspenseyImages
+  it('host instances suspend when they are revealed, even if they are rendered again', async () => {
+    function App({mode}) {
+      return (
+        <Activity mode={mode}>
+          <SuspenseyImage src="A" />
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App mode="hidden" />);
+    });
+    assertLog(['Image requested [A]']);
+    expect(root).toMatchRenderedOutput(
+      <suspensey-thing hidden={true} src="A" />,
+    );
+
+    // Reveal the prerendered content. The image is rendered again with the
+    // same props. This update should suspend, because the image still hasn't
+    // loaded, and it has never been shown.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App mode="visible" />);
+      });
+    });
+    expect(root).toMatchRenderedOutput(
+      <suspensey-thing hidden={true} src="A" />,
+    );
+
+    // Now resolve the image. The transition should complete.
+    resolveSuspenseyThing('A');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+  });
+
+  // @gate enableSuspenseyImages
   it("host instances in a Suspense boundary don't suspend during prerendering", async () => {
     function App({mode}) {
       const content = useMemo(
