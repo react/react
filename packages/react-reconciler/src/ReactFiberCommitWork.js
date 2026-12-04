@@ -4911,7 +4911,14 @@ function detachAlternateSiblings(parentFiber: Fiber) {
   // but we can disconnect the `sibling` and `child` pointers.
 
   const previousFiber = parentFiber.alternate;
-  if (previousFiber !== null) {
+  if (
+    previousFiber !== null &&
+    // If both fibers point to the same child, then these are the current
+    // children, not the previous ones. This happens when the alternate was
+    // cloned by a render that was interrupted before it began this fiber, and
+    // this fiber still has a ChildDeletion flag from an earlier commit.
+    previousFiber.child !== parentFiber.child
+  ) {
     let detachedChild = previousFiber.child;
     if (detachedChild !== null) {
       previousFiber.child = null;
