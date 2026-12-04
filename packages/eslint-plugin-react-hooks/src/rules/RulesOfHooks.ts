@@ -10,7 +10,6 @@ import type {Rule, Scope} from 'eslint';
 import type {
   CallExpression,
   CatchClause,
-  DoWhileStatement,
   Expression,
   Identifier,
   Node,
@@ -111,8 +110,11 @@ function isInsideComponentOrHook(node: Node | undefined): boolean {
   return false;
 }
 
-function isInsideDoWhileLoop(node: Node | undefined): node is DoWhileStatement {
-  while (node) {
+function isInsideDoWhileLoop(
+  node: Node | undefined,
+  boundary: Node | undefined,
+): boolean {
+  while (node && node !== boundary) {
     if (node.type === 'DoWhileStatement') {
       return true;
     }
@@ -627,12 +629,16 @@ const rule = {
               });
             }
 
-            // Report an error if a hook may be called more then once.
+            // A loop outside the component or Hook defines the function
+            // repeatedly without repeating its calls on any given render.
+            const isInDoWhileLoop = isInsideDoWhileLoop(
+              hook,
+              isDirectlyInsideComponentOrHook ? codePathNode : undefined,
+            );
+
+            // Report an error if a hook may be called more than once.
             // `use(...)` can be called in loops.
-            if (
-              (cycled || isInsideDoWhileLoop(hook)) &&
-              !isUseIdentifier(hook)
-            ) {
+            if ((cycled || isInDoWhileLoop) && !isUseIdentifier(hook)) {
               context.report({
                 node: hook,
                 message:
@@ -671,7 +677,7 @@ const rule = {
                 !cycled &&
                 pathsFromStartToEnd !== allPathsFromStartToEnd &&
                 !isUseIdentifier(hook) && // `use(...)` can be called conditionally.
-                !isInsideDoWhileLoop(hook) // wrapping do/while loops are checked separately.
+                !isInDoWhileLoop // do/while loops are checked separately.
               ) {
                 const message =
                   `React Hook "${getSourceCode().getText(hook)}" is called ` +
