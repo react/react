@@ -47,7 +47,10 @@ import {
   peekEntangledActionLane,
 } from './ReactFiberAsyncAction';
 import {startAsyncTransitionTimer} from './ReactProfilerTimer';
-import {firstScheduledRoot} from './ReactFiberRootScheduler';
+import {
+  firstScheduledRoot,
+  peekCurrentEventTransitionLane,
+} from './ReactFiberRootScheduler';
 import {
   startScheduledGesture,
   cancelScheduledGesture,
@@ -98,12 +101,14 @@ ReactSharedInternals.S = function onStartTransitionFinishForReconciler(
     entangleAsyncAction(transition, thenable);
   }
   if (enableViewTransition) {
+    // The lane this Transition's updates were assigned, if it scheduled any.
+    const lane = peekCurrentEventTransitionLane();
     if (entangledTransitionTypes !== null) {
       // If we scheduled work on any new roots, we need to add any entangled async
       // transition types to those roots too.
       let root = firstScheduledRoot;
       while (root !== null) {
-        queueTransitionTypes(root, entangledTransitionTypes);
+        queueTransitionTypes(root, entangledTransitionTypes, lane);
         root = root.next;
       }
     }
@@ -114,7 +119,7 @@ ReactSharedInternals.S = function onStartTransitionFinishForReconciler(
       // be applied to that root.
       let root = firstScheduledRoot;
       while (root !== null) {
-        queueTransitionTypes(root, transitionTypes);
+        queueTransitionTypes(root, transitionTypes, lane);
         root = root.next;
       }
       if (peekEntangledActionLane() !== NoLane) {

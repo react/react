@@ -56,6 +56,7 @@ import {
   useCacheRefresh,
   use,
   useOptimistic,
+  useOptimisticTransition,
   useActionState,
 } from './ReactHooks';
 import ReactSharedInternals from './ReactSharedInternalsClient';
@@ -128,6 +129,8 @@ export {
   addTransitionType as addTransitionType,
   // enableGestureTransition
   startGestureTransition as unstable_startGestureTransition,
+  // enableOptimisticTransitions
+  useOptimisticTransition as unstable_useOptimisticTransition,
   // enableOptimisticKey
   REACT_OPTIMISTIC_KEY as optimisticKey,
   // DEV-only

@@ -28,6 +28,8 @@ import {
   retryLaneExpirationMs,
   enableDefaultTransitionIndicator,
   enableGestureTransition,
+  enableOptimisticTransitions,
+  enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {clz32} from './clz32';
@@ -87,6 +89,31 @@ const TransitionUpdateLanes =
   TransitionLane10;
 const TransitionDeferredLanes =
   TransitionLane11 | TransitionLane12 | TransitionLane13 | TransitionLane14;
+
+// When enableOptimisticTransitions is on, the transition update lanes are
+// assigned in pairs. The first lane of each pair is the transition's canonical
+// lane: the one that is claimed for the transition, and that its regular
+// updates are assigned. The second is its optimistic lane, which is where
+// optimistic transition updates render (from useOptimisticTransition). The
+// optimistic lane is not claimed. It's always the lane that follows the
+// canonical one, so it can be derived from the canonical lane before any
+// optimistic transition update exists.
+//
+// The canonical lane has higher priority than the optimistic lane it's paired
+// with: if the canonical result is able to render, there's no reason to show
+// an optimistic version of it first.
+const TransitionCanonicalLanes =
+  TransitionLane1 |
+  TransitionLane3 |
+  TransitionLane5 |
+  TransitionLane7 |
+  TransitionLane9;
+const TransitionOptimisticLanes =
+  TransitionLane2 |
+  TransitionLane4 |
+  TransitionLane6 |
+  TransitionLane8 |
+  TransitionLane10;
 
 const RetryLanes: Lanes = /*                            */ 0b0000011110000000000000000000000;
 const RetryLane1: Lane = /*                             */ 0b0000000010000000000000000000000;
@@ -722,11 +749,55 @@ export function claimNextTransitionUpdateLane(): Lane {
   // In most cases, this means every transition gets its own lane, until we
   // run out of lanes and cycle back to the beginning.
   const lane = nextTransitionUpdateLane;
-  nextTransitionUpdateLane <<= 1;
+  // When optimistic transitions are enabled, only every other lane is claimed.
+  // The one that follows is reserved for the transition's optimistic updates.
+  nextTransitionUpdateLane <<= enableOptimisticTransitions ? 2 : 1;
   if ((nextTransitionUpdateLane & TransitionUpdateLanes) === NoLanes) {
     nextTransitionUpdateLane = TransitionLane1;
   }
   return lane;
+}
+
+// Returns the lane that the optimistic transition updates of a transition
+// render on, given the lane that was requested for the transition.
+export function getOptimisticTransitionLane(transitionLane: Lane): Lane {
+  const optimisticLane = (transitionLane & TransitionCanonicalLanes) << 1;
+  // Every lane that is claimed for a transition is a canonical lane, so this
+  // should always find one. If it somehow doesn't, fall back to the lane of
+  // the transition itself rather than NoLane, which as a revert lane would
+  // mean the update is not optimistic.
+  return optimisticLane !== NoLane ? optimisticLane : transitionLane;
+}
+
+// Returns the transition lanes whose optimistic lanes are in these lanes.
+export function getTransitionLanesOfOptimisticLanes(lanes: Lanes): Lanes {
+  return (lanes & TransitionOptimisticLanes) >> 1;
+}
+
+// Called when a commit that includes optimistic lanes changed the screen. The
+// optimistic version of a transition counts as a loading state for it, the
+// same way a synchronous update does (see markIndicatorHandled), so the
+// transition no longer needs the default indicator.
+export function markOptimisticTransitionIndicatorHandled(
+  root: FiberRoot,
+  committedLanes: Lanes,
+): void {
+  if (enableDefaultTransitionIndicator) {
+    root.indicatorLanes &= ~getTransitionLanesOfOptimisticLanes(committedLanes);
+  }
+}
+
+// Whether these lanes render the optimistic version of a transition, without
+// the transition itself.
+export function includesOnlyOptimisticTransitionLanes(lanes: Lanes): boolean {
+  return (
+    (lanes & TransitionOptimisticLanes) !== NoLanes &&
+    (lanes & TransitionCanonicalLanes) === NoLanes
+  );
+}
+
+export function isOptimisticTransitionLane(lane: Lane): boolean {
+  return (lane & TransitionOptimisticLanes) !== NoLanes;
 }
 
 export function claimNextTransitionDeferredLane(): Lane {
@@ -767,11 +838,11 @@ export function pickArbitraryLane(lanes: Lanes): Lane {
   return getHighestPriorityLane(lanes);
 }
 
-function pickArbitraryLaneIndex(lanes: Lanes) {
+export function pickArbitraryLaneIndex(lanes: Lanes): number {
   return 31 - clz32(lanes);
 }
 
-function laneToIndex(lane: Lane) {
+export function laneToIndex(lane: Lane): number {
   return pickArbitraryLaneIndex(lane);
 }
 
@@ -820,7 +891,14 @@ export function markRootUpdated(root: FiberRoot, updateLane: Lane) {
   root.pendingLanes |= updateLane;
   if (enableDefaultTransitionIndicator) {
     // Mark that this lane might need a loading indicator to be shown.
-    root.indicatorLanes |= updateLane & TransitionLanes;
+    let indicatorLanes = updateLane & TransitionLanes;
+    if (enableOptimisticTransitions) {
+      // Not for an optimistic lane. An optimistic transition update also
+      // schedules work on its transition lane, so whether the transition
+      // needs an indicator is decided for that lane.
+      indicatorLanes &= ~TransitionOptimisticLanes;
+    }
+    root.indicatorLanes |= indicatorLanes;
   }
 
   // If there are any suspended transitions, it's possible this new update
@@ -936,6 +1014,18 @@ export function markRootFinished(
 
     entanglements[index] = NoLanes;
     expirationTimes[index] = NoTimestamp;
+
+    if (enableViewTransition && enableOptimisticTransitions) {
+      const transitionTypesByLane = root.transitionTypesByLane;
+      if (
+        transitionTypesByLane !== null &&
+        (lane & finishedLanes) === NoLanes
+      ) {
+        // This lane's work went away without committing, so drop its types.
+        // (The commit claims the types of the lanes it finished.)
+        transitionTypesByLane[index] = null;
+      }
+    }
 
     const hiddenUpdatesForLane = hiddenUpdates[index];
     if (hiddenUpdatesForLane !== null) {

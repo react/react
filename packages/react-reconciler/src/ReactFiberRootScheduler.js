@@ -692,6 +692,10 @@ export function requestTransitionLane(
   return currentEventTransitionLane;
 }
 
+export function peekCurrentEventTransitionLane(): Lane {
+  return currentEventTransitionLane;
+}
+
 export function didCurrentEventScheduleTransition(): boolean {
   return currentEventTransitionLane !== NoLane;
 }

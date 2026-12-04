@@ -98,6 +98,7 @@ function getPrimitiveStackCache(): Map<string, Array<any>> {
       Dispatcher.useDeferredValue(null);
       Dispatcher.useMemo(() => null);
       Dispatcher.useOptimistic(null, (s: mixed, a: mixed) => s);
+      Dispatcher.useOptimisticTransition(null, (s: mixed, a: mixed) => s);
       Dispatcher.useFormState((s: mixed, p: mixed) => s, null);
       Dispatcher.useActionState((s: mixed, p: mixed) => s, null);
       Dispatcher.useHostTransitionStatus();
@@ -616,6 +617,28 @@ function useOptimistic<S, A>(
   return [state, (action: A) => {}];
 }
 
+function useOptimisticTransition<S, A>(
+  passthrough: S,
+  reducer: ?(S, A) => S,
+): [S, (A) => void] {
+  const hook = nextHook();
+  let state;
+  if (hook !== null) {
+    state = hook.memoizedState;
+  } else {
+    state = passthrough;
+  }
+  hookLog.push({
+    displayName: null,
+    primitive: 'OptimisticTransition',
+    stackError: new Error(),
+    value: state,
+    debugInfo: null,
+    dispatcherHookName: 'OptimisticTransition',
+  });
+  return [state, (action: A) => {}];
+}
+
 function useFormState<S, P>(
   action: (Awaited<S>, P) => S,
   initialState: Awaited<S>,
@@ -815,6 +838,7 @@ const Dispatcher: DispatcherType = {
   useFormState,
   useActionState,
   useOptimistic,
+  useOptimisticTransition,
   useMemoCache,
   useCacheRefresh,
   useEffectEvent,

@@ -24,6 +24,7 @@ import {
   includesLoadingIndicatorLanes,
   includesOnlySuspenseyCommitEligibleLanes,
   includesOnlyViewTransitionEligibleLanes,
+  markOptimisticTransitionIndicatorHandled,
 } from './ReactFiberLane';
 import type {ActivityState} from './ReactFiberActivityComponent';
 import type {SuspenseState, RetryQueue} from './ReactFiberSuspenseComponent';
@@ -57,6 +58,7 @@ import {
   enableComponentPerformanceTrack,
   enableViewTransition,
   enableDefaultTransitionIndicator,
+  enableOptimisticTransitions,
 } from 'shared/ReactFeatureFlags';
 import {
   FunctionComponent,
@@ -2354,6 +2356,14 @@ function commitMutationEffectsOnFiber(
         // This root had a mutation. Mark this root as having rendered a manual
         // loading state.
         markIndicatorHandled(root);
+      }
+      if (
+        enableDefaultTransitionIndicator &&
+        enableOptimisticTransitions &&
+        rootMutationContext
+      ) {
+        // Same for the optimistic version of a transition.
+        markOptimisticTransitionIndicatorHandled(root, lanes);
       }
 
       break;
