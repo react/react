@@ -182,6 +182,13 @@ function describeClientReference(ref: any) {
   return 'client';
 }
 
+// Objects currently being described, from the outermost call down to the one
+// being formatted. Flight supports circular references, so the value passed to
+// the error formatter can contain a cycle. Tracking only the active ancestors
+// (rather than every object seen) means shared-but-acyclic references are still
+// described normally and only true cycles are cut short.
+const activeAncestors: Set<mixed> = new Set();
+
 export function describeObjectForErrorMessage(
   objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
   expandedName?: string,
@@ -190,6 +197,24 @@ export function describeObjectForErrorMessage(
   if (objKind !== 'Object' && objKind !== 'Array') {
     return objKind;
   }
+  if (activeAncestors.has(objectOrArray)) {
+    // Circular reference. Elide it instead of recursing forever.
+    return '...';
+  }
+  activeAncestors.add(objectOrArray);
+  try {
+    return describeObjectOrArrayForErrorMessage(objectOrArray, expandedName);
+  } finally {
+    // Always remove on the way out so an early return or a throwing getter
+    // can't leave a stale entry behind.
+    activeAncestors.delete(objectOrArray);
+  }
+}
+
+function describeObjectOrArrayForErrorMessage(
+  objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
+  expandedName?: string,
+): string {
   let str = '';
   let start = -1;
   let length = 0;
