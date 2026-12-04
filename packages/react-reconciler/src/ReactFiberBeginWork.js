@@ -608,6 +608,19 @@ function updateSimpleMemoComponent(
   );
 }
 
+function getPendingLanesOfHiddenChildren(current: Fiber): Lanes {
+  // We can't read `childLanes` from the current Offscreen fiber because we
+  // reset it when it was deferred; however, we can read the pending lanes from
+  // the child fibers.
+  let lanes: Lanes = NoLanes;
+  let child = current.child;
+  while (child !== null) {
+    lanes = mergeLanes(mergeLanes(lanes, child.lanes), child.childLanes);
+    child = child.sibling;
+  }
+  return lanes;
+}
+
 function updateOffscreenComponent(
   current: Fiber | null,
   workInProgress: Fiber,
@@ -650,23 +663,13 @@ function updateOffscreenComponent(
       let remainingChildLanes;
       if (current !== null) {
         // Reset to the current children
-        let currentChild = (workInProgress.child = current.child);
+        workInProgress.child = current.child;
 
         // The current render suspended, but there may be other lanes with
-        // pending work. We can't read `childLanes` from the current Offscreen
-        // fiber because we reset it when it was deferred; however, we can read
-        // the pending lanes from the child fibers.
-        let currentChildLanes: Lanes = NoLanes;
-        while (currentChild !== null) {
-          currentChildLanes = mergeLanes(
-            mergeLanes(currentChildLanes, currentChild.lanes),
-            currentChild.childLanes,
-          );
-          currentChild = currentChild.sibling;
-        }
+        // pending work.
         const lanesWeJustAttempted = nextBaseLanes;
         remainingChildLanes = removeLanes(
-          currentChildLanes,
+          getPendingLanesOfHiddenChildren(current),
           lanesWeJustAttempted,
         );
       } else {
@@ -688,15 +691,34 @@ function updateOffscreenComponent(
       // and resume this tree later.
 
       // Schedule this fiber to re-render at Offscreen priority
-
-      const remainingChildLanes = (workInProgress.lanes =
-        laneToLanes(OffscreenLane));
+      workInProgress.lanes = laneToLanes(OffscreenLane);
 
       // Include the base lanes from the last render
       const nextBaseLanes =
         prevState !== null
           ? mergeLanes(prevState.baseLanes, renderLanes)
           : renderLanes;
+
+      let remainingChildLanes: Lanes = laneToLanes(OffscreenLane);
+      if (current !== null) {
+        // The children may have pending work in lanes that we haven't
+        // attempted while hidden, like an update that was scheduled before the
+        // tree was hidden. Keep those lanes on this fiber. When one of them
+        // renders, it will visit this fiber and be added to the base lanes.
+        // Otherwise, the tree could be revealed without an update that has
+        // already committed in the rest of the UI.
+        //
+        // The base lanes are excluded because they are already deferred: they
+        // will render when this tree is prerendered or revealed.
+        const lanesAlreadyDeferred = nextBaseLanes;
+        remainingChildLanes = mergeLanes(
+          remainingChildLanes,
+          removeLanes(
+            getPendingLanesOfHiddenChildren(current),
+            lanesAlreadyDeferred,
+          ),
+        );
+      }
 
       return deferHiddenOffscreenComponent(
         current,
