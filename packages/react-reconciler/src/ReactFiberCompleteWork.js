@@ -107,6 +107,7 @@ import {
   supportsResources,
   supportsSingletons,
   cloneInstance,
+  cloneTextInstance,
   cloneHiddenInstance,
   cloneHiddenTextInstance,
   createContainerChildSet,
@@ -667,16 +668,24 @@ function updateHostText(
     }
   } else if (supportsPersistence) {
     if (oldText !== newText) {
-      // If the text content differs, we'll create a new text instance for it.
       const rootContainerInstance = getRootHostContainer();
       const currentHostContext = getHostContext();
       markCloned(workInProgress);
-      workInProgress.stateNode = createTextInstance(
-        newText,
-        rootContainerInstance,
-        currentHostContext,
-        workInProgress,
-      );
+      workInProgress.stateNode =
+        cloneTextInstance != null
+          ? cloneTextInstance(
+              current.stateNode,
+              newText,
+              rootContainerInstance,
+              currentHostContext,
+              workInProgress,
+            )
+          : createTextInstance(
+              newText,
+              rootContainerInstance,
+              currentHostContext,
+              workInProgress,
+            );
     } else {
       workInProgress.stateNode = current.stateNode;
     }
