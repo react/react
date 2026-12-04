@@ -3475,7 +3475,16 @@ function completeRoot(
   completedRenderStartTime: number, // Profiling-only
   completedRenderEndTime: number, // Profiling-only
 ): void {
-  root.cancelPendingCommit = null;
+  // If the commit was suspended on images or stylesheets, the cleanup
+  // stored here clears the pending timers. Call it instead of just
+  // dropping the reference, otherwise the 60 s stylesheet timer keeps
+  // the suspended state (and the detached DOM it references) alive
+  // long after the commit has gone through.
+  const cancelPendingCommit = root.cancelPendingCommit;
+  if (cancelPendingCommit !== null) {
+    root.cancelPendingCommit = null;
+    cancelPendingCommit();
+  }
 
   do {
     // `flushPassiveEffects` will call `flushSyncUpdateQueue` at the end, which
