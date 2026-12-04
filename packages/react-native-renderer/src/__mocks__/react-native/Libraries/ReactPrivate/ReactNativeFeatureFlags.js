@@ -7,4 +7,8 @@
  * @flow strict-local
  */
 
-module.exports = {};
+module.exports = {
+  viewTransitionEnabled(): boolean {
+    return false;
+  },
+};

@@ -22,7 +22,6 @@ export const {
   alwaysThrottleRetries,
   enableObjectFiber,
   passChildrenWhenCloningPersistedNodes,
-  enableViewTransitionForPersistenceMode,
   enableConditionalUseWarning,
 } = dynamicFlags;
 
