@@ -184,6 +184,8 @@ describe('ReactDOMViewTransition', () => {
     let originalGetAnimations;
     let originalAnimate;
     let originalStartViewTransition;
+    let originalGetComputedStyle;
+    let originalGetClientRects;
 
     beforeEach(() => {
       // Save originals
@@ -191,6 +193,8 @@ describe('ReactDOMViewTransition', () => {
       originalGetAnimations = Element.prototype.getAnimations;
       originalAnimate = Element.prototype.animate;
       originalStartViewTransition = document.startViewTransition;
+      originalGetComputedStyle = window.getComputedStyle;
+      originalGetClientRects = Element.prototype.getClientRects;
 
       // Mock CSS.escape if it doesn't exist
       if (typeof CSS === 'undefined') {
@@ -241,6 +245,8 @@ describe('ReactDOMViewTransition', () => {
       Element.prototype.getBoundingClientRect = originalGetBoundingClientRect;
       Element.prototype.getAnimations = originalGetAnimations;
       Element.prototype.animate = originalAnimate;
+      window.getComputedStyle = originalGetComputedStyle;
+      Element.prototype.getClientRects = originalGetClientRects;
       if (originalStartViewTransition) {
         document.startViewTransition = originalStartViewTransition;
       } else {
@@ -1422,6 +1428,91 @@ describe('ReactDOMViewTransition', () => {
           expect(errors[0].message).toBe(message);
         }
       });
+    });
+
+    // @gate enableViewTransition
+    it('restores the inline style of an inline element with a block child', async () => {
+      // An inline element that wraps a block child can report multiple client
+      // rects where only one is non-zero. applyViewTransitionName temporarily
+      // makes it display: block and offsets the vertical padding with negative
+      // margins to work around a WebKit bug, so restoreViewTransitionName has
+      // to undo that as well.
+      const blockChildRects = [
+        new DOMRect(0, 0, 0, 0),
+        new DOMRect(0, 0, 100, 20),
+      ];
+      window.getComputedStyle = function (element) {
+        if (
+          element.getAttribute('id') === 'inline-with-block-child' ||
+          element.getAttribute('id') === 'inline-with-block-child-no-style'
+        ) {
+          // $FlowFixMe[incompatible-return]
+          return {
+            display: 'inline',
+            paddingTop: '10px',
+            paddingBottom: '12px',
+          };
+        }
+        return originalGetComputedStyle.call(window, element);
+      };
+      Element.prototype.getClientRects = function () {
+        if (
+          this.getAttribute('id') === 'inline-with-block-child' ||
+          this.getAttribute('id') === 'inline-with-block-child-no-style'
+        ) {
+          return blockChildRects;
+        }
+        return originalGetClientRects.call(this);
+      };
+
+      const onEnter = jest.fn();
+      function App({show}) {
+        if (!show) {
+          return null;
+        }
+        return (
+          <ViewTransition onEnter={onEnter}>
+            <span
+              id="inline-with-block-child"
+              style={{paddingTop: 10, paddingBottom: 12}}>
+              <span style={{display: 'block'}}>Details</span>
+            </span>
+            <span id="inline-with-block-child-no-style">
+              <span style={{display: 'block'}}>More details</span>
+            </span>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App show={false} />);
+      });
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={true} />);
+        });
+      });
+
+      // Assert the transition actually ran so that this test fails when the
+      // feature flag is disabled.
+      expect(onEnter).toHaveBeenCalledTimes(1);
+      // The temporary display and margins must not leak once the transition
+      // has committed, both when the element has a style prop and when the
+      // style prop is absent entirely.
+      const targets = [
+        container.querySelector('#inline-with-block-child'),
+        container.querySelector('#inline-with-block-child-no-style'),
+      ];
+      for (let i = 0; i < targets.length; i++) {
+        const target = targets[i];
+        expect(target).not.toBe(null);
+        expect(target.style.display).toBe('');
+        expect(target.style.marginTop).toBe('');
+        expect(target.style.marginBottom).toBe('');
+      }
+      expect(targets[0].textContent).toBe('Details');
+      expect(targets[1].textContent).toBe('More details');
     });
   });
 });
