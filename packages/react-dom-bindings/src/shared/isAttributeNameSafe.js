@@ -16,22 +16,23 @@ const VALID_ATTRIBUTE_NAME_REGEX: RegExp = new RegExp(
   '^[' + ATTRIBUTE_NAME_START_CHAR + '][' + ATTRIBUTE_NAME_CHAR + ']*$',
 );
 
-// Remembers whether each attribute name we've seen is safe, so the regex runs
-// (and the DEV warning fires) at most once per name. A Map avoids the pitfalls
-// of using a plain object as a dictionary, e.g. a "__proto__" key.
-const attributeNameSafetyCache: Map<string, boolean> = new Map();
+const illegalAttributeNameCache: Set<string> = new Set();
+const validatedAttributeNameCache: Set<string> = new Set();
 
 export default function isAttributeNameSafe(attributeName: string): boolean {
-  const cached = attributeNameSafetyCache.get(attributeName);
-  if (cached !== undefined) {
-    return cached;
+  if (validatedAttributeNameCache.has(attributeName)) {
+    return true;
   }
-  const isSafe = VALID_ATTRIBUTE_NAME_REGEX.test(attributeName);
-  attributeNameSafetyCache.set(attributeName, isSafe);
+  if (illegalAttributeNameCache.has(attributeName)) {
+    return false;
+  }
+  if (VALID_ATTRIBUTE_NAME_REGEX.test(attributeName)) {
+    validatedAttributeNameCache.add(attributeName);
+    return true;
+  }
+  illegalAttributeNameCache.add(attributeName);
   if (__DEV__) {
-    if (!isSafe) {
-      console.error('Invalid attribute name: `%s`', attributeName);
-    }
+    console.error('Invalid attribute name: `%s`', attributeName);
   }
-  return isSafe;
+  return false;
 }
