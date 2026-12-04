@@ -393,6 +393,109 @@ describe('ReactSuspenseyCommitPhase', () => {
     );
   });
 
+  // @gate enableSuspenseList && enableSuspenseyImages
+  it('shows a row of a SuspenseList that was forced to show a fallback', async () => {
+    function App() {
+      return (
+        <SuspenseList revealOrder="together">
+          <Suspense fallback={<Text text="Loading A" />}>
+            <Text text="A" />
+          </Suspense>
+          <Suspense fallback={<Text text="Loading B" />}>
+            <SuspenseyImage src="B" />
+          </Suspense>
+        </SuspenseList>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog([
+      'A',
+      'Image requested [B]',
+      'Loading B',
+      // Both rows are forced to show a fallback.
+      'Loading A',
+      'Loading B',
+      // The list is rendered again. This time the commit waits for the image.
+      'A',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading ALoading B');
+
+    // The rows are shown when the image has loaded.
+    resolveSuspenseyThing('B');
+    expect(root).toMatchRenderedOutput(
+      <>
+        A
+        <suspensey-thing src="B" />
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseList && enableSuspenseyImages
+  it('shows a row of a SuspenseList that was left out of a hidden tail', async () => {
+    function App() {
+      return (
+        <SuspenseList revealOrder="forwards" tail="hidden">
+          <Suspense fallback={<Text text="Loading A" />}>
+            <Text text="A" />
+          </Suspense>
+          <SuspenseyImage src="B" />
+        </SuspenseList>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['A', 'Image requested [B]']);
+    expect(root).toMatchRenderedOutput('A');
+
+    // The row is shown when the image has loaded.
+    resolveSuspenseyThing('B');
+    expect(root).toMatchRenderedOutput(
+      <>
+        A
+        <suspensey-thing src="B" />
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseList && enableSuspenseyImages
+  it('shows a row of a SuspenseList that was left out of a hidden tail, when the row is a boundary', async () => {
+    function App() {
+      return (
+        <SuspenseList revealOrder="forwards" tail="hidden">
+          <Suspense fallback={<Text text="Loading A" />}>
+            <Text text="A" />
+          </Suspense>
+          <Suspense fallback={<Text text="Loading B" />}>
+            <SuspenseyImage src="B" />
+          </Suspense>
+        </SuspenseList>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['A', 'Image requested [B]', 'Loading B']);
+    expect(root).toMatchRenderedOutput('A');
+
+    // The row is shown when the image has loaded.
+    resolveSuspenseyThing('B');
+    expect(root).toMatchRenderedOutput(
+      <>
+        A
+        <suspensey-thing src="B" />
+      </>,
+    );
+  });
+
   // @gate enableSuspenseyImages
   it('avoid triggering a fallback if resource loads immediately', async () => {
     const root = ReactNoop.createRoot();
