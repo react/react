@@ -182,9 +182,32 @@ function describeClientReference(ref: any) {
   return 'client';
 }
 
+// A nested object or array is only printed if its description is short. Past
+// this depth it never is, so it is not described at all. That also ends the
+// description of a value that contains itself.
+const MAX_DESCRIPTION_DEPTH = 8;
+
 export function describeObjectForErrorMessage(
   objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
   expandedName?: string,
+): string {
+  return describeObject(objectOrArray, expandedName, 0);
+}
+
+function describeNestedObject(
+  objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
+  depth: number,
+): string {
+  if (depth === MAX_DESCRIPTION_DEPTH) {
+    return '...';
+  }
+  return describeObject(objectOrArray, undefined, depth + 1);
+}
+
+function describeObject(
+  objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
+  expandedName: void | string,
+  depth: number,
 ): string {
   const objKind = objectName(objectOrArray);
   if (objKind !== 'Object' && objKind !== 'Array') {
@@ -205,7 +228,7 @@ export function describeObjectForErrorMessage(
         if (typeof value === 'string') {
           substr = value;
         } else if (typeof value === 'object' && value !== null) {
-          substr = '{' + describeObjectForErrorMessage(value) + '}';
+          substr = '{' + describeNestedObject(value, depth) + '}';
         } else {
           substr = '{' + describeValueForErrorMessage(value) + '}';
         }
@@ -231,7 +254,7 @@ export function describeObjectForErrorMessage(
         const value = array[i];
         let substr;
         if (typeof value === 'object' && value !== null) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeNestedObject(value, depth);
         } else {
           substr = describeValueForErrorMessage(value);
         }
@@ -274,7 +297,7 @@ export function describeObjectForErrorMessage(
           typeof value === 'object' &&
           value !== null
         ) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeNestedObject(value, depth);
         } else {
           substr = describeValueForErrorMessage(value);
         }
@@ -306,7 +329,7 @@ export function describeObjectForErrorMessage(
         const value = object[name];
         let substr;
         if (typeof value === 'object' && value !== null) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeNestedObject(value, depth);
         } else {
           substr = describeValueForErrorMessage(value);
         }
