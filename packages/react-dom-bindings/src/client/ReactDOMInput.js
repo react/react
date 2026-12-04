@@ -135,7 +135,7 @@ export function updateInput(
     } else if (node.value !== toString(getToStringValue(value))) {
       node.value = toString(getToStringValue(value));
     }
-  } else if (type === 'submit' || type === 'reset') {
+  } else if (node.type === 'submit' || node.type === 'reset') {
     // Submit/reset inputs need the attribute removed completely to avoid
     // blank-text buttons.
     node.removeAttribute('value');
