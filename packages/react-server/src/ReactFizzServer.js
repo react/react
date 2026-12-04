@@ -4832,7 +4832,9 @@ function abortTaskSoft(this: Request, task: Task): void {
   const request: Request = this;
   const boundary = task.blockedBoundary;
   const segment = task.blockedSegment;
-  if (segment !== null) {
+  if (segment !== null && segment.status === PENDING) {
+    // Aborting can flush, and that flush can walk the same fallback set.
+    // Skip a task that already finished so it is not completed twice.
     segment.status = ABORTED;
     finishedTask(request, boundary, task.row, segment);
   }
@@ -6143,6 +6145,14 @@ function flushSegment(
       }
     }
 
+    if (boundary.fallbackAbortableTasks.size > 0) {
+      // This content is inlined, so its fallback will not be written. A
+      // fallback that is still pending was left running when the boundary
+      // was eligible for outlining. Cancel it or it keeps the parent pending.
+      boundary.fallbackAbortableTasks.forEach(abortTaskSoft, request);
+      boundary.fallbackAbortableTasks.clear();
+    }
+
     // We can inline this boundary's content as a complete boundary.
     writeStartCompletedSuspenseBoundary(destination, request.renderState);
 
@@ -6228,6 +6238,16 @@ function flushCompletedBoundary(
     if (--row.pendingTasks === 0) {
       finishSuspenseListRow(request, row);
     }
+  }
+
+  if (
+    boundary.status === COMPLETED &&
+    boundary.fallbackAbortableTasks.size > 0
+  ) {
+    // The completion instruction replaces the fallback. Cancel a fallback
+    // that is still pending, or it keeps the parent boundary unfinished.
+    boundary.fallbackAbortableTasks.forEach(abortTaskSoft, request);
+    boundary.fallbackAbortableTasks.clear();
   }
 
   writeHoistablesForBoundary(
