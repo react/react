@@ -699,6 +699,16 @@ const rule = {
                 'in a class component. React Hooks must be called in a ' +
                 'React function component or a custom React Hook function.';
               context.report({node: hook, message});
+            } else if ((codePathNode.type as string) === 'StaticBlock') {
+              // Class static blocks run once when the class is defined, not
+              // while rendering, so a Hook can never be valid inside one.
+              const message =
+                `React Hook "${getSourceCode().getText(
+                  hook,
+                )}" cannot be called ` +
+                'in a class static block. React Hooks must be called in a ' +
+                'React function component or a custom React Hook function.';
+              context.report({node: hook, message});
             } else if (codePathFunctionName) {
               // Custom message if we found an invalid function name.
               const message =
