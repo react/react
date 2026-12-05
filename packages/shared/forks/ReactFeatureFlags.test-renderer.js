@@ -61,6 +61,7 @@ export const enableYieldingBeforePassive: boolean = true;
 
 export const enableThrottledScheduling: boolean = false;
 export const enableViewTransition: boolean = true;
+export const enablePlacementSiblingCache: boolean = false;
 export const enableViewTransitionParentEnterExit = __EXPERIMENTAL__;
 export const enableGestureTransition: boolean = false;
 export const enableScrollEndPolyfill: boolean = true;
