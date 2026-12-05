@@ -11,6 +11,7 @@
 
 let React;
 let ReactDOMClient;
+let Activity;
 let Suspense;
 let SuspenseList;
 let ViewTransition;
@@ -30,6 +31,7 @@ describe('ReactDOMViewTransition', () => {
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
     assertLog = require('internal-test-utils').assertLog;
+    Activity = React.Activity;
     Suspense = React.Suspense;
     ViewTransition = React.ViewTransition;
     startTransition = React.startTransition;
@@ -179,6 +181,51 @@ describe('ReactDOMViewTransition', () => {
     expect(container.textContent).toContain('Card 3');
   });
 
+  // @gate enableViewTransition
+  it('does not detach the ref of a hidden ViewTransition again when it unmounts', async () => {
+    function App({show, mode}) {
+      if (!show) {
+        return null;
+      }
+      return (
+        <Activity mode={mode}>
+          <ViewTransition
+            ref={instance => {
+              Scheduler.log(
+                instance === null
+                  ? 'Detach ViewTransition'
+                  : 'Attach ViewTransition',
+              );
+            }}>
+            <div
+              ref={instance => {
+                Scheduler.log(instance === null ? 'Detach div' : 'Attach div');
+              }}
+            />
+          </ViewTransition>
+        </Activity>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<App show={true} mode="visible" />);
+    });
+    assertLog(['Attach div', 'Attach ViewTransition']);
+
+    // Hiding the tree detaches the refs.
+    await act(() => {
+      root.render(<App show={true} mode="hidden" />);
+    });
+    assertLog(['Detach ViewTransition', 'Detach div']);
+
+    // Unmounting the hidden tree does not detach them a second time.
+    await act(() => {
+      root.render(<App show={false} mode="hidden" />);
+    });
+    assertLog([]);
+  });
+
   describe('ViewTransition event callbacks', () => {
     let originalGetBoundingClientRect;
     let originalGetAnimations;
@@ -321,6 +368,97 @@ describe('ReactDOMViewTransition', () => {
     });
 
     // @gate enableViewTransition
+    it('does not fire onExit for a hidden ViewTransition when it unmounts', async () => {
+      const onExit = jest.fn();
+      const onExitHidden = jest.fn();
+
+      function App({show}) {
+        if (!show) {
+          return null;
+        }
+        return (
+          <>
+            <ViewTransition onExit={onExit}>
+              <div>Visible</div>
+            </ViewTransition>
+            <Activity mode="hidden">
+              <ViewTransition onExit={onExitHidden}>
+                <div>Hidden</div>
+              </ViewTransition>
+            </Activity>
+          </>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+
+      // Initial render. The hidden content is prerendered.
+      await act(() => {
+        root.render(<App show={true} />);
+      });
+      expect(container.innerHTML).toBe(
+        '<div>Visible</div><div style="display: none;">Hidden</div>',
+      );
+
+      // Unmount both inside startTransition
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={false} />);
+        });
+      });
+
+      // The hidden tree was not on the screen, so it does not exit.
+      expect(container.innerHTML).toBe('');
+      expect(onExit).toHaveBeenCalledTimes(1);
+      expect(onExitHidden).not.toHaveBeenCalled();
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onEnter for a hidden ViewTransition when its parent is revealed', async () => {
+      const onEnter = jest.fn();
+      const onEnterHidden = jest.fn();
+
+      const children = (
+        <>
+          <ViewTransition onEnter={onEnter}>
+            <div>Visible</div>
+          </ViewTransition>
+          <Activity mode="hidden">
+            <ViewTransition onEnter={onEnterHidden}>
+              <div>Hidden</div>
+            </ViewTransition>
+          </Activity>
+        </>
+      );
+
+      function App({mode}) {
+        return <Activity mode={mode}>{children}</Activity>;
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+
+      // Initial render. Everything is prerendered, but it is hidden.
+      await act(() => {
+        root.render(<App mode="hidden" />);
+      });
+
+      // Reveal the outer tree inside startTransition
+      await act(() => {
+        startTransition(() => {
+          root.render(<App mode="visible" />);
+        });
+      });
+
+      // The inner tree is still hidden, so it does not enter.
+      expect(container.innerHTML).toBe(
+        '<div style="">Visible</div>' +
+          '<div style="display: none;">Hidden</div>',
+      );
+      expect(onEnter).toHaveBeenCalledTimes(1);
+      expect(onEnterHidden).not.toHaveBeenCalled();
+    });
+
+    // @gate enableViewTransition
     it('fires onUpdate when content inside a ViewTransition changes', async () => {
       const onUpdate = jest.fn();
       const onEnter = jest.fn();
@@ -356,6 +494,137 @@ describe('ReactDOMViewTransition', () => {
       expect(onUpdate).toHaveBeenCalledTimes(1);
       // onEnter should NOT fire on an update
       expect(onEnter).not.toHaveBeenCalled();
+    });
+
+    // @gate enableViewTransition
+    it('fires onUpdate when an Activity inside a ViewTransition is revealed or hidden', async () => {
+      const onUpdate = jest.fn();
+
+      // By default, jsdom has no computed value for the properties that make
+      // an element clip its children, so every element is treated as changed.
+      // Report the initial values so that only real changes count.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <div>Details</div>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <div>Title</div>
+              <Details />
+            </ViewTransition>,
+          );
+        });
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        // Reveal the details. The title does not change.
+        await act(() => {
+          startTransition(() => {
+            setMode('visible');
+          });
+        });
+        expect(onUpdate).toHaveBeenCalledTimes(1);
+
+        // Hide the details again.
+        await act(() => {
+          startTransition(() => {
+            setMode('hidden');
+          });
+        });
+        expect(onUpdate).toHaveBeenCalledTimes(2);
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+      }
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onUpdate on the parent when a nested ViewTransition enters or exits', async () => {
+      const onUpdate = jest.fn();
+      const onEnter = jest.fn();
+      const onExit = jest.fn();
+
+      // By default, jsdom has no computed value for the properties that make
+      // an element clip its children, so every element is treated as changed.
+      // Report the initial values so that only real changes count.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+      // The parent does not change size when the child is added or removed.
+      Element.prototype.getBoundingClientRect = function () {
+        return new DOMRect(0, 0, 100, 20);
+      };
+
+      let setShow;
+      function Child() {
+        const [show, _setShow] = React.useState(false);
+        setShow = _setShow;
+        if (!show) {
+          return null;
+        }
+        return (
+          <ViewTransition onEnter={onEnter} onExit={onExit}>
+            <span>Child</span>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <div>
+                <Child />
+              </div>
+            </ViewTransition>,
+          );
+        });
+
+        // The child enters. This is not an update of the parent.
+        await act(() => {
+          startTransition(() => {
+            setShow(true);
+          });
+        });
+        expect(onEnter).toHaveBeenCalledTimes(1);
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        // The child exits. This is not an update of the parent either.
+        await act(() => {
+          startTransition(() => {
+            setShow(false);
+          });
+        });
+        expect(onExit).toHaveBeenCalledTimes(1);
+        expect(onUpdate).not.toHaveBeenCalled();
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+      }
     });
 
     // @gate enableViewTransition
@@ -1422,6 +1691,127 @@ describe('ReactDOMViewTransition', () => {
           expect(errors[0].message).toBe(message);
         }
       });
+    });
+
+    // @gate enableViewTransition
+    it('does not continue a later commit from a View Transition that was stopped', async () => {
+      const {waitForAll, assertConsoleWarnDev} = require('internal-test-utils');
+      const ReactDOM = require('react-dom');
+
+      // Start View Transitions without calling the update callback, like a
+      // browser does. The test calls it later.
+      const updates = [];
+      document.startViewTransition = function ({update}) {
+        let rejectReady;
+        let resolveFinished;
+        const transition = {
+          ready: new Promise((resolve, reject) => {
+            rejectReady = reject;
+          }),
+          finished: new Promise(resolve => {
+            resolveFinished = resolve;
+          }),
+          skipTransition() {
+            const error = new Error('Skipped');
+            error.name = 'AbortError';
+            rejectReady(error);
+            resolveFinished();
+          },
+        };
+        updates.push(update);
+        return transition;
+      };
+
+      // Every update starts to load a font that never finishes loading, so
+      // each View Transition waits until it times out.
+      const fonts = document.fonts;
+      const originalFontsStatus = fonts.status;
+      const originalFontsReady = fonts.ready;
+      fonts.ready = new Promise(() => {});
+      Object.defineProperty(document.documentElement, 'clientHeight', {
+        configurable: true,
+        get() {
+          fonts.status = 'loading';
+          return 0;
+        },
+      });
+
+      async function waitForMicrotasks() {
+        for (let i = 0; i < 10; i++) {
+          await null;
+        }
+      }
+
+      let setText;
+      function App() {
+        const [text, _setText] = React.useState('A');
+        setText = _setText;
+        React.useLayoutEffect(() => {
+          Scheduler.log('Layout ' + text);
+        });
+        return (
+          <ViewTransition>
+            <div>{text}</div>
+          </ViewTransition>
+        );
+      }
+
+      try {
+        const root = ReactDOMClient.createRoot(container);
+        await act(() => {
+          root.render(<App />);
+        });
+        assertLog(['Layout A']);
+
+        startTransition(() => setText('B'));
+        await waitForAll([]);
+        expect(updates.length).toBe(1);
+
+        // The first View Transition mutates the DOM and waits for the font.
+        fonts.status = 'loaded';
+        updates[0]();
+        await waitForMicrotasks();
+        expect(container.textContent).toBe('B');
+        assertLog([]);
+
+        // A sync update stops it. React finishes the commit itself.
+        ReactDOM.flushSync(() => setText('C'));
+        assertLog(['Layout B', 'Layout C']);
+        assertConsoleWarnDev([
+          'A flushSync update cancelled a View Transition because it was called ' +
+            'while the View Transition was still preparing. To preserve the synchronous ' +
+            'semantics, React had to skip the View Transition. If you can, try to avoid ' +
+            "flushSync() in a scenario that's likely to interfere.",
+        ]);
+        await waitForMicrotasks();
+
+        // A bit later, another View Transition starts and waits for the font.
+        jest.advanceTimersByTime(300);
+        startTransition(() => setText('D'));
+        await waitForAll([]);
+        await waitForMicrotasks();
+        expect(updates.length).toBe(2);
+        fonts.status = 'loaded';
+        updates[1]();
+        await waitForMicrotasks();
+        expect(container.textContent).toBe('D');
+        assertLog([]);
+
+        // The first View Transition would have timed out now. It was stopped,
+        // so this does nothing. The second one is still waiting.
+        jest.advanceTimersByTime(300);
+        await waitForMicrotasks();
+        assertLog([]);
+
+        // The second View Transition times out.
+        jest.advanceTimersByTime(300);
+        await waitForMicrotasks();
+        assertLog(['Layout D']);
+      } finally {
+        fonts.status = originalFontsStatus;
+        fonts.ready = originalFontsReady;
+        delete document.documentElement.clientHeight;
+      }
     });
   });
 });
