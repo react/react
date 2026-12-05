@@ -11,6 +11,7 @@
 
 let React;
 let ReactDOMClient;
+let Activity;
 let Suspense;
 let SuspenseList;
 let ViewTransition;
@@ -30,6 +31,7 @@ describe('ReactDOMViewTransition', () => {
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
     assertLog = require('internal-test-utils').assertLog;
+    Activity = React.Activity;
     Suspense = React.Suspense;
     ViewTransition = React.ViewTransition;
     startTransition = React.startTransition;
@@ -356,6 +358,201 @@ describe('ReactDOMViewTransition', () => {
       expect(onUpdate).toHaveBeenCalledTimes(1);
       // onEnter should NOT fire on an update
       expect(onEnter).not.toHaveBeenCalled();
+    });
+
+    // @gate enableViewTransition
+    it('fires onUpdate when an Activity inside a ViewTransition is revealed or hidden', async () => {
+      const onUpdate = jest.fn();
+
+      // By default, jsdom has no computed value for the properties that make
+      // an element clip its children, so every element is treated as changed.
+      // Report the initial values so that only real changes count.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <div>Details</div>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <div>Title</div>
+              <Details />
+            </ViewTransition>,
+          );
+        });
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        // Reveal the details. The title does not change.
+        await act(() => {
+          startTransition(() => {
+            setMode('visible');
+          });
+        });
+        expect(onUpdate).toHaveBeenCalledTimes(1);
+
+        // Hide the details again.
+        await act(() => {
+          startTransition(() => {
+            setMode('hidden');
+          });
+        });
+        expect(onUpdate).toHaveBeenCalledTimes(2);
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+      }
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onUpdate when an Activity with a nested ViewTransition is revealed or hidden', async () => {
+      const onUpdate = jest.fn();
+      const onEnter = jest.fn();
+      const onExit = jest.fn();
+
+      // See the test above.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <ViewTransition onEnter={onEnter} onExit={onExit}>
+              <div>Details</div>
+            </ViewTransition>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <div>Title</div>
+              <Details />
+            </ViewTransition>,
+          );
+        });
+
+        await act(() => {
+          startTransition(() => {
+            setMode('visible');
+          });
+        });
+        expect(onEnter).toHaveBeenCalledTimes(1);
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        await act(() => {
+          startTransition(() => {
+            setMode('hidden');
+          });
+        });
+        expect(onUpdate).not.toHaveBeenCalled();
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+      }
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onUpdate when an Activity with only a portal is revealed or hidden', async () => {
+      const onUpdate = jest.fn();
+
+      // See the test above.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+
+      const {createPortal} = require('react-dom');
+      const portalContainer = document.createElement('div');
+      document.body.appendChild(portalContainer);
+
+      let setTitle;
+      function Title() {
+        const [title, _setTitle] = React.useState('Title');
+        setTitle = _setTitle;
+        return <div>{title}</div>;
+      }
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            {createPortal(<div>Details</div>, portalContainer)}
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <Title />
+              <Details />
+            </ViewTransition>,
+          );
+        });
+
+        await act(() => {
+          startTransition(() => {
+            setMode('visible');
+          });
+        });
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        await act(() => {
+          startTransition(() => {
+            setMode('hidden');
+          });
+        });
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        // A change inside the boundary still updates it.
+        await act(() => {
+          startTransition(() => {
+            setTitle('New title');
+          });
+        });
+        expect(onUpdate).toHaveBeenCalledTimes(1);
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+        document.body.removeChild(portalContainer);
+      }
     });
 
     // @gate enableViewTransition
