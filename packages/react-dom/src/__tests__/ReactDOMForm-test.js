@@ -1726,6 +1726,64 @@ describe('ReactDOMForm', () => {
     expect(radioRef.current.checked).toBe(true);
   });
 
+  it('fires onChange for the same input after the form is reset', async () => {
+    const formRef = React.createRef();
+    const inputRef = React.createRef();
+    const checkboxRef = React.createRef();
+
+    function App() {
+      return (
+        <form ref={formRef} action={async () => {}}>
+          <input
+            ref={inputRef}
+            type="text"
+            name="message"
+            onChange={e => Scheduler.log('Change: ' + e.target.value)}
+          />
+          <input
+            ref={checkboxRef}
+            type="checkbox"
+            name="agree"
+            onChange={e => Scheduler.log('Checked: ' + e.target.checked)}
+          />
+        </form>
+      );
+    }
+
+    const setUntrackedValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    ).set;
+    async function type(text) {
+      await act(() => {
+        setUntrackedValue.call(inputRef.current, text);
+        inputRef.current.dispatchEvent(
+          new Event('input', {bubbles: true, cancelable: false}),
+        );
+      });
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+
+    await type('k');
+    assertLog(['Change: k']);
+    await act(() => checkboxRef.current.click());
+    assertLog(['Checked: true']);
+
+    // The form is reset after the action.
+    await submit(formRef.current);
+    expect(inputRef.current.value).toBe('');
+    expect(checkboxRef.current.checked).toBe(false);
+
+    // The user does the same thing again. The fields changed, so onChange
+    // is called again.
+    await type('k');
+    assertLog(['Change: k']);
+    await act(() => checkboxRef.current.click());
+    assertLog(['Checked: true']);
+  });
+
   it('should fire onReset on automatic form reset', async () => {
     const formRef = React.createRef();
     const inputRef = React.createRef();
