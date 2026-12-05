@@ -437,4 +437,171 @@ describe('ReactConcurrentErrorRecovery', () => {
       expect(root).toMatchRenderedOutput('AsyncCaught an error: Oops!');
     },
   );
+
+  it('an update that errors once is not blocked by a transition that is suspended in the shell', async () => {
+    const promise = new Promise(() => {});
+
+    let shouldThrow = false;
+    function ThrowsOnce() {
+      if (shouldThrow) {
+        shouldThrow = false;
+        Scheduler.log('Throw!');
+        throw new Error('Oops!');
+      }
+      return <Text text="Sibling" />;
+    }
+
+    let setCount;
+    let setShouldSuspend;
+    function App() {
+      const [count, _setCount] = React.useState(0);
+      const [shouldSuspend, _setShouldSuspend] = React.useState(false);
+      setCount = _setCount;
+      setShouldSuspend = _setShouldSuspend;
+      if (shouldSuspend) {
+        Scheduler.log('Suspend!');
+        React.use(promise);
+      }
+      return (
+        <>
+          <Text text={'Count: ' + count} />
+          <ThrowsOnce />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Count: 0', 'Sibling']);
+    expect(root).toMatchRenderedOutput('Count: 0Sibling');
+
+    // A transition suspends in the shell. It stays pending.
+    await act(() => {
+      startTransition(() => {
+        setShouldSuspend(true);
+      });
+    });
+    assertLog(['Suspend!']);
+    expect(root).toMatchRenderedOutput('Count: 0Sibling');
+
+    // An urgent update errors. React renders again to recover, and includes
+    // the transition, which suspends. The urgent update does not wait for
+    // the transition: React renders it again on its own.
+    shouldThrow = true;
+    await act(() => {
+      setCount(1);
+    });
+    assertLog([
+      'Count: 1',
+      'Throw!',
+      'Suspend!',
+      'Count: 1',
+      'Sibling',
+      'Suspend!',
+    ]);
+    expect(root).toMatchRenderedOutput('Count: 1Sibling');
+  });
+
+  it('an update that errors once does not show the fallback of a pending transition', async () => {
+    const promise = new Promise(() => {});
+
+    let shouldThrow = false;
+    function ThrowsOnce() {
+      if (shouldThrow) {
+        shouldThrow = false;
+        Scheduler.log('Throw!');
+        throw new Error('Oops!');
+      }
+      return <Text text="Sibling" />;
+    }
+
+    let setShouldSuspend;
+    function Content() {
+      const [shouldSuspend, _setShouldSuspend] = React.useState(false);
+      setShouldSuspend = _setShouldSuspend;
+      if (shouldSuspend) {
+        Scheduler.log('Suspend!');
+        React.use(promise);
+      }
+      return <Text text="Content" />;
+    }
+
+    let setCount;
+    function App() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return (
+        <>
+          <Text text={'Count: ' + count} />
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Content />
+          </Suspense>
+          <ThrowsOnce />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Count: 0', 'Content', 'Sibling']);
+    expect(root).toMatchRenderedOutput('Count: 0ContentSibling');
+
+    // A transition suspends inside a boundary that already shows content. It
+    // stays pending, and the content stays on the screen.
+    await act(() => {
+      startTransition(() => {
+        setShouldSuspend(true);
+      });
+    });
+    assertLog(['Suspend!', 'Loading...']);
+    expect(root).toMatchRenderedOutput('Count: 0ContentSibling');
+
+    // An urgent update errors. React renders again to recover, and includes
+    // the transition, which suspends. That must not replace the content with
+    // a fallback: React renders the urgent update again on its own.
+    shouldThrow = true;
+    await act(() => {
+      setCount(1);
+    });
+    assertLog([
+      'Count: 1',
+      'Content',
+      'Throw!',
+      'Count: 1',
+      'Suspend!',
+      'Loading...',
+      'Sibling',
+      'Count: 1',
+      'Content',
+      'Sibling',
+      'Suspend!',
+      'Loading...',
+    ]);
+    expect(root).toMatchRenderedOutput('Count: 1ContentSibling');
+
+    // The same happens again.
+    shouldThrow = true;
+    await act(() => {
+      setCount(2);
+    });
+    assertLog([
+      'Count: 2',
+      'Content',
+      'Throw!',
+      'Count: 2',
+      'Suspend!',
+      'Loading...',
+      'Sibling',
+      'Count: 2',
+      'Content',
+      'Sibling',
+      'Suspend!',
+      'Loading...',
+    ]);
+    expect(root).toMatchRenderedOutput('Count: 2ContentSibling');
+  });
 });
