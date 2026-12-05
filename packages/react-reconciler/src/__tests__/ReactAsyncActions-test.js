@@ -1975,4 +1975,53 @@ describe('ReactAsyncActions', () => {
     assertLog(['Name: B']);
     expect(root).toMatchRenderedOutput('Name: B');
   });
+
+  it('useOptimistic reverts an update when the render that applied it was thrown away', async () => {
+    const Suspense = React.Suspense;
+    const startTransition = React.startTransition;
+
+    let setOptimisticText;
+    function App() {
+      const [optimisticText, _setOptimisticText] = useOptimistic('A');
+      setOptimisticText = _setOptimisticText;
+      return <AsyncText text={optimisticText} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('A');
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Loading..." />}>
+          <App />
+        </Suspense>,
+      );
+    });
+    assertLog(['A']);
+    expect(root).toMatchRenderedOutput('A');
+
+    // Start an async action. The optimistic text suspends. The boundary is
+    // above the component, so the work on the component is thrown away.
+    await act(() => {
+      startTransition(async () => {
+        setOptimisticText('B');
+        await getText('Wait');
+      });
+    });
+    assertLog(['Suspend! [B]', 'Loading...']);
+    expect(root).toMatchRenderedOutput('Loading...');
+
+    // Finish the action. The optimistic update is reverted.
+    await act(() => {
+      resolveText('Wait');
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('A');
+
+    // The optimistic text is never shown.
+    await act(() => {
+      resolveText('B');
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('A');
+  });
 });
