@@ -2657,7 +2657,9 @@ function updateSuspenseComponent(
       }
       // Since the primary children will resume rendering in a separate
       // render, we need to propagate parent contexts now so we don't lose
-      // track of which ones changed.
+      // track of which ones changed. This runs on every update that ends
+      // with the fallback showing. That includes a boundary that was already
+      // showing the fallback and suspends again when it is retried.
       propagateParentContextChangesToDeferredTree(
         currentPrimaryChildFragment,
         primaryChildFragment,
