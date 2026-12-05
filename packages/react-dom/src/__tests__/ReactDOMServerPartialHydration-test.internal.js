@@ -4918,4 +4918,38 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(b.checked).toBe(false);
     document.body.removeChild(container);
   });
+
+  it('still throws for a radio of the group that React did not render', async () => {
+    function App() {
+      return (
+        <form>
+          <input type="radio" name="plan" value="a" />
+          <Suspense fallback="Loading...">
+            <input type="radio" name="plan" value="b" />
+          </Suspense>
+        </form>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+
+    const other = document.createElement('input');
+    other.type = 'radio';
+    other.name = 'plan';
+    container.querySelector('form').appendChild(other);
+
+    await expect(
+      act(() => {
+        container.querySelector('input').click();
+      }),
+    ).rejects.toThrow(
+      'Mixing React and non-React radio inputs with the same `name` is not supported.',
+    );
+    document.body.removeChild(container);
+  });
 });
