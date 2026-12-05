@@ -15,6 +15,9 @@ let ReactNoopPersistent;
 
 let act;
 let waitForAll;
+let waitFor;
+let Scheduler;
+let assertLog;
 
 describe('ReactPersistent', () => {
   beforeEach(() => {
@@ -22,7 +25,8 @@ describe('ReactPersistent', () => {
 
     React = require('react');
     ReactNoopPersistent = require('react-noop-renderer/persistent');
-    ({act, waitForAll} = require('internal-test-utils'));
+    Scheduler = require('scheduler');
+    ({act, waitForAll, waitFor, assertLog} = require('internal-test-utils'));
   });
 
   // Inlined from shared folder so we can run this test on a bundle.
@@ -144,6 +148,164 @@ describe('ReactPersistent', () => {
     expect(newChildren).toEqual([div('World', span())]);
 
     expect(originalChildren).toEqual([div('Hello', span())]);
+  });
+
+  it('clones text instances when their text changes', async () => {
+    function Foo(props) {
+      return (
+        <div>
+          {props.text}
+          <span />
+        </div>
+      );
+    }
+
+    render(<Foo text="Hello" />);
+    await waitForAll([]);
+    const originalChildren = dangerouslyGetChildren();
+    const originalText = originalChildren[0].children[0];
+
+    render(<Foo text="World" />);
+    await waitForAll([]);
+    const newChildren = dangerouslyGetChildren();
+    const newText = newChildren[0].children[0];
+    expect(newChildren).toEqual([div('World', span())]);
+
+    // A new text instance that keeps the identity of the original one.
+    expect(newText).not.toBe(originalText);
+    expect(newText.id).toBe(originalText.id);
+    expect(originalText.text).toBe('Hello');
+  });
+
+  it('keeps the host context when cloning text instances', async () => {
+    const root = ReactNoopPersistent.createRoot();
+    await act(() => {
+      root.render(
+        <uppercase>
+          {'hello'}
+          {'!'}
+        </uppercase>,
+      );
+    });
+    expect(root.getChildrenAsJSX()).toEqual(<uppercase>HELLO!</uppercase>);
+
+    await act(() => {
+      root.render(
+        <uppercase>
+          {'world'}
+          {'!'}
+        </uppercase>,
+      );
+    });
+    expect(root.getChildrenAsJSX()).toEqual(<uppercase>WORLD!</uppercase>);
+  });
+
+  it('only clones the text instance whose text changes', async () => {
+    const root = ReactNoopPersistent.createRoot();
+    await act(() => {
+      root.render(
+        <div>
+          {'A'}
+          {'B'}
+        </div>,
+      );
+    });
+    const [originalA, originalB] = root.getChildren()[0].children;
+
+    await act(() => {
+      root.render(
+        <div>
+          {'A'}
+          {'C'}
+        </div>,
+      );
+    });
+    const [newA, newC] = root.getChildren()[0].children;
+    expect(newA).toBe(originalA);
+    expect(newC).not.toBe(originalB);
+    expect(newC.id).toBe(originalB.id);
+    expect(newC.text).toBe('C');
+  });
+
+  it('updates text that is hidden by an Activity', async () => {
+    const {Activity} = React;
+    const root = ReactNoopPersistent.createRoot();
+    function App({mode, text}) {
+      return (
+        <div>
+          <Activity mode={mode}>{text}</Activity>
+        </div>
+      );
+    }
+    function getText() {
+      const {text, hidden} = root.getChildren()[0].children[0];
+      return {text, hidden};
+    }
+
+    await act(() => {
+      root.render(<App mode="visible" text="A" />);
+    });
+    expect(getText()).toEqual({text: 'A', hidden: false});
+    const {id} = root.getChildren()[0].children[0];
+
+    await act(() => {
+      root.render(<App mode="hidden" text="A" />);
+    });
+    expect(getText()).toEqual({text: 'A', hidden: true});
+
+    await act(() => {
+      root.render(<App mode="hidden" text="B" />);
+    });
+    expect(getText()).toEqual({text: 'B', hidden: true});
+
+    await act(() => {
+      root.render(<App mode="visible" text="C" />);
+    });
+    expect(getText()).toEqual({text: 'C', hidden: false});
+    expect(root.getChildren()[0].children[0].id).toBe(id);
+  });
+
+  it('leaves the committed text instance alone when a render is interrupted', async () => {
+    const root = ReactNoopPersistent.createRoot();
+    function Text({text}) {
+      Scheduler.log(text);
+      return text;
+    }
+    function App({text}) {
+      return (
+        <div>
+          <Text text={text} />
+          <Text text={'(' + text + ')'} />
+        </div>
+      );
+    }
+
+    await act(() => {
+      root.render(<App text="A" />);
+    });
+    assertLog(['A', '(A)']);
+    const committedText = root.getChildren()[0].children[0];
+
+    ReactNoopPersistent.startTrackingHostCounters();
+    React.startTransition(() => {
+      root.render(<App text="B" />);
+    });
+    await waitFor(['B', '(B)']);
+    // The first text instance was cloned, but the render hasn't committed.
+    expect(ReactNoopPersistent.stopTrackingHostCounters()).toEqual({
+      hostCloneCounter: 1,
+    });
+    expect(root.getChildrenAsJSX()).toEqual(<div>A(A)</div>);
+    expect(committedText.text).toBe('A');
+
+    await act(() => {
+      ReactNoopPersistent.flushSync(() => {
+        root.render(<App text="C" />);
+      });
+    });
+    assertLog(['C', '(C)']);
+    expect(root.getChildrenAsJSX()).toEqual(<div>C(C)</div>);
+    expect(committedText.text).toBe('A');
   });
 
   it('supports portals', async () => {

@@ -61,6 +61,7 @@ declare module 'react-native/react-private-interface' {
   // removing a flag on the React Native side doesn't throw here.
   declare export interface ReactNativeFeatureFlags {
     +viewTransitionEnabled?: () => boolean;
+    +enableTextInstanceCloning?: () => boolean;
   }
   declare export const ReactNativeFeatureFlags: ReactNativeFeatureFlags;
   declare export function deepFreezeAndThrowOnMutationInDev<T>(obj: T): T;

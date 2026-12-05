@@ -69,7 +69,10 @@ import {
 } from './ReactNativeFiberInspector';
 
 import {passChildrenWhenCloningPersistedNodes} from 'shared/ReactFeatureFlags';
-import {viewTransitionEnabled} from './ReactNativeFeatureFlags';
+import {
+  enableTextInstanceCloning,
+  viewTransitionEnabled,
+} from './ReactNativeFeatureFlags';
 import {REACT_CONTEXT_TYPE} from 'shared/ReactSymbols';
 import type {ReactContext} from 'shared/ReactTypes';
 
@@ -119,9 +122,12 @@ export type Instance = {
 export type TextInstance = {
   // Reference to the shadow node.
   node: Node,
-  // Text instances are never cloned, so we don't need to keep a "canonical"
-  // reference to make sure all clones of the instance point to the same values.
+  // Lazily created. Ignored once `shared` exists.
   publicInstance?: PublicTextInstance,
+  // Shared by all clones of this text instance so they expose the same public
+  // instance. Created on the first clone. (Not called `canonical`: that field
+  // is how host instances are told apart from text instances.)
+  shared?: {publicInstance?: PublicTextInstance},
 };
 export type HydratableInstance = Instance | TextInstance;
 export type PublicInstance = ReactNativePublicInstance;
@@ -322,12 +328,11 @@ function getPublicTextInstance(
   textInstance: TextInstance,
   internalInstanceHandle: InternalInstanceHandle,
 ): PublicTextInstance {
-  if (textInstance.publicInstance == null) {
-    textInstance.publicInstance = createPublicTextInstance(
-      internalInstanceHandle,
-    );
+  const holder = textInstance.shared ?? textInstance;
+  if (holder.publicInstance == null) {
+    holder.publicInstance = createPublicTextInstance(internalInstanceHandle);
   }
-  return textInstance.publicInstance;
+  return holder.publicInstance;
 }
 
 export function getPublicInstanceFromInternalInstanceHandle(
@@ -532,6 +537,26 @@ export function cloneInstance(
   };
 }
 
+export function cloneTextInstance(
+  instance: TextInstance,
+  newText: string,
+): TextInstance {
+  // Cloning keeps the tag and the shadow node family, so the native side sees
+  // an update to the same text node instead of a removal and an insertion.
+  let shared = instance.shared;
+  if (shared == null) {
+    // This writes to an instance that may be committed. It's safe because it
+    // doesn't change the node, and repeating it (e.g. after an interrupted
+    // render) gives the same result.
+    shared = {publicInstance: instance.publicInstance};
+    instance.shared = shared;
+  }
+  return {
+    node: cloneNodeWithNewProps(instance.node, {text: newText}),
+    shared,
+  };
+}
+
 export function cloneHiddenInstance(
   instance: Instance,
   type: string,
@@ -558,6 +583,10 @@ export function cloneHiddenTextInstance(
 
 export function isViewTransitionEnabledInPersistenceMode(): boolean {
   return viewTransitionEnabled();
+}
+
+export function isTextInstanceCloningEnabledInPersistenceMode(): boolean {
+  return enableTextInstanceCloning();
 }
 
 export function createContainerChildSet(): ChildSet {

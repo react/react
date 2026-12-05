@@ -134,7 +134,8 @@ describe('ReactPersistentUpdatesMinimalism', () => {
       // section > div > Child > div
       // section > div > Child > Leaf > span
       // section > div > Child > Leaf > span > b
-      hostCloneCounter: 5,
+      // section > div > Child > Leaf > span > "Robin"
+      hostCloneCounter: 6,
     });
 
     ReactNoopPersistent.startTrackingHostCounters();

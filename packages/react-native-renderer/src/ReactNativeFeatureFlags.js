@@ -26,3 +26,15 @@ export function viewTransitionEnabled(): boolean {
   }
   return _viewTransitionEnabled;
 }
+
+let _enableTextInstanceCloning: boolean | null = null;
+export function enableTextInstanceCloning(): boolean {
+  if (_enableTextInstanceCloning == null) {
+    const isEnabled =
+      ReactNativeFeatureFlags != null
+        ? ReactNativeFeatureFlags.enableTextInstanceCloning
+        : null;
+    _enableTextInstanceCloning = typeof isEnabled === 'function' && isEnabled();
+  }
+  return _enableTextInstanceCloning;
+}
