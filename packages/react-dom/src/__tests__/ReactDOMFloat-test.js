@@ -3878,6 +3878,68 @@ body {
     );
   });
 
+  it('waits for a stylesheet in a deferred render long after the last transition', async () => {
+    let setShow;
+    function App() {
+      const [show, _setShow] = React.useState(false);
+      setShow = _setShow;
+      const deferredShow = React.useDeferredValue(show);
+      return (
+        <html>
+          <body>
+            {deferredShow ? (
+              <>
+                hello
+                <link rel="stylesheet" href="foo" precedence="default" />
+              </>
+            ) : null}
+          </body>
+        </html>
+      );
+    }
+    const root = ReactDOMClient.createRoot(document);
+    root.render(<App />);
+    await waitForAll([]);
+
+    // More than a minute passes with no transition.
+    Scheduler.unstable_advanceTime(70000);
+
+    setShow(true);
+    await waitForAll([]);
+    // The deferred render waits for its stylesheet, like a transition.
+    expect(getMeaningfulChildren(document)).toEqual(
+      <html>
+        <head>
+          <link rel="preload" href="foo" as="style" />
+        </head>
+        <body />
+      </html>,
+    );
+
+    jest.advanceTimersByTime(50000);
+    await waitForAll([]);
+    expect(getMeaningfulChildren(document)).toEqual(
+      <html>
+        <head>
+          <link rel="preload" href="foo" as="style" />
+        </head>
+        <body />
+      </html>,
+    );
+
+    loadPreloads(['foo']);
+    loadStylesheets(['foo']);
+    expect(getMeaningfulChildren(document)).toEqual(
+      <html>
+        <head>
+          <link rel="stylesheet" href="foo" data-precedence="default" />
+          <link rel="preload" href="foo" as="style" />
+        </head>
+        <body>hello</body>
+      </html>,
+    );
+  });
+
   it('stylesheets block render, with a really long timeout', async () => {
     function App({children}) {
       return (
