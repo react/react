@@ -115,6 +115,7 @@ import {
   HooksDispatcher,
   switchHooksRequest,
   prepareToUseHooksForComponent,
+  finishUsingHooksForComponent,
   getThenableStateAfterSuspending,
   getTrackedThenablesAfterRendering,
 } from './ReactFlightHooks';
@@ -3034,6 +3035,10 @@ function renderElement(
   ) {
     switch (type.$$typeof) {
       case REACT_LAZY_TYPE: {
+        // If the lazy suspends, the task is retried from here. The thenable
+        // state of the component that rendered before this is not for the
+        // component that this lazy resolves to.
+        finishUsingHooksForComponent();
         let wrappedType;
         if (__DEV__) {
           wrappedType = callLazyInitInDEV(type);
@@ -5065,6 +5070,7 @@ function renderModelDestructive(
         // Reset the task's thenable state before continuing. If there was one, it was
         // from suspending the lazy before.
         task.thenableState = null;
+        finishUsingHooksForComponent();
 
         const lazy: LazyComponent<any, any> = value as any;
         let resolvedModel;

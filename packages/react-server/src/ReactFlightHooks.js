@@ -21,6 +21,7 @@ import {isClientReference} from './ReactFlightServerConfig';
 let currentRequest: null | Request = null;
 let thenableIndexCounter = 0;
 let thenableState = null;
+let isRenderingComponent = false;
 let currentComponentDebugInfo = null;
 
 export function switchHooksRequest(request: null | Request): null | Request {
@@ -35,12 +36,30 @@ export function prepareToUseHooksForComponent(
 ) {
   thenableIndexCounter = 0;
   thenableState = prevThenableState;
+  isRenderingComponent = true;
   if (__DEV__) {
     currentComponentDebugInfo = componentDebugInfo;
   }
 }
 
-export function getThenableStateAfterSuspending(): ThenableState {
+// Called before running code that can suspend but is not a component, like the
+// initializer of a lazy. The state that is left here is from the last component
+// that rendered, whether it returned or threw. It must not be given to
+// whatever is retried after this suspends.
+export function finishUsingHooksForComponent(): void {
+  thenableState = null;
+  isRenderingComponent = false;
+  if (__DEV__) {
+    currentComponentDebugInfo = null;
+  }
+}
+
+export function getThenableStateAfterSuspending(): null | ThenableState {
+  if (!isRenderingComponent) {
+    // It was not a component that suspended, so there is nothing to replay.
+    return null;
+  }
+  isRenderingComponent = false;
   // If you use() to Suspend this should always exist but if you throw a Promise instead,
   // which is not really supported anymore, it will be empty. We use the empty set as a
   // marker to know if this was a replay of the same component or first attempt.
