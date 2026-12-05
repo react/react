@@ -230,6 +230,7 @@ type HostNodeWithFragmentHandles = (Instance | TextInstance) & {
 declare class ActivityInterface extends Comment {}
 declare class SuspenseInterface extends Comment {
   _reactRetry: void | (() => void);
+  _reactHidden?: boolean;
 }
 
 export type ActivityInstance = ActivityInterface;
@@ -1385,6 +1386,30 @@ function hideOrUnhideDehydratedBoundary(
         textNode.nodeValue = stashedText;
       }
     }
+    if (node.nodeType === COMMENT_NODE) {
+      const boundary = node as any as SuspenseInstance;
+      if (!isHidden) {
+        // Forget that we hid this boundary, whatever state it is in now. The
+        // server may have finished it since we hid it.
+        if (boundary._reactHidden === true) {
+          boundary._reactHidden = false;
+        }
+      } else if (
+        boundary.data === SUSPENSE_PENDING_START_DATA ||
+        boundary.data === SUSPENSE_QUEUED_START_DATA
+      ) {
+        // The server has not finished this boundary. When it does, the Fizz
+        // runtime replaces the nodes we hide here with new ones, which are
+        // not hidden. No fiber holds these nodes, so we have to hide them
+        // ourselves. The runtime calls the retry after it has replaced them.
+        boundary._reactHidden = true;
+        if (boundary._reactRetry === undefined) {
+          // This boundary is inside a dehydrated boundary, and we have not
+          // rendered it yet, so it has no retry.
+          boundary._reactRetry = hidePendingBoundaryAgain.bind(null, boundary);
+        }
+      }
+    }
     if (nextNode && nextNode.nodeType === COMMENT_NODE) {
       const data = (nextNode as any).data as string;
       if (data === SUSPENSE_END_DATA || data === ACTIVITY_END_DATA) {
@@ -1407,6 +1432,12 @@ function hideOrUnhideDehydratedBoundary(
     // $FlowFixMe[incompatible-type] we bail out when we get a null
     node = nextNode;
   } while (node);
+}
+
+function hidePendingBoundaryAgain(suspenseInstance: SuspenseInstance): void {
+  if (suspenseInstance._reactHidden === true) {
+    hideOrUnhideDehydratedBoundary(suspenseInstance, true);
+  }
 }
 
 export function hideDehydratedBoundary(
@@ -4409,10 +4440,16 @@ export function registerSuspenseInstanceRetry(
   callback: () => void,
 ) {
   const ownerDocument = instance.ownerDocument;
+  const retry = () => {
+    // If the boundary is hidden, the Fizz runtime has just replaced the nodes
+    // we hid with new ones. Hide those too.
+    hidePendingBoundaryAgain(instance);
+    callback();
+  };
   if (instance.data === SUSPENSE_QUEUED_START_DATA) {
     // The Fizz runtime has already queued this boundary for reveal. We wait for it
     // to be revealed and then retries.
-    instance._reactRetry = callback;
+    instance._reactRetry = retry;
   } else if (
     // The Fizz runtime must have put this boundary into client render or complete
     // state after the render finished but before it committed. We need to call the
@@ -4429,7 +4466,7 @@ export function registerSuspenseInstanceRetry(
     // a listener to the document load even and expose the retry on the instance for
     // the Fizz runtime to trigger if it ends up resolving this boundary
     const listener = () => {
-      callback();
+      retry();
       ownerDocument.removeEventListener('DOMContentLoaded', listener);
     };
     ownerDocument.addEventListener('DOMContentLoaded', listener);
@@ -4790,6 +4827,10 @@ export function commitHydratedActivityInstance(
 export function commitHydratedSuspenseInstance(
   suspenseInstance: SuspenseInstance,
 ): void {
+  if (suspenseInstance._reactHidden === true) {
+    // The nodes have fibers now. They are hidden and shown through those.
+    suspenseInstance._reactHidden = false;
+  }
   // Retry if any event replaying was blocked on this.
   retryIfBlockedOn(suspenseInstance);
 }

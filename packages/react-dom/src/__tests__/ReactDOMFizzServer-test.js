@@ -1978,6 +1978,66 @@ describe('ReactDOMFizzServer', () => {
     expect(h1.textContent).toBe('Hello');
   });
 
+  it('shows content that streams into an Activity that is revealed right after', async () => {
+    let setMode;
+    function App({children}) {
+      const [mode, _setMode] = React.useState('visible');
+      setMode = _setMode;
+      return (
+        <div>
+          <React.Activity mode={mode}>{children}</React.Activity>
+        </div>
+      );
+    }
+
+    const children = (
+      <Suspense fallback={<p>Loading...</p>}>
+        <h1>
+          <AsyncText text="Hello" />
+        </h1>
+      </Suspense>
+    );
+
+    window.__INIT__ = function () {
+      ReactDOMClient.hydrateRoot(container, <App>{children}</App>);
+    };
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App>{children}</App>, {
+        bootstrapScriptContent: '__INIT__();',
+      });
+      pipe(writable);
+    });
+    await waitForAll([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>Loading...</p>
+      </div>,
+    );
+
+    await clientAct(() => setMode('hidden'));
+    const boundary =
+      container.getElementsByTagName('p')[0].previousSibling.previousSibling;
+    expect(boundary.data).toBe('$?');
+
+    // The Fizz runtime calls the retry a frame after it puts the content in.
+    // Hold the retry back, as if that frame has not come yet.
+    const retry = boundary._reactRetry;
+    boundary._reactRetry = () => {};
+    await act(() => {
+      resolveText('Hello');
+    });
+    const h1 = container.getElementsByTagName('h1')[0];
+    expect(h1.textContent).toBe('Hello');
+
+    // The Activity is revealed before the retry. The retry must not hide the
+    // content.
+    await clientAct(() => setMode('visible'));
+    await clientAct(() => retry());
+    expect(container.getElementsByTagName('h1')[0]).toBe(h1);
+    expect(h1.style.display).toBe('');
+  });
+
   it('keeps content that streams into a hidden dehydrated Activity hidden', async () => {
     let suspend = false;
     let resolve;
