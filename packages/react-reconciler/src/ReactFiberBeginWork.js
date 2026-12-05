@@ -727,7 +727,15 @@ function updateOffscreenComponent(
       );
     }
 
-    if (!includesSomeLane(renderLanes, OffscreenLane as Lane)) {
+    if (
+      !includesSomeLane(renderLanes, OffscreenLane as Lane) ||
+      // This tree is on the screen, and this render hides it. The commit
+      // unmounts the layout effects of what is on the screen, so the tree
+      // has to be hidden as it is. This can happen in an Offscreen render
+      // that updates visible content, like the client render of a boundary
+      // that failed to hydrate.
+      (current !== null && prevState === null)
+    ) {
       // We're hidden, and we're not rendering at Offscreen. We will bail out
       // and resume this tree later.
 
