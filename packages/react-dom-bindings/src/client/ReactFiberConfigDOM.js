@@ -4012,8 +4012,19 @@ function clearContainerSparingly(container: Node) {
       // than strictly necessary this is the least amount of additional code to avoid this breaking
       // edge case.
       //
+      // JSON-LD is the exception: it never executes, so the edge case above does not apply, and the
+      // client render inserts its own copy. Retaining the server copy would duplicate the structured
+      // data, which crawlers merge into a single item with repeated fields.
+      case 'SCRIPT': {
+        if (
+          (node as any as HTMLScriptElement).type.trim().toLowerCase() ===
+          'application/ld+json'
+        ) {
+          break;
+        }
+        continue;
+      }
       // Style tags are retained because they may likely come from 3rd party scripts and extensions
-      case 'SCRIPT':
       case 'STYLE': {
         continue;
       }
