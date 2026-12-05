@@ -2211,9 +2211,24 @@ export function startViewTransition(
     rootContainer.nodeType === DOCUMENT_NODE
       ? (rootContainer as any)
       : rootContainer.ownerDocument;
+  // When React stops this transition, it finishes the commit itself. The
+  // callbacks only check which phase is pending, not which commit, so if they
+  // ran after that, they would run the phases of a later commit. These run
+  // after a wait, so they have to check.
+  const resumeLayout = () => {
+    if (!isViewTransitionStopped(transition)) {
+      layoutCallback();
+    }
+  };
+  const resumeAfterMutation = () => {
+    if (!isViewTransitionStopped(transition)) {
+      afterMutationCallback();
+    }
+  };
+  let transition: RunningViewTransition;
   try {
     // $FlowFixMe[prop-missing]
-    const transition = ownerDocument.startViewTransition({
+    transition = ownerDocument.startViewTransition({
       update() {
         // Note: We read the existence of a pending navigation before we apply the
         // mutations. That way we're not waiting on a navigation that we spawned
@@ -2284,17 +2299,17 @@ export function startViewTransition(
             new Promise(resolve =>
               setTimeout(resolve, SUSPENSEY_FONT_AND_IMAGE_TIMEOUT),
             ),
-          ]).then(layoutCallback, layoutCallback);
+          ]).then(resumeLayout, resumeLayout);
           const allReady = pendingNavigation
             ? Promise.allSettled([pendingNavigation.finished, blockingReady])
             : blockingReady;
-          return allReady.then(afterMutationCallback, afterMutationCallback);
+          return allReady.then(resumeAfterMutation, resumeAfterMutation);
         }
         layoutCallback();
         if (pendingNavigation) {
           return pendingNavigation.finished.then(
-            afterMutationCallback,
-            afterMutationCallback,
+            resumeAfterMutation,
+            resumeAfterMutation,
           );
         } else {
           afterMutationCallback();
@@ -2393,6 +2408,13 @@ export function startViewTransition(
         // $FlowFixMe[prop-missing]
         ownerDocument.__reactViewTransition = null;
       }
+      if (isViewTransitionStopped(transition)) {
+        // React stopped this transition and already finished the commit.
+        if (enableProfilerTimer) {
+          finishedAnimation();
+        }
+        return;
+      }
       try {
         error = customizeViewTransitionError(error, false);
         if (error !== null) {
@@ -2454,8 +2476,13 @@ export function startViewTransition(
 export type RunningViewTransition = {
   skipTransition(): void,
   finished: Promise<void>,
+  _stopped?: boolean,
   ...
 };
+
+function isViewTransitionStopped(transition: RunningViewTransition): boolean {
+  return transition._stopped === true;
+}
 
 function mergeTranslate(translateA: ?string, translateB: ?string): string {
   if (!translateA || translateA === 'none') {
@@ -2900,6 +2927,7 @@ export function startGestureTransition(
 }
 
 export function stopViewTransition(transition: RunningViewTransition) {
+  transition._stopped = true;
   transition.skipTransition();
 }
 
