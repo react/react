@@ -2035,6 +2035,13 @@ function codegenInstructionValue(
       value = t.awaitExpression(codegenPlaceToExpression(cx, instrValue.value));
       break;
     }
+    case 'Yield': {
+      value = t.yieldExpression(
+        codegenPlaceToExpression(cx, instrValue.value),
+        instrValue.delegate,
+      );
+      break;
+    }
     case 'GetIterator': {
       value = codegenPlaceToExpression(cx, instrValue.collection);
       break;

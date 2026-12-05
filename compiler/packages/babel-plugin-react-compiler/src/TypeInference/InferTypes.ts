@@ -507,6 +507,7 @@ function* generateInstructionTypes(
     case 'MetaProperty':
     case 'ComputedStore':
     case 'Await':
+    case 'Yield':
     case 'GetIterator':
     case 'IteratorNext':
     case 'UnsupportedNode':

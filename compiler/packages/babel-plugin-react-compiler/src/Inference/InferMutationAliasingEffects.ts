@@ -1791,6 +1791,7 @@ function computeSignatureForInstruction(
       }
       break;
     }
+    case 'Yield':
     case 'Await': {
       effects.push({
         kind: 'Create',
