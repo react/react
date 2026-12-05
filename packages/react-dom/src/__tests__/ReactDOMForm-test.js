@@ -1692,6 +1692,40 @@ describe('ReactDOMForm', () => {
     expect(radioBRef.current.checked).toBe(true);
   });
 
+  it('does not look at the rest of a radio group when the form is reset', async () => {
+    const formRef = React.createRef();
+    const radioRef = React.createRef();
+
+    function App() {
+      return (
+        <form ref={formRef} action={async () => {}}>
+          <input
+            ref={radioRef}
+            type="radio"
+            name="plan"
+            value="a"
+            checked={true}
+            onChange={() => {}}
+          />
+        </form>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+
+    // A radio button of the same group that React did not render. Clicking
+    // a radio button of this group is not supported, but resetting the form
+    // does not need the rest of the group.
+    const otherRadio = document.createElement('input');
+    otherRadio.type = 'radio';
+    otherRadio.name = 'plan';
+    formRef.current.appendChild(otherRadio);
+
+    await submit(formRef.current);
+    expect(radioRef.current.checked).toBe(true);
+  });
+
   it('should fire onReset on automatic form reset', async () => {
     const formRef = React.createRef();
     const inputRef = React.createRef();

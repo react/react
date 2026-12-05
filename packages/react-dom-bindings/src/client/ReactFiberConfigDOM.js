@@ -82,6 +82,7 @@ import {hasRole} from './DOMAccessibilityRoles';
 import type {SingletonType} from './ReactDOMComponent';
 import {
   setInitialProperties,
+  restoreControlledState,
   updateProperties,
   clearSingletonProperties,
   hydrateProperties,
@@ -92,7 +93,7 @@ import {
   trapClickOnNonInteractiveElement,
   clearClickListener,
 } from './ReactDOMComponent';
-import {hydrateInput} from './ReactDOMInput';
+import {hydrateInput, updateInput} from './ReactDOMInput';
 import {hydrateTextarea} from './ReactDOMTextarea';
 import {hydrateSelect} from './ReactDOMSelect';
 import {getSelectionInformation, restoreSelection} from './ReactInputSelection';
@@ -7133,4 +7134,31 @@ export function resetFormInstance(form: FormInstance): void {
   ReactBrowserEventEmitterSetEnabled(true);
   form.reset();
   ReactBrowserEventEmitterSetEnabled(false);
+  // The browser has put every field back to its default. For a controlled
+  // text field the default is its value. But a controlled checkbox, radio
+  // or select has no default that follows its props, so it now shows the
+  // value it mounted with. Set the controlled fields from their props.
+  const elements = form.elements;
+  for (let i = 0; i < elements.length; i++) {
+    const element: Element = elements[i] as any;
+    const props = getFiberCurrentPropsFromNode(element as any);
+    if (props != null && (props.value != null || props.checked != null)) {
+      if (element.nodeName === 'INPUT') {
+        // Unlike after a change event, there is no need to look at the rest
+        // of a radio group here. This loop gets to every field of the form.
+        updateInput(
+          element,
+          props.value,
+          props.defaultValue,
+          props.defaultValue,
+          props.checked,
+          props.defaultChecked,
+          props.type,
+          props.name,
+        );
+      } else {
+        restoreControlledState(element, element.nodeName.toLowerCase(), props);
+      }
+    }
+  }
 }
