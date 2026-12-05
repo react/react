@@ -1341,6 +1341,46 @@ export function clearSuspenseBoundaryFromContainer(
   clearHydrationBoundaryFromContainer(container, suspenseInstance);
 }
 
+export function insertDehydratedBoundaryBefore(
+  hydrationInstance: SuspenseInstance | ActivityInstance,
+  beforeChild: ?(Instance | TextInstance | SuspenseInstance | ActivityInstance),
+): void {
+  const parentNode = hydrationInstance.parentNode;
+  if (parentNode === null) {
+    return;
+  }
+  let node: Node = hydrationInstance;
+  // Move all nodes within this boundary, including its start and end. There
+  // might be nested boundaries so we need to keep track of how deep we are
+  // and only break out when we're back on top.
+  let depth = 0;
+  do {
+    const nextNode = node.nextSibling;
+    parentNode.insertBefore(node, beforeChild || null);
+    if (nextNode && nextNode.nodeType === COMMENT_NODE) {
+      const data = (nextNode as any).data as string;
+      if (data === SUSPENSE_END_DATA || data === ACTIVITY_END_DATA) {
+        if (depth === 0) {
+          parentNode.insertBefore(nextNode, beforeChild || null);
+          return;
+        } else {
+          depth--;
+        }
+      } else if (
+        data === SUSPENSE_START_DATA ||
+        data === SUSPENSE_PENDING_START_DATA ||
+        data === SUSPENSE_QUEUED_START_DATA ||
+        data === SUSPENSE_FALLBACK_START_DATA ||
+        data === ACTIVITY_START_DATA
+      ) {
+        depth++;
+      }
+    }
+    // $FlowFixMe[incompatible-type] we bail out when we get a null
+    node = nextNode;
+  } while (node);
+}
+
 function hideOrUnhideDehydratedBoundary(
   suspenseInstance: SuspenseInstance | ActivityInstance,
   isHidden: boolean,
