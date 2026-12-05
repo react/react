@@ -1448,6 +1448,18 @@ function updateReducerImpl<S, A>(
         }
       }
 
+      if (
+        shouldSkipUpdate &&
+        updateLane === SyncLane &&
+        update.revertLane !== NoLane &&
+        isSubsetOfLanes(renderLanes, update.revertLane)
+      ) {
+        // This is an optimistic update that was never shown: the render that
+        // applied it was thrown away. We're rendering its transition now, so
+        // revert it below, like one that was shown.
+        shouldSkipUpdate = false;
+      }
+
       if (shouldSkipUpdate) {
         // Priority is insufficient. Skip this update. If this is the first
         // skipped update, the previous update/state is the new base
@@ -3933,6 +3945,15 @@ function dispatchOptimisticSetState<S, A>(
       // change that, we'll need to account for this.
       startUpdateTimerByLane(lane, 'setOptimistic()', fiber);
       scheduleUpdateOnFiber(root, fiber, lane);
+      if (lane === SyncLane) {
+        // The update has to be reverted when the transition is finished. Mark
+        // the fiber and the root now, like for any other update. The render
+        // that applies the update marks the fiber as well, but that render
+        // may be thrown away.
+        const revertLane = update.revertLane;
+        enqueueConcurrentRenderForLane(fiber, revertLane);
+        scheduleUpdateOnFiber(root, fiber, revertLane);
+      }
       // Optimistic updates are always synchronous, so we don't need to call
       // entangleTransitionUpdate here.
       if (enableGestureTransition && transition !== null) {
