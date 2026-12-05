@@ -1,0 +1,247 @@
+{
+  "metadata": {
+    "node": "v24.12.0",
+    "sourceRevision": "d1cded513ee03ed0b8a230421ca3964cb7a9a053",
+    "platform": "win32 10.0.26300 (x64)",
+    "cpuModel": "Intel(R) Core(TM) Ultra 7 268V",
+    "jsdom": "26.1.0",
+    "rootCount": 1000,
+    "rounds": 21,
+    "note": "Every sample runs in a fresh Node process to avoid retained heap from earlier rounds. Each worker measures many active independent roots after forced GC; the delta includes each React root and its small host tree."
+  },
+  "activeRoots": {
+    "rootCount": 1000,
+    "rounds": 21,
+    "samples": [
+      {
+        "beforeBytes": 22468576,
+        "mountedBytes": 114239208,
+        "retainedBytes": 91770632,
+        "bytesPerRoot": 91770.632,
+        "mountMs": 484.21759999999995,
+        "unmountMs": 200.57669999999985,
+        "forcedGCms": 49.6265999999996
+      },
+      {
+        "beforeBytes": 22465568,
+        "mountedBytes": 114237336,
+        "retainedBytes": 91771768,
+        "bytesPerRoot": 91771.768,
+        "mountMs": 681.4166,
+        "unmountMs": 258.0351999999998,
+        "forcedGCms": 64.76560000000018
+      },
+      {
+        "beforeBytes": 22462872,
+        "mountedBytes": 114234192,
+        "retainedBytes": 91771320,
+        "bytesPerRoot": 91771.32,
+        "mountMs": 725.9785999999999,
+        "unmountMs": 254.3777,
+        "forcedGCms": 64.7172999999998
+      },
+      {
+        "beforeBytes": 22469984,
+        "mountedBytes": 114237088,
+        "retainedBytes": 91767104,
+        "bytesPerRoot": 91767.104,
+        "mountMs": 797.5889,
+        "unmountMs": 309.80399999999963,
+        "forcedGCms": 53.57349999999997
+      },
+      {
+        "beforeBytes": 22465184,
+        "mountedBytes": 114233872,
+        "retainedBytes": 91768688,
+        "bytesPerRoot": 91768.688,
+        "mountMs": 770.0302999999999,
+        "unmountMs": 365.59789999999975,
+        "forcedGCms": 65.30490000000009
+      },
+      {
+        "beforeBytes": 22464416,
+        "mountedBytes": 114236208,
+        "retainedBytes": 91771792,
+        "bytesPerRoot": 91771.792,
+        "mountMs": 722.1936000000001,
+        "unmountMs": 322.03690000000006,
+        "forcedGCms": 67.89939999999979
+      },
+      {
+        "beforeBytes": 22466408,
+        "mountedBytes": 114237072,
+        "retainedBytes": 91770664,
+        "bytesPerRoot": 91770.664,
+        "mountMs": 731.1614,
+        "unmountMs": 403.36829999999964,
+        "forcedGCms": 50.80529999999999
+      },
+      {
+        "beforeBytes": 22495080,
+        "mountedBytes": 114259416,
+        "retainedBytes": 91764336,
+        "bytesPerRoot": 91764.336,
+        "mountMs": 630.9569000000001,
+        "unmountMs": 259.2338999999997,
+        "forcedGCms": 53.96340000000009
+      },
+      {
+        "beforeBytes": 22462552,
+        "mountedBytes": 114233896,
+        "retainedBytes": 91771344,
+        "bytesPerRoot": 91771.344,
+        "mountMs": 703.8958999999998,
+        "unmountMs": 379.06110000000035,
+        "forcedGCms": 58.32410000000027
+      },
+      {
+        "beforeBytes": 22459944,
+        "mountedBytes": 114235352,
+        "retainedBytes": 91775408,
+        "bytesPerRoot": 91775.408,
+        "mountMs": 807.1782000000003,
+        "unmountMs": 300.55600000000004,
+        "forcedGCms": 54.18100000000004
+      },
+      {
+        "beforeBytes": 22463640,
+        "mountedBytes": 114235632,
+        "retainedBytes": 91771992,
+        "bytesPerRoot": 91771.992,
+        "mountMs": 668.7567000000001,
+        "unmountMs": 302.43089999999984,
+        "forcedGCms": 55.38169999999991
+      },
+      {
+        "beforeBytes": 22467472,
+        "mountedBytes": 114237144,
+        "retainedBytes": 91769672,
+        "bytesPerRoot": 91769.672,
+        "mountMs": 610.2982999999997,
+        "unmountMs": 306.3431999999998,
+        "forcedGCms": 56.40209999999979
+      },
+      {
+        "beforeBytes": 22461520,
+        "mountedBytes": 114233640,
+        "retainedBytes": 91772120,
+        "bytesPerRoot": 91772.12,
+        "mountMs": 727.6450000000002,
+        "unmountMs": 282.49479999999994,
+        "forcedGCms": 60.99609999999984
+      },
+      {
+        "beforeBytes": 22467784,
+        "mountedBytes": 114237056,
+        "retainedBytes": 91769272,
+        "bytesPerRoot": 91769.272,
+        "mountMs": 697.3123,
+        "unmountMs": 291.2519000000002,
+        "forcedGCms": 66.28380000000016
+      },
+      {
+        "beforeBytes": 22470384,
+        "mountedBytes": 114238856,
+        "retainedBytes": 91768472,
+        "bytesPerRoot": 91768.472,
+        "mountMs": 728.5071,
+        "unmountMs": 270.4283999999998,
+        "forcedGCms": 53.94360000000006
+      },
+      {
+        "beforeBytes": 22463344,
+        "mountedBytes": 114234568,
+        "retainedBytes": 91771224,
+        "bytesPerRoot": 91771.224,
+        "mountMs": 647.7590999999998,
+        "unmountMs": 415.5351999999998,
+        "forcedGCms": 50.634599999999864
+      },
+      {
+        "beforeBytes": 22493960,
+        "mountedBytes": 114260104,
+        "retainedBytes": 91766144,
+        "bytesPerRoot": 91766.144,
+        "mountMs": 591.5756999999999,
+        "unmountMs": 303.14339999999993,
+        "forcedGCms": 51.816499999999905
+      },
+      {
+        "beforeBytes": 22463792,
+        "mountedBytes": 114237776,
+        "retainedBytes": 91773984,
+        "bytesPerRoot": 91773.984,
+        "mountMs": 740.3582999999999,
+        "unmountMs": 219.84190000000035,
+        "forcedGCms": 54.63149999999996
+      },
+      {
+        "beforeBytes": 22465248,
+        "mountedBytes": 114234456,
+        "retainedBytes": 91769208,
+        "bytesPerRoot": 91769.208,
+        "mountMs": 741.7503000000002,
+        "unmountMs": 321.56500000000005,
+        "forcedGCms": 59.73940000000039
+      },
+      {
+        "beforeBytes": 22494840,
+        "mountedBytes": 114258512,
+        "retainedBytes": 91763672,
+        "bytesPerRoot": 91763.672,
+        "mountMs": 638.6668,
+        "unmountMs": 458.2931000000003,
+        "forcedGCms": 52.85730000000012
+      },
+      {
+        "beforeBytes": 22493456,
+        "mountedBytes": 114256776,
+        "retainedBytes": 91763320,
+        "bytesPerRoot": 91763.32,
+        "mountMs": 696.8443,
+        "unmountMs": 328.7053999999998,
+        "forcedGCms": 66.39449999999988
+      }
+    ],
+    "retainedBytes": {
+      "n": 21,
+      "p50": 91770632,
+      "p95": 91773984,
+      "p99": 91775123.2,
+      "mean": 91769625.52380952,
+      "stddev": 3148.5750007181655
+    },
+    "bytesPerRoot": {
+      "n": 21,
+      "p50": 91770.632,
+      "p95": 91773.984,
+      "p99": 91775.1232,
+      "mean": 91769.62552380952,
+      "stddev": 3.148575000716547
+    },
+    "mountMs": {
+      "n": 21,
+      "p50": 703.8958999999998,
+      "p95": 797.5889,
+      "p99": 805.2603400000003,
+      "mean": 692.5758047619048,
+      "stddev": 72.64417691507717
+    },
+    "unmountMs": {
+      "n": 21,
+      "p50": 303.14339999999993,
+      "p95": 415.5351999999998,
+      "p99": 449.74152000000026,
+      "mean": 312.0324238095238,
+      "stddev": 62.336516805166966
+    },
+    "forcedGCms": {
+      "n": 21,
+      "p50": 55.38169999999991,
+      "p95": 66.39449999999988,
+      "p99": 67.5984199999998,
+      "mean": 57.725819047619034,
+      "stddev": 5.856884645125271
+    }
+  }
+}

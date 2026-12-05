@@ -1,0 +1,5476 @@
+{
+  "metadata": {
+    "benchmarkCommit": "631ad7b37fd9384ab13ca29c3e2361e156073897",
+    "baselineCommit": "1b7f0e2940856d3bf7aaf4be97b5f236691feec3",
+    "candidateCommit": "d1cded513ee03ed0b8a230421ca3964cb7a9a053",
+    "latestMainCommit": "1b7f0e2940856d3bf7aaf4be97b5f236691feec3",
+    "renderRoundsPerVersionAndSize": 101,
+    "uninstrumentedProductionRoundsPerVersionAndSize": 21,
+    "memoryAndRecoveryRoundsPerVersionAndSize": 21,
+    "renderMeasurement": "Separate Node processes; baseline and candidate were run consecutively for each node count.",
+    "heapMeasurement": "Every sample runs in a fresh Node process to avoid retained heap from earlier rounds. Each worker forces GC before and after mounting. The text-heavy tree has the requested DOM-node count and about half its spans own direct text children.",
+    "environment": {
+      "node": "v24.12.0",
+      "platform": "win32 10.0.26300 (x64)",
+      "cpuModel": "Intel(R) Core(TM) Ultra 7 268V",
+      "jsdom": "26.1.0"
+    }
+  },
+  "render": {
+    "100": {
+      "translatedTextUpdateSuccesses": {
+        "baseline": 0,
+        "candidate": 101
+      },
+      "initialRender": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.7658000000000129,
+            "p95": 4.218200000000024,
+            "p99": 10.494500000000016,
+            "mean": 1.24850198019802,
+            "stddev": 1.7203394191914076
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.8646999999999707,
+            "p95": 3.2355999999999767,
+            "p99": 14.830899999999929,
+            "mean": 1.368967326732677,
+            "stddev": 2.117312530661639
+          },
+          "p50DeltaPercent": 12.914599112033965,
+          "p95DeltaPercent": -23.294296145276228,
+          "p99DeltaPercent": 41.320691790937204,
+          "meanDeltaPercent": 9.648790986743204,
+          "stddevDeltaPercent": 23.07527846201516
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 15,
+            "p99": 16,
+            "mean": 0.9207920792079208,
+            "stddev": 3.6659610826820352
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 15,
+            "p99": 16,
+            "mean": 1.2277227722772277,
+            "stddev": 4.188341168640273
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 33.33333333333333,
+          "stddevDeltaPercent": 14.24947167131576
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.5674999999997681,
+            "p95": 2.852700000000141,
+            "p99": 4.331099999999992,
+            "mean": 0.9296158415842566,
+            "stddev": 1.3497457065767664
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.5946000000010372,
+            "p95": 2.77460000000076,
+            "p99": 5.505099999999061,
+            "mean": 0.9566772277227006,
+            "stddev": 1.625818057415374
+          },
+          "p50DeltaPercent": 4.775330396701349,
+          "p95DeltaPercent": -2.737757212443548,
+          "p99DeltaPercent": 27.106277850870917,
+          "meanDeltaPercent": 2.9110289356005126,
+          "stddevDeltaPercent": 20.453656529034948
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.07299999999997908,
+            "p95": 0.22509999999999764,
+            "p99": 2.0215999999999212,
+            "mean": 0.13270099009901848,
+            "stddev": 0.2871211820248236
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.13649999999995543,
+            "p95": 0.6149000000000342,
+            "p99": 0.8336000000000467,
+            "mean": 0.22617128712871623,
+            "stddev": 0.41747956784927676
+          },
+          "p50DeltaPercent": 86.98630136985554,
+          "p95DeltaPercent": 173.16748111952052,
+          "p99DeltaPercent": -58.765334388599165,
+          "meanDeltaPercent": 70.43677440533965,
+          "stddevDeltaPercent": 45.40187000664506
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.1734000000000151,
+            "p95": 0.5911000000002105,
+            "p99": 2.7620999999992364,
+            "mean": 0.3188861386137633,
+            "stddev": 0.6760184167667321
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.25170000000059645,
+            "p95": 0.9828999999999724,
+            "p99": 1.3720999999993637,
+            "mean": 0.41229009900997643,
+            "stddev": 0.9213863241431246
+          },
+          "p50DeltaPercent": 45.15570934289188,
+          "p95DeltaPercent": 66.28320081198147,
+          "p99DeltaPercent": -50.32402881866178,
+          "meanDeltaPercent": 29.290693161594117,
+          "stddevDeltaPercent": 36.29603887863597
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 167.4008,
+            "cpuMs": 140,
+            "cpuMsPerOperation": 1.386138613861386,
+            "cpuPercent": 83.63161944267888
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 184.69150000000002,
+            "cpuMs": 140,
+            "cpuMsPerOperation": 1.386138613861386,
+            "cpuPercent": 75.80208076711705
+          },
+          "cpuMsPerOperationDeltaPercent": 0,
+          "cpuPercentDeltaPercent": -9.3619359851428
+        }
+      },
+      "rerender": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.09030000000007021,
+            "p95": 0.2401999999999589,
+            "p99": 1.356200000000058,
+            "mean": 0.13769405940594412,
+            "stddev": 0.22700094683878003
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.13369999999997617,
+            "p95": 0.48460000000000036,
+            "p99": 1.4076000000000022,
+            "mean": 0.20294356435643673,
+            "stddev": 0.23543282761749654
+          },
+          "p50DeltaPercent": 48.06201550373446,
+          "p95DeltaPercent": 101.74854288096724,
+          "p99DeltaPercent": 3.790001474704474,
+          "meanDeltaPercent": 47.38730576467838,
+          "stddevDeltaPercent": 3.7144694311363358
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "mean": 0.15841584158415842,
+            "stddev": 1.5841584158415842
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 15,
+            "mean": 0.3069306930693069,
+            "stddev": 2.160594776277069
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": null,
+          "meanDeltaPercent": 93.75,
+          "stddevDeltaPercent": 36.38754525248997
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.02479999999991378,
+            "p95": 0.08299999999962893,
+            "p99": 0.5480000000003429,
+            "mean": 0.050563366336631374,
+            "stddev": 0.1080555941645625
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.02710000000013224,
+            "p95": 0.10819999999921492,
+            "p99": 0.3670999999999367,
+            "mean": 0.047799009900984964,
+            "stddev": 0.07169341974452909
+          },
+          "p50DeltaPercent": 9.274193549300236,
+          "p95DeltaPercent": 30.36144578276947,
+          "p99DeltaPercent": -33.01094890516295,
+          "meanDeltaPercent": -5.467113121468992,
+          "stddevDeltaPercent": -33.65135761935277
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.015599999999949432,
+            "p95": 0.06940000000008695,
+            "p99": 0.13619999999991705,
+            "mean": 0.030436633663355517,
+            "stddev": 0.06116182515257697
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.05090000000006967,
+            "p95": 0.22019999999997708,
+            "p99": 0.8674000000000888,
+            "mean": 0.09567326732672715,
+            "stddev": 0.1805282841124184
+          },
+          "p50DeltaPercent": 226.28205128355555,
+          "p95DeltaPercent": 217.2910662819902,
+          "p99DeltaPercent": 536.8575624086762,
+          "meanDeltaPercent": 214.33590319127148,
+          "stddevDeltaPercent": 195.1649720427156
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.05940000000009604,
+            "p95": 0.1864999999995689,
+            "p99": 0.8081999999997151,
+            "mean": 0.08713069306931273,
+            "stddev": 0.12204131482118286
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.10309999999969932,
+            "p95": 0.32580000000007203,
+            "p99": 1.0405000000000655,
+            "mean": 0.15514455445545175,
+            "stddev": 0.1994171807425199
+          },
+          "p50DeltaPercent": 73.56902356823673,
+          "p95DeltaPercent": 74.69168900848533,
+          "p99DeltaPercent": 28.74288542445338,
+          "meanDeltaPercent": 78.05958955477811,
+          "stddevDeltaPercent": 63.401370293911995
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 14.00260000000003,
+            "cpuMs": 16,
+            "cpuMsPerOperation": 0.15841584158415842,
+            "cpuPercent": 114.2644937368772
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 20.63900000000001,
+            "cpuMs": 31,
+            "cpuMsPerOperation": 0.3069306930693069,
+            "cpuPercent": 150.2010756335093
+          },
+          "cpuMsPerOperationDeltaPercent": 93.75,
+          "cpuPercentDeltaPercent": 31.450348854111354
+        }
+      },
+      "largeUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.12540000000001328,
+            "p95": 0.4257000000000062,
+            "p99": 0.8134000000000015,
+            "mean": 0.1902574257425766,
+            "stddev": 0.2148197426932621
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.1776999999999589,
+            "p95": 0.6124999999999545,
+            "p99": 1.5442000000000462,
+            "mean": 0.286473267326734,
+            "stddev": 0.4419613230448412
+          },
+          "p50DeltaPercent": 41.70653907491233,
+          "p95DeltaPercent": 43.88066713646832,
+          "p99DeltaPercent": 89.84509466437711,
+          "meanDeltaPercent": 50.571398834303594,
+          "stddevDeltaPercent": 105.73589629325232
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 15,
+            "mean": 0.3069306930693069,
+            "stddev": 2.160594776277069
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "mean": 0.15841584158415842,
+            "stddev": 1.5841584158415842
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": -100,
+          "meanDeltaPercent": -48.38709677419355,
+          "stddevDeltaPercent": -26.67952208181975
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.01630000000000109,
+            "p95": 0.03779999999926531,
+            "p99": 0.10399999999992815,
+            "mean": 0.024071287128739786,
+            "stddev": 0.04384964485359656
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.01960000000042328,
+            "p95": 0.041599999999675674,
+            "p99": 0.06789999999989504,
+            "mean": 0.02502277227715537,
+            "stddev": 0.01979492824927792
+          },
+          "p50DeltaPercent": 20.24539877559488,
+          "p95DeltaPercent": 10.052910054191067,
+          "p99DeltaPercent": -34.71153846159427,
+          "meanDeltaPercent": 3.9527805194910615,
+          "stddevDeltaPercent": -54.85726665434023
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.06719999999995707,
+            "p95": 0.3087999999999056,
+            "p99": 0.37819999999999254,
+            "mean": 0.12029405940593549,
+            "stddev": 0.18983093615411004
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.11600000000009913,
+            "p95": 0.5101000000000795,
+            "p99": 1.4437000000000353,
+            "mean": 0.2134079207920762,
+            "stddev": 0.43454969652404773
+          },
+          "p50DeltaPercent": 72.61904761930542,
+          "p95DeltaPercent": 65.18782383427313,
+          "p99DeltaPercent": 281.7292437863733,
+          "meanDeltaPercent": 77.40520342066563,
+          "stddevDeltaPercent": 128.9140565430643
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.10900000000003729,
+            "p95": 0.3693000000000666,
+            "p99": 0.5370000000000346,
+            "mean": 0.1661861386138368,
+            "stddev": 0.20266404089336806
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.1561000000003787,
+            "p95": 0.5774000000001251,
+            "p99": 1.5181999999997515,
+            "mean": 0.2614504950495786,
+            "stddev": 0.440796088243342
+          },
+          "p50DeltaPercent": 43.21100917461038,
+          "p95DeltaPercent": 56.34985106959682,
+          "p99DeltaPercent": 182.71880819360408,
+          "meanDeltaPercent": 57.32388827993988,
+          "stddevDeltaPercent": 117.50088782413424
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 19.382299999999987,
+            "cpuMs": 31,
+            "cpuMsPerOperation": 0.3069306930693069,
+            "cpuPercent": 159.93973883388463
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 29.08490000000006,
+            "cpuMs": 16,
+            "cpuMsPerOperation": 0.15841584158415842,
+            "cpuPercent": 55.01136328472839
+          },
+          "cpuMsPerOperationDeltaPercent": -48.38709677419355,
+          "cpuPercentDeltaPercent": -65.60494365827128
+        }
+      },
+      "translatedTextUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.08690000000001419,
+            "p95": 0.22210000000006858,
+            "p99": 0.26400000000001,
+            "mean": 0.10679306930693215,
+            "stddev": 0.0730722851897718
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.18850000000009004,
+            "p95": 0.7670000000000528,
+            "p99": 1.2387999999999693,
+            "mean": 0.2727653465346581,
+            "stddev": 0.24100964051037296
+          },
+          "p50DeltaPercent": 116.91599539707624,
+          "p95DeltaPercent": 245.33993696524809,
+          "p99DeltaPercent": 369.24242424239486,
+          "meanDeltaPercent": 155.41483946931785,
+          "stddevDeltaPercent": 229.82359848807357
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "mean": 0,
+            "stddev": 0
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 16,
+            "mean": 0.31683168316831684,
+            "stddev": 2.229108479916085
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": null,
+          "meanDeltaPercent": null,
+          "stddevDeltaPercent": null
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.019499999999993634,
+            "p95": 0.07639999999946667,
+            "p99": 0.14550000000008367,
+            "mean": 0.02621683168321496,
+            "stddev": 0.023985012107616867
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.01759999999990214,
+            "p95": 0.05769999999995434,
+            "p99": 0.2659000000002152,
+            "mean": 0.031159405940597663,
+            "stddev": 0.053473350775981504
+          },
+          "p50DeltaPercent": -9.743589744062131,
+          "p95DeltaPercent": -24.47643979010846,
+          "p99DeltaPercent": 82.7491408935136,
+          "meanDeltaPercent": 18.85267570507818,
+          "stddevDeltaPercent": 122.94485629632055
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.014999999999986358,
+            "p95": 0.04909999999995307,
+            "p99": 0.15300000000002,
+            "mean": 0.02281584158415716,
+            "stddev": 0.030282114881854928
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.1208000000000311,
+            "p95": 0.4657999999999447,
+            "p99": 1.0937000000000126,
+            "mean": 0.18180990099010344,
+            "stddev": 0.2020740509817889
+          },
+          "p50DeltaPercent": 705.3333333342731,
+          "p95DeltaPercent": 848.6761710802238,
+          "p99DeltaPercent": 614.8366013071043,
+          "meanDeltaPercent": 696.8581843430593,
+          "stddevDeltaPercent": 567.3049480532546
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.06440000000043256,
+            "p95": 0.16010000000017044,
+            "p99": 0.24240000000008877,
+            "mean": 0.08057623762371718,
+            "stddev": 0.06476532373214366
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.16969999999957963,
+            "p95": 0.5880000000005339,
+            "p99": 1.2095999999997957,
+            "mean": 0.24160594059406046,
+            "stddev": 0.21945102063963964
+          },
+          "p50DeltaPercent": 163.50931676776366,
+          "p95DeltaPercent": 267.27045596496436,
+          "p99DeltaPercent": 399.00990098983203,
+          "meanDeltaPercent": 199.8476321547,
+          "stddevDeltaPercent": 238.84030526465807
+        },
+        "translationMutationMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.024800000000027467,
+            "p95": 0.10380000000009204,
+            "p99": 0.1935999999999467,
+            "mean": 0.03817029702970716,
+            "stddev": 0.046311033145462574
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.020899999999983265,
+            "p95": 0.07899999999995089,
+            "p99": 0.14469999999994343,
+            "mean": 0.032952475247521755,
+            "stddev": 0.03921875837816322
+          },
+          "p50DeltaPercent": -15.725806451773716,
+          "p95DeltaPercent": -23.89210019279303,
+          "p99DeltaPercent": -25.25826446281856,
+          "meanDeltaPercent": -13.669848516307015,
+          "stddevDeltaPercent": -15.314438667396113
+        },
+        "endToEndWallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.2576999999999998,
+            "p95": 0.689200000000028,
+            "p99": 1.6303000000000338,
+            "mean": 0.3438158415841644,
+            "stddev": 0.33968182134027314
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.3522000000000389,
+            "p95": 1.1334999999999127,
+            "p99": 1.8742000000000871,
+            "mean": 0.49257326732673967,
+            "stddev": 0.41475762405422784
+          },
+          "p50DeltaPercent": 36.670547147861534,
+          "p95DeltaPercent": 64.46604759139099,
+          "p99DeltaPercent": 14.960436729439252,
+          "meanDeltaPercent": 43.26660024074551,
+          "stddevDeltaPercent": 22.10180174427061
+        },
+        "endToEndCpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 15,
+            "mean": 0.3069306930693069,
+            "stddev": 2.160594776277069
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 16,
+            "mean": 0.46534653465346537,
+            "stddev": 2.660917568369285
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": 6.666666666666665,
+          "meanDeltaPercent": 51.61290322580647,
+          "stddevDeltaPercent": 23.1567158074095
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 35.77460000000008,
+            "cpuMs": 31,
+            "cpuMsPerOperation": 0.3069306930693069,
+            "cpuPercent": 86.65365930017369
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 50.71950000000004,
+            "cpuMs": 47,
+            "cpuMsPerOperation": 0.46534653465346537,
+            "cpuPercent": 92.66652865268775
+          },
+          "cpuMsPerOperationDeltaPercent": 51.61290322580647,
+          "cpuPercentDeltaPercent": 6.938967610917746
+        }
+      }
+    },
+    "1000": {
+      "translatedTextUpdateSuccesses": {
+        "baseline": 0,
+        "candidate": 101
+      },
+      "initialRender": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 5.929899999999861,
+            "p95": 12.736200000000053,
+            "p99": 17.050100000000043,
+            "mean": 7.1886940594059485,
+            "stddev": 3.8160172925958222
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 6.619699999999966,
+            "p95": 12.606300000000147,
+            "p99": 17.474800000000187,
+            "mean": 7.713290099009905,
+            "stddev": 3.658307767382636
+          },
+          "p50DeltaPercent": 11.632573905126907,
+          "p95DeltaPercent": -1.0199274508872813,
+          "p99DeltaPercent": 2.4908944815581258,
+          "meanDeltaPercent": 7.297515171306479,
+          "stddevDeltaPercent": -4.132830464872061
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 6.346534653465347,
+            "stddev": 8.006724455495194
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 6.792079207920792,
+            "stddev": 8.62797296351076
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 7.020280811232449,
+          "stddevDeltaPercent": 7.759084397979876
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 5.133700000001454,
+            "p95": 12.033399999999801,
+            "p99": 13.615800000001286,
+            "mean": 6.124832673267176,
+            "stddev": 2.949379919697389
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 5.591700000001083,
+            "p95": 11.62979999999584,
+            "p99": 16.305399999999963,
+            "mean": 6.466327722771644,
+            "stddev": 2.5932909564059634
+          },
+          "p50DeltaPercent": 8.921440676305581,
+          "p95DeltaPercent": -3.3539980388250124,
+          "p99DeltaPercent": 19.75352164396087,
+          "meanDeltaPercent": 5.57558169703114,
+          "stddevDeltaPercent": -12.073350093465097
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.3632999999999811,
+            "p95": 0.7941000000000713,
+            "p99": 5.879599999999982,
+            "mean": 0.5884168316831709,
+            "stddev": 1.0094132956325996
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.5373999999999342,
+            "p95": 1.0575000000000045,
+            "p99": 6.001999999999953,
+            "mean": 0.7297376237623747,
+            "stddev": 0.9307999987077439
+          },
+          "p50DeltaPercent": 47.9218276906034,
+          "p95DeltaPercent": 33.16962599167732,
+          "p99DeltaPercent": 2.0817742703580278,
+          "meanDeltaPercent": 24.017122636508304,
+          "stddevDeltaPercent": -7.788018769416816
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.7330999999967389,
+            "p95": 1.7851000000001704,
+            "p99": 7.368500000000722,
+            "mean": 1.0638613861387718,
+            "stddev": 1.4041207594514895
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.9180000000023938,
+            "p95": 1.6721000000027288,
+            "p99": 6.48640000000205,
+            "mean": 1.2469623762382613,
+            "stddev": 1.6656726752753759
+          },
+          "p50DeltaPercent": 25.22166143861375,
+          "p95DeltaPercent": -6.330177580943975,
+          "p99DeltaPercent": -11.971228879671381,
+          "meanDeltaPercent": 17.21098185206673,
+          "stddevDeltaPercent": 18.62745166776538
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 829.4552,
+            "cpuMs": 703,
+            "cpuMsPerOperation": 6.96039603960396,
+            "cpuPercent": 84.75442676108365
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 912.6072999999999,
+            "cpuMs": 827,
+            "cpuMsPerOperation": 8.188118811881187,
+            "cpuPercent": 90.61948112841088
+          },
+          "cpuMsPerOperationDeltaPercent": 17.638691322901835,
+          "cpuPercentDeltaPercent": 6.920056676048758
+        }
+      },
+      "rerender": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.4520999999999731,
+            "p95": 1.2238999999999578,
+            "p99": 3.0850000000000364,
+            "mean": 0.6183277227722794,
+            "stddev": 0.6299247242658038
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.5480000000000018,
+            "p95": 1.4036999999998443,
+            "p99": 5.746300000000019,
+            "mean": 0.7735435643564397,
+            "stddev": 1.218872167081644
+          },
+          "p50DeltaPercent": 21.21212121212883,
+          "p95DeltaPercent": 14.690742707728788,
+          "p99DeltaPercent": 86.2658022690422,
+          "meanDeltaPercent": 25.10252021181394,
+          "stddevDeltaPercent": 93.49489234642697
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 16,
+            "mean": 0.6237623762376238,
+            "stddev": 3.072881980536712
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 16,
+            "mean": 0.7821782178217822,
+            "stddev": 3.428488569213627
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 25.396825396825395,
+          "stddevDeltaPercent": 11.572412833596847
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.16900000000032378,
+            "p95": 0.4303999999988264,
+            "p99": 0.8498000000017782,
+            "mean": 0.2227148514853633,
+            "stddev": 0.17482908677181955
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.19560000000046784,
+            "p95": 0.3321000000037202,
+            "p99": 1.0474000000001524,
+            "mean": 0.3028584158415798,
+            "stddev": 0.8514062500519644
+          },
+          "p50DeltaPercent": 15.739644970469291,
+          "p95DeltaPercent": -22.839219329780256,
+          "p99DeltaPercent": 23.252530006820503,
+          "meanDeltaPercent": 35.98483164535773,
+          "stddevDeltaPercent": 386.99347790061285
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.05850000000009459,
+            "p95": 0.231899999999996,
+            "p99": 0.8567000000000462,
+            "mean": 0.14827029702969008,
+            "stddev": 0.5367943064476075
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.11419999999998254,
+            "p95": 0.3669000000002143,
+            "p99": 1.0330000000001291,
+            "mean": 0.17130792079208254,
+            "stddev": 0.23221526871929646
+          },
+          "p50DeltaPercent": 95.21367521332974,
+          "p95DeltaPercent": 58.214747736188265,
+          "p99DeltaPercent": 20.578965799004713,
+          "meanDeltaPercent": 15.537585223680605,
+          "stddevDeltaPercent": -56.74036294161752
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.27900000000181535,
+            "p95": 0.7924000000014075,
+            "p99": 1.5368999999993775,
+            "mean": 0.39561287128691613,
+            "stddev": 0.5677838140852748
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.3389000000033775,
+            "p95": 0.985599999999522,
+            "p99": 2.7580999999979667,
+            "mean": 0.4706851485148599,
+            "stddev": 0.5812511281171711
+          },
+          "p50DeltaPercent": 21.469534050599435,
+          "p95DeltaPercent": 24.381625441414844,
+          "p99DeltaPercent": 79.45865053022862,
+          "meanDeltaPercent": 18.976196852174198,
+          "stddevDeltaPercent": 2.371908761364172
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 62.73850000000016,
+            "cpuMs": 63,
+            "cpuMsPerOperation": 0.6237623762376238,
+            "cpuPercent": 100.41680945511902
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 78.33400000000006,
+            "cpuMs": 79,
+            "cpuMsPerOperation": 0.7821782178217822,
+            "cpuPercent": 100.85020553016561
+          },
+          "cpuMsPerOperationDeltaPercent": 25.396825396825395,
+          "cpuPercentDeltaPercent": 0.43159713736999894
+        }
+      },
+      "largeUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 1.2761000000000422,
+            "p95": 2.2063000000000557,
+            "p99": 5.559600000000046,
+            "mean": 1.479847524752489,
+            "stddev": 0.7954309472234603
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 1.3519999999998618,
+            "p95": 2.3904999999999745,
+            "p99": 5.94399999999996,
+            "mean": 1.6000574257425837,
+            "stddev": 1.183278020639286
+          },
+          "p50DeltaPercent": 5.94780973276523,
+          "p95DeltaPercent": 8.348819290210496,
+          "p99DeltaPercent": 6.914166486796014,
+          "meanDeltaPercent": 8.123127483029059,
+          "stddevDeltaPercent": 48.759364313099574
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 15,
+            "p99": 16,
+            "mean": 1.0891089108910892,
+            "stddev": 3.9928128745916402
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 1.5445544554455446,
+            "stddev": 4.661884105740021
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 6.666666666666665,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 41.81818181818182,
+          "stddevDeltaPercent": 16.756889244823657
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.200700000001234,
+            "p95": 0.4461000000007971,
+            "p99": 0.5656000000003587,
+            "mean": 0.22770594059397808,
+            "stddev": 0.09169557232754265
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.19029999999952452,
+            "p95": 0.3304000000000542,
+            "p99": 0.45189999999843167,
+            "mean": 0.21041782178205568,
+            "stddev": 0.07210326669793761
+          },
+          "p50DeltaPercent": -5.181863478647508,
+          "p95DeltaPercent": -25.93588881428741,
+          "p99DeltaPercent": -20.10254596921056,
+          "meanDeltaPercent": -7.592300300477806,
+          "stddevDeltaPercent": -21.366686670126256
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.7756999999999152,
+            "p95": 1.5509999999999309,
+            "p99": 4.857199999999921,
+            "mean": 0.9565603960396123,
+            "stddev": 0.7416094046899576
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.8953000000001339,
+            "p95": 1.7014000000001488,
+            "p99": 5.489800000000059,
+            "mean": 1.115045544554451,
+            "stddev": 1.1342021383329095
+          },
+          "p50DeltaPercent": 15.418331829345334,
+          "p95DeltaPercent": 9.69696969698417,
+          "p99DeltaPercent": 13.023964423951018,
+          "meanDeltaPercent": 16.568232300961316,
+          "stddevDeltaPercent": 52.93793891503871
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 1.0553000000031716,
+            "p95": 1.8981000000017048,
+            "p99": 5.305699999999661,
+            "mean": 1.2521415841585108,
+            "stddev": 0.7761102745556895
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 1.152599999999211,
+            "p95": 2.09460000000081,
+            "p99": 5.778299999998353,
+            "mean": 1.389639603960528,
+            "stddev": 1.1626072175898012
+          },
+          "p50DeltaPercent": 9.220126977707466,
+          "p95DeltaPercent": 10.352457720822317,
+          "p99DeltaPercent": 8.907401473862508,
+          "meanDeltaPercent": 10.981028147421634,
+          "stddevDeltaPercent": 49.799230303370855
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 149.8683000000001,
+            "cpuMs": 110,
+            "cpuMsPerOperation": 1.0891089108910892,
+            "cpuPercent": 73.39777658117156
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 161.94869999999992,
+            "cpuMs": 156,
+            "cpuMsPerOperation": 1.5445544554455446,
+            "cpuPercent": 96.32679978289426
+          },
+          "cpuMsPerOperationDeltaPercent": 41.81818181818182,
+          "cpuPercentDeltaPercent": 31.239397526388558
+        }
+      },
+      "translatedTextUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.536200000000008,
+            "p95": 0.970600000000104,
+            "p99": 1.8449000000000524,
+            "mean": 0.7549277227722807,
+            "stddev": 1.6493751216459873
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.8566000000000713,
+            "p95": 2.807800000000043,
+            "p99": 3.810599999999795,
+            "mean": 1.1110049504950483,
+            "stddev": 0.8221258775214093
+          },
+          "p50DeltaPercent": 59.753823200309306,
+          "p95DeltaPercent": 189.28497836387203,
+          "p99DeltaPercent": 106.54778036748263,
+          "meanDeltaPercent": 47.167062088429375,
+          "stddevDeltaPercent": -50.15531235241551
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 16,
+            "mean": 0.6138613861386139,
+            "stddev": 3.0245539627944322
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 0,
+            "p99": 16,
+            "mean": 0.7722772277227723,
+            "stddev": 3.385704332060744
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 25.806451612903224,
+          "stddevDeltaPercent": 11.940615829933465
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.18569999999886022,
+            "p95": 0.34220000000050277,
+            "p99": 0.5966999999959626,
+            "mean": 0.20904158415835963,
+            "stddev": 0.08055185927784247
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.2063000000014199,
+            "p95": 0.4574000000020533,
+            "p99": 0.6861000000030799,
+            "mean": 0.25094356435666704,
+            "stddev": 0.1556692345239021
+          },
+          "p50DeltaPercent": 11.093161013832042,
+          "p95DeltaPercent": 33.66452367077184,
+          "p99DeltaPercent": 14.982403218991491,
+          "meanDeltaPercent": 20.04480609301378,
+          "stddevDeltaPercent": 93.2534343955513
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.06970000000001164,
+            "p95": 0.2339999999999236,
+            "p99": 0.5731000000000677,
+            "mean": 0.10394455445545177,
+            "stddev": 0.12338191570813634
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.3034000000002379,
+            "p95": 2.051300000000083,
+            "p99": 3.0833999999999833,
+            "mean": 0.5377099009901242,
+            "stddev": 0.5944532756505554
+          },
+          "p50DeltaPercent": 335.2941176473275,
+          "p95DeltaPercent": 776.6239316242534,
+          "p99DeltaPercent": 438.02128773331344,
+          "meanDeltaPercent": 417.3045416444343,
+          "stddevDeltaPercent": 381.7993562822875
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.34219999999822903,
+            "p95": 0.6767000000006647,
+            "p99": 1.5438999999996668,
+            "mean": 0.5458861386139211,
+            "stddev": 1.6288352096523149
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.6138999999996031,
+            "p95": 2.393800000007559,
+            "p99": 3.575299999994513,
+            "mean": 0.8600613861383813,
+            "stddev": 0.7330914166337844
+          },
+          "p50DeltaPercent": 79.39801285879022,
+          "p95DeltaPercent": 253.74612088151437,
+          "p99DeltaPercent": 131.5758792664865,
+          "meanDeltaPercent": 57.55325612813576,
+          "stddevDeltaPercent": -54.99290460510935
+        },
+        "translationMutationMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.03940000000011423,
+            "p95": 0.09619999999995343,
+            "p99": 0.11860000000001492,
+            "mean": 0.04879405940593444,
+            "stddev": 0.025897091934218276
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.04320000000006985,
+            "p95": 0.130500000000211,
+            "p99": 0.36210000000005493,
+            "mean": 0.06547425742575914,
+            "stddev": 0.13211515578016333
+          },
+          "p50DeltaPercent": 9.644670050620817,
+          "p95DeltaPercent": 35.65488565517065,
+          "p99DeltaPercent": 205.31197301855767,
+          "meanDeltaPercent": 34.18489509359417,
+          "stddevDeltaPercent": 410.1544069726118
+        },
+        "endToEndWallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 1.5265999999999167,
+            "p95": 3.486799999999903,
+            "p99": 5.764699999999948,
+            "mean": 1.8883831683168355,
+            "stddev": 1.7831474535780274
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 1.8557000000000698,
+            "p95": 4.885299999999916,
+            "p99": 7.939400000000205,
+            "mean": 2.340604950495059,
+            "stddev": 1.254893339033932
+          },
+          "p50DeltaPercent": 21.557709943676873,
+          "p95DeltaPercent": 40.10840885625937,
+          "p99DeltaPercent": 37.72442624941934,
+          "meanDeltaPercent": 23.94756476151503,
+          "stddevDeltaPercent": -29.624813892093517
+        },
+        "endToEndCpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 15,
+            "p99": 16,
+            "mean": 1.386138613861386,
+            "stddev": 4.434273126342582
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 1.5445544554455446,
+            "stddev": 4.661884105740021
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 6.666666666666665,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 11.428571428571432,
+          "stddevDeltaPercent": 5.1329941325732875
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 192.3320000000001,
+            "cpuMs": 140,
+            "cpuMsPerOperation": 1.386138613861386,
+            "cpuPercent": 72.79079924297565
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 237.91570000000002,
+            "cpuMs": 156,
+            "cpuMsPerOperation": 1.5445544554455446,
+            "cpuPercent": 65.56944329441058
+          },
+          "cpuMsPerOperationDeltaPercent": 11.428571428571432,
+          "cpuPercentDeltaPercent": -9.920698802138705
+        }
+      }
+    },
+    "10000": {
+      "translatedTextUpdateSuccesses": {
+        "baseline": 0,
+        "candidate": 101
+      },
+      "initialRender": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 72.36160000000018,
+            "p95": 89.76689999999962,
+            "p99": 96.98329999999987,
+            "mean": 73.8439792079208,
+            "stddev": 8.12213051658118
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 77.36239999999998,
+            "p95": 97.4377999999997,
+            "p99": 126.8818,
+            "mean": 79.94011089108912,
+            "stddev": 12.30237062710732
+          },
+          "p50DeltaPercent": 6.910847742448745,
+          "p95DeltaPercent": 8.545354690871697,
+          "p99DeltaPercent": 30.828503463998615,
+          "meanDeltaPercent": 8.255421428473664,
+          "stddevDeltaPercent": 51.46728560926541
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 62,
+            "p95": 78,
+            "p99": 94,
+            "mean": 56.613861386138616,
+            "stddev": 13.049009140357855
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 62,
+            "p95": 78,
+            "p99": 125,
+            "mean": 62.64356435643565,
+            "stddev": 15.886717883727446
+          },
+          "p50DeltaPercent": 0,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 32.97872340425532,
+          "meanDeltaPercent": 10.650577124868832,
+          "stddevDeltaPercent": 21.74654575567083
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 64.37229999995543,
+            "p95": 79.78719999999453,
+            "p99": 89.20290000000568,
+            "mean": 65.31349603960645,
+            "stddev": 6.867984630556863
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 67.80869999995593,
+            "p95": 88.57479999998941,
+            "p99": 112.64900000002763,
+            "mean": 70.40195148515635,
+            "stddev": 9.536555262351065
+          },
+          "p50DeltaPercent": 5.338320985894374,
+          "p95DeltaPercent": 11.013796699214273,
+          "p99DeltaPercent": 26.284010945855396,
+          "meanDeltaPercent": 7.7908177545177315,
+          "stddevDeltaPercent": 38.855221369035476
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 4.357200000000375,
+            "p95": 9.841999999999643,
+            "p99": 12.561599999999999,
+            "mean": 5.262713861386149,
+            "stddev": 2.5403066225633504
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 4.855600000000095,
+            "p95": 12.791900000000169,
+            "p99": 17.17109999999957,
+            "mean": 6.3346237623761885,
+            "stddev": 4.924592166983855
+          },
+          "p50DeltaPercent": 11.438538510962925,
+          "p95DeltaPercent": 29.97256655152034,
+          "p99DeltaPercent": 36.69516622086017,
+          "meanDeltaPercent": 20.368006492903046,
+          "stddevDeltaPercent": 93.85817929390707
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 7.256299999998191,
+            "p95": 15.600299999990057,
+            "p99": 20.051099999981034,
+            "mean": 8.530483168314323,
+            "stddev": 3.4891549836386697
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 8.136600000044382,
+            "p95": 17.14720000000284,
+            "p99": 26.111100000010083,
+            "mean": 9.538159405932769,
+            "stddev": 5.270414426735519
+          },
+          "p50DeltaPercent": 12.131527087446914,
+          "p95DeltaPercent": 9.915834951980207,
+          "p99DeltaPercent": 30.222780795242056,
+          "meanDeltaPercent": 11.812651379014083,
+          "stddevDeltaPercent": 51.0513133251324
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 8462.5826,
+            "cpuMs": 6578,
+            "cpuMsPerOperation": 65.12871287128714,
+            "cpuPercent": 77.73040820895504
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 9147.2272,
+            "cpuMs": 7156,
+            "cpuMsPerOperation": 70.85148514851485,
+            "cpuPercent": 78.23135736696253
+          },
+          "cpuMsPerOperationDeltaPercent": 8.78686530860444,
+          "cpuPercentDeltaPercent": 0.6444699951412058
+        }
+      },
+      "rerender": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 4.802299999999377,
+            "p95": 8.762899999999718,
+            "p99": 11.562400000000707,
+            "mean": 5.279478217821733,
+            "stddev": 1.7260428913251196
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 5.450700000001234,
+            "p95": 9.123399999998583,
+            "p99": 14.883899999998903,
+            "mean": 5.902774257425642,
+            "stddev": 2.1302888606552446
+          },
+          "p50DeltaPercent": 13.501863690355464,
+          "p95DeltaPercent": 4.113934884557358,
+          "p99DeltaPercent": 28.726734933906386,
+          "meanDeltaPercent": 11.806015933541914,
+          "stddevDeltaPercent": 23.420389572114097
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 5.099009900990099,
+            "stddev": 7.324859273470006
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 5.564356435643564,
+            "stddev": 7.482541847969645
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 9.126213592233,
+          "stddevDeltaPercent": 2.152704490456925
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 2.166499999964799,
+            "p95": 4.295800000232703,
+            "p99": 6.919300000015937,
+            "mean": 2.4553821782246095,
+            "stddev": 1.015384861868988
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 2.32830000003014,
+            "p95": 3.7676000001192733,
+            "p99": 6.825900000079855,
+            "mean": 2.5301792079325884,
+            "stddev": 0.9382779542695294
+          },
+          "p50DeltaPercent": 7.468266792890366,
+          "p95DeltaPercent": -12.295730715694786,
+          "p99DeltaPercent": -1.349847527002257,
+          "meanDeltaPercent": 3.046247967885063,
+          "stddevDeltaPercent": -7.593860268660125
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.6558999999997468,
+            "p95": 1.4942000000010012,
+            "p99": 3.6975000000002183,
+            "mean": 0.8072702970297505,
+            "stddev": 0.516980013506539
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.9961999999995896,
+            "p95": 1.6841999999996915,
+            "p99": 4.472700000000259,
+            "mean": 1.1473158415840294,
+            "stddev": 0.7339599584045432
+          },
+          "p50DeltaPercent": 51.8829089800235,
+          "p95DeltaPercent": 12.715834560203664,
+          "p99DeltaPercent": 20.96551724137918,
+          "meanDeltaPercent": 42.122885705746114,
+          "stddevDeltaPercent": 41.970664093237666
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 2.6224000000638625,
+            "p95": 4.399600000189821,
+            "p99": 6.350099999988743,
+            "mean": 2.8240960395971233,
+            "stddev": 0.8837935751913956
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 3.0933999998778745,
+            "p95": 4.817599999882077,
+            "p99": 10.538500000131535,
+            "mean": 3.372595049493053,
+            "stddev": 1.4006459582942572
+          },
+          "p50DeltaPercent": 17.960646728284857,
+          "p95DeltaPercent": 9.500863707478446,
+          "p99DeltaPercent": 65.95801641155599,
+          "meanDeltaPercent": 19.42210895824128,
+          "stddevDeltaPercent": 58.481120208520565
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 533.9431999999997,
+            "cpuMs": 515,
+            "cpuMsPerOperation": 5.099009900990099,
+            "cpuPercent": 96.45220690140829
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 597.0685000000012,
+            "cpuMs": 562,
+            "cpuMsPerOperation": 5.564356435643564,
+            "cpuPercent": 94.12655331842139
+          },
+          "cpuMsPerOperationDeltaPercent": 9.126213592233,
+          "cpuPercentDeltaPercent": -2.4111978955174584
+        }
+      },
+      "largeUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 16.516900000000533,
+            "p95": 21.486000000000786,
+            "p99": 28.732299999999668,
+            "mean": 16.905216831683138,
+            "stddev": 3.555495890079231
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 15.571100000001024,
+            "p95": 19.845299999999042,
+            "p99": 21.882799999999406,
+            "mean": 15.922616831683213,
+            "stddev": 2.3204519716824863
+          },
+          "p50DeltaPercent": -5.726256137649788,
+          "p95DeltaPercent": -7.636135157784995,
+          "p99DeltaPercent": -23.839024373267513,
+          "meanDeltaPercent": -5.812406961609462,
+          "stddevDeltaPercent": -34.736193110019954
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 16,
+            "p95": 31,
+            "p99": 32,
+            "mean": 15.94059405940594,
+            "stddev": 5.827252094583359
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 16,
+            "p95": 16,
+            "p99": 31,
+            "mean": 13.92079207920792,
+            "stddev": 5.779244474785892
+          },
+          "p50DeltaPercent": 0,
+          "p95DeltaPercent": -48.38709677419355,
+          "p99DeltaPercent": -3.125,
+          "meanDeltaPercent": -12.670807453416144,
+          "stddevDeltaPercent": -0.8238466264758215
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 3.699199999928169,
+            "p95": 6.089499999810869,
+            "p99": 6.444299999915529,
+            "mean": 3.966442574253456,
+            "stddev": 1.230389847521973
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 2.411600000003091,
+            "p95": 3.5252999999629537,
+            "p99": 3.8322999998763407,
+            "mean": 2.480724752468821,
+            "stddev": 0.5433817716742366
+          },
+          "p50DeltaPercent": -34.807525950207626,
+          "p95DeltaPercent": -42.10854749860506,
+          "p99DeltaPercent": -40.53194295848154,
+          "meanDeltaPercent": -37.457187239481705,
+          "stddevDeltaPercent": -55.83661773797816
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 9.536599999999453,
+            "p95": 12.341800000000148,
+            "p99": 20.326100000000224,
+            "mean": 10.016249504950423,
+            "stddev": 2.72040119466328
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 10.60490000000027,
+            "p95": 14.318199999999706,
+            "p99": 15.911400000000867,
+            "mean": 11.150148514851601,
+            "stddev": 1.9805608548402753
+          },
+          "p50DeltaPercent": 11.20210557222574,
+          "p95DeltaPercent": 16.013871558439895,
+          "p99DeltaPercent": -21.719365741580077,
+          "meanDeltaPercent": 11.320594693061125,
+          "stddevDeltaPercent": -27.19600113668451
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 12.525299999924755,
+            "p95": 15.784100000080798,
+            "p99": 23.553699999849414,
+            "mean": 12.93877425742968,
+            "stddev": 2.920964516444176
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 12.883799999977782,
+            "p95": 17.24970000004032,
+            "p99": 18.63229999996838,
+            "mean": 13.44189207921439,
+            "stddev": 2.0986462176506615
+          },
+          "p50DeltaPercent": 2.8622068936886125,
+          "p95DeltaPercent": 9.28529342789275,
+          "p99DeltaPercent": -20.89438177404186,
+          "meanDeltaPercent": 3.888450418677114,
+          "stddevDeltaPercent": -28.15228648496423
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 1708.5573999999997,
+            "cpuMs": 1610,
+            "cpuMsPerOperation": 15.94059405940594,
+            "cpuPercent": 94.23154293791946
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 1609.2171999999991,
+            "cpuMs": 1422,
+            "cpuMsPerOperation": 14.07920792079208,
+            "cpuPercent": 88.36594587728747
+          },
+          "cpuMsPerOperationDeltaPercent": -11.67701863354037,
+          "cpuPercentDeltaPercent": -6.22466413873356
+        }
+      },
+      "translatedTextUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 5.694800000001123,
+            "p95": 7.263600000000224,
+            "p99": 9.076199999999517,
+            "mean": 6.396803960396163,
+            "stddev": 6.638510927940054
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 7.519700000000739,
+            "p95": 11.17659999999887,
+            "p99": 16.65389999999934,
+            "mean": 8.077515841584166,
+            "stddev": 3.06263858470783
+          },
+          "p50DeltaPercent": 32.045023530225045,
+          "p95DeltaPercent": 53.87135855496621,
+          "p99DeltaPercent": 83.48978647451825,
+          "meanDeltaPercent": 26.274244006751047,
+          "stddevDeltaPercent": -53.86557892346238
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 4.920792079207921,
+            "stddev": 7.231234736077522
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 6.4950495049504955,
+            "stddev": 7.7044718432666
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 31.99195171026159,
+          "stddevDeltaPercent": 6.544347189118893
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 2.667999999906897,
+            "p95": 3.4977999997809093,
+            "p99": 4.120900000045367,
+            "mean": 2.736657425752434,
+            "stddev": 0.47525594195532256
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 3.050699999959761,
+            "p95": 5.010699999977078,
+            "p99": 5.722200000009252,
+            "mean": 3.2503336633636346,
+            "stddev": 1.1470694686816019
+          },
+          "p50DeltaPercent": 14.344077963501455,
+          "p95DeltaPercent": 43.25290183232122,
+          "p99DeltaPercent": 38.85801645141247,
+          "meanDeltaPercent": 18.770206046888283,
+          "stddevDeltaPercent": 141.3582592912504
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.6499000000003434,
+            "p95": 1.0786000000007334,
+            "p99": 1.691000000000713,
+            "mean": 0.7005039603960126,
+            "stddev": 0.25425708978725964
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 1.602999999999156,
+            "p95": 2.355599999998958,
+            "p99": 3.027200000000448,
+            "mean": 1.6706306930693677,
+            "stddev": 0.484153876967473
+          },
+          "p50DeltaPercent": 146.65333128147546,
+          "p95DeltaPercent": 118.39421472254368,
+          "p99DeltaPercent": 79.01833234767426,
+          "meanDeltaPercent": 138.48982839796054,
+          "stddevDeltaPercent": 90.41902720296653
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 2.9271000000298955,
+            "p95": 4.071299999941402,
+            "p99": 5.023599999967701,
+            "mean": 3.660146534643729,
+            "stddev": 6.612821297700666
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 4.451300000046103,
+            "p95": 6.672200000057273,
+            "p99": 9.740400000171576,
+            "mean": 4.827182178220532,
+            "stddev": 2.632142628670157
+          },
+          "p50DeltaPercent": 52.072016671813095,
+          "p95DeltaPercent": 63.8837717719968,
+          "p99DeltaPercent": 93.89282586659371,
+          "meanDeltaPercent": 31.884943199149806,
+          "stddevDeltaPercent": -60.19637443423165
+        },
+        "translationMutationMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.07580000000052678,
+            "p95": 0.2422999999998865,
+            "p99": 0.4338999999999942,
+            "mean": 0.10426930693065155,
+            "stddev": 0.08315633462727196
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.0907999999999447,
+            "p95": 0.1753000000007887,
+            "p99": 0.28840000000127475,
+            "mean": 0.10022871287118604,
+            "stddev": 0.04757739778031181
+          },
+          "p50DeltaPercent": 19.788918204899318,
+          "p95DeltaPercent": -27.65167148127493,
+          "p99DeltaPercent": -33.53307213614228,
+          "meanDeltaPercent": -3.8751519295633807,
+          "stddevDeltaPercent": -42.785600166763096
+        },
+        "endToEndWallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 15.634000000000015,
+            "p95": 19.876000000000204,
+            "p99": 27.058000000000902,
+            "mean": 16.626394059405914,
+            "stddev": 6.915495089953611
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 19.602500000000873,
+            "p95": 25.30279999999948,
+            "p99": 43.51959999999963,
+            "mean": 20.654399009900995,
+            "stddev": 4.513728176615737
+          },
+          "p50DeltaPercent": 25.3837789433341,
+          "p95DeltaPercent": 27.30328033809226,
+          "p99DeltaPercent": 60.838199423453965,
+          "meanDeltaPercent": 24.22656973065276,
+          "stddevDeltaPercent": -34.730223680254035
+        },
+        "endToEndCpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 16,
+            "p95": 16,
+            "p99": 31,
+            "mean": 14.851485148514852,
+            "stddev": 5.9559208224957825
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 16,
+            "p95": 32,
+            "p99": 32,
+            "mean": 18.415841584158414,
+            "stddev": 8.330151992162463
+          },
+          "p50DeltaPercent": 0,
+          "p95DeltaPercent": 100,
+          "p99DeltaPercent": 3.2258064516129004,
+          "meanDeltaPercent": 23.99999999999998,
+          "stddevDeltaPercent": 39.86337697269418
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 1684.6391000000003,
+            "cpuMs": 1500,
+            "cpuMsPerOperation": 14.851485148514852,
+            "cpuPercent": 89.03984242084846
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 2090.6754999999994,
+            "cpuMs": 1860,
+            "cpuMsPerOperation": 18.415841584158414,
+            "cpuPercent": 88.9664608400491
+          },
+          "cpuMsPerOperationDeltaPercent": 23.99999999999998,
+          "cpuPercentDeltaPercent": -0.08241432015627659
+        }
+      }
+    },
+    "100000": {
+      "translatedTextUpdateSuccesses": {
+        "baseline": 0,
+        "candidate": 101
+      },
+      "initialRender": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 786.3653000000013,
+            "p95": 1051.654800000004,
+            "p99": 1158.7279000000126,
+            "mean": 821.141146534653,
+            "stddev": 90.92231821100329
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 777.0095000000001,
+            "p95": 1048.5469000000012,
+            "p99": 1142.027900000001,
+            "mean": 812.6363584158412,
+            "stddev": 98.21007631285701
+          },
+          "p50DeltaPercent": -1.189752396246524,
+          "p95DeltaPercent": -0.29552472921748896,
+          "p99DeltaPercent": -1.4412356861357556,
+          "meanDeltaPercent": -1.0357279201880676,
+          "stddevDeltaPercent": 8.015367673469376
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 656,
+            "p95": 860,
+            "p99": 1047,
+            "mean": 679.2574257425742,
+            "stddev": 95.05190384761563
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 657,
+            "p95": 876,
+            "p99": 1000,
+            "mean": 687.6435643564356,
+            "stddev": 92.02674860377545
+          },
+          "p50DeltaPercent": 0.1524390243902385,
+          "p95DeltaPercent": 1.8604651162790642,
+          "p99DeltaPercent": -4.489016236867238,
+          "meanDeltaPercent": 1.2346038918446212,
+          "stddevDeltaPercent": -3.1826350881830057
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 721.454500000018,
+            "p95": 949.8884000000253,
+            "p99": 1082.16029999491,
+            "mean": 752.5565980196174,
+            "stddev": 86.31832567221043
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 710.6017000019856,
+            "p95": 977.618999999926,
+            "p99": 1070.3806000002078,
+            "mean": 744.8123019801759,
+            "stddev": 94.22781247230748
+          },
+          "p50DeltaPercent": -1.5042944493425692,
+          "p95DeltaPercent": 2.9193534735133086,
+          "p99DeltaPercent": -1.0885355889287074,
+          "meanDeltaPercent": -1.0290649314378286,
+          "stddevDeltaPercent": 9.163160590177476
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 38.9945000000007,
+            "p95": 45.443799999993644,
+            "p99": 83.29969999999958,
+            "mean": 42.07364158415881,
+            "stddev": 21.745649104601334
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 39.40559999999823,
+            "p95": 53.21949999999924,
+            "p99": 107.69759999999951,
+            "mean": 41.95022079207929,
+            "stddev": 12.868361771570461
+          },
+          "p50DeltaPercent": 1.0542512405532278,
+          "p95DeltaPercent": 17.11058494229507,
+          "p99DeltaPercent": 29.289301161949034,
+          "meanDeltaPercent": -0.29334468667904234,
+          "stddevDeltaPercent": -40.8232805115597
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 65.24690000189003,
+            "p95": 75.91010000149254,
+            "p99": 111.68649999999707,
+            "mean": 68.58454851503623,
+            "stddev": 22.010140662774894
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 64.23850000016137,
+            "p95": 88.07089999959862,
+            "p99": 131.99110000125074,
+            "mean": 67.8240564356654,
+            "stddev": 14.009832889853904
+          },
+          "p50DeltaPercent": -1.5455140423521252,
+          "p95DeltaPercent": 16.020002605538643,
+          "p99DeltaPercent": 18.179994897551822,
+          "meanDeltaPercent": -1.1088387921721288,
+          "stddevDeltaPercent": -36.348280983281846
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 91334.60990000001,
+            "cpuMs": 76078,
+            "cpuMsPerOperation": 753.2475247524752,
+            "cpuPercent": 83.29591606434397
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 90106.0624,
+            "cpuMs": 76905,
+            "cpuMsPerOperation": 761.4356435643564,
+            "cpuPercent": 85.34941817632907
+          },
+          "cpuMsPerOperationDeltaPercent": 1.0870422461158213,
+          "cpuPercentDeltaPercent": 2.4653094761558414
+        }
+      },
+      "rerender": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 59.324099999998,
+            "p95": 71.4380999999994,
+            "p99": 110.76720000000205,
+            "mean": 63.427392079207316,
+            "stddev": 29.146133061194607
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 57.262100000007194,
+            "p95": 71.92300000000978,
+            "p99": 75.18839999999909,
+            "mean": 62.38247326732697,
+            "stddev": 38.205484073103406
+          },
+          "p50DeltaPercent": -3.4758217992196694,
+          "p95DeltaPercent": 0.6787694521696253,
+          "p99DeltaPercent": -32.12033887288142,
+          "meanDeltaPercent": -1.6474251543803997,
+          "stddevDeltaPercent": 31.082514420997033
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 62,
+            "p95": 78,
+            "p99": 79,
+            "mean": 58.475247524752476,
+            "stddev": 30.461010319607045
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 48,
+            "p95": 78,
+            "p99": 78,
+            "mean": 58.79207920792079,
+            "stddev": 37.79132826081267
+          },
+          "p50DeltaPercent": -22.580645161290324,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": -1.2658227848101222,
+          "meanDeltaPercent": 0.541821876058246,
+          "stddevDeltaPercent": 24.064592291238853
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 25.613299995209672,
+            "p95": 34.96770000385004,
+            "p99": 38.51920000107202,
+            "mean": 27.382285148411352,
+            "stddev": 12.271411068761074
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 24.071999999083346,
+            "p95": 35.53439999908733,
+            "p99": 39.17269999679411,
+            "mean": 24.83385247510894,
+            "stddev": 4.161395428185346
+          },
+          "p50DeltaPercent": -6.01757679180187,
+          "p95DeltaPercent": 1.6206384611366698,
+          "p99DeltaPercent": 1.696556511308378,
+          "meanDeltaPercent": -9.306866317000084,
+          "stddevDeltaPercent": -66.08869668803719
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 8.583299999998417,
+            "p95": 12.966500000009546,
+            "p99": 15.3012000000017,
+            "mean": 9.061356435644718,
+            "stddev": 1.8175392693225878
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 8.6762000000017,
+            "p95": 12.750599999999395,
+            "p99": 13.816200000001118,
+            "mean": 8.967275247525592,
+            "stddev": 1.706298708565243
+          },
+          "p50DeltaPercent": 1.082334300365817,
+          "p95DeltaPercent": -1.665059962287374,
+          "p99DeltaPercent": -9.70512116697002,
+          "meanDeltaPercent": -1.038268263557529,
+          "stddevDeltaPercent": -6.120393800283885
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 33.06819999903382,
+            "p95": 44.45759999366419,
+            "p99": 77.41900000287569,
+            "mean": 36.04510693079596,
+            "stddev": 17.422877440401827
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 32.68459999842162,
+            "p95": 44.929899999522604,
+            "p99": 49.27829999913229,
+            "mean": 37.54862079221803,
+            "stddev": 38.29005395445764
+          },
+          "p50DeltaPercent": -1.160026855478713,
+          "p95DeltaPercent": 1.06236055460871,
+          "p99DeltaPercent": -36.348570767767775,
+          "meanDeltaPercent": 4.171201001868874,
+          "stddevDeltaPercent": 119.76883029474234
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 6407.506999999998,
+            "cpuMs": 5906,
+            "cpuMsPerOperation": 58.475247524752476,
+            "cpuPercent": 92.17313379446955
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 6302.031499999997,
+            "cpuMs": 5938,
+            "cpuMsPerOperation": 58.79207920792079,
+            "cpuPercent": 94.22358488687343
+          },
+          "cpuMsPerOperationDeltaPercent": 0.541821876058246,
+          "cpuPercentDeltaPercent": 2.2245648032061416
+        }
+      },
+      "largeUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 158.978099999993,
+            "p95": 184.1689999999944,
+            "p99": 288.9360000000015,
+            "mean": 165.0561950495043,
+            "stddev": 44.017733795532685
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 167.5784999999887,
+            "p95": 191.62269999999262,
+            "p99": 305.91330000000016,
+            "mean": 174.41452970297024,
+            "stddev": 37.50405791296124
+          },
+          "p50DeltaPercent": 5.409801727405283,
+          "p95DeltaPercent": 4.047206641724954,
+          "p99DeltaPercent": 5.875799485006561,
+          "meanDeltaPercent": 5.669786978101099,
+          "stddevDeltaPercent": -14.797844688752503
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 156,
+            "p95": 172,
+            "p99": 188,
+            "mean": 149.9009900990099,
+            "stddev": 35.9596872613013
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 156,
+            "p95": 187,
+            "p99": 204,
+            "mean": 159.04950495049505,
+            "stddev": 38.665198166566746
+          },
+          "p50DeltaPercent": 0,
+          "p95DeltaPercent": 8.720930232558132,
+          "p99DeltaPercent": 8.51063829787233,
+          "meanDeltaPercent": 6.1030383091149165,
+          "stddevDeltaPercent": 7.523733133733446
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 22.743799999909243,
+            "p95": 29.398000003158813,
+            "p99": 58.33109999977751,
+            "mean": 24.298601980664593,
+            "stddev": 8.440122464503904
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 24.14410000332282,
+            "p95": 29.16829999574111,
+            "p99": 119.13370000003488,
+            "mean": 27.534299009829404,
+            "stddev": 23.12051597968267
+          },
+          "p50DeltaPercent": 6.156842758989978,
+          "p95DeltaPercent": -0.7813456949215092,
+          "p99DeltaPercent": 104.23701936100862,
+          "meanDeltaPercent": 13.316391748544177,
+          "stddevDeltaPercent": 173.93578798079267
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 112.8076000000001,
+            "p95": 126.42609999999695,
+            "p99": 136.5182999999961,
+            "mean": 116.89243168316811,
+            "stddev": 41.79282924428938
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 117.40680000001157,
+            "p95": 136.23070000000007,
+            "p99": 184.85439999999653,
+            "mean": 120.04871188118805,
+            "stddev": 15.541992777430494
+          },
+          "p50DeltaPercent": 4.077030271020288,
+          "p95DeltaPercent": 7.755202446332965,
+          "p99DeltaPercent": 35.40631549030557,
+          "meanDeltaPercent": 2.7001578738432785,
+          "stddevDeltaPercent": -62.81181949519685
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 136.16450000405894,
+            "p95": 151.2288000022818,
+            "p99": 191.777100000254,
+            "mean": 140.7575930688397,
+            "stddev": 42.16539645060594
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 143.79829999739013,
+            "p95": 165.16360000257555,
+            "p99": 209.19309999885445,
+            "mean": 146.88023069314082,
+            "stddev": 16.48964426491708
+          },
+          "p50DeltaPercent": 5.606307072036865,
+          "p95DeltaPercent": 9.214382445726944,
+          "p99DeltaPercent": 9.081376242824302,
+          "meanDeltaPercent": 4.349774311149779,
+          "stddevDeltaPercent": -60.892946223727215
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 16672.3171,
+            "cpuMs": 15140,
+            "cpuMsPerOperation": 149.9009900990099,
+            "cpuPercent": 90.80921331564646
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 17617.558099999995,
+            "cpuMs": 16064,
+            "cpuMsPerOperation": 159.04950495049505,
+            "cpuPercent": 91.18176258490674
+          },
+          "cpuMsPerOperationDeltaPercent": 6.1030383091149165,
+          "cpuPercentDeltaPercent": 0.41025492420612153
+        }
+      },
+      "translatedTextUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 56.77909999998519,
+            "p95": 65.40260000000126,
+            "p99": 69.28299999999581,
+            "mean": 59.346462376237504,
+            "stddev": 23.651696148947835
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 59.81269999999495,
+            "p95": 71.45660000000498,
+            "p99": 80.46819999998843,
+            "mean": 64.83811782178164,
+            "stddev": 43.455878134514386
+          },
+          "p50DeltaPercent": 5.342810999136205,
+          "p95DeltaPercent": 9.25651273803123,
+          "p99DeltaPercent": 16.144220082838935,
+          "meanDeltaPercent": 9.253551476630228,
+          "stddevDeltaPercent": 83.73260784701716
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 62,
+            "p95": 63,
+            "p99": 79,
+            "mean": 55.7029702970297,
+            "stddev": 26.627814146618206
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 62,
+            "p95": 78,
+            "p99": 79,
+            "mean": 60.613861386138616,
+            "stddev": 34.23794730390165
+          },
+          "p50DeltaPercent": 0,
+          "p95DeltaPercent": 23.809523809523814,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": 8.816210451475293,
+          "stddevDeltaPercent": 28.579639002212076
+        },
+        "renderMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 24.594699999317527,
+            "p95": 29.944699996965937,
+            "p99": 35.090800001024036,
+            "mean": 25.86081881219902,
+            "stddev": 9.990921783645863
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 23.996100002375897,
+            "p95": 28.845300000961288,
+            "p99": 35.5852000011364,
+            "mean": 26.985225742183008,
+            "stddev": 27.140721559843957
+          },
+          "p50DeltaPercent": -2.433857688681873,
+          "p95DeltaPercent": -3.6714343310036313,
+          "p99DeltaPercent": 1.4089162974282088,
+          "meanDeltaPercent": 4.347916971034116,
+          "stddevDeltaPercent": 171.65382882158679
+        },
+        "commitPhaseMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 8.09429999999702,
+            "p95": 10.227700000003097,
+            "p99": 10.989600000000792,
+            "mean": 8.40397722772216,
+            "stddev": 1.3272778353670545
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 9.498300000006566,
+            "p95": 12.195699999996577,
+            "p99": 15.25909999999567,
+            "mean": 9.697977227722335,
+            "stddev": 1.3858401007784538
+          },
+          "p50DeltaPercent": 17.345539453813963,
+          "p95DeltaPercent": 19.241862784329665,
+          "p99DeltaPercent": 38.85036762024614,
+          "meanDeltaPercent": 15.39747151779116,
+          "stddevDeltaPercent": 4.412208495533565
+        },
+        "commitEstimateMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 31.723699998969096,
+            "p95": 37.55350000564067,
+            "p99": 44.14029999515333,
+            "mean": 33.48564356403848,
+            "stddev": 13.920542784716533
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 35.67399999954796,
+            "p95": 44.25159999888274,
+            "p99": 47.865799998660805,
+            "mean": 37.85289207959863,
+            "stddev": 16.463137705366265
+          },
+          "p50DeltaPercent": 12.452204505487163,
+          "p95DeltaPercent": 17.836153733303117,
+          "p99DeltaPercent": 8.44013294861281,
+          "meanDeltaPercent": 13.042151951501712,
+          "stddevDeltaPercent": 18.26505589596166
+        },
+        "translationMutationMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 0.09530000000086147,
+            "p95": 0.23040000000037253,
+            "p99": 0.35270000000309665,
+            "mean": 0.11631188118838391,
+            "stddev": 0.06050777756535279
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 0.10280000000784639,
+            "p95": 0.21279999999387655,
+            "p99": 0.3699999999953434,
+            "mean": 0.12098613861397296,
+            "stddev": 0.058919322301620364
+          },
+          "p50DeltaPercent": 7.869884582284503,
+          "p95DeltaPercent": -7.638888891695972,
+          "p99DeltaPercent": 4.90501842701867,
+          "meanDeltaPercent": 4.018727388664978,
+          "stddevDeltaPercent": -2.6252084073271065
+        },
+        "endToEndWallMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 174.84349999998813,
+            "p95": 192.00820000001113,
+            "p99": 219.03199999999197,
+            "mean": 179.18857821782098,
+            "stddev": 33.45401883887153
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 175.56290000000445,
+            "p95": 198.54300000000512,
+            "p99": 310.4514999999956,
+            "mean": 182.91132277227655,
+            "stddev": 48.226512120015634
+          },
+          "p50DeltaPercent": 0.41145367143551326,
+          "p95DeltaPercent": 3.403396313279128,
+          "p99DeltaPercent": 41.7379652288282,
+          "meanDeltaPercent": 2.0775568350847706,
+          "stddevDeltaPercent": 44.157604359268696
+        },
+        "endToEndCpuMs": {
+          "baseline": {
+            "n": 101,
+            "p50": 172,
+            "p95": 188,
+            "p99": 219,
+            "mean": 166.62376237623764,
+            "stddev": 35.870187153659856
+          },
+          "candidate": {
+            "n": 101,
+            "p50": 157,
+            "p95": 188,
+            "p99": 297,
+            "mean": 166.93069306930693,
+            "stddev": 40.47961409086551
+          },
+          "p50DeltaPercent": -8.720930232558144,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 35.616438356164394,
+          "meanDeltaPercent": 0.18420583516547406,
+          "stddevDeltaPercent": 12.850300773341106
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 101,
+            "elapsedMs": 18105.179499999984,
+            "cpuMs": 16829,
+            "cpuMsPerOperation": 166.62376237623764,
+            "cpuPercent": 92.95130158748228
+          },
+          "candidate": {
+            "operations": 101,
+            "elapsedMs": 18480.866500000004,
+            "cpuMs": 16860,
+            "cpuMsPerOperation": 166.93069306930693,
+            "cpuPercent": 91.22948861732212
+          },
+          "cpuMsPerOperationDeltaPercent": 0.18420583516547406,
+          "cpuPercentDeltaPercent": -1.8523817749229177
+        }
+      }
+    }
+  },
+  "uninstrumentedProduction": {
+    "100": {
+      "translatedTextUpdateSuccesses": {
+        "baseline": 0,
+        "candidate": 21
+      },
+      "initialRender": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 3.264799999999923,
+            "p95": 14.141100000000279,
+            "p99": 29.282459999999915,
+            "mean": 6.162142857142845,
+            "stddev": 6.977794062362019
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 2.95049999999992,
+            "p95": 8.229400000000169,
+            "p99": 25.60884000000007,
+            "mean": 4.986580952380921,
+            "stddev": 5.865693919459161
+          },
+          "p50DeltaPercent": -9.626929674099804,
+          "p95DeltaPercent": -41.80509295599347,
+          "p99DeltaPercent": -12.54546236893982,
+          "meanDeltaPercent": -19.077160851590325,
+          "stddevDeltaPercent": -15.937703706411865
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 40.800000000000026,
+            "mean": 5.190476190476191,
+            "stddev": 11.138175654751535
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 4.428571428571429,
+            "stddev": 7.00728483910327
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": -60.78431372549022,
+          "meanDeltaPercent": -14.678899082568808,
+          "stddevDeltaPercent": -37.08767884160663
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 193.99789999999985,
+            "cpuMs": 156,
+            "cpuMsPerOperation": 7.428571428571429,
+            "cpuPercent": 80.41324158663579
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 156.60660000000007,
+            "cpuMs": 140,
+            "cpuMsPerOperation": 6.666666666666667,
+            "cpuPercent": 89.39597692562124
+          },
+          "cpuMsPerOperationDeltaPercent": -10.256410256410254,
+          "cpuPercentDeltaPercent": 11.170716615506171
+        }
+      },
+      "rerender": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0.28290000000015425,
+            "p95": 0.6082000000001244,
+            "p99": 2.537640000000012,
+            "mean": 0.4366809523810064,
+            "stddev": 0.5948883917885766
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0.41249999999990905,
+            "p95": 1.2349999999996726,
+            "p99": 3.3614800000001215,
+            "mean": 0.678404761904728,
+            "stddev": 0.8155305795418565
+          },
+          "p50DeltaPercent": 45.81124072099121,
+          "p95DeltaPercent": 103.05820453788557,
+          "p99DeltaPercent": 32.46480982330455,
+          "meanDeltaPercent": 55.35478664817428,
+          "stddevDeltaPercent": 37.08967779483856
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "mean": 0,
+            "stddev": 0
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0,
+            "p95": 0,
+            "p99": 12.800000000000011,
+            "mean": 0.7619047619047619,
+            "stddev": 3.4073416799996794
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": null,
+          "meanDeltaPercent": null,
+          "stddevDeltaPercent": null
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 9.290500000000065,
+            "cpuMs": 0,
+            "cpuMsPerOperation": 0,
+            "cpuPercent": 0
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 14.35799999999972,
+            "cpuMs": 16,
+            "cpuMsPerOperation": 0.7619047619047619,
+            "cpuPercent": 111.4361331661813
+          },
+          "cpuMsPerOperationDeltaPercent": null,
+          "cpuPercentDeltaPercent": null
+        }
+      },
+      "largeUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0.6714999999999236,
+            "p95": 2.0947000000001026,
+            "p99": 2.422540000000027,
+            "mean": 0.8408142857143026,
+            "stddev": 0.6140521904961223
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0.3342999999999847,
+            "p95": 1.247400000000198,
+            "p99": 2.053159999999844,
+            "mean": 0.5192904761904954,
+            "stddev": 0.4696560604819104
+          },
+          "p50DeltaPercent": -50.21593447505246,
+          "p95DeltaPercent": -40.44970640186486,
+          "p99DeltaPercent": -15.247632650035847,
+          "meanDeltaPercent": -38.239575015148674,
+          "stddevDeltaPercent": -23.51528620027351
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 15,
+            "p99": 15.8,
+            "mean": 1.4761904761904763,
+            "stddev": 4.552540343892236
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0,
+            "p95": 0,
+            "p99": 12.00000000000001,
+            "mean": 0.7142857142857143,
+            "stddev": 3.1943828249996997
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": -100,
+          "p99DeltaPercent": -24.050632911392345,
+          "meanDeltaPercent": -51.61290322580645,
+          "stddevDeltaPercent": -29.832959541251803
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 17.883100000000013,
+            "cpuMs": 31,
+            "cpuMsPerOperation": 1.4761904761904763,
+            "cpuPercent": 173.34802131621464
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 10.984699999999975,
+            "cpuMs": 15,
+            "cpuMsPerOperation": 0.7142857142857143,
+            "cpuPercent": 136.55356996549776
+          },
+          "cpuMsPerOperationDeltaPercent": -51.61290322580645,
+          "cpuPercentDeltaPercent": -21.225769450000175
+        }
+      },
+      "translatedTextUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0.26549999999997453,
+            "p95": 0.777599999999893,
+            "p99": 1.3728800000001689,
+            "mean": 0.345157142857174,
+            "stddev": 0.297545802110808
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0.7721999999998843,
+            "p95": 1.5576999999998407,
+            "p99": 1.8008999999999107,
+            "mean": 0.8232857142857029,
+            "stddev": 0.4328285862024227
+          },
+          "p50DeltaPercent": 190.84745762710295,
+          "p95DeltaPercent": 100.32150205762025,
+          "p99DeltaPercent": 31.176796223973625,
+          "meanDeltaPercent": 138.52489549271135,
+          "stddevDeltaPercent": 45.46620491094495
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 0,
+            "p99": 0,
+            "mean": 0,
+            "stddev": 0
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0,
+            "p95": 0,
+            "p99": 12.00000000000001,
+            "mean": 0.7142857142857143,
+            "stddev": 3.1943828249996997
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": null,
+          "meanDeltaPercent": null,
+          "stddevDeltaPercent": null
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 31.853900000000067,
+            "cpuMs": 32,
+            "cpuMsPerOperation": 1.5238095238095237,
+            "cpuPercent": 100.45865655382835
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 36.68260000000009,
+            "cpuMs": 31,
+            "cpuMsPerOperation": 1.4761904761904763,
+            "cpuPercent": 84.50873166024198
+          },
+          "cpuMsPerOperationDeltaPercent": -3.124999999999989,
+          "cpuPercentDeltaPercent": -15.877103517744128
+        }
+      }
+    },
+    "1000": {
+      "translatedTextUpdateSuccesses": {
+        "baseline": 0,
+        "candidate": 21
+      },
+      "initialRender": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 16.735200000000077,
+            "p95": 38.12930000000006,
+            "p99": 72.93010000000007,
+            "mean": 20.358490476190486,
+            "stddev": 14.901956416393785
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 15.331299999999828,
+            "p95": 37.396400000000085,
+            "p99": 64.96000000000015,
+            "mean": 20.18974761904754,
+            "stddev": 13.40405119800302
+          },
+          "p50DeltaPercent": -8.38890482336777,
+          "p95DeltaPercent": -1.9221438631183085,
+          "p99DeltaPercent": -10.92840953186669,
+          "meanDeltaPercent": -0.8288574113109792,
+          "stddevDeltaPercent": -10.051735332837952
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 16,
+            "p95": 46,
+            "p99": 71.60000000000002,
+            "mean": 19.38095238095238,
+            "stddev": 16.511110805919493
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 16,
+            "p95": 16,
+            "p99": 65.60000000000005,
+            "mean": 15.666666666666666,
+            "stddev": 15.229461840016144
+          },
+          "p50DeltaPercent": 0,
+          "p95DeltaPercent": -65.21739130434783,
+          "p99DeltaPercent": -8.379888268156376,
+          "meanDeltaPercent": -19.164619164619157,
+          "stddevDeltaPercent": -7.762342467254579
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 546.2420000000002,
+            "cpuMs": 499,
+            "cpuMsPerOperation": 23.761904761904763,
+            "cpuPercent": 91.35145228671539
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 541.7386999999999,
+            "cpuMs": 422,
+            "cpuMsPerOperation": 20.095238095238095,
+            "cpuPercent": 77.89733316080245
+          },
+          "cpuMsPerOperationDeltaPercent": -15.430861723446899,
+          "cpuPercentDeltaPercent": -14.727865610374625
+        }
+      },
+      "rerender": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 1.2572000000000116,
+            "p95": 7.277700000000095,
+            "p99": 7.852979999999935,
+            "mean": 2.1349238095238086,
+            "stddev": 1.9123736708740111
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 1.7080999999998312,
+            "p95": 2.701100000000224,
+            "p99": 5.929740000000313,
+            "mean": 1.7963333333333096,
+            "stddev": 1.2380307971142774
+          },
+          "p50DeltaPercent": 35.86541520838493,
+          "p95DeltaPercent": -62.885252208799635,
+          "p99DeltaPercent": -24.49057555220614,
+          "meanDeltaPercent": -15.859604669733907,
+          "stddevDeltaPercent": -35.26208732269039
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 2.238095238095238,
+            "stddev": 5.485085942850259
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0,
+            "p95": 15,
+            "p99": 15.8,
+            "mean": 1.4761904761904763,
+            "stddev": 4.552540343892236
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": -6.25,
+          "p99DeltaPercent": -1.2499999999999956,
+          "meanDeltaPercent": -34.042553191489354,
+          "stddevDeltaPercent": -17.001476525150615
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 45.1252999999997,
+            "cpuMs": 47,
+            "cpuMsPerOperation": 2.238095238095238,
+            "cpuPercent": 104.15443221430176
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 37.941699999999855,
+            "cpuMs": 31,
+            "cpuMsPerOperation": 1.4761904761904763,
+            "cpuPercent": 81.70429896393708
+          },
+          "cpuMsPerOperationDeltaPercent": -34.042553191489354,
+          "cpuPercentDeltaPercent": -21.554659531120745
+        }
+      },
+      "largeUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 4.288199999999961,
+            "p95": 8.513800000000174,
+            "p99": 15.844279999999987,
+            "mean": 5.247209523809553,
+            "stddev": 3.0301467885086497
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 3.6849999999999454,
+            "p95": 6.838200000000143,
+            "p99": 7.151000000000204,
+            "mean": 4.3694666666666695,
+            "stddev": 1.3719542076675537
+          },
+          "p50DeltaPercent": -14.066508091973805,
+          "p95DeltaPercent": -19.68098851276747,
+          "p99DeltaPercent": -54.86699300946329,
+          "meanDeltaPercent": -16.72780271418681,
+          "stddevDeltaPercent": -54.72317668337151
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 4.476190476190476,
+            "stddev": 7.081962652495273
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 3.7142857142857144,
+            "stddev": 6.648615016125769
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": -17.021276595744684,
+          "stddevDeltaPercent": -6.119033065174628
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 110.91899999999987,
+            "cpuMs": 94,
+            "cpuMsPerOperation": 4.476190476190476,
+            "cpuPercent": 84.74652674474176
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 92.10590000000002,
+            "cpuMs": 78,
+            "cpuMsPerOperation": 3.7142857142857144,
+            "cpuPercent": 84.68512874853835
+          },
+          "cpuMsPerOperationDeltaPercent": -17.021276595744684,
+          "cpuPercentDeltaPercent": -0.07244898234984865
+        }
+      },
+      "translatedTextUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0.9158999999999651,
+            "p95": 1.7065000000002328,
+            "p99": 1.7704999999998108,
+            "mean": 0.9978666666666608,
+            "stddev": 0.43136123115786734
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 2.2600000000002183,
+            "p95": 4.203399999999874,
+            "p99": 4.527559999999994,
+            "mean": 2.5080095238094837,
+            "stddev": 0.8798447930796129
+          },
+          "p50DeltaPercent": 146.75182880230423,
+          "p95DeltaPercent": 146.31702314675067,
+          "p99DeltaPercent": 155.7221123976548,
+          "meanDeltaPercent": 151.33713827593854,
+          "stddevDeltaPercent": 103.96937173002732
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 0,
+            "p99": 12.00000000000001,
+            "mean": 0.7142857142857143,
+            "stddev": 3.1943828249996997
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 16,
+            "mean": 1.5238095238095237,
+            "stddev": 4.696696383214459
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": null,
+          "p99DeltaPercent": 33.333333333333215,
+          "meanDeltaPercent": 113.33333333333333,
+          "stddevDeltaPercent": 47.02985335562904
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 132.6576,
+            "cpuMs": 94,
+            "cpuMsPerOperation": 4.476190476190476,
+            "cpuPercent": 70.8591139896998
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 160.31690000000026,
+            "cpuMs": 173,
+            "cpuMsPerOperation": 8.238095238095237,
+            "cpuPercent": 107.91126824433339
+          },
+          "cpuMsPerOperationDeltaPercent": 84.04255319148935,
+          "cpuPercentDeltaPercent": 52.28989210903703
+        }
+      }
+    },
+    "10000": {
+      "translatedTextUpdateSuccesses": {
+        "baseline": 0,
+        "candidate": 21
+      },
+      "initialRender": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 146.3074999999999,
+            "p95": 214.3777,
+            "p99": 239.89450000000016,
+            "mean": 158.3343571428571,
+            "stddev": 34.42687239210743
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 153.22450000000026,
+            "p95": 215.1215000000002,
+            "p99": 223.26221999999999,
+            "mean": 155.3026285714285,
+            "stddev": 32.9289030601956
+          },
+          "p50DeltaPercent": 4.727713890265628,
+          "p95DeltaPercent": 0.3469577292788406,
+          "p99DeltaPercent": -6.933164370171118,
+          "meanDeltaPercent": -1.9147635586717504,
+          "stddevDeltaPercent": -4.351162995146907
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 109,
+            "p95": 188,
+            "p99": 200.8,
+            "mean": 112.95238095238095,
+            "stddev": 35.308809356031674
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 125,
+            "p95": 156,
+            "p99": 205.60000000000005,
+            "mean": 121.38095238095238,
+            "stddev": 30.313404532171337
+          },
+          "p50DeltaPercent": 14.678899082568808,
+          "p95DeltaPercent": -17.021276595744684,
+          "p99DeltaPercent": 2.3904382470119723,
+          "meanDeltaPercent": 7.462057335581784,
+          "stddevDeltaPercent": -14.147757783305115
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 3966.0711,
+            "cpuMs": 2876,
+            "cpuMsPerOperation": 136.95238095238096,
+            "cpuPercent": 72.51508930336624
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 3912.8298,
+            "cpuMs": 3094,
+            "cpuMsPerOperation": 147.33333333333334,
+            "cpuPercent": 79.0732068131356
+          },
+          "cpuMsPerOperationDeltaPercent": 7.579972183588324,
+          "cpuPercentDeltaPercent": 9.043797053511904
+        }
+      },
+      "rerender": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 5.499200000000201,
+            "p95": 19.784999999999854,
+            "p99": 19.817799999999988,
+            "mean": 7.93980476190479,
+            "stddev": 4.970845003520554
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 5.362600000000384,
+            "p95": 20.817599999999402,
+            "p99": 22.002319999999784,
+            "mean": 6.578304761904638,
+            "stddev": 5.222938141321555
+          },
+          "p50DeltaPercent": -2.4839976723852852,
+          "p95DeltaPercent": 5.219105382863565,
+          "p99DeltaPercent": 11.023019709553017,
+          "meanDeltaPercent": -17.147776813513516,
+          "stddevDeltaPercent": 5.071434285769483
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 28.00000000000001,
+            "mean": 5.904761904761905,
+            "stddev": 8.922442340764274
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 28.80000000000001,
+            "mean": 5.238095238095238,
+            "stddev": 8.906416958493958
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 2.857142857142869,
+          "meanDeltaPercent": -11.290322580645162,
+          "stddevDeltaPercent": -0.17960757445414366
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 167.26969999999983,
+            "cpuMs": 124,
+            "cpuMsPerOperation": 5.904761904761905,
+            "cpuPercent": 74.1317764066057
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 138.40100000000075,
+            "cpuMs": 110,
+            "cpuMsPerOperation": 5.238095238095238,
+            "cpuPercent": 79.47919451449008
+          },
+          "cpuMsPerOperationDeltaPercent": -11.290322580645162,
+          "cpuPercentDeltaPercent": 7.213395344196671
+        }
+      },
+      "largeUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 34.72870000000057,
+            "p95": 38.485899999999674,
+            "p99": 45.79806000000026,
+            "mean": 34.60461904761905,
+            "stddev": 4.317636925186379
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 31.661000000000058,
+            "p95": 45.74319999999989,
+            "p99": 58.73879999999973,
+            "mean": 33.612428571428566,
+            "stddev": 7.772764104605883
+          },
+          "p50DeltaPercent": -8.833328054319523,
+          "p95DeltaPercent": 18.857035953427825,
+          "p99DeltaPercent": 28.256087703276922,
+          "meanDeltaPercent": -2.867219762844797,
+          "stddevDeltaPercent": 80.02356935722092
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 31,
+            "p95": 47,
+            "p99": 47,
+            "mean": 31.238095238095237,
+            "stddev": 8.38879503183668
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 31,
+            "p95": 47,
+            "p99": 47,
+            "mean": 30.476190476190474,
+            "stddev": 10.18223966203641
+          },
+          "p50DeltaPercent": 0,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": 0,
+          "meanDeltaPercent": -2.4390243902439046,
+          "stddevDeltaPercent": 21.379049355638678
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 727.4682000000003,
+            "cpuMs": 656,
+            "cpuMsPerOperation": 31.238095238095237,
+            "cpuPercent": 90.17576300929716
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 706.4300999999996,
+            "cpuMs": 640,
+            "cpuMsPerOperation": 30.476190476190474,
+            "cpuPercent": 90.59636615144235
+          },
+          "cpuMsPerOperationDeltaPercent": -2.4390243902439046,
+          "cpuPercentDeltaPercent": 0.46642593099193164
+        }
+      },
+      "translatedTextUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 6.121900000000096,
+            "p95": 9.429900000000089,
+            "p99": 28.716940000000086,
+            "mean": 7.450385714285576,
+            "stddev": 5.937466366042999
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 10.238400000000183,
+            "p95": 12.574299999999312,
+            "p99": 12.840139999999337,
+            "mean": 9.854038095238096,
+            "stddev": 1.8663307134273202
+          },
+          "p50DeltaPercent": 67.24219605024622,
+          "p95DeltaPercent": 33.34499835628366,
+          "p99DeltaPercent": -55.28722767816034,
+          "meanDeltaPercent": 32.26212001807758,
+          "stddevDeltaPercent": -68.56688361047291
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 0,
+            "p95": 15,
+            "p99": 15,
+            "mean": 2.857142857142857,
+            "stddev": 5.890150893739515
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 15,
+            "p95": 16,
+            "p99": 16,
+            "mean": 8.095238095238095,
+            "stddev": 7.726915000147285
+          },
+          "p50DeltaPercent": null,
+          "p95DeltaPercent": 6.666666666666665,
+          "p99DeltaPercent": 6.666666666666665,
+          "meanDeltaPercent": 183.33333333333331,
+          "stddevDeltaPercent": 31.18365114143371
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 764.7624000000005,
+            "cpuMs": 672,
+            "cpuMsPerOperation": 32,
+            "cpuPercent": 87.87042877631008
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 887.3105000000005,
+            "cpuMs": 813,
+            "cpuMsPerOperation": 38.714285714285715,
+            "cpuPercent": 91.62519771827331
+          },
+          "cpuMsPerOperationDeltaPercent": 20.98214285714286,
+          "cpuPercentDeltaPercent": 4.273074564734025
+        }
+      }
+    },
+    "100000": {
+      "translatedTextUpdateSuccesses": {
+        "baseline": 0,
+        "candidate": 21
+      },
+      "initialRender": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 1182.3073000000004,
+            "p95": 1364.619200000001,
+            "p99": 1368.8255199999999,
+            "mean": 1197.5847809523807,
+            "stddev": 81.93232558967227
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 1219.0354000000007,
+            "p95": 1401.647,
+            "p99": 1428.2140399999994,
+            "mean": 1247.4179523809528,
+            "stddev": 76.72615269763948
+          },
+          "p50DeltaPercent": 3.1064766325979987,
+          "p95DeltaPercent": 2.713416314236161,
+          "p99DeltaPercent": 4.338647923513261,
+          "meanDeltaPercent": 4.161139338205544,
+          "stddevDeltaPercent": -6.354235467580871
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 1047,
+            "p95": 1124,
+            "p99": 1124.8,
+            "mean": 1046.142857142857,
+            "stddev": 52.0670682085782
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 1000,
+            "p95": 1172,
+            "p99": 1172,
+            "mean": 1036.4761904761904,
+            "stddev": 82.90018039363396
+          },
+          "p50DeltaPercent": -4.489016236867238,
+          "p95DeltaPercent": 4.270462633451966,
+          "p99DeltaPercent": 4.196301564722615,
+          "meanDeltaPercent": -0.9240293140334144,
+          "stddevDeltaPercent": 59.21806862936813
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 28088.5794,
+            "cpuMs": 24562,
+            "cpuMsPerOperation": 1169.6190476190477,
+            "cpuPercent": 87.44479259780579
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 29164.718399999998,
+            "cpuMs": 24469,
+            "cpuMsPerOperation": 1165.1904761904761,
+            "cpuPercent": 83.8993185684248
+          },
+          "cpuMsPerOperationDeltaPercent": -0.3786336617539354,
+          "cpuPercentDeltaPercent": -4.0545284905506795
+        }
+      },
+      "rerender": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 43.98020000000179,
+            "p95": 58.785100000000966,
+            "p99": 71.2913400000005,
+            "mean": 47.140219047619,
+            "stddev": 7.715554429766583
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 48.428500000001804,
+            "p95": 85.80950000000303,
+            "p99": 88.84365999999864,
+            "mean": 54.88130476190521,
+            "stddev": 13.364381349281922
+          },
+          "p50DeltaPercent": 10.11432417315028,
+          "p95DeltaPercent": 45.97151318956949,
+          "p99DeltaPercent": 24.62054998545127,
+          "meanDeltaPercent": 16.42140378360675,
+          "stddevDeltaPercent": 73.21349322249849
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 47,
+            "p95": 62,
+            "p99": 74.80000000000001,
+            "mean": 43.095238095238095,
+            "stddev": 12.599715650248626
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 47,
+            "p95": 62,
+            "p99": 62.8,
+            "mean": 46.095238095238095,
+            "stddev": 7.577565646946708
+          },
+          "p50DeltaPercent": 0,
+          "p95DeltaPercent": 0,
+          "p99DeltaPercent": -16.04278074866312,
+          "meanDeltaPercent": 6.96132596685084,
+          "stddevDeltaPercent": -39.85923288040883
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 990.3401000000013,
+            "cpuMs": 905,
+            "cpuMsPerOperation": 43.095238095238095,
+            "cpuPercent": 91.38274820942814
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 1152.8640999999989,
+            "cpuMs": 968,
+            "cpuMsPerOperation": 46.095238095238095,
+            "cpuPercent": 83.9647968914984
+          },
+          "cpuMsPerOperationDeltaPercent": 6.96132596685084,
+          "cpuPercentDeltaPercent": -8.117452651926726
+        }
+      },
+      "largeUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 252.12419999999838,
+            "p95": 263.72670000000653,
+            "p99": 295.6874200000035,
+            "mean": 250.29730952380973,
+            "stddev": 19.459800965259923
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 273.12460000000283,
+            "p95": 303.9635999999955,
+            "p99": 317.718879999996,
+            "mean": 274.9860619047606,
+            "stddev": 15.021478024116163
+          },
+          "p50DeltaPercent": 8.32938686568152,
+          "p95DeltaPercent": 15.257044508571926,
+          "p99DeltaPercent": 7.450929092618219,
+          "meanDeltaPercent": 9.86377058064316,
+          "stddevDeltaPercent": -22.807648182358875
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 234,
+            "p95": 251,
+            "p99": 251,
+            "mean": 226.23809523809524,
+            "stddev": 23.93822359225585
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 250,
+            "p95": 281,
+            "p99": 281.8,
+            "mean": 250.71428571428572,
+            "stddev": 17.838275747186252
+          },
+          "p50DeltaPercent": 6.8376068376068355,
+          "p95DeltaPercent": 11.95219123505975,
+          "p99DeltaPercent": 12.270916334661353,
+          "meanDeltaPercent": 10.818774994737957,
+          "stddevDeltaPercent": -25.48204055978057
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 5256.718099999998,
+            "cpuMs": 4751,
+            "cpuMsPerOperation": 226.23809523809524,
+            "cpuPercent": 90.37958493532308
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 5775.122300000003,
+            "cpuMs": 5265,
+            "cpuMsPerOperation": 250.71428571428572,
+            "cpuPercent": 91.16690048278281
+          },
+          "cpuMsPerOperationDeltaPercent": 10.818774994737957,
+          "cpuPercentDeltaPercent": 0.8711210037345651
+        }
+      },
+      "translatedTextUpdate": {
+        "wallMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 38.82189999999537,
+            "p95": 41.73709999999846,
+            "p99": 246.8100600000007,
+            "mean": 51.14262857142811,
+            "stddev": 55.230377840841165
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 44.62149999999383,
+            "p95": 54.78190000000177,
+            "p99": 55.101980000000914,
+            "mean": 46.05915714285774,
+            "stddev": 5.255484963764058
+          },
+          "p50DeltaPercent": 14.938990621270865,
+          "p95DeltaPercent": 31.254687076974164,
+          "p99DeltaPercent": -77.67433790988878,
+          "meanDeltaPercent": -9.939793027005962,
+          "stddevDeltaPercent": -90.48443054489157
+        },
+        "cpuMs": {
+          "baseline": {
+            "n": 21,
+            "p50": 31,
+            "p95": 47,
+            "p99": 196.60000000000014,
+            "mean": 43.80952380952381,
+            "stddev": 43.26069264753711
+          },
+          "candidate": {
+            "n": 21,
+            "p50": 46,
+            "p95": 62,
+            "p99": 62.8,
+            "mean": 40.95238095238095,
+            "stddev": 11.260872800801353
+          },
+          "p50DeltaPercent": 48.38709677419355,
+          "p95DeltaPercent": 31.914893617021267,
+          "p99DeltaPercent": -68.0569684638861,
+          "meanDeltaPercent": -6.521739130434789,
+          "stddevDeltaPercent": -73.96973531480788
+        },
+        "batchCPU": {
+          "baseline": {
+            "operations": 21,
+            "elapsedMs": 5472.616000000002,
+            "cpuMs": 5047,
+            "cpuMsPerOperation": 240.33333333333334,
+            "cpuPercent": 92.22280532747041
+          },
+          "candidate": {
+            "operations": 21,
+            "elapsedMs": 5443.271000000001,
+            "cpuMs": 4891,
+            "cpuMsPerOperation": 232.9047619047619,
+            "cpuPercent": 89.8540601781539
+          },
+          "cpuMsPerOperationDeltaPercent": -3.0909451159104484,
+          "cpuPercentDeltaPercent": -2.568502596408151
+        }
+      }
+    }
+  },
+  "bundle": {
+    "baseline": {
+      "file": "react-dom/cjs/react-dom-client.production.js",
+      "bytes": 701237,
+      "gzipBytes": 123695
+    },
+    "candidate": {
+      "file": "react-dom/cjs/react-dom-client.production.js",
+      "bytes": 771373,
+      "gzipBytes": 135324
+    },
+    "byteDelta": 70136,
+    "gzipByteDelta": 11629,
+    "byteDeltaPercent": 10.00175404321222,
+    "gzipDeltaPercent": 9.401350094991724
+  },
+  "heap": {
+    "100": {
+      "sparseTextTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 1071168,
+          "p95": 1074544,
+          "p99": 1074569.6,
+          "mean": 1071052.5714285714,
+          "stddev": 1652.322710651904
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 1124184,
+          "p95": 1127536,
+          "p99": 1127804.8,
+          "mean": 1122718.857142857,
+          "stddev": 5228.222481200009
+        },
+        "p50DeltaPercent": 4.949363685248254,
+        "p95DeltaPercent": 4.931580279634895,
+        "p99DeltaPercent": 4.954095109334933,
+        "meanDeltaPercent": 4.823879526788599,
+        "stddevDeltaPercent": 216.41654789924644
+      },
+      "textHeavyTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 1009504,
+          "p95": 1010848,
+          "p99": 1013254.4,
+          "mean": 1006966.8571428572,
+          "stddev": 6398.126528510507
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 1070200,
+          "p95": 1071560,
+          "p99": 1073787.2,
+          "mean": 1068726.857142857,
+          "stddev": 4177.900159349981
+        },
+        "p50DeltaPercent": 6.012457602941645,
+        "p95DeltaPercent": 6.006046408559951,
+        "p99DeltaPercent": 5.974096929655559,
+        "meanDeltaPercent": 6.133270381434031,
+        "stddevDeltaPercent": -34.70119509620574
+      }
+    },
+    "1000": {
+      "sparseTextTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 3581992,
+          "p95": 3591024,
+          "p99": 3828169.6,
+          "mean": 3594764.1904761903,
+          "stddev": 65855.11830679385
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 3638552,
+          "p95": 3851000,
+          "p99": 3903057.6,
+          "mean": 3660856,
+          "stddev": 73125.70139281043
+        },
+        "p50DeltaPercent": 1.579009668363307,
+        "p95DeltaPercent": 7.23960630728171,
+        "p99DeltaPercent": 1.9562351678462653,
+        "meanDeltaPercent": 1.8385575804641174,
+        "stddevDeltaPercent": 11.04027032818573
+      },
+      "textHeavyTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 2658344,
+          "p95": 2662224,
+          "p99": 2830921.6,
+          "mean": 2667492.1904761903,
+          "stddev": 46096.89324065027
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 2711544,
+          "p95": 2717104,
+          "p99": 2717334.4,
+          "mean": 2710976,
+          "stddev": 5951.917562153114
+        },
+        "p50DeltaPercent": 2.0012458884177464,
+        "p95DeltaPercent": 2.0614343496264675,
+        "p99DeltaPercent": -4.0123753338842105,
+        "meanDeltaPercent": 1.6301382129275233,
+        "stddevDeltaPercent": -87.08824577161644
+      }
+    },
+    "10000": {
+      "sparseTextTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 26865528,
+          "p95": 26879184,
+          "p99": 26883862.4,
+          "mean": 26862306.285714287,
+          "stddev": 12856.321599167644
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 26902848,
+          "p95": 26935712,
+          "p99": 26936185.6,
+          "mean": 26909209.14285714,
+          "stddev": 13918.91715234621
+        },
+        "p50DeltaPercent": 0.13891407606059225,
+        "p95DeltaPercent": 0.21030400327628485,
+        "p99DeltaPercent": 0.19462679588779785,
+        "meanDeltaPercent": 0.17460472918440217,
+        "stddevDeltaPercent": 8.265160022500995
+      },
+      "textHeavyTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 17875440,
+          "p95": 17890720,
+          "p99": 18002515.2,
+          "mean": 17883451.80952381,
+          "stddev": 33432.42170853096
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 17934720,
+          "p95": 17952224,
+          "p99": 17952326.4,
+          "mean": 17935158.095238097,
+          "stddev": 8570.74604690009
+        },
+        "p50DeltaPercent": 0.3316282004806492,
+        "p95DeltaPercent": 0.3437759911283589,
+        "p99DeltaPercent": -0.27878771073055475,
+        "meanDeltaPercent": 0.28912922552652986,
+        "stddevDeltaPercent": -74.36396883952594
+      }
+    },
+    "100000": {
+      "sparseTextTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 259668904,
+          "p95": 259679288,
+          "p99": 259680587.2,
+          "mean": 259669649.9047619,
+          "stddev": 6168.8954472051755
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 259724848,
+          "p95": 259731272,
+          "p99": 259736564.8,
+          "mean": 259725360,
+          "stddev": 4855.302373988374
+        },
+        "p50DeltaPercent": 0.021544358657599183,
+        "p95DeltaPercent": 0.02001853917590335,
+        "p99DeltaPercent": 0.021556328335359254,
+        "meanDeltaPercent": 0.021454218950323067,
+        "stddevDeltaPercent": -21.293813203009083
+      },
+      "textHeavyTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 168763312,
+          "p95": 168772384,
+          "p99": 168772473.6,
+          "mean": 168764219.04761904,
+          "stddev": 4189.113856473028
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 168824248,
+          "p95": 168830448,
+          "p99": 168831024,
+          "mean": 168823000,
+          "stddev": 5255.252827953598
+        },
+        "p50DeltaPercent": 0.03610737385859597,
+        "p95DeltaPercent": 0.03440373278129627,
+        "p99DeltaPercent": 0.03469191317226894,
+        "meanDeltaPercent": 0.034830222136350564,
+        "stddevDeltaPercent": 25.450226659110008
+      }
+    }
+  },
+  "forcedGC": {
+    "100": {
+      "sparseTextTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 5.323399999999992,
+          "p95": 6.529899999999998,
+          "p99": 9.341659999999958,
+          "mean": 5.557828571428553,
+          "stddev": 1.1614264546926134
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 6.699900000000071,
+          "p95": 8.72580000000005,
+          "p99": 10.085560000000056,
+          "mean": 6.863500000000006,
+          "stddev": 1.3194878335389126
+        },
+        "p50DeltaPercent": 25.857534658302583,
+        "p95DeltaPercent": 33.62838634588665,
+        "p99DeltaPercent": 7.9632527837675715,
+        "meanDeltaPercent": 23.492473936378545,
+        "stddevDeltaPercent": 13.609245614104104
+      },
+      "textHeavyTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 5.727200000000039,
+          "p95": 9.305300000000216,
+          "p99": 11.892900000000056,
+          "mean": 6.275438095238098,
+          "stddev": 1.744988364670243
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 7.5849000000000615,
+          "p95": 9.313200000000052,
+          "p99": 9.92431999999999,
+          "mean": 7.5528809523809635,
+          "stddev": 1.2211663630741767
+        },
+        "p50DeltaPercent": 32.436443637379696,
+        "p95DeltaPercent": 0.08489785390943805,
+        "p99DeltaPercent": -16.552564975742314,
+        "meanDeltaPercent": 20.356233903609212,
+        "stddevDeltaPercent": -30.018652972225112
+      }
+    },
+    "1000": {
+      "sparseTextTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 6.078099999999949,
+          "p95": 7.544899999999984,
+          "p99": 8.541860000000021,
+          "mean": 6.165347619047609,
+          "stddev": 0.7990186687246709
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 8.638699999999972,
+          "p95": 11.344000000000051,
+          "p99": 12.564559999999984,
+          "mean": 8.715157142857125,
+          "stddev": 1.722661507134605
+        },
+        "p50DeltaPercent": 42.128296671657985,
+        "p95DeltaPercent": 50.3532187305342,
+        "p99DeltaPercent": 47.093958458695795,
+        "meanDeltaPercent": 41.357108817870625,
+        "stddevDeltaPercent": 115.59715367904712
+      },
+      "textHeavyTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 6.515700000000038,
+          "p95": 7.3472000000000435,
+          "p99": 8.15784000000001,
+          "mean": 6.377438095238101,
+          "stddev": 0.7563634975681647
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 9.121000000000095,
+          "p95": 11.73779999999988,
+          "p99": 13.669160000000012,
+          "mean": 8.911590476190462,
+          "stddev": 2.0119474976357092
+        },
+        "p50DeltaPercent": 39.984959405743695,
+        "p95DeltaPercent": 59.75881968640857,
+        "p99DeltaPercent": 67.55856942523994,
+        "meanDeltaPercent": 39.73621292920993,
+        "stddevDeltaPercent": 166.00272277872446
+      }
+    },
+    "10000": {
+      "sparseTextTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 9.607200000000034,
+          "p95": 12.290300000000002,
+          "p99": 12.809979999999882,
+          "mean": 10.081861904761922,
+          "stddev": 1.3563102185801308
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 13.08829999999989,
+          "p95": 18.022100000000137,
+          "p99": 23.051139999999947,
+          "mean": 13.96402857142855,
+          "stddev": 3.116565718580488
+        },
+        "p50DeltaPercent": 36.23428262136568,
+        "p95DeltaPercent": 46.636778597757036,
+        "p99DeltaPercent": 79.94672903470699,
+        "meanDeltaPercent": 38.50644556867992,
+        "stddevDeltaPercent": 129.78266150962878
+      },
+      "textHeavyTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 9.70130000000006,
+          "p95": 13.837699999999927,
+          "p99": 14.192899999999986,
+          "mean": 9.978852380952395,
+          "stddev": 1.6936290007017525
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 11.255199999999832,
+          "p95": 15.56439999999975,
+          "p99": 17.033519999999864,
+          "mean": 11.75075714285712,
+          "stddev": 2.2787077063590933
+        },
+        "p50DeltaPercent": 16.017440961518158,
+        "p95DeltaPercent": 12.478229763615566,
+        "p99DeltaPercent": 20.014373383874194,
+        "meanDeltaPercent": 17.756598597318995,
+        "stddevDeltaPercent": 34.54586012727192
+      }
+    },
+    "100000": {
+      "sparseTextTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 47.922399999999925,
+          "p95": 86.24009999999998,
+          "p99": 103.26593999999989,
+          "mean": 53.62891428571429,
+          "stddev": 16.64156399084003
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 54.33510000000001,
+          "p95": 60.72790000000009,
+          "p99": 78.98277999999998,
+          "mean": 52.838257142857174,
+          "stddev": 9.817972600509405
+        },
+        "p50DeltaPercent": 13.381424970368961,
+        "p95DeltaPercent": -29.582757904965206,
+        "p99DeltaPercent": -23.51516869937943,
+        "meanDeltaPercent": -1.474311299022013,
+        "stddevDeltaPercent": -41.003305903739076
+      },
+      "textHeavyTree": {
+        "baseline": {
+          "n": 21,
+          "p50": 35.25520000000006,
+          "p95": 45.049800000000005,
+          "p99": 85.59460000000026,
+          "mean": 38.10188095238089,
+          "stddev": 13.722917581206689
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 37.47479999999996,
+          "p95": 44.74800000000005,
+          "p99": 46.282239999999824,
+          "mean": 37.65267619047614,
+          "stddev": 4.327823363276128
+        },
+        "p50DeltaPercent": 6.295808845219697,
+        "p95DeltaPercent": -0.6699252826870672,
+        "p99DeltaPercent": -45.92855156750579,
+        "meanDeltaPercent": -1.1789569193871419,
+        "stddevDeltaPercent": -68.4628043732988
+      }
+    }
+  },
+  "activeRoots": {
+    "rootCount": 1000,
+    "rounds": 21,
+    "metrics": {
+      "bytesPerRoot": {
+        "baseline": {
+          "n": 21,
+          "p50": 88879.656,
+          "p95": 88884.552,
+          "p99": 88884.6544,
+          "mean": 88878.30819047618,
+          "stddev": 5.439793059953561
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 91770.632,
+          "p95": 91773.984,
+          "p99": 91775.1232,
+          "mean": 91769.62552380952,
+          "stddev": 3.148575000716547
+        },
+        "p50DeltaPercent": 3.252685856479909,
+        "p95DeltaPercent": 3.250769605049042,
+        "p99DeltaPercent": 3.2519323155516533,
+        "meanDeltaPercent": 3.253119228076362,
+        "stddevDeltaPercent": -42.1195812779057
+      },
+      "mountMs": {
+        "baseline": {
+          "n": 21,
+          "p50": 273.0668999999998,
+          "p95": 439.7083,
+          "p99": 500.81333999999987,
+          "mean": 272.7233380952381,
+          "stddev": 89.16769259522019
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 703.8958999999998,
+          "p95": 797.5889,
+          "p99": 805.2603400000003,
+          "mean": 692.5758047619048,
+          "stddev": 72.64417691507717
+        },
+        "p50DeltaPercent": 157.7741571754029,
+        "p95DeltaPercent": 81.3904581742032,
+        "p99DeltaPercent": 60.790513287845016,
+        "meanDeltaPercent": 153.94812545160673,
+        "stddevDeltaPercent": -18.530832411636
+      },
+      "unmountMs": {
+        "baseline": {
+          "n": 21,
+          "p50": 91.99369999999999,
+          "p95": 121.95630000000028,
+          "p99": 159.61126000000016,
+          "mean": 93.88653809523812,
+          "stddev": 22.28830053480924
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 303.14339999999993,
+          "p95": 415.5351999999998,
+          "p99": 449.74152000000026,
+          "mean": 312.0324238095238,
+          "stddev": 62.336516805166966
+        },
+        "p50DeltaPercent": 229.52626103744058,
+        "p95DeltaPercent": 240.72466941027142,
+        "p99DeltaPercent": 181.77305285353916,
+        "meanDeltaPercent": 232.35054794863066,
+        "stddevDeltaPercent": 179.682682436068
+      },
+      "forcedGCms": {
+        "baseline": {
+          "n": 21,
+          "p50": 38.24459999999999,
+          "p95": 60.37869999999998,
+          "p99": 64.38894000000015,
+          "mean": 42.46978571428571,
+          "stddev": 10.572178805592305
+        },
+        "candidate": {
+          "n": 21,
+          "p50": 55.38169999999991,
+          "p95": 66.39449999999988,
+          "p99": 67.5984199999998,
+          "mean": 57.725819047619034,
+          "stddev": 5.856884645125271
+        },
+        "p50DeltaPercent": 44.80920182195636,
+        "p95DeltaPercent": 9.963447374653489,
+        "p99DeltaPercent": 4.98452063351198,
+        "meanDeltaPercent": 35.922086906601926,
+        "stddevDeltaPercent": -44.600968704509725
+      }
+    }
+  },
+  "automaticRecovery": {
+    "candidateCommit": "d1cded513ee03ed0b8a230421ca3964cb7a9a053",
+    "translateMeasurement": "Observer callback latency for retaining the nested translated wrapper; it is not DOM repair time because the visible translated DOM is intentionally preserved.",
+    "cases": {
+      "100": {
+        "translatedStandInObservation": {
+          "successes": 21,
+          "mutationMs": {
+            "n": 21,
+            "p50": 0.13239999999996144,
+            "p95": 0.2578000000000884,
+            "p99": 1.1293199999999621,
+            "mean": 0.18622380952381587,
+            "stddev": 0.26454385882612974
+          },
+          "observerLatencyMs": {
+            "n": 21,
+            "p50": 0.5800999999999021,
+            "p95": 1.2064000000000306,
+            "p99": 3.449280000000001,
+            "mean": 0.7384666666666817,
+            "stddev": 0.7624877993299236
+          },
+          "samples": [
+            {
+              "mutationMs": 1.3471999999999298,
+              "observerLatencyMs": 4.009999999999991,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.2578000000000884,
+              "observerLatencyMs": 1.2064000000000306,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.14380000000005566,
+              "observerLatencyMs": 0.6389999999998963,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.21149999999988722,
+              "observerLatencyMs": 0.6747000000000298,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.15219999999999345,
+              "observerLatencyMs": 0.5800999999999021,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.11040000000002692,
+              "observerLatencyMs": 0.48460000000000036,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.17239999999992506,
+              "observerLatencyMs": 0.686100000000124,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.13239999999996144,
+              "observerLatencyMs": 0.67450000000008,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.10860000000002401,
+              "observerLatencyMs": 0.5469000000000506,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.15979999999990468,
+              "observerLatencyMs": 0.6856000000000222,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.14480000000003201,
+              "observerLatencyMs": 0.4497000000001208,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.06619999999998072,
+              "observerLatencyMs": 0.3242999999999938,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.06210000000010041,
+              "observerLatencyMs": 0.2702999999999065,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.08179999999993015,
+              "observerLatencyMs": 0.6851000000001477,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09339999999997417,
+              "observerLatencyMs": 0.4557999999999538,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.10800000000017462,
+              "observerLatencyMs": 0.9679000000000997,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.07350000000019463,
+              "observerLatencyMs": 0.33140000000003056,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.06549999999992906,
+              "observerLatencyMs": 0.31549999999992906,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.13800000000014734,
+              "observerLatencyMs": 0.425899999999956,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.08330000000000837,
+              "observerLatencyMs": 0.46849999999994907,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1979999999998654,
+              "observerLatencyMs": 0.6255000000001019,
+              "correct": true
+            }
+          ]
+        },
+        "characterDataRecovery": {
+          "recoverySuccesses": 21,
+          "recoveryMs": {
+            "n": 21,
+            "p50": 0.41849999999999454,
+            "p95": 1.000400000000127,
+            "p99": 1.6028800000000507,
+            "mean": 0.44370476190477437,
+            "stddev": 0.3778408300256671
+          },
+          "samples": [
+            {
+              "recoveryMs": 1.000400000000127,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5122999999998683,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.7605000000000928,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.24700000000007094,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.4536000000000513,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.43600000000014916,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.8014000000000578,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3188999999999851,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.4349000000001979,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.45049999999991996,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.41849999999999454,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.44229999999993197,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.2898000000000138,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.22649999999998727,
+              "correct": true
+            },
+            {
+              "recoveryMs": 1.753500000000031,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.24979999999982283,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.11380000000008295,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.10619999999994434,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.09589999999980137,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.1068000000000211,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.09920000000010987,
+              "correct": true
+            }
+          ]
+        },
+        "externalOrderRecovery": {
+          "recoverySuccesses": 21,
+          "mutationMs": {
+            "n": 21,
+            "p50": 0.09310000000004948,
+            "p95": 0.3147000000001299,
+            "p99": 0.4254199999999856,
+            "mean": 0.1285904761904519,
+            "stddev": 0.09293977007546846
+          },
+          "recoveryMs": {
+            "n": 21,
+            "p50": 0.46220000000016626,
+            "p95": 1.3944000000001324,
+            "p99": 1.4400800000001255,
+            "mean": 0.6335428571429107,
+            "stddev": 0.3516400575418536
+          },
+          "samples": [
+            {
+              "mutationMs": 0.3147000000001299,
+              "recoveryMs": 1.4515000000001237,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.45309999999994943,
+              "recoveryMs": 1.3944000000001324,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.16390000000001237,
+              "recoveryMs": 1.0871999999999389,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09310000000004948,
+              "recoveryMs": 0.46220000000016626,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1755000000000564,
+              "recoveryMs": 0.7118000000000393,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1736999999998261,
+              "recoveryMs": 0.6899000000000797,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09639999999990323,
+              "recoveryMs": 0.9283000000000357,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.0988999999999578,
+              "recoveryMs": 0.5467000000001008,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.07680000000004839,
+              "recoveryMs": 0.43420000000014625,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.07389999999986685,
+              "recoveryMs": 0.39650000000006,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.06870000000003529,
+              "recoveryMs": 0.35009999999988395,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.06719999999995707,
+              "recoveryMs": 0.3445000000001528,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.06229999999982283,
+              "recoveryMs": 0.3442000000000007,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.0625,
+              "recoveryMs": 0.31970000000001164,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.07349999999996726,
+              "recoveryMs": 0.34930000000008476,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.12010000000009313,
+              "recoveryMs": 0.4718000000000302,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.07880000000000109,
+              "recoveryMs": 0.389699999999948,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09219999999982065,
+              "recoveryMs": 0.4199999999998454,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.07500000000004547,
+              "recoveryMs": 0.37330000000019936,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.16190000000005966,
+              "recoveryMs": 0.6701000000000477,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.11819999999988795,
+              "recoveryMs": 1.1690000000000964,
+              "correct": true
+            }
+          ]
+        }
+      },
+      "1000": {
+        "translatedStandInObservation": {
+          "successes": 21,
+          "mutationMs": {
+            "n": 21,
+            "p50": 0.10100000000011278,
+            "p95": 0.16909999999984393,
+            "p99": 0.19421999999990477,
+            "mean": 0.1141190476190613,
+            "stddev": 0.039569572473754325
+          },
+          "observerLatencyMs": {
+            "n": 21,
+            "p50": 0.5660000000000309,
+            "p95": 0.9692999999999756,
+            "p99": 1.0868199999999435,
+            "mean": 0.5849000000000073,
+            "stddev": 0.2189132661471739
+          },
+          "samples": [
+            {
+              "mutationMs": 0.20049999999991996,
+              "observerLatencyMs": 1.1161999999999352,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.10100000000011278,
+              "observerLatencyMs": 0.49080000000003565,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09459999999990032,
+              "observerLatencyMs": 0.6592000000000553,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.06950000000006185,
+              "observerLatencyMs": 0.2877000000000862,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.16909999999984393,
+              "observerLatencyMs": 0.6488999999999123,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.15679999999997563,
+              "observerLatencyMs": 0.7856999999999061,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1271999999999025,
+              "observerLatencyMs": 0.8175000000001091,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.08990000000017062,
+              "observerLatencyMs": 0.3704999999999927,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.15380000000004657,
+              "observerLatencyMs": 0.9692999999999756,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.05639999999993961,
+              "observerLatencyMs": 0.7375999999999294,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.14220000000000255,
+              "observerLatencyMs": 0.5525000000000091,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09960000000000946,
+              "observerLatencyMs": 0.4908999999997832,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.0887000000000171,
+              "observerLatencyMs": 0.4288000000001375,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.05840000000011969,
+              "observerLatencyMs": 0.3588000000002012,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.06280000000015207,
+              "observerLatencyMs": 0.2635999999999967,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.13740000000007058,
+              "observerLatencyMs": 0.6206999999999425,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.15789999999992688,
+              "observerLatencyMs": 0.6784000000000106,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.13139999999998508,
+              "observerLatencyMs": 0.5660000000000309,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.10020000000008622,
+              "observerLatencyMs": 0.4330999999999676,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.07120000000008986,
+              "observerLatencyMs": 0.31560000000013133,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.12789999999995416,
+              "observerLatencyMs": 0.6911000000000058,
+              "correct": true
+            }
+          ]
+        },
+        "characterDataRecovery": {
+          "recoverySuccesses": 21,
+          "recoveryMs": {
+            "n": 21,
+            "p50": 0.21010000000023865,
+            "p95": 0.38160000000016225,
+            "p99": 0.46720000000013906,
+            "mean": 0.24233809523812375,
+            "stddev": 0.09204939914029403
+          },
+          "samples": [
+            {
+              "recoveryMs": 0.36959999999999127,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.2393000000001848,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.19000000000005457,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3018000000001848,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.38160000000016225,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.30989999999974316,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.23430000000007567,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.2157999999999447,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.19239999999990687,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.1894999999999527,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.15950000000020736,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.13119999999980791,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.1230000000000473,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.16420000000016444,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.16589999999996508,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.21010000000023865,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.48860000000013315,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3568000000000211,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.27149999999983265,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.20929999999998472,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.18479999999999563,
+              "correct": true
+            }
+          ]
+        },
+        "externalOrderRecovery": {
+          "recoverySuccesses": 21,
+          "mutationMs": {
+            "n": 21,
+            "p50": 0.3386000000000422,
+            "p95": 0.5663999999997031,
+            "p99": 0.7053599999999279,
+            "mean": 0.36717142857142315,
+            "stddev": 0.12538173005382627
+          },
+          "recoveryMs": {
+            "n": 21,
+            "p50": 2.03229999999985,
+            "p95": 3.5956999999998516,
+            "p99": 3.9459399999999736,
+            "mean": 2.2710000000000554,
+            "stddev": 0.8392986919360763
+          },
+          "samples": [
+            {
+              "mutationMs": 0.3667000000000371,
+              "recoveryMs": 4.033500000000004,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.33590000000003783,
+              "recoveryMs": 3.5956999999998516,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.3813000000000102,
+              "recoveryMs": 2.03229999999985,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.5113000000001193,
+              "recoveryMs": 3.4463000000000648,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.740099999999984,
+              "recoveryMs": 2.607100000000173,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.26539999999977226,
+              "recoveryMs": 1.5685000000003129,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.46469999999999345,
+              "recoveryMs": 3.0282999999999447,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.2824000000000524,
+              "recoveryMs": 1.5092999999997119,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.3391999999998916,
+              "recoveryMs": 1.5012000000001535,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.3243999999999687,
+              "recoveryMs": 1.4846000000002277,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.27060000000028595,
+              "recoveryMs": 1.3735000000001492,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.5663999999997031,
+              "recoveryMs": 2.415299999999661,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.3047999999998865,
+              "recoveryMs": 1.468000000000302,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1878999999998996,
+              "recoveryMs": 1.735700000000179,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1995999999999185,
+              "recoveryMs": 1.4784000000004198,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.37740000000030705,
+              "recoveryMs": 2.2225000000003092,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.3386000000000422,
+              "recoveryMs": 1.554200000000037,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.37540000000035434,
+              "recoveryMs": 3.4765000000002146,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.28150000000005093,
+              "recoveryMs": 3.201599999999871,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.487999999999829,
+              "recoveryMs": 1.723700000000008,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.3089999999997417,
+              "recoveryMs": 2.234799999999723,
+              "correct": true
+            }
+          ]
+        }
+      },
+      "10000": {
+        "translatedStandInObservation": {
+          "successes": 21,
+          "mutationMs": {
+            "n": 21,
+            "p50": 0.09560000000010405,
+            "p95": 0.17279999999982465,
+            "p99": 0.1795199999999568,
+            "mean": 0.10955714285715398,
+            "stddev": 0.0292666325755678
+          },
+          "observerLatencyMs": {
+            "n": 21,
+            "p50": 0.4270000000001346,
+            "p95": 0.8611000000000786,
+            "p99": 0.9370199999997567,
+            "mean": 0.5166476190475545,
+            "stddev": 0.16420962102501777
+          },
+          "samples": [
+            {
+              "mutationMs": 0.08330000000023574,
+              "observerLatencyMs": 0.4306000000001404,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.17279999999982465,
+              "observerLatencyMs": 0.520799999999781,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.11070000000017899,
+              "observerLatencyMs": 0.6899999999995998,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09519999999974971,
+              "observerLatencyMs": 0.4137999999998101,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09840000000031068,
+              "observerLatencyMs": 0.4185000000002219,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.0933999999997468,
+              "observerLatencyMs": 0.4094999999997526,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.11539999999968131,
+              "observerLatencyMs": 0.453899999999976,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09540000000015425,
+              "observerLatencyMs": 0.4092999999998028,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1811999999999898,
+              "observerLatencyMs": 0.7690000000002328,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09589999999980137,
+              "observerLatencyMs": 0.411200000000008,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09429999999974825,
+              "observerLatencyMs": 0.40299999999979264,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09830000000010841,
+              "observerLatencyMs": 0.4246000000002823,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.0805000000000291,
+              "observerLatencyMs": 0.6122000000000298,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.0808999999999287,
+              "observerLatencyMs": 0.35039999999980864,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.12139999999999418,
+              "observerLatencyMs": 0.8611000000000786,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.14920000000029177,
+              "observerLatencyMs": 0.5400999999997111,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09560000000010405,
+              "observerLatencyMs": 0.5486999999998261,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09229999999979555,
+              "observerLatencyMs": 0.39130000000022847,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09520000000020445,
+              "observerLatencyMs": 0.40859999999975116,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.09250000000020009,
+              "observerLatencyMs": 0.4270000000001346,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1588000000001557,
+              "observerLatencyMs": 0.9559999999996762,
+              "correct": true
+            }
+          ]
+        },
+        "characterDataRecovery": {
+          "recoverySuccesses": 21,
+          "recoveryMs": {
+            "n": 21,
+            "p50": 0.3350000000000364,
+            "p95": 0.6811000000002423,
+            "p99": 8.044939999999867,
+            "mean": 0.8110380952380183,
+            "stddev": 2.0310393676229763
+          },
+          "samples": [
+            {
+              "recoveryMs": 0.6811000000002423,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.30729999999994106,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3368999999997868,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.30669999999963693,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.35410000000001673,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.2966999999998734,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.36439999999993233,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.33279999999967913,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3437999999996464,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3130999999998494,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.34009999999989304,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.33219999999982974,
+              "correct": true
+            },
+            {
+              "recoveryMs": 9.885899999999765,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3704999999999927,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.30130000000008295,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3888999999999214,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5190000000002328,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.326799999999821,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3018000000001848,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3350000000000364,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.29340000000001965,
+              "correct": true
+            }
+          ]
+        },
+        "externalOrderRecovery": {
+          "recoverySuccesses": 21,
+          "mutationMs": {
+            "n": 21,
+            "p50": 3.001800000000003,
+            "p95": 4.07090000000062,
+            "p99": 5.447620000000098,
+            "mean": 3.225909523809605,
+            "stddev": 0.7344797147218547
+          },
+          "recoveryMs": {
+            "n": 21,
+            "p50": 17.179000000000087,
+            "p95": 20.102100000000064,
+            "p99": 21.471699999999693,
+            "mean": 17.363585714285644,
+            "stddev": 1.4812246632868495
+          },
+          "samples": [
+            {
+              "mutationMs": 3.9122999999999593,
+              "recoveryMs": 19.499900000000252,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.622200000000248,
+              "recoveryMs": 17.230599999999868,
+              "correct": true
+            },
+            {
+              "mutationMs": 3.134900000000016,
+              "recoveryMs": 21.8140999999996,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.7401999999997315,
+              "recoveryMs": 16.611199999999826,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.985700000000179,
+              "recoveryMs": 16.171100000000024,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.4862999999995736,
+              "recoveryMs": 17.213700000000244,
+              "correct": true
+            },
+            {
+              "mutationMs": 3.241899999999987,
+              "recoveryMs": 16.933600000000297,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.482100000000173,
+              "recoveryMs": 15.367100000000391,
+              "correct": true
+            },
+            {
+              "mutationMs": 4.07090000000062,
+              "recoveryMs": 17.349999999999454,
+              "correct": true
+            },
+            {
+              "mutationMs": 3.350000000000364,
+              "recoveryMs": 18.03990000000067,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.821899999999914,
+              "recoveryMs": 15.800900000000183,
+              "correct": true
+            },
+            {
+              "mutationMs": 3.001800000000003,
+              "recoveryMs": 16.16529999999966,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.8725000000004,
+              "recoveryMs": 17.510999999999513,
+              "correct": true
+            },
+            {
+              "mutationMs": 3.6171999999996842,
+              "recoveryMs": 16.96649999999954,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.7534000000005108,
+              "recoveryMs": 17.121299999999792,
+              "correct": true
+            },
+            {
+              "mutationMs": 5.7917999999999665,
+              "recoveryMs": 20.102100000000064,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.9260999999996784,
+              "recoveryMs": 17.6829000000007,
+              "correct": true
+            },
+            {
+              "mutationMs": 3.046200000000681,
+              "recoveryMs": 17.179000000000087,
+              "correct": true
+            },
+            {
+              "mutationMs": 2.7260999999998603,
+              "recoveryMs": 17.44789999999921,
+              "correct": true
+            },
+            {
+              "mutationMs": 4.04910000000018,
+              "recoveryMs": 16.780799999999545,
+              "correct": true
+            },
+            {
+              "mutationMs": 3.111499999999978,
+              "recoveryMs": 15.64639999999963,
+              "correct": true
+            }
+          ]
+        }
+      },
+      "100000": {
+        "translatedStandInObservation": {
+          "successes": 21,
+          "mutationMs": {
+            "n": 21,
+            "p50": 0.14830000000074506,
+            "p95": 0.23949999999967986,
+            "p99": 0.3148600000007719,
+            "mean": 0.1556666666669376,
+            "stddev": 0.0472770792481088
+          },
+          "observerLatencyMs": {
+            "n": 21,
+            "p50": 0.65230000000156,
+            "p95": 1.17739999999867,
+            "p99": 1.2131599999989704,
+            "mean": 0.7303428571428542,
+            "stddev": 0.2120844274190122
+          },
+          "samples": [
+            {
+              "mutationMs": 0.23949999999967986,
+              "observerLatencyMs": 1.0088000000005195,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.14789999999993597,
+              "observerLatencyMs": 0.625,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.0933999999997468,
+              "observerLatencyMs": 0.4497000000001208,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.13730000000032305,
+              "observerLatencyMs": 0.7386999999998807,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.15680000000065775,
+              "observerLatencyMs": 0.7180000000007567,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.13220000000001164,
+              "observerLatencyMs": 0.583200000000943,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.14320000000043365,
+              "observerLatencyMs": 0.5943000000006577,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1396999999997206,
+              "observerLatencyMs": 0.5962999999992462,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.3337000000010448,
+              "observerLatencyMs": 1.17739999999867,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.12970000000132131,
+              "observerLatencyMs": 0.5390000000006694,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.16049999999995634,
+              "observerLatencyMs": 1.033900000000358,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.12969999999950232,
+              "observerLatencyMs": 0.8395000000000437,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.14830000000074506,
+              "observerLatencyMs": 0.6260999999994965,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.15140000000064902,
+              "observerLatencyMs": 0.8734999999996944,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1517999999996391,
+              "observerLatencyMs": 0.6859000000004016,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.158000000003085,
+              "observerLatencyMs": 1.2220999999990454,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.14830000000074506,
+              "observerLatencyMs": 0.6327999999994063,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.15209999999933643,
+              "observerLatencyMs": 0.61529999999766,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1558999999979278,
+              "observerLatencyMs": 0.65230000000156,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.12250000000130967,
+              "observerLatencyMs": 0.4675999999999476,
+              "correct": true
+            },
+            {
+              "mutationMs": 0.1370999999999185,
+              "observerLatencyMs": 0.6578000000008615,
+              "correct": true
+            }
+          ]
+        },
+        "characterDataRecovery": {
+          "recoverySuccesses": 21,
+          "recoveryMs": {
+            "n": 21,
+            "p50": 0.5828000000001339,
+            "p95": 1.4796999999998661,
+            "p99": 9.593940000001028,
+            "mean": 1.1812333333331306,
+            "stddev": 2.3555615078919168
+          },
+          "samples": [
+            {
+              "recoveryMs": 0.608700000000681,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5861000000004424,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5442000000002736,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5243000000009488,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.34029999999984284,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.36239999999816064,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.31339999999909196,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.8136000000013155,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.3418999999994412,
+              "correct": true
+            },
+            {
+              "recoveryMs": 11.62250000000131,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.4599999999991269,
+              "correct": true
+            },
+            {
+              "recoveryMs": 1.2307000000000698,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.6647999999986496,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.44940000000133296,
+              "correct": true
+            },
+            {
+              "recoveryMs": 1.4796999999998661,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5613999999986845,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5836999999992258,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5481999999974505,
+              "correct": true
+            },
+            {
+              "recoveryMs": 1.297500000000582,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.8902999999991152,
+              "correct": true
+            },
+            {
+              "recoveryMs": 0.5828000000001339,
+              "correct": true
+            }
+          ]
+        },
+        "externalOrderRecovery": {
+          "recoverySuccesses": 21,
+          "mutationMs": {
+            "n": 21,
+            "p50": 40.31869999999981,
+            "p95": 43.077000000001135,
+            "p99": 43.370520000001854,
+            "mean": 37.30384761904826,
+            "stddev": 6.395126645427952
+          },
+          "recoveryMs": {
+            "n": 21,
+            "p50": 210.49530000000232,
+            "p95": 230.91449999999895,
+            "p99": 339.02154000000166,
+            "mean": 205.6141619047618,
+            "stddev": 43.88307079364965
+          },
+          "samples": [
+            {
+              "mutationMs": 42.124400000000605,
+              "recoveryMs": 366.0483000000022,
+              "correct": true
+            },
+            {
+              "mutationMs": 42.45919999999751,
+              "recoveryMs": 219.1319999999978,
+              "correct": true
+            },
+            {
+              "mutationMs": 40.87299999999959,
+              "recoveryMs": 219.72249999999985,
+              "correct": true
+            },
+            {
+              "mutationMs": 40.946100000001024,
+              "recoveryMs": 218.0751999999993,
+              "correct": true
+            },
+            {
+              "mutationMs": 40.31869999999981,
+              "recoveryMs": 223.60399999999936,
+              "correct": true
+            },
+            {
+              "mutationMs": 28.16649999999936,
+              "recoveryMs": 155.46299999999974,
+              "correct": true
+            },
+            {
+              "mutationMs": 29.19629999999961,
+              "recoveryMs": 174.53179999999702,
+              "correct": true
+            },
+            {
+              "mutationMs": 41.13680000000022,
+              "recoveryMs": 187.13739999999962,
+              "correct": true
+            },
+            {
+              "mutationMs": 37.87590000000273,
+              "recoveryMs": 210.49530000000232,
+              "correct": true
+            },
+            {
+              "mutationMs": 42.76290000000154,
+              "recoveryMs": 191.20579999999973,
+              "correct": true
+            },
+            {
+              "mutationMs": 23.188099999999395,
+              "recoveryMs": 152.90209999999934,
+              "correct": true
+            },
+            {
+              "mutationMs": 43.077000000001135,
+              "recoveryMs": 230.91449999999895,
+              "correct": true
+            },
+            {
+              "mutationMs": 24.474600000001374,
+              "recoveryMs": 157.6107000000011,
+              "correct": true
+            },
+            {
+              "mutationMs": 42.36609999999928,
+              "recoveryMs": 199.3078999999998,
+              "correct": true
+            },
+            {
+              "mutationMs": 33.56300000000192,
+              "recoveryMs": 178.85299999999916,
+              "correct": true
+            },
+            {
+              "mutationMs": 43.44390000000203,
+              "recoveryMs": 225.96739999999772,
+              "correct": true
+            },
+            {
+              "mutationMs": 41.650699999998324,
+              "recoveryMs": 226.99259999999776,
+              "correct": true
+            },
+            {
+              "mutationMs": 40.026200000000244,
+              "recoveryMs": 220.10749999999825,
+              "correct": true
+            },
+            {
+              "mutationMs": 40.06750000000102,
+              "recoveryMs": 213.46460000000297,
+              "correct": true
+            },
+            {
+              "mutationMs": 36.7983000000022,
+              "recoveryMs": 167.6768000000011,
+              "correct": true
+            },
+            {
+              "mutationMs": 28.865600000004633,
+              "recoveryMs": 178.68500000000495,
+              "correct": true
+            }
+          ]
+        }
+      }
+    },
+    "note": "The Translate case measures external mutation plus second-observer callback latency while React adopts and preserves the complete nested font wrapper. It does not measure a DOM repair, because preserving the translated output requires no DOM write. Each sample then measures a host-prop commit with unchanged React text, followed by a React text removal; a changed-text commit resets the direct text between samples outside these timers. Character-data and sibling-order cases measure actual observer-driven DOM recovery. These are Node/JSDOM measurements, not browser paint timings."
+  }
+}

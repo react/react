@@ -1,0 +1,958 @@
+{
+  "metadata": {
+    "renderer": "production",
+    "sourceRevision": "1b7f0e2940856d3bf7aaf4be97b5f236691feec3",
+    "node": "v24.12.0",
+    "platform": "win32 10.0.26300 (x64)",
+    "cpuModel": "Intel(R) Core(TM) Ultra 7 268V",
+    "logicalCPUs": 8,
+    "jsdom": "26.1.0",
+    "rounds": 21,
+    "gcRounds": 3,
+    "requireRecovery": false,
+    "sizes": [
+      10000
+    ],
+    "profilerCallbacks": false,
+    "profilerBuild": false,
+    "note": "JSDOM and Node measurements. The translatedTextUpdate workload times the insert-before/remove TextNode mutation separately, then measures React render and end-to-end wall/CPU time. Its correctness check requires one Text node with the new React string and no remaining Translate wrapper. cpuMs samples process.threadCpuUsage around each flushSync and is quantized for sub-millisecond operations; batch CPU also includes setup and cleanup where applicable. commitPhaseMs is Profiler commitTime to a layout-effect probe after the host subtree; commitEstimateMs is flushSync wall time minus Profiler actualDuration and is not a direct commit timer. GC samples use explicit global.gc()."
+  },
+  "bundle": {
+    "reactDOMClientProduction": {
+      "file": "react-dom/cjs/react-dom-client.production.js",
+      "bytes": 701237,
+      "gzipBytes": 123695
+    },
+    "reactDOMProduction": {
+      "file": "react-dom/cjs/react-dom.production.js",
+      "bytes": 7326,
+      "gzipBytes": 1939
+    }
+  },
+  "cases": {
+    "10000": {
+      "runCount": 21,
+      "samples": {
+        "initialRender": [
+          {
+            "wallMs": 246.2737000000002,
+            "cpuMs": 204,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 210.58219999999983,
+            "cpuMs": 188,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 154.9398000000001,
+            "cpuMs": 141,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 134.5059000000001,
+            "cpuMs": 109,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 178.42589999999973,
+            "cpuMs": 108,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 159.43859999999995,
+            "cpuMs": 125,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 118.90920000000006,
+            "cpuMs": 94,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 134.32950000000028,
+            "cpuMs": 78,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 203.89919999999984,
+            "cpuMs": 93,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 141.37080000000014,
+            "cpuMs": 109,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 145.0030999999999,
+            "cpuMs": 140,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 137.0057999999999,
+            "cpuMs": 109,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 214.3777,
+            "cpuMs": 62,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 178.41650000000027,
+            "cpuMs": 93,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 105.04979999999978,
+            "cpuMs": 79,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 146.3074999999999,
+            "cpuMs": 125,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 133.04370000000017,
+            "cpuMs": 125,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 129.29750000000058,
+            "cpuMs": 62,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 148.34509999999955,
+            "cpuMs": 78,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 161.17479999999978,
+            "cpuMs": 125,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 144.3251999999993,
+            "cpuMs": 125,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          }
+        ],
+        "rerender": [
+          {
+            "wallMs": 19.826000000000022,
+            "cpuMs": 15,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 19.784999999999854,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 10.08929999999964,
+            "cpuMs": 16,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 10.640300000000025,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 18.044300000000476,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.813499999999294,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.59020000000055,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 3.434400000000096,
+            "cpuMs": 16,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.487700000000586,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 6.193899999999303,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.499200000000201,
+            "cpuMs": 16,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 4.791599999999562,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.001500000000306,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 4.852700000000368,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 4.792499999999563,
+            "cpuMs": 15,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.7051000000001295,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.2421000000003914,
+            "cpuMs": 15,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.189199999999801,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 10.28400000000056,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.180000000000291,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 5.293399999999565,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          }
+        ],
+        "largeUpdate": [
+          {
+            "wallMs": 47.626100000000406,
+            "cpuMs": 47,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 33.96680000000015,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 24.650700000000143,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 28.117299999999886,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 38.26879999999983,
+            "cpuMs": 16,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 34.72870000000057,
+            "cpuMs": 47,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 32.1269999999995,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 38.485899999999674,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 31.112700000000586,
+            "cpuMs": 32,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 34.91319999999996,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 31.663499999999658,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 35.9957000000004,
+            "cpuMs": 47,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 33.61440000000039,
+            "cpuMs": 32,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 36.6208000000006,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 35.95849999999973,
+            "cpuMs": 32,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 34.25529999999981,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 34.99759999999969,
+            "cpuMs": 15,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 36.697799999999916,
+            "cpuMs": 16,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 33.13419999999951,
+            "cpuMs": 31,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 37,
+            "cpuMs": 32,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          },
+          {
+            "wallMs": 32.761999999999716,
+            "cpuMs": 30,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null
+          }
+        ],
+        "translatedTextUpdate": [
+          {
+            "wallMs": 9.429900000000089,
+            "cpuMs": 15,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.7934999999997672,
+            "endToEndWallMs": 72.70989999999983,
+            "endToEndCpuMs": 47,
+            "correct": false
+          },
+          {
+            "wallMs": 5.757599999999911,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.34870000000046275,
+            "endToEndWallMs": 33.127700000000004,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 7.3725000000004,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.21079999999983556,
+            "endToEndWallMs": 32.66229999999996,
+            "endToEndCpuMs": 32,
+            "correct": false
+          },
+          {
+            "wallMs": 5.151599999999235,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.19319999999970605,
+            "endToEndWallMs": 27.722600000000057,
+            "endToEndCpuMs": 15,
+            "correct": false
+          },
+          {
+            "wallMs": 5.964799999999741,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.2669999999998254,
+            "endToEndWallMs": 38.53490000000056,
+            "endToEndCpuMs": 16,
+            "correct": false
+          },
+          {
+            "wallMs": 3.962000000000444,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.13290000000051805,
+            "endToEndWallMs": 23.09320000000025,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 6.545999999999367,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.2596000000003187,
+            "endToEndWallMs": 33.13850000000002,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 6.539600000000064,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.21000000000003638,
+            "endToEndWallMs": 33.29359999999997,
+            "endToEndCpuMs": 32,
+            "correct": false
+          },
+          {
+            "wallMs": 5.555099999999584,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.3485000000000582,
+            "endToEndWallMs": 33.339600000000246,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 5.8914999999997235,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.2460000000000946,
+            "endToEndWallMs": 35.92360000000008,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 6.121900000000096,
+            "cpuMs": 15,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.26739999999972497,
+            "endToEndWallMs": 33.14270000000033,
+            "endToEndCpuMs": 47,
+            "correct": false
+          },
+          {
+            "wallMs": 5.727799999999661,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.18579999999928987,
+            "endToEndWallMs": 33.26500000000033,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 6.6203999999997905,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.1995999999999185,
+            "endToEndWallMs": 34.23919999999998,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 6.481700000000274,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.26239999999961583,
+            "endToEndWallMs": 33.63410000000022,
+            "endToEndCpuMs": 32,
+            "correct": false
+          },
+          {
+            "wallMs": 5.613200000000688,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.19219999999950232,
+            "endToEndWallMs": 33.26119999999992,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 6.637800000000425,
+            "cpuMs": 15,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.23850000000038563,
+            "endToEndWallMs": 36.300500000000284,
+            "endToEndCpuMs": 47,
+            "correct": false
+          },
+          {
+            "wallMs": 7.430999999999585,
+            "cpuMs": 15,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.17990000000008877,
+            "endToEndWallMs": 35.46510000000035,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 6.156399999999849,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.1848999999992884,
+            "endToEndWallMs": 32.970800000000054,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 33.53870000000006,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.1811999999999898,
+            "endToEndWallMs": 68.07759999999962,
+            "endToEndCpuMs": 32,
+            "correct": false
+          },
+          {
+            "wallMs": 4.16649999999936,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.14860000000044238,
+            "endToEndWallMs": 27.632800000000316,
+            "endToEndCpuMs": 31,
+            "correct": false
+          },
+          {
+            "wallMs": 5.792099999998754,
+            "cpuMs": 0,
+            "renderMs": null,
+            "commitPhaseMs": null,
+            "commitEstimateMs": null,
+            "translationMutationMs": 0.24910000000090804,
+            "endToEndWallMs": 30.003600000000006,
+            "endToEndCpuMs": 31,
+            "correct": false
+          }
+        ]
+      },
+      "summary": {
+        "initialRender": {
+          "wallMs": {
+            "n": 21,
+            "p50": 146.3074999999999,
+            "p95": 214.3777,
+            "p99": 239.89450000000016,
+            "mean": 158.3343571428571,
+            "stddev": 34.42687239210743
+          },
+          "cpuMs": {
+            "n": 21,
+            "p50": 109,
+            "p95": 188,
+            "p99": 200.8,
+            "mean": 112.95238095238095,
+            "stddev": 35.308809356031674
+          },
+          "renderMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "commitPhaseMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "commitEstimateMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          }
+        },
+        "rerender": {
+          "wallMs": {
+            "n": 21,
+            "p50": 5.499200000000201,
+            "p95": 19.784999999999854,
+            "p99": 19.817799999999988,
+            "mean": 7.93980476190479,
+            "stddev": 4.970845003520554
+          },
+          "cpuMs": {
+            "n": 21,
+            "p50": 0,
+            "p95": 16,
+            "p99": 28.00000000000001,
+            "mean": 5.904761904761905,
+            "stddev": 8.922442340764274
+          },
+          "renderMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "commitPhaseMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "commitEstimateMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          }
+        },
+        "largeUpdate": {
+          "wallMs": {
+            "n": 21,
+            "p50": 34.72870000000057,
+            "p95": 38.485899999999674,
+            "p99": 45.79806000000026,
+            "mean": 34.60461904761905,
+            "stddev": 4.317636925186379
+          },
+          "cpuMs": {
+            "n": 21,
+            "p50": 31,
+            "p95": 47,
+            "p99": 47,
+            "mean": 31.238095238095237,
+            "stddev": 8.38879503183668
+          },
+          "renderMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "commitPhaseMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "commitEstimateMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          }
+        },
+        "translatedTextUpdate": {
+          "wallMs": {
+            "n": 21,
+            "p50": 6.121900000000096,
+            "p95": 9.429900000000089,
+            "p99": 28.716940000000086,
+            "mean": 7.450385714285576,
+            "stddev": 5.937466366042999
+          },
+          "cpuMs": {
+            "n": 21,
+            "p50": 0,
+            "p95": 15,
+            "p99": 15,
+            "mean": 2.857142857142857,
+            "stddev": 5.890150893739515
+          },
+          "renderMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "commitPhaseMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "commitEstimateMs": {
+            "n": 0,
+            "p50": null,
+            "p95": null,
+            "p99": null,
+            "mean": null,
+            "stddev": null
+          },
+          "translationMutationMs": {
+            "n": 21,
+            "p50": 0.21079999999983556,
+            "p95": 0.34870000000046275,
+            "p99": 0.7045399999999066,
+            "mean": 0.252371428571418,
+            "stddev": 0.13272782441577385
+          },
+          "endToEndWallMs": {
+            "n": 21,
+            "p50": 33.26500000000033,
+            "p95": 68.07759999999962,
+            "p99": 71.7834399999998,
+            "mean": 36.26373809523821,
+            "stddev": 11.559379516898346
+          },
+          "endToEndCpuMs": {
+            "n": 21,
+            "p50": 31,
+            "p95": 47,
+            "p99": 47,
+            "mean": 32,
+            "stddev": 7.659416862050705
+          }
+        }
+      },
+      "cpu": {
+        "initialRender": {
+          "operations": 21,
+          "elapsedMs": 3966.0711,
+          "cpuMs": 2876,
+          "cpuMsPerOperation": 136.95238095238096,
+          "cpuPercent": 72.51508930336624
+        },
+        "rerender": {
+          "operations": 21,
+          "elapsedMs": 167.26969999999983,
+          "cpuMs": 124,
+          "cpuMsPerOperation": 5.904761904761905,
+          "cpuPercent": 74.1317764066057
+        },
+        "largeUpdate": {
+          "operations": 21,
+          "elapsedMs": 727.4682000000003,
+          "cpuMs": 656,
+          "cpuMsPerOperation": 31.238095238095237,
+          "cpuPercent": 90.17576300929716
+        },
+        "translatedTextUpdate": {
+          "operations": 21,
+          "elapsedMs": 764.7624000000005,
+          "cpuMs": 672,
+          "cpuMsPerOperation": 32,
+          "cpuPercent": 87.87042877631008
+        }
+      },
+      "translatedTextUpdateSuccesses": 0,
+      "retainedHeap": {
+        "baselineBytes": 105698456,
+        "mountedBytes": 130567184,
+        "retainedBytes": 24868728,
+        "afterUnmountBytes": 107423232
+      },
+      "forcedGC": {
+        "n": 3,
+        "p50": 44.1161000000011,
+        "p95": 47.81374999999971,
+        "p99": 48.142429999999585,
+        "mean": 43.52120000000044,
+        "stddev": 4.104788279557996
+      }
+    }
+  }
+}
