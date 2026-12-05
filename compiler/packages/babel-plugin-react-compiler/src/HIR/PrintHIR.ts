@@ -670,6 +670,10 @@ export function printInstructionValue(instrValue: ReactiveValue): string {
       value = `Await ${printPlace(instrValue.value)}`;
       break;
     }
+    case 'Yield': {
+      value = `Yield${instrValue.delegate ? '*' : ''} ${printPlace(instrValue.value)}`;
+      break;
+    }
     case 'GetIterator': {
       value = `GetIterator collection=${printPlace(instrValue.collection)}`;
       break;
