@@ -450,6 +450,7 @@ function createChildReconciler(
   }
 
   function mapRemainingChildren(
+    returnFiber: Fiber,
     currentFirstChild: Fiber,
   ): Map<string | number | ReactOptimisticKey, Fiber> {
     // Add the remaining children to a temporary map so that we can find them by
@@ -466,8 +467,9 @@ function createChildReconciler(
 
     let existingChild: null | Fiber = currentFirstChild;
     while (existingChild !== null) {
+      let mapKey;
       if (existingChild.key === null) {
-        existingChildren.set(existingChild.index, existingChild);
+        mapKey = existingChild.index;
       } else if (
         enableOptimisticKey &&
         existingChild.key === REACT_OPTIMISTIC_KEY
@@ -475,10 +477,19 @@ function createChildReconciler(
         // For optimistic keys, we store the negative index (minus one) to differentiate
         // them from the regular indices. We'll look this up regardless of what the new
         // key is, if there's no other match.
-        existingChildren.set(-existingChild.index - 1, existingChild);
+        mapKey = -existingChild.index - 1;
       } else {
-        existingChildren.set(existingChild.key, existingChild);
+        mapKey = existingChild.key;
       }
+      const duplicate = existingChildren.get(mapKey);
+      if (duplicate !== undefined) {
+        // Two children have the same key. This is not supported, and we warned
+        // about it when they were created. Only one of them can be in the map.
+        // Nothing can reach the other one after this, so it would never be
+        // reused or deleted. Delete it now.
+        deleteChild(returnFiber, duplicate);
+      }
+      existingChildren.set(mapKey, existingChild);
       existingChild = existingChild.sibling;
     }
     return existingChildren;
@@ -1289,7 +1300,7 @@ function createChildReconciler(
     }
 
     // Add all children to a key map for quick lookups.
-    const existingChildren = mapRemainingChildren(oldFiber);
+    const existingChildren = mapRemainingChildren(returnFiber, oldFiber);
 
     // Keep scanning and use the map to restore deleted items as moves.
     for (; newIdx < newChildren.length; newIdx++) {
@@ -1591,7 +1602,7 @@ function createChildReconciler(
     }
 
     // Add all children to a key map for quick lookups.
-    const existingChildren = mapRemainingChildren(oldFiber);
+    const existingChildren = mapRemainingChildren(returnFiber, oldFiber);
 
     // Keep scanning and use the map to restore deleted items as moves.
     for (; !step.done; newIdx++, step = newChildren.next()) {
