@@ -1865,4 +1865,207 @@ describe('ReactAsyncActions', () => {
       </div>,
     );
   });
+
+  it('urgent reveal of an Activity does not suspend on an action that has not finished', async () => {
+    let setCount;
+    function Tab() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <Text text={'Count: ' + count} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Suspense fallback={<Text text="Loading" />}>
+          <React.Activity mode={mode}>
+            <Tab />
+          </React.Activity>
+        </React.Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Count: 0']);
+
+    // An action updates the tab. The update waits for the action to finish.
+    await act(() => {
+      React.startTransition(async () => {
+        setCount(1);
+        await getText('Wait');
+      });
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    // Hide the tab. The lane of the action renders around it.
+    await act(() => setMode('hidden'));
+    assertLog([]);
+
+    // Reveal the tab before the action has finished. It shows what it showed
+    // before, not a fallback.
+    await act(() => {
+      ReactNoop.flushSync(() => setMode('visible'));
+      assertLog(['Count: 0']);
+      expect(root).toMatchRenderedOutput('Count: 0');
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Count: 1']);
+    expect(root).toMatchRenderedOutput('Count: 1');
+  });
+
+  it('urgent reveal of an Activity does not suspend on the pending state of its own action', async () => {
+    let startAction;
+    function Tab() {
+      const [isPending, _startAction] = useTransition();
+      startAction = _startAction;
+      return <Text text={'Pending: ' + isPending} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Suspense fallback={<Text text="Loading" />}>
+          <React.Activity mode={mode}>
+            <Tab />
+          </React.Activity>
+        </React.Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Pending: false']);
+
+    await act(() => {
+      startAction(async () => {
+        await getText('Wait');
+      });
+    });
+    assertLog(['Pending: true', 'Loading']);
+    expect(root).toMatchRenderedOutput('Pending: true');
+
+    await act(() => setMode('hidden'));
+    assertLog([]);
+
+    await act(() => {
+      ReactNoop.flushSync(() => setMode('visible'));
+      assertLog(['Pending: true']);
+      expect(root).toMatchRenderedOutput('Pending: true');
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Pending: true');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Pending: false']);
+    expect(root).toMatchRenderedOutput('Pending: false');
+  });
+
+  it('urgent reveal of an Activity does not suspend on an action that updated it while it was hidden', async () => {
+    let setCount;
+    function Tab() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <Text text={'Count: ' + count} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Suspense fallback={<Text text="Loading" />}>
+          <React.Activity mode={mode}>
+            <Tab />
+          </React.Activity>
+        </React.Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Count: 0']);
+
+    await act(() => setMode('hidden'));
+    assertLog(['Count: 0']);
+
+    // An action updates the hidden tab. The lane of the action renders
+    // around it and finishes, so the update is no longer marked as hidden.
+    await act(() => {
+      React.startTransition(async () => {
+        setCount(1);
+        await getText('Wait');
+      });
+    });
+    assertLog([]);
+
+    await act(() => {
+      ReactNoop.flushSync(() => setMode('visible'));
+      assertLog(['Count: 0']);
+      expect(root).toMatchRenderedOutput('Count: 0');
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Count: 1']);
+    expect(root).toMatchRenderedOutput('Count: 1');
+  });
+
+  it('content behind a fallback is shown without waiting for an action that has not finished', async () => {
+    let setCount;
+    function Tab() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <Text text={'Count: ' + count} />;
+    }
+
+    let setStep;
+    function App() {
+      const [step, _setStep] = useState(0);
+      setStep = _setStep;
+      return (
+        <React.Suspense fallback={<Text text="Loading" />}>
+          {step === 0 ? <Text text="A" /> : <AsyncText text="B" />}
+          <Tab />
+        </React.Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['A', 'Count: 0']);
+
+    // The boundary shows its fallback. The counter is kept behind it.
+    await act(() => setStep(1));
+    assertLog(['Suspend! [B]', 'Loading', 'Suspend! [B]', 'Count: 0']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    // An action updates the counter.
+    await act(() => {
+      React.startTransition(async () => {
+        setCount(1);
+        await getText('Wait');
+      });
+    });
+    assertLog(['Suspend! [B]', 'Suspend! [B]', 'Count: 0']);
+
+    // The data arrives before the action has finished. The content is shown
+    // without the update from the action.
+    await act(() => resolveText('B'));
+    assertLog(['B', 'Count: 0', 'Loading']);
+    expect(root).toMatchRenderedOutput('BCount: 0');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Count: 1']);
+    expect(root).toMatchRenderedOutput('BCount: 1');
+  });
 });
