@@ -661,6 +661,16 @@ export class DebugPrinter {
         );
         break;
       }
+      case 'Yield': {
+        this.line('Yield {');
+        this.indent();
+        this.formatPlaceField('value', instrValue.value);
+        this.line(`delegate: ${instrValue.delegate}`);
+        this.line(`loc: ${this.formatLoc(instrValue.loc)}`);
+        this.dedent();
+        this.line('}');
+        break;
+      }
       case 'Await': {
         this.line('Await {');
         this.indent();
