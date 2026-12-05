@@ -1937,14 +1937,18 @@ function updateHostRoot(
         renderLanes,
       );
     } else if (nextChildren !== prevChildren) {
-      const recoverableError = createCapturedValueAtFiber<mixed>(
-        new Error(
-          'This root received an early update, before anything was able ' +
-            'hydrate. Switched the entire root to client rendering.',
-        ),
-        workInProgress,
-      );
-      queueHydrationError(recoverableError);
+      // If the root is being emptied, like when it is unmounted, there is no
+      // client render to report. We only need to remove the server content.
+      if (nextChildren !== null) {
+        const recoverableError = createCapturedValueAtFiber<mixed>(
+          new Error(
+            'This root received an early update, before anything was able ' +
+              'hydrate. Switched the entire root to client rendering.',
+          ),
+          workInProgress,
+        );
+        queueHydrationError(recoverableError);
+      }
       return mountHostRootWithoutHydrating(
         current,
         workInProgress,
