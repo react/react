@@ -4763,4 +4763,110 @@ describe('ReactDOMServerPartialHydration', () => {
     });
     expect(container.textContent).toBe('abc');
   });
+
+  it('can change a radio while another radio of the group is not hydrated', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Option({value}) {
+      if (suspend) {
+        throw promise;
+      }
+      return <input type="radio" name="plan" value={value} />;
+    }
+
+    function App() {
+      return (
+        <form>
+          <input type="radio" name="plan" value="a" />
+          <Suspense fallback="Loading...">
+            <Option value="b" />
+          </Suspense>
+          <input type="radio" name="plan" value="c" defaultChecked={true} />
+        </form>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+
+    // The boundary stays dehydrated, because the option suspends.
+    suspend = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+
+    const [a, b, c] = container.querySelectorAll('input');
+    await act(() => {
+      a.click();
+    });
+    expect(a.checked).toBe(true);
+    expect(b.checked).toBe(false);
+    expect(c.checked).toBe(false);
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+    expect(container.querySelectorAll('input')[1]).toBe(b);
+    expect(a.checked).toBe(true);
+    expect(b.checked).toBe(false);
+    document.body.removeChild(container);
+  });
+
+  it('can change a radio while another radio of the group is in an Activity that is not hydrated', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Option({value}) {
+      if (suspend) {
+        throw promise;
+      }
+      return <input type="radio" name="plan" value={value} />;
+    }
+
+    function App() {
+      return (
+        <form>
+          <input type="radio" name="plan" value="a" />
+          <Activity>
+            <Option value="b" />
+          </Activity>
+          <input type="radio" name="plan" value="c" defaultChecked={true} />
+        </form>
+      );
+    }
+
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+
+    // The boundary stays dehydrated, because the option suspends.
+    suspend = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App />);
+    });
+
+    const [a, b, c] = container.querySelectorAll('input');
+    await act(() => {
+      a.click();
+    });
+    expect(a.checked).toBe(true);
+    expect(b.checked).toBe(false);
+    expect(c.checked).toBe(false);
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+    expect(container.querySelectorAll('input')[1]).toBe(b);
+    expect(a.checked).toBe(true);
+    expect(b.checked).toBe(false);
+    document.body.removeChild(container);
+  });
 });
