@@ -1784,6 +1784,98 @@ describe('ReactDOMForm', () => {
     assertLog(['Checked: true']);
   });
 
+  it('uncontrolled select is reset to its new defaultValue after the action completes', async () => {
+    const formRef = React.createRef();
+    const selectRef = React.createRef();
+    const multiSelectRef = React.createRef();
+
+    function App() {
+      const [saved, action] = useActionState(
+        async (prevSaved, formData) => ({
+          color: formData.get('color'),
+          sizes: formData.getAll('sizes'),
+        }),
+        {color: 'red', sizes: ['s']},
+      );
+      return (
+        <form ref={formRef} action={action}>
+          <select ref={selectRef} name="color" defaultValue={saved.color}>
+            <option value="red">Red</option>
+            <option value="green">Green</option>
+            <option value="blue">Blue</option>
+          </select>
+          <select
+            ref={multiSelectRef}
+            name="sizes"
+            multiple={true}
+            defaultValue={saved.sizes}>
+            <option value="s">S</option>
+            <option value="m">M</option>
+            <option value="l">L</option>
+          </select>
+        </form>
+      );
+    }
+
+    function getSizes() {
+      return Array.from(multiSelectRef.current.options)
+        .filter(option => option.selected)
+        .map(option => option.value);
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    expect(selectRef.current.value).toBe('red');
+    expect(getSizes()).toEqual(['s']);
+
+    // The user picks other options.
+    selectRef.current.options[2].selected = true;
+    multiSelectRef.current.options[0].selected = false;
+    multiSelectRef.current.options[1].selected = true;
+    multiSelectRef.current.options[2].selected = true;
+    expect(selectRef.current.value).toBe('blue');
+    expect(getSizes()).toEqual(['m', 'l']);
+
+    // The action saves them, and they become the new defaults. The form is
+    // reset to the new defaults.
+    await submit(formRef.current);
+    expect(selectRef.current.value).toBe('blue');
+    expect(getSizes()).toEqual(['m', 'l']);
+  });
+
+  it('changing the defaultValue of a select does not change the selected option', async () => {
+    const selectRef = React.createRef();
+    function App({defaultValue}) {
+      return (
+        <form>
+          <select ref={selectRef} defaultValue={defaultValue}>
+            <option value="red">Red</option>
+            <option value="green">Green</option>
+            <option value="blue">Blue</option>
+          </select>
+        </form>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App defaultValue="red" />));
+    expect(selectRef.current.value).toBe('red');
+
+    await act(() => root.render(<App defaultValue="blue" />));
+    expect(selectRef.current.value).toBe('red');
+
+    // The user picks an option, and the default changes again.
+    selectRef.current.options[1].selected = true;
+    await act(() => root.render(<App defaultValue="red" />));
+    expect(selectRef.current.value).toBe('green');
+    await act(() => root.render(<App defaultValue="blue" />));
+    expect(selectRef.current.value).toBe('green');
+
+    // A reset goes back to the current default.
+    selectRef.current.form.reset();
+    expect(selectRef.current.value).toBe('blue');
+  });
+
   it('should fire onReset on automatic form reset', async () => {
     const formRef = React.createRef();
     const inputRef = React.createRef();
