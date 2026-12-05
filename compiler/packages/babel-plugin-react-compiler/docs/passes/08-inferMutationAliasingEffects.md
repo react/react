@@ -10,7 +10,7 @@ Infers the mutation and aliasing effects for all instructions and terminals in t
 - HIR must be in SSA form (run after SSA pass)
 - Types must be inferred (run after InferTypes pass)
 - Functions must be analyzed (run after AnalyseFunctions pass) - this provides `aliasingEffects` on FunctionExpressions
-- Each instruction must have an lvalue (destination place)
+- Each instruction must have a lvalue (destination place)
 
 ## Output Guarantees
 - Every instruction has an `effects` array (or null if no effects) containing `AliasingEffect` objects
