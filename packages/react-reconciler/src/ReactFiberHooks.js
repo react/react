@@ -1518,10 +1518,15 @@ function updateReducerImpl<S, A>(
             update = update.next;
 
             // Check if this update is part of a pending async action. If so,
-            // we'll need to suspend until the action has finished, so that it's
-            // batched together with future updates in the same action.
+            // we can't revert it yet. Suspend until the action has finished.
+            // We do this even if reverting would not change the state now:
+            // the update has to stay in the queue, because the passthrough
+            // may change before the action has finished.
             if (revertLane === peekEntangledActionLane()) {
-              didReadFromEntangledAsyncAction = true;
+              const entangledActionThenable = peekEntangledActionThenable();
+              if (entangledActionThenable !== null) {
+                throw entangledActionThenable;
+              }
             }
             continue;
           } else {
