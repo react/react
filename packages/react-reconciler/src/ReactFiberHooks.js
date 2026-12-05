@@ -133,7 +133,7 @@ import {
   enqueueConcurrentHookUpdate,
   enqueueConcurrentHookUpdateAndEagerlyBailout,
   enqueueConcurrentRenderForLane,
-  getConcurrentlyUpdatedLanes,
+  getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
 import {now} from './Scheduler';
@@ -899,6 +899,13 @@ export function checkDidRenderIdHook(): boolean {
   return didRenderIdHook;
 }
 
+// The lanes of the updates that were dispatched to this root during this
+// render. They are waiting to be added to their queues.
+function getLanesUpdatedDuringRender(): Lanes {
+  const root = getWorkInProgressRoot();
+  return root !== null ? getConcurrentlyUpdatedLanesForRoot(root) : NoLanes;
+}
+
 export function bailoutHooks(
   current: Fiber,
   workInProgress: Fiber,
@@ -943,7 +950,7 @@ export function bailoutHooks(
     // without them.
     current.lanes = removeLanes(
       current.lanes,
-      removeLanes(lanes, getConcurrentlyUpdatedLanes()),
+      removeLanes(lanes, getLanesUpdatedDuringRender()),
     );
   }
 }
@@ -3779,6 +3786,13 @@ function dispatchSetStateInternal<S, A>(
       // The queue is currently empty, which means we can eagerly compute the
       // next state before entering the render phase. If the new state is the
       // same as the current state, we may be able to bail out entirely.
+      //
+      // This relies on a fiber keeping the lane of every update that is
+      // waiting for it, including the updates that are not in a queue yet
+      // because they were dispatched during a render. Otherwise we could get
+      // here with such an update waiting, compute the state without it, and
+      // append this update ahead of it. See bailoutHooks, which keeps those
+      // lanes when a component bails out.
       const lastRenderedReducer = queue.lastRenderedReducer;
       if (lastRenderedReducer !== null) {
         let prevDispatcher = null;

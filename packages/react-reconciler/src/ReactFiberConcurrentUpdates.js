@@ -51,14 +51,9 @@ type ConcurrentQueue = {
 const concurrentQueues: Array<any> = [];
 let concurrentQueuesIndex = 0;
 
-// The lanes of all the updates in the array, for any root.
-let concurrentlyUpdatedLanes: Lanes = NoLanes;
-
 export function finishQueueingConcurrentUpdates(root: FiberRoot): void {
   const endIndex = concurrentQueuesIndex;
   concurrentQueuesIndex = 0;
-
-  concurrentlyUpdatedLanes = NoLanes;
 
   let i = 0;
   while (i < endIndex) {
@@ -80,7 +75,6 @@ export function finishQueueingConcurrentUpdates(root: FiberRoot): void {
       concurrentQueues[concurrentQueuesIndex++] = update;
       concurrentQueues[concurrentQueuesIndex++] = lane;
       concurrentQueues[concurrentQueuesIndex++] = updatedRoot;
-      concurrentlyUpdatedLanes = mergeLanes(concurrentlyUpdatedLanes, lane);
       continue;
     }
 
@@ -101,12 +95,6 @@ export function finishQueueingConcurrentUpdates(root: FiberRoot): void {
       markUpdateLaneFromFiberToRoot(fiber, update, lane);
     }
   }
-}
-
-// The lanes of all the updates that are waiting to be added to their queues,
-// for any root.
-export function getConcurrentlyUpdatedLanes(): Lanes {
-  return concurrentlyUpdatedLanes;
 }
 
 // The lanes of the updates of this root that are waiting to be added to their
@@ -136,8 +124,6 @@ function enqueueUpdate(
   concurrentQueues[concurrentQueuesIndex++] = lane;
   // The root is not known yet. See enqueueUpdateAndGetRoot.
   concurrentQueues[concurrentQueuesIndex++] = null;
-
-  concurrentlyUpdatedLanes = mergeLanes(concurrentlyUpdatedLanes, lane);
 
   // The fiber's `lane` field is used in some places to check if any work is
   // scheduled, to perform an eager bailout, so we need to update it immediately.
