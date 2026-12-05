@@ -1931,4 +1931,48 @@ describe('ReactAsyncActions', () => {
     assertLog(['Name: B']);
     expect(root).toMatchRenderedOutput('Name: BSibling');
   });
+
+  it('useOptimistic keeps an update that is the same as the passthrough until the action is finished', async () => {
+    const startTransition = React.startTransition;
+
+    let setOptimisticName;
+    function App({name}) {
+      const [optimisticName, _setOptimisticName] = useOptimistic(name);
+      setOptimisticName = _setOptimisticName;
+      return <Text text={'Name: ' + optimisticName} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App name="A" />);
+    });
+    assertLog(['Name: A']);
+    expect(root).toMatchRenderedOutput('Name: A');
+
+    // Start an async action. The optimistic name is the same as the
+    // canonical one.
+    await act(() => {
+      startTransition(async () => {
+        setOptimisticName('A');
+        await getText('Wait');
+      });
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Name: A');
+
+    // The canonical name changes. The action has not finished, so the
+    // optimistic name is still shown.
+    await act(() => {
+      root.render(<App name="B" />);
+    });
+    assertLog(['Name: A']);
+    expect(root).toMatchRenderedOutput('Name: A');
+
+    // Finish the action.
+    await act(() => {
+      resolveText('Wait');
+    });
+    assertLog(['Name: B']);
+    expect(root).toMatchRenderedOutput('Name: B');
+  });
 });
