@@ -96,6 +96,7 @@ import {
 import {
   getWorkInProgressRoot,
   getWorkInProgressRootRenderLanes,
+  getWorkInProgressRootEntangledRenderLanes,
   scheduleUpdateOnFiber,
   requestUpdateLane,
   requestDeferredLane,
@@ -1374,9 +1375,14 @@ function updateReducerImpl<S, A>(
 
       // Check if this update was made while the tree was hidden. If so, then
       // it's not a "base" update and we should disregard the extra base lanes
-      // that were added to renderLanes when we entered the Offscreen tree.
+      // that were added to renderLanes when we entered the Offscreen tree. We
+      // should not disregard the lanes that are entangled with the lanes we
+      // started working on at the root: those are being rendered, too.
       let shouldSkipUpdate = isHiddenUpdate
-        ? !isSubsetOfLanes(getWorkInProgressRootRenderLanes(), updateLane)
+        ? !isSubsetOfLanes(
+            getWorkInProgressRootEntangledRenderLanes(),
+            updateLane,
+          )
         : !isSubsetOfLanes(renderLanes, updateLane);
 
       if (enableGestureTransition && updateLane === GestureLane) {
