@@ -230,6 +230,9 @@ type BaseFiberRootProperties = {
   // cancel it.
   // TODO: Can this be consolidated with timeoutHandle?
   cancelPendingCommit: null | (() => void),
+  // The lanes of the finished tree that timeoutHandle or cancelPendingCommit
+  // is holding back. Only meaningful while one of them is set.
+  suspendedCommitLanes: Lanes,
   // Top context object, used by renderSubtreeIntoContainer
   context: Object | null,
   pendingContext: Object | null,
