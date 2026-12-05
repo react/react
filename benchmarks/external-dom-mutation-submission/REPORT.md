@@ -17,7 +17,7 @@ This correctness gain has measurable costs. The production `react-dom/client` bu
 - **Production cross-check:** 21 samples per version and size using `NODE_PROD`, without Profiler instrumentation.
 - **Memory:** 21 fresh Node processes for each version, size, and tree shape. Each worker forces GC before and after mounting. `retainedBytes` is the post-mount heap delta. The root case measures 1,000 live roots over 21 rounds.
 - **Recovery:** 21 repetitions per size on the candidate build. The order-recovery case measures the observer-driven repair of a parent containing that many children.
-- Percentiles use linear interpolation; standard deviation is population standard deviation. The 101-sample results give a more useful P99 than the 21-sample memory and recovery runs. All raw samples and complete summaries are in `SUMMARY.json` and the adjacent JSON files.
+- Percentiles use linear interpolation; standard deviation is population standard deviation. The 101-sample results give a more useful P99 than the 21-sample memory and recovery runs. `SUMMARY.json` contains the machine-readable aggregate measurements and percentile summaries. Per-run raw output is kept out of this PR; the checked-in harness can regenerate it.
 
 The profiling build's `commitPhaseMs` is the time from the Profiler's `commitTime` to a layout-effect probe. It is a commit-phase proxy, not a direct timer around the whole commit. `commitEstimateMs` is also an estimate. Per-flush CPU samples are below the useful timer resolution for some small workloads; batch CPU totals are included in `SUMMARY.json`. Initial-render batch CPU includes root setup and teardown.
 
@@ -68,7 +68,7 @@ The P95, P99, standard deviation, CPU samples, and percentage changes for every 
 | 10,000 | 0.656 / 1.494 / 3.698 / 0.517 | 0.996 / 1.684 / 4.473 / 0.734 | +51.9% |
 | 100,000 | 8.583 / 12.967 / 15.301 / 1.818 | 8.676 / 12.751 / 13.816 / 1.706 | +1.1% |
 
-For CPU, `process.threadCpuUsage` was measured across 101-operation batches. Re-render CPU per operation was 0.16 -> 0.31 ms at 100 nodes, 0.62 -> 0.78 ms at 1,000, 5.10 -> 5.56 ms at 10,000, and 58.48 -> 58.79 ms at 100,000. Large-update CPU per operation was 0.31 -> 0.16, 1.09 -> 1.54, 15.94 -> 14.08, and 149.90 -> 159.05 ms respectively. Small samples are noisy; the JSON includes batch CPU percentages and the full per-sample distributions.
+For CPU, `process.threadCpuUsage` was measured across 101-operation batches. Re-render CPU per operation was 0.16 -> 0.31 ms at 100 nodes, 0.62 -> 0.78 ms at 1,000, 5.10 -> 5.56 ms at 10,000, and 58.48 -> 58.79 ms at 100,000. Large-update CPU per operation was 0.31 -> 0.16, 1.09 -> 1.54, 15.94 -> 14.08, and 149.90 -> 159.05 ms respectively. Small samples are noisy; `SUMMARY.json` includes batch CPU percentages and aggregate percentiles.
 
 ## Exceptional text update
 
@@ -133,7 +133,7 @@ Sibling-order repair is linear in the number of direct children and the observed
 - Arbitrary injected children, attributes, form-property edits, Shadow DOM contents, and general reconstruction inside `dangerouslySetInnerHTML`, `contentEditable`, `textarea`, or `noscript` are outside the ownership guarantee. User edits in tested contentEditable cases remain preserved.
 - Recovery requires surviving ownership evidence and sibling/range anchors. If ownership is ambiguous, a Suspense marker is outside its recorded range, or outside code keeps mutating during repair, the implementation reports an explicit error instead of claiming success.
 - Without MutationObserver, commit-time host recovery may work for a later React update, but there is no asynchronous recovery guarantee while React is idle.
-- The 21-round P99 values in recovery/memory/root tests approximate the high end with a small sample. Raw samples are retained so reviewers can recompute percentiles.
+- The 21-round P99 values in recovery/memory/root tests approximate the high end with a small sample. The harness and aggregate data are included; individual per-run output is omitted from this PR to keep the review focused.
 
 ## Reproduction
 
