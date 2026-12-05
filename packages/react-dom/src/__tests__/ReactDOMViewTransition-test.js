@@ -421,6 +421,141 @@ describe('ReactDOMViewTransition', () => {
     });
 
     // @gate enableViewTransition
+    it('does not fire onUpdate when an Activity with a nested ViewTransition is revealed or hidden', async () => {
+      const onUpdate = jest.fn();
+      const onEnter = jest.fn();
+      const onExit = jest.fn();
+
+      // See the test above.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <ViewTransition onEnter={onEnter} onExit={onExit}>
+              <div>Details</div>
+            </ViewTransition>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <div>Title</div>
+              <Details />
+            </ViewTransition>,
+          );
+        });
+
+        await act(() => {
+          startTransition(() => {
+            setMode('visible');
+          });
+        });
+        expect(onEnter).toHaveBeenCalledTimes(1);
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        await act(() => {
+          startTransition(() => {
+            setMode('hidden');
+          });
+        });
+        expect(onUpdate).not.toHaveBeenCalled();
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+      }
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onUpdate when an Activity with only a portal is revealed or hidden', async () => {
+      const onUpdate = jest.fn();
+
+      // See the test above.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+
+      const {createPortal} = require('react-dom');
+      const portalContainer = document.createElement('div');
+      document.body.appendChild(portalContainer);
+
+      let setTitle;
+      function Title() {
+        const [title, _setTitle] = React.useState('Title');
+        setTitle = _setTitle;
+        return <div>{title}</div>;
+      }
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            {createPortal(<div>Details</div>, portalContainer)}
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <Title />
+              <Details />
+            </ViewTransition>,
+          );
+        });
+
+        await act(() => {
+          startTransition(() => {
+            setMode('visible');
+          });
+        });
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        await act(() => {
+          startTransition(() => {
+            setMode('hidden');
+          });
+        });
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        // A change inside the boundary still updates it.
+        await act(() => {
+          startTransition(() => {
+            setTitle('New title');
+          });
+        });
+        expect(onUpdate).toHaveBeenCalledTimes(1);
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+        document.body.removeChild(portalContainer);
+      }
+    });
+
+    // @gate enableViewTransition
     it('fires onShare for paired named transitions instead of onEnter/onExit', async () => {
       const onShareA = jest.fn();
       const onExitA = jest.fn();
