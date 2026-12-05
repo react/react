@@ -3153,12 +3153,13 @@ export function hydrateProperties(
   // TODO: Make sure that we check isMounted before firing any of these events.
   switch (tag) {
     case 'dialog':
+      listenToNonDelegatedEvent('beforetoggle', domElement);
+      listenToNonDelegatedEvent('toggle', domElement);
       listenToNonDelegatedEvent('cancel', domElement);
       listenToNonDelegatedEvent('close', domElement);
       break;
     case 'iframe':
     case 'object':
-    case 'embed':
       // We listen to this event in case to ensure emulated bubble
       // listeners still fire for the load event.
       listenToNonDelegatedEvent('load', domElement);
@@ -3171,11 +3172,8 @@ export function hydrateProperties(
         listenToNonDelegatedEvent(mediaEventTypes[i], domElement);
       }
       break;
+    case 'embed':
     case 'source':
-      // We listen to this event in case to ensure emulated bubble
-      // listeners still fire for the error event.
-      listenToNonDelegatedEvent('error', domElement);
-      break;
     case 'img':
     case 'image':
     case 'link':
