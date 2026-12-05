@@ -243,6 +243,8 @@ export const clearActivityBoundaryFromContainer =
 export const clearSuspenseBoundaryFromContainer =
   $$$config.clearSuspenseBoundaryFromContainer;
 export const hideDehydratedBoundary = $$$config.hideDehydratedBoundary;
+export const insertDehydratedBoundaryBefore =
+  $$$config.insertDehydratedBoundaryBefore;
 export const unhideDehydratedBoundary = $$$config.unhideDehydratedBoundary;
 export const shouldDeleteUnhydratedTailInstances =
   $$$config.shouldDeleteUnhydratedTailInstances;
