@@ -24,6 +24,14 @@
 
 export * from 'react-noop-renderer/src/ReactFiberConfigNoop';
 
+export const supportsExternalDOMMutationObserver: boolean = false;
+export const trackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void = (_parentFiber: any) => {};
+export const untrackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void = (_parentFiber: any) => {};
+
 declare const $$$config: $FlowFixMe;
 export opaque type Type = mixed;
 export opaque type Props = mixed;

@@ -138,6 +138,13 @@ export const insertBefore = $$$config.insertBefore;
 export const insertInContainerBefore = $$$config.insertInContainerBefore;
 export const removeChild = $$$config.removeChild;
 export const removeChildFromContainer = $$$config.removeChildFromContainer;
+export const supportsExternalDOMMutationObserver: boolean = false;
+export const trackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void = (_parentFiber: any) => {};
+export const untrackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void = (_parentFiber: any) => {};
 export const resetTextContent = $$$config.resetTextContent;
 export const hideInstance = $$$config.hideInstance;
 export const hideTextInstance = $$$config.hideTextInstance;
