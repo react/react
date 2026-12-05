@@ -3969,6 +3969,45 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
+  it('update that does not change the state is not rendered after the component bailed out without an update', async () => {
+    let value = 0;
+    const listeners = new Set();
+    function subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+    function setValue(nextValue) {
+      value = nextValue;
+      listeners.forEach(listener => listener());
+    }
+
+    let setCount;
+    function Counter() {
+      const storeValue = React.useSyncExternalStore(subscribe, () => value);
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      Scheduler.log('Store' + storeValue + ' Count' + count);
+      return null;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<Counter />));
+    assertLog(['Store0 Count0']);
+
+    // The store changes and changes back. The component renders, and bails
+    // out. There was no update in its queue.
+    await act(() => {
+      setValue(1);
+      setValue(0);
+    });
+    assertLog(['Store0 Count0']);
+
+    // So the next update that does not change the state still bails out
+    // without rendering.
+    await act(() => setCount(0));
+    assertLog([]);
+  });
+
   // @gate enableLegacyCache
   it('update is not lost when it is dispatched after a paused render bailed out with another update waiting', async () => {
     let setOuter;
