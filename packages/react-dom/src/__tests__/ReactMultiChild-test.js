@@ -287,6 +287,88 @@ describe('ReactMultiChild', () => {
           '    in div (at **)',
       ]);
     });
+
+    it('should remove both children with the same key when the array is replaced', async () => {
+      const log = [];
+      function Item({id}) {
+        React.useEffect(() => {
+          log.push('Mount ' + id);
+          return () => {
+            log.push('Unmount ' + id);
+          };
+        }, []);
+        return <li>{id}</li>;
+      }
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(async () => {
+        root.render(
+          <ul>{[<Item key="a" id="a1" />, <Item key="a" id="a2" />]}</ul>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Encountered two children with the same key, `a`. ' +
+          'Keys should be unique so that components maintain their identity ' +
+          'across updates. Non-unique keys may cause children to be ' +
+          'duplicated and/or omitted — the behavior is unsupported and ' +
+          'could change in a future version.\n' +
+          '    in Item (at **)',
+      ]);
+      expect(log).toEqual(['Mount a1', 'Mount a2']);
+      log.length = 0;
+
+      await act(async () => {
+        root.render(
+          <ul>{[<Item key="b" id="b" />, <Item key="c" id="c" />]}</ul>,
+        );
+      });
+      expect(container.textContent).toBe('bc');
+      expect(log).toEqual(['Unmount a1', 'Unmount a2', 'Mount b', 'Mount c']);
+    });
+
+    it('should remove both children with the same key when the iterable is replaced', async () => {
+      const log = [];
+      function Item({id}) {
+        React.useEffect(() => {
+          log.push('Mount ' + id);
+          return () => {
+            log.push('Unmount ' + id);
+          };
+        }, []);
+        return <li>{id}</li>;
+      }
+
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(async () => {
+        root.render(
+          <ul>
+            {new Set([<Item key="a" id="a1" />, <Item key="a" id="a2" />])}
+          </ul>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Encountered two children with the same key, `a`. ' +
+          'Keys should be unique so that components maintain their identity ' +
+          'across updates. Non-unique keys may cause children to be ' +
+          'duplicated and/or omitted — the behavior is unsupported and ' +
+          'could change in a future version.\n' +
+          '    in Item (at **)',
+      ]);
+      expect(log).toEqual(['Mount a1', 'Mount a2']);
+      log.length = 0;
+
+      await act(async () => {
+        root.render(
+          <ul>
+            {new Set([<Item key="b" id="b" />, <Item key="c" id="c" />])}
+          </ul>,
+        );
+      });
+      expect(container.textContent).toBe('bc');
+      expect(log).toEqual(['Unmount a1', 'Unmount a2', 'Mount b', 'Mount c']);
+    });
   });
 
   it('should warn for using maps as children with owner info', async () => {
