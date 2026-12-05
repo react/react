@@ -30,6 +30,7 @@ import {
 import {ContentReset, Placement} from './ReactFiberFlags';
 import {
   supportsMutation,
+  supportsExternalDOMMutationObserver,
   supportsResources,
   supportsSingletons,
   commitMount,
@@ -53,6 +54,9 @@ import {
   commitHydratedSuspenseInstance,
   removeChildFromContainer,
   removeChild,
+  repairHostParentChildren,
+  trackHostParentForExternalMutationRecovery,
+  untrackHostParentForExternalMutationRecovery,
   acquireSingletonInstance,
   releaseSingletonInstance,
   isSingletonScope,
@@ -116,6 +120,13 @@ export function commitHostUpdate(
   oldProps: any,
 ): void {
   try {
+    if (
+      finishedWork.alternate !== null &&
+      !supportsExternalDOMMutationObserver &&
+      typeof repairHostParentChildren === 'function'
+    ) {
+      repairHostParentChain(finishedWork.alternate);
+    }
     if (__DEV__) {
       runWithFiberInDEV(
         finishedWork,
@@ -148,6 +159,9 @@ export function commitHostTextUpdate(
 ) {
   const textInstance: TextInstance = finishedWork.stateNode;
   try {
+    if (finishedWork.alternate !== null) {
+      repairHostParentChain(finishedWork.alternate.return, textInstance);
+    }
     if (__DEV__) {
       runWithFiberInDEV(
         finishedWork,
@@ -168,6 +182,9 @@ export function commitHostTextUpdate(
 export function commitHostResetTextContent(finishedWork: Fiber) {
   const instance: Instance = finishedWork.stateNode;
   try {
+    if (finishedWork.alternate !== null) {
+      repairHostParentChain(finishedWork.alternate);
+    }
     if (__DEV__) {
       runWithFiberInDEV(finishedWork, resetTextContent, instance);
     } else {
@@ -181,6 +198,7 @@ export function commitHostResetTextContent(finishedWork: Fiber) {
 
 export function commitShowHideSuspenseBoundary(node: Fiber, isHidden: boolean) {
   try {
+    repairHostParentChain(node.return);
     const instance = node.stateNode;
     if (isHidden) {
       if (__DEV__) {
@@ -202,6 +220,9 @@ export function commitShowHideSuspenseBoundary(node: Fiber, isHidden: boolean) {
 
 export function commitShowHideHostInstance(node: Fiber, isHidden: boolean) {
   try {
+    if (node.alternate !== null) {
+      repairHostParentChain(node.alternate);
+    }
     const instance = node.stateNode;
     if (isHidden) {
       if (__DEV__) {
@@ -228,6 +249,9 @@ export function commitShowHideHostInstance(node: Fiber, isHidden: boolean) {
 
 export function commitShowHideHostTextInstance(node: Fiber, isHidden: boolean) {
   try {
+    if (node.alternate !== null) {
+      repairHostParentChain(node.alternate.return, node.stateNode);
+    }
     const instance = node.stateNode;
     if (isHidden) {
       if (__DEV__) {
@@ -263,6 +287,44 @@ function isHostParent(fiber: Fiber): boolean {
       : false) ||
     fiber.tag === HostPortal
   );
+}
+
+function repairHostParentChain(
+  fiber: Fiber | null,
+  mutationNode?: Instance | TextInstance | null,
+): void {
+  if (!supportsMutation) {
+    return;
+  }
+  let node = fiber;
+  let repairedHostParent = false;
+  while (node !== null) {
+    if (isHostParent(node)) {
+      if (typeof trackHostParentForExternalMutationRecovery === 'function') {
+        trackHostParentForExternalMutationRecovery(node);
+      }
+      if (
+        !repairedHostParent &&
+        typeof repairHostParentChildren === 'function'
+      ) {
+        repairHostParentChildren(node, mutationNode);
+        repairedHostParent = true;
+      }
+    }
+    if (node.tag === HostRoot || node.tag === HostPortal) {
+      return;
+    }
+    node = node.return;
+  }
+}
+
+export function commitHostPortalUnmount(portalFiber: Fiber): void {
+  if (
+    supportsMutation &&
+    typeof untrackHostParentForExternalMutationRecovery === 'function'
+  ) {
+    untrackHostParentForExternalMutationRecovery(portalFiber);
+  }
 }
 
 function getHostSibling(fiber: Fiber): ?Instance {
@@ -465,11 +527,22 @@ function commitPlacement(finishedWork: Fiber): void {
     );
   }
 
+  const before = getHostSibling(finishedWork);
+  const mutationNode =
+    before != null
+      ? before
+      : finishedWork.tag === HostText
+        ? finishedWork.stateNode
+        : null;
+  repairHostParentChain(
+    hostParentFiber.alternate || hostParentFiber,
+    mutationNode,
+  );
+
   switch (hostParentFiber.tag) {
     case HostSingleton: {
       if (supportsSingletons) {
         const parent: Instance = hostParentFiber.stateNode;
-        const before = getHostSibling(finishedWork);
         // We only have the top Fiber that was inserted but we need to recurse down its
         // children to find all the terminal nodes.
         insertOrAppendPlacementNode(
@@ -491,7 +564,6 @@ function commitPlacement(finishedWork: Fiber): void {
         hostParentFiber.flags &= ~ContentReset;
       }
 
-      const before = getHostSibling(finishedWork);
       // We only have the top Fiber that was inserted but we need to recurse down its
       // children to find all the terminal nodes.
       insertOrAppendPlacementNode(
@@ -505,7 +577,6 @@ function commitPlacement(finishedWork: Fiber): void {
     case HostRoot:
     case HostPortal: {
       const parent: Container = hostParentFiber.stateNode.containerInfo;
-      const before = getHostSibling(finishedWork);
       insertOrAppendPlacementNodeIntoContainer(
         finishedWork,
         before,
@@ -577,6 +648,7 @@ export function commitHostRemoveChildFromContainer(
   hostInstance: Instance | TextInstance,
 ) {
   try {
+    repairHostParentChain(deletedFiber.return, hostInstance);
     if (__DEV__) {
       runWithFiberInDEV(
         deletedFiber,
@@ -600,6 +672,7 @@ export function commitHostRemoveChild(
   hostInstance: Instance | TextInstance,
 ) {
   try {
+    repairHostParentChain(deletedFiber.return, hostInstance);
     if (__DEV__) {
       runWithFiberInDEV(
         deletedFiber,

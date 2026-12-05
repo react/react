@@ -304,18 +304,17 @@ describe('ReactDOMRoot', () => {
     assertLog([]);
   });
 
-  it('throws if unmounting a root that has had its contents removed', async () => {
+  it('unmounts a root after its contents have been removed externally', async () => {
     const root = ReactDOMClient.createRoot(container);
     await act(() => {
       root.render(<div>Hi</div>);
     });
     container.innerHTML = '';
 
-    await expect(async () => {
-      await act(() => {
-        root.unmount();
-      });
-    }).rejects.toThrow('The node to be removed is not a child of this node.');
+    await act(() => {
+      root.unmount();
+    });
+    expect(container.innerHTML).toBe('');
   });
 
   it('unmount is synchronous', async () => {

@@ -20,6 +20,7 @@ function shim(...args: any): empty {
 
 // Mutation (when unsupported)
 export const supportsMutation: boolean = false;
+export const supportsExternalDOMMutationObserver: boolean = false;
 export const cloneMutableInstance = shim;
 export const cloneMutableTextInstance = shim;
 export const appendChild = shim;
@@ -31,6 +32,16 @@ export const insertBefore = shim;
 export const insertInContainerBefore = shim;
 export const removeChild = shim;
 export const removeChildFromContainer = shim;
+export const repairHostParentChildren: (
+  parentFiber: any,
+  mutationNode?: any,
+) => void = () => {};
+export const trackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void = () => {};
+export const untrackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void = () => {};
 export const resetTextContent = shim;
 export const hideInstance = shim;
 export const hideTextInstance = shim;

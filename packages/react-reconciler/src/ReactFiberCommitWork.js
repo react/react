@@ -250,6 +250,7 @@ import {
   commitHostHydratedSuspense,
   commitHostRemoveChildFromContainer,
   commitHostRemoveChild,
+  commitHostPortalUnmount,
   commitHostSingletonAcquisition,
   commitHostSingletonRelease,
 } from './ReactFiberCommitHostEffects';
@@ -1628,6 +1629,7 @@ function commitDeletionEffectsOnFiber(
           nearestMountedAncestor,
           deletedFiber,
         );
+        commitHostPortalUnmount(deletedFiber);
         hostParent = prevHostParent;
         hostParentIsContainer = prevHostParentIsContainer;
       } else {

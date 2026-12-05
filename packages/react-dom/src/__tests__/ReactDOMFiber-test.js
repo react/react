@@ -1109,7 +1109,7 @@ describe('ReactDOMFiber', () => {
     expect(container.innerHTML).toBe('<div>bar</div>');
   });
 
-  it('should warn when replacing a container which was manually updated outside of React', async () => {
+  it('recovers when replacing a container which was manually updated outside of React', async () => {
     // when not messing with the DOM outside of React
     await act(() => {
       root.render(<div key="1">foo</div>);
@@ -1122,20 +1122,17 @@ describe('ReactDOMFiber', () => {
     expect(container.innerHTML).toBe('<div>bar</div>');
 
     // then we mess with the DOM before an update
-    // we know this will error - that is expected right now
-    // It's an error of type 'NotFoundError' with no message
     container.innerHTML = '<div>MEOW.</div>';
 
-    await expect(async () => {
-      await act(() => {
-        ReactDOM.flushSync(() => {
-          root.render(<div key="2">baz</div>);
-        });
+    await act(() => {
+      ReactDOM.flushSync(() => {
+        root.render(<div key="2">baz</div>);
       });
-    }).rejects.toThrow('The node to be removed is not a child of this node');
+    });
+    expect(container.innerHTML).toBe('<div>baz</div>');
   });
 
-  it('should not warn when doing an update to a container manually updated outside of React', async () => {
+  it('updates DOM after a container is manually updated outside of React', async () => {
     // when not messing with the DOM outside of React
     await act(() => {
       root.render(<div>foo</div>);
@@ -1153,11 +1150,10 @@ describe('ReactDOMFiber', () => {
     await act(() => {
       root.render(<div>baz</div>);
     });
-    // TODO: why not, and no error?
-    expect(container.innerHTML).toBe('<div>MEOW.</div>');
+    expect(container.innerHTML).toBe('<div>baz</div>');
   });
 
-  it('should not warn when doing an update to a container manually cleared outside of React', async () => {
+  it('restores DOM after a container is manually cleared outside of React', async () => {
     // when not messing with the DOM outside of React
     await act(() => {
       root.render(<div>foo</div>);
@@ -1175,8 +1171,7 @@ describe('ReactDOMFiber', () => {
     await act(() => {
       root.render(<div>baz</div>);
     });
-    // TODO: why not, and no error?
-    expect(container.innerHTML).toBe('');
+    expect(container.innerHTML).toBe('<div>baz</div>');
   });
 
   it('should render a text component with a text DOM node on the same document as the container', async () => {

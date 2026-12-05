@@ -138,6 +138,30 @@ export const insertBefore = $$$config.insertBefore;
 export const insertInContainerBefore = $$$config.insertInContainerBefore;
 export const removeChild = $$$config.removeChild;
 export const removeChildFromContainer = $$$config.removeChildFromContainer;
+export const repairHostParentChildren: (
+  parentFiber: any,
+  mutationNode?: any,
+) => void =
+  typeof $$$config.repairHostParentChildren === 'function'
+    ? $$$config.repairHostParentChildren
+    : () => {};
+export const supportsExternalDOMMutationObserver: boolean =
+  $$$config.supportsExternalDOMMutationObserver === true &&
+  typeof $$$config.repairHostParentChildren === 'function' &&
+  typeof $$$config.trackHostParentForExternalMutationRecovery === 'function' &&
+  typeof $$$config.untrackHostParentForExternalMutationRecovery === 'function';
+export const trackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void =
+  typeof $$$config.trackHostParentForExternalMutationRecovery === 'function'
+    ? $$$config.trackHostParentForExternalMutationRecovery
+    : () => {};
+export const untrackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void =
+  typeof $$$config.untrackHostParentForExternalMutationRecovery === 'function'
+    ? $$$config.untrackHostParentForExternalMutationRecovery
+    : () => {};
 export const resetTextContent = $$$config.resetTextContent;
 export const hideInstance = $$$config.hideInstance;
 export const hideTextInstance = $$$config.hideTextInstance;

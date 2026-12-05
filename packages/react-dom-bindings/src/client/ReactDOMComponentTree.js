@@ -49,8 +49,18 @@ const internalEventHandlerListenersKey = '__reactListeners$' + randomKey;
 const internalEventHandlesSetKey = '__reactHandles$' + randomKey;
 const internalRootNodeResourcesKey = '__reactResources$' + randomKey;
 const internalHoistableMarker = '__reactMarker$' + randomKey;
+export const internalHostContentKey = '__reactContent$' + randomKey;
 const internalScrollTimer = '__reactScroll$' + randomKey;
 const internalLoadPendingKey = '__reactLoad$' + randomKey;
+
+let externalMutationObserverCleanup: ((container: Container) => void) | null =
+  null;
+
+export function setExternalMutationObserverCleanup(
+  cleanup: (container: Container) => void,
+): void {
+  externalMutationObserverCleanup = cleanup;
+}
 
 type InstanceUnion =
   | Instance
@@ -118,6 +128,9 @@ export function markContainerAsRoot(hostRoot: Fiber, node: Container): void {
 export function unmarkContainerAsRoot(node: Container): void {
   // $FlowFixMe[prop-missing]
   node[internalContainerInstanceKey] = null;
+  if (externalMutationObserverCleanup !== null) {
+    externalMutationObserverCleanup(node);
+  }
 }
 
 export function isContainerMarkedAsRoot(node: Container): boolean {

@@ -60,6 +60,8 @@ import {
   clearPendingLoadOnNode,
   isNodePendingLoad,
   isOwnedInstance,
+  internalHostContentKey,
+  setExternalMutationObserverCleanup,
 } from './ReactDOMComponentTree';
 import {
   traverseFragmentInstancesAndTextInstances,
@@ -74,6 +76,7 @@ import {
   getFragmentRootContainerInfo,
   isFiberContainedByFragment,
   isFragmentContainedByFiber,
+  findCurrentFiberUsingSlowPath,
 } from 'react-reconciler/src/ReactFiberTreeReflection';
 import {compareDocumentPositionForEmptyFragment} from 'shared/ReactDOMFragmentRefShared';
 
@@ -133,10 +136,16 @@ import {
   enableProfilerTimer,
 } from 'shared/ReactFeatureFlags';
 import {
+  HostRoot,
   HostComponent,
   HostHoistable,
   HostText,
   HostSingleton,
+  HostPortal,
+  SuspenseComponent,
+  DehydratedFragment,
+  OffscreenComponent,
+  LegacyHiddenComponent,
 } from 'react-reconciler/src/ReactWorkTags';
 import {listenToAllSupportedEvents} from '../events/DOMPluginEventSystem';
 import {validateLinkPropsForStyleResource} from '../shared/ReactDOMResourceValidation';
@@ -153,6 +162,405 @@ import estimateBandwidth from './estimateBandwidth';
 
 export const rendererPackageName = 'react-dom';
 export const extraDevToolsConfig = null;
+
+let hostParentRecoveryEpoch = 0;
+let hostParentRecoveryEpochs: WeakMap<Node, number> = new WeakMap();
+
+function incrementHostParentRecoveryEpoch(): void {
+  hostParentRecoveryEpoch++;
+  if (hostParentRecoveryEpoch === Number.MAX_SAFE_INTEGER) {
+    hostParentRecoveryEpoch = 1;
+    hostParentRecoveryEpochs = new WeakMap();
+  }
+}
+
+type ExternalDOMMutationObserver = {
+  rootNode: Node,
+  observer: MutationObserver,
+  dirtyParents: Set<Node>,
+  dirtyTextNodes: Set<Node>,
+  dirtyNodePositions: Map<Node, Map<Node, ExternalDOMMutationPosition>>,
+  parentFibers: WeakMap<Node, Array<Fiber>>,
+  rootContainers: Set<Node>,
+  isFlushing: boolean,
+};
+
+type ExternalDOMMutationPosition = {
+  parent: Node,
+  previousSibling: Node | null,
+  nextSibling: Node | null,
+};
+
+type ExpectedDOMChildMutations = {
+  added: Set<Node>,
+  removed: Set<Node>,
+};
+
+type PendingExternalTextStandInRemoval = {
+  source: Text,
+  standIn: Element,
+  value: string,
+  replacement: Text | null,
+  previousSibling: Node | null,
+  nextSibling: Node | null,
+};
+
+type ExternalTextStandInCandidateIndex = Map<
+  string,
+  Map<Fiber | null, Map<Node | null, Map<Node | null, Array<Text>>>>,
+>;
+
+type CachedExternalTextStandInCandidateIndex = {
+  epoch: number,
+  candidates: ExternalTextStandInCandidateIndex,
+};
+
+const externalDOMMutationObserversByParent: WeakMap<
+  Node,
+  ExternalDOMMutationObserver,
+> = new WeakMap();
+const externalDOMMutationObserversByRoot: WeakMap<
+  Node,
+  Set<ExternalDOMMutationObserver>,
+> = new WeakMap();
+const pendingPortalObserverCleanupByRoot: WeakMap<
+  Node,
+  {rootFiber: Fiber, portalContainers: Set<Node>},
+> = new WeakMap();
+const externallyReplacedDOMNodes: WeakSet<Node> = new WeakSet();
+const externalTextNodeStandIns: WeakMap<Text, Element> = new WeakMap();
+const externalSuspenseBoundaryStartByEnd: WeakMap<Node, Node> = new WeakMap();
+const externalTextStandInCandidateIndexes: Map<
+  Node,
+  CachedExternalTextStandInCandidateIndex,
+> = new Map();
+const pendingExternalTextStandInRemovals: Map<
+  Node,
+  Array<PendingExternalTextStandInRemoval>,
+> = new Map();
+const externalHostContentStandIns: WeakMap<Node, Element> = new WeakMap();
+const externalTextStandInNodes: WeakSet<Node> = new WeakSet();
+const externalTextStandInDisplay: WeakMap<
+  Element,
+  {display: string, priority: string},
+> = new WeakMap();
+const expectedDOMChildMutations: WeakMap<Node, ExpectedDOMChildMutations> =
+  new WeakMap();
+const expectedDOMTextValues: WeakMap<Node, string> = new WeakMap();
+const expectedDOMMutationParents: Set<Node> = new Set();
+const expectedDOMTextNodes: Set<Node> = new Set();
+
+function getExternalMutationHostNode(node: Node): Node {
+  if (!supportsExternalDOMMutationObserver) {
+    return node;
+  }
+  if (node.nodeType === TEXT_NODE) {
+    const standIn = externalTextNodeStandIns.get(node as any as Text);
+    if (standIn !== undefined) {
+      return standIn;
+    }
+  }
+  return node;
+}
+
+function getExternalMutationHostNodeForInsertion(
+  parent: Node,
+  child: Node,
+  before: Node | null,
+): Node {
+  if (child.nodeType === TEXT_NODE) {
+    claimPendingExternalTextStandIn(parent, child as any as Text, before);
+  }
+  return getExternalMutationHostNode(child);
+}
+
+function clearExternalTextNodeStandIn(textNode: Text): void {
+  const standIn = externalTextNodeStandIns.get(textNode);
+  if (standIn !== undefined) {
+    externalTextNodeStandIns.delete(textNode);
+    externalTextStandInNodes.delete(standIn);
+    externalTextStandInDisplay.delete(standIn);
+  }
+}
+
+function stageExternalTextStandInRemoval(
+  parent: Node,
+  textNode: Text,
+): boolean {
+  const standIn = externalTextNodeStandIns.get(textNode);
+  if (standIn === undefined || standIn.parentNode !== parent) {
+    return false;
+  }
+
+  const sourceFiber = getInstanceFromNode(textNode);
+  const suspenseBoundary =
+    sourceFiber === null ? null : getNearestSuspenseBoundary(sourceFiber);
+  const candidates =
+    sourceFiber === null || sourceFiber.tag !== HostText
+      ? null
+      : getExternalTextStandInCandidateIndex(parent, sourceFiber);
+  const previousSibling = standIn.previousSibling;
+  const nextSibling = standIn.nextSibling;
+  const replacement =
+    sourceFiber === null || candidates === null
+      ? null
+      : getUniqueExternalTextStandInReplacement(
+          candidates,
+          textNode.nodeValue || '',
+          suspenseBoundary === null ? null : suspenseBoundary.alternate,
+          previousSibling,
+          nextSibling,
+        );
+
+  let pending = pendingExternalTextStandInRemovals.get(parent);
+  if (pending === undefined) {
+    pending = [];
+    pendingExternalTextStandInRemovals.set(parent, pending);
+  }
+  pending.push({
+    source: textNode,
+    standIn,
+    value: textNode.nodeValue || '',
+    replacement,
+    previousSibling,
+    nextSibling,
+  });
+  return true;
+}
+
+function getNearestSuspenseBoundary(fiber: Fiber): Fiber | null {
+  let node: Fiber | null = fiber;
+  while (node !== null && node.tag !== SuspenseComponent) {
+    node = node.return;
+  }
+  return node;
+}
+
+function addExternalTextStandInCandidate(
+  candidates: ExternalTextStandInCandidateIndex,
+  value: string,
+  suspenseBoundary: Fiber | null,
+  previousSibling: Node | null,
+  nextSibling: Node | null,
+  textNode: Text,
+): void {
+  let byBoundary = candidates.get(value);
+  if (byBoundary === undefined) {
+    byBoundary = new Map();
+    candidates.set(value, byBoundary);
+  }
+  let byPreviousSibling = byBoundary.get(suspenseBoundary);
+  if (byPreviousSibling === undefined) {
+    byPreviousSibling = new Map();
+    byBoundary.set(suspenseBoundary, byPreviousSibling);
+  }
+  let byNextSibling = byPreviousSibling.get(previousSibling);
+  if (byNextSibling === undefined) {
+    byNextSibling = new Map();
+    byPreviousSibling.set(previousSibling, byNextSibling);
+  }
+  let matchingTextNodes = byNextSibling.get(nextSibling);
+  if (matchingTextNodes === undefined) {
+    matchingTextNodes = [];
+    byNextSibling.set(nextSibling, matchingTextNodes);
+  }
+  matchingTextNodes.push(textNode);
+}
+
+function getExternalTextStandInCandidateIndex(
+  parent: Node,
+  sourceFiber: Fiber,
+): ExternalTextStandInCandidateIndex | null {
+  let currentHostParent = sourceFiber.return;
+  while (currentHostParent !== null && !isHostParentFiber(currentHostParent)) {
+    currentHostParent = currentHostParent.return;
+  }
+  if (
+    currentHostParent === null ||
+    currentHostParent.alternate === null ||
+    getHostParentNodeFromFiber(currentHostParent.alternate) !== parent
+  ) {
+    return null;
+  }
+
+  const cachedIndex = externalTextStandInCandidateIndexes.get(parent);
+  if (
+    cachedIndex !== undefined &&
+    cachedIndex.epoch === hostParentRecoveryEpoch
+  ) {
+    return cachedIndex.candidates;
+  }
+
+  const candidates: ExternalTextStandInCandidateIndex = new Map();
+  const children = collectHostChildren(currentHostParent.alternate).children;
+  const previousStableSiblings: Array<Node | null> = [];
+  let previousStableSibling: Node | null = null;
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    previousStableSiblings[i] = previousStableSibling;
+    if (isStableExternalTextStandInAnchor(parent, child)) {
+      previousStableSibling = child;
+    }
+  }
+
+  const nextStableSiblings: Array<Node | null> = [];
+  let nextStableSibling: Node | null = null;
+  for (let i = children.length - 1; i >= 0; i--) {
+    const child = children[i];
+    nextStableSiblings[i] = nextStableSibling;
+    if (isStableExternalTextStandInAnchor(parent, child)) {
+      nextStableSibling = child;
+    }
+  }
+
+  for (let i = 0; i < children.length; i++) {
+    const child = children[i];
+    if (child.nodeType !== TEXT_NODE || child.parentNode === parent) {
+      continue;
+    }
+    const fiber = getInstanceFromNode(child);
+    if (fiber === null || fiber.tag !== HostText) {
+      continue;
+    }
+    addExternalTextStandInCandidate(
+      candidates,
+      (child as any as Text).nodeValue || '',
+      getNearestSuspenseBoundary(fiber),
+      previousStableSiblings[i],
+      nextStableSiblings[i],
+      child as any as Text,
+    );
+  }
+
+  externalTextStandInCandidateIndexes.set(parent, {
+    epoch: hostParentRecoveryEpoch,
+    candidates,
+  });
+  return candidates;
+}
+
+function isStableExternalTextStandInAnchor(parent: Node, node: Node): boolean {
+  if (node.parentNode !== parent) {
+    return false;
+  }
+  if (externalTextStandInNodes.has(node)) {
+    return true;
+  }
+  const fiber = getInstanceFromNode(node);
+  return fiber !== null && fiber.alternate !== null;
+}
+
+function getUniqueExternalTextStandInReplacement(
+  candidates: ExternalTextStandInCandidateIndex,
+  value: string,
+  suspenseBoundary: Fiber | null,
+  previousSibling: Node | null,
+  nextSibling: Node | null,
+): Text | null {
+  const byBoundary = candidates.get(value);
+  const byPreviousSibling =
+    byBoundary === undefined ? undefined : byBoundary.get(suspenseBoundary);
+  const byNextSibling =
+    byPreviousSibling === undefined
+      ? undefined
+      : byPreviousSibling.get(previousSibling);
+  const matchingTextNodes =
+    byNextSibling === undefined ? undefined : byNextSibling.get(nextSibling);
+  return matchingTextNodes !== undefined && matchingTextNodes.length === 1
+    ? matchingTextNodes[0]
+    : null;
+}
+
+function removePendingExternalTextStandIn(
+  parent: Node,
+  removal: PendingExternalTextStandInRemoval,
+): void {
+  const pending = pendingExternalTextStandInRemovals.get(parent);
+  if (pending === undefined) {
+    return;
+  }
+  const index = pending.indexOf(removal);
+  if (index !== -1) {
+    pending.splice(index, 1);
+  }
+  if (pending.length === 0) {
+    pendingExternalTextStandInRemovals.delete(parent);
+  }
+}
+
+function claimPendingExternalTextStandIn(
+  parent: Node,
+  textNode: Text,
+  before: Node | null,
+): void {
+  if (externalTextNodeStandIns.has(textNode)) {
+    return;
+  }
+  const pending = pendingExternalTextStandInRemovals.get(parent);
+  if (pending === undefined) {
+    return;
+  }
+
+  let candidate: PendingExternalTextStandInRemoval | null = null;
+  for (let i = 0; i < pending.length; i++) {
+    const removal = pending[i];
+    if (
+      removal.replacement === textNode &&
+      removal.value === textNode.nodeValue &&
+      removal.nextSibling === before &&
+      removal.standIn.parentNode === parent &&
+      externalTextNodeStandIns.get(removal.source) === removal.standIn
+    ) {
+      if (candidate !== null) {
+        // The DOM position does not identify a unique logical text child.
+        return;
+      }
+      candidate = removal;
+    }
+  }
+
+  if (candidate !== null) {
+    removePendingExternalTextStandIn(parent, candidate);
+    externalTextNodeStandIns.delete(candidate.source);
+    externalTextNodeStandIns.set(textNode, candidate.standIn);
+  }
+}
+
+function finalizePendingExternalTextStandInRemovals(): void {
+  pendingExternalTextStandInRemovals.forEach((pending, parent) => {
+    for (let i = 0; i < pending.length; i++) {
+      const removal = pending[i];
+      if (externalTextNodeStandIns.get(removal.source) !== removal.standIn) {
+        continue;
+      }
+      const standInParent = removal.standIn.parentNode;
+      if (standInParent !== null) {
+        markExpectedDOMChildMutation(standInParent, removal.standIn, false);
+        standInParent.removeChild(removal.standIn);
+      }
+      clearExternalTextNodeStandIn(removal.source);
+    }
+    pendingExternalTextStandInRemovals.delete(parent);
+  });
+}
+
+function clearExternalHostContentStandIn(parent: Node): void {
+  const standIn = externalHostContentStandIns.get(parent);
+  if (standIn !== undefined) {
+    externalHostContentStandIns.delete(parent);
+    externalTextStandInNodes.delete(standIn);
+  }
+}
+
+function isExternalTextStandInSource(node: Node): boolean {
+  return (
+    node.nodeType === TEXT_NODE &&
+    externalTextNodeStandIns.has(node as any as Text)
+  );
+}
+
+export const supportsExternalDOMMutationObserver =
+  typeof MutationObserver === 'function';
 
 export type Type = string;
 export type Props = {
@@ -418,6 +826,22 @@ export function getPublicInstance(instance: Instance): Instance {
 }
 
 export function prepareForCommit(containerInfo: Container): Object | null {
+  const rootFiber = getInstanceFromNode(containerInfo);
+  if (rootFiber !== null && rootFiber.tag === HostRoot) {
+    trackHostParentForExternalMutation(rootFiber);
+    const rootNode = containerInfo as any as Node;
+    const observers = externalDOMMutationObserversByRoot.get(rootNode);
+    if (observers !== undefined) {
+      observers.forEach(controller => {
+        flushExternalMutationRecords(
+          controller,
+          controller.observer.takeRecords(),
+          true,
+        );
+      });
+    }
+  }
+  incrementHostParentRecoveryEpoch();
   eventsEnabled = ReactBrowserEventEmitterIsEnabled();
   selectionInformation = getSelectionInformation(containerInfo);
   let activeInstance = null;
@@ -451,6 +875,10 @@ export function afterActiveInstanceBlur(): void {
 }
 
 export function resetAfterCommit(containerInfo: Container): void {
+  finalizePendingExternalTextStandInRemovals();
+  flushReactDOMCommitMutations();
+  externalTextStandInCandidateIndexes.clear();
+  schedulePortalMutationObserverCleanup(containerInfo);
   restoreSelection(selectionInformation, containerInfo);
   ReactBrowserEventEmitterSetEnabled(eventsEnabled);
   eventsEnabled = null;
@@ -471,6 +899,7 @@ export function createHoistableInstance(
   precacheFiberNode(internalInstanceHandle, domElement);
   updateFiberProps(domElement, props);
   setInitialProperties(domElement, type, props);
+  trackHostInstanceContent(domElement, type, props);
   markNodeAsHoistable(domElement);
   return domElement;
 }
@@ -702,6 +1131,7 @@ export function finalizeInitialChildren(
   hostContext: HostContext,
 ): boolean {
   setInitialProperties(domElement, type, props);
+  trackHostInstanceContent(domElement, type, props);
   switch (type) {
     case 'button':
     case 'input':
@@ -747,6 +1177,18 @@ export function shouldSetTextContent(type: string, props: Props): boolean {
       props.dangerouslySetInnerHTML !== null &&
       props.dangerouslySetInnerHTML.__html != null)
   );
+}
+
+function trackHostInstanceContent(
+  domElement: Instance,
+  type: string,
+  props: Props,
+): void {
+  if (type !== 'body' && shouldSetTextContent(type, props)) {
+    (domElement as any)[internalHostContentKey] = true;
+  } else {
+    delete (domElement as any)[internalHostContentKey];
+  }
 }
 
 export function createTextInstance(
@@ -998,16 +1440,74 @@ export function commitUpdate(
   newProps: Props,
   internalInstanceHandle: Object,
 ): void {
+  const updatesHTML =
+    oldProps.dangerouslySetInnerHTML !== newProps.dangerouslySetInnerHTML;
+  const updatesChildren = oldProps.children !== newProps.children;
+  const tracksChildContent =
+    supportsExternalDOMMutationObserver &&
+    (updatesHTML || updatesChildren) &&
+    (domElement as any)[internalHostContentKey] === true;
+  const updatesTextContent =
+    tracksChildContent &&
+    updatesChildren &&
+    shouldSetTextContent(type, oldProps) &&
+    shouldSetTextContent(type, newProps);
+  const previousChildren =
+    tracksChildContent && (updatesHTML || updatesTextContent)
+      ? Array.from(domElement.childNodes)
+      : null;
+
+  if (
+    supportsExternalDOMMutationObserver &&
+    (updatesHTML || updatesChildren) &&
+    (externalHostContentStandIns.has(domElement) ||
+      (domElement.firstChild !== null &&
+        isGoogleTranslateStandIn(domElement.firstChild)))
+  ) {
+    flushExternalMutationRecordsForParent(domElement);
+  }
+  if (tracksChildContent && (updatesHTML || updatesChildren)) {
+    clearExternalHostContentStandIn(domElement);
+  }
+
   // Diff and update the properties.
   updateProperties(domElement, type, oldProps, newProps);
+  if (previousChildren !== null) {
+    markExpectedDOMChildListFromSnapshot(domElement, previousChildren);
+  }
+  if (updatesTextContent) {
+    const child = domElement.firstChild;
+    if (child !== null && child.nodeType === TEXT_NODE) {
+      markExpectedDOMTextMutation(child, child.nodeValue || '');
+    }
+  }
+  if (supportsExternalDOMMutationObserver && (updatesHTML || updatesChildren)) {
+    trackHostInstanceContent(domElement, type, newProps);
+  }
 
   // Update the props handle so that we know which props are the ones with
   // with current event handlers.
   updateFiberProps(domElement, newProps);
+  if (type.indexOf('-') !== -1 || (newProps as any).is != null) {
+    flushExternalMutationsAfterCustomElementReaction(domElement);
+  }
 }
 
 export function resetTextContent(domElement: Instance): void {
+  clearExternalHostContentStandIn(domElement);
+  if (!supportsExternalDOMMutationObserver) {
+    setTextContent(domElement, '');
+    return;
+  }
+  const previousChildren = Array.from(domElement.childNodes);
   setTextContent(domElement, '');
+  for (let i = 0; i < previousChildren.length; i++) {
+    markExpectedDOMChildMutation(domElement, previousChildren[i], false);
+  }
+  const nextChildren = domElement.childNodes;
+  for (let i = 0; i < nextChildren.length; i++) {
+    markExpectedDOMChildMutation(domElement, nextChildren[i], true);
+  }
 }
 
 export function commitTextUpdate(
@@ -1015,7 +1515,1759 @@ export function commitTextUpdate(
   oldText: string,
   newText: string,
 ): void {
+  if (supportsExternalDOMMutationObserver && textInstance.parentNode === null) {
+    const fiber = getInstanceFromNode(textInstance);
+    const currentFiber = fiber === null ? null : getCurrentMutationFiber(fiber);
+    if (
+      currentFiber !== null &&
+      currentFiber.tag === HostText &&
+      currentFiber.stateNode === textInstance &&
+      currentFiber.alternate !== null
+    ) {
+      let parentFiber = currentFiber.return;
+      while (
+        parentFiber !== null &&
+        parentFiber.tag !== HostComponent &&
+        parentFiber.tag !== HostRoot &&
+        parentFiber.tag !== HostPortal &&
+        parentFiber.tag !== HostHoistable &&
+        parentFiber.tag !== HostSingleton
+      ) {
+        parentFiber = parentFiber.return;
+      }
+      if (parentFiber !== null) {
+        const parentNode = getHostParentNodeFromFiber(parentFiber);
+        if (parentNode !== null) {
+          flushExternalMutationRecordsForParent(parentNode);
+        }
+      }
+    }
+  }
+
+  const standIn = supportsExternalDOMMutationObserver
+    ? externalTextNodeStandIns.get(textInstance)
+    : undefined;
+  const standInParent = standIn === undefined ? null : standIn.parentNode;
   textInstance.nodeValue = newText;
+  markExpectedDOMTextMutation(textInstance, newText);
+  if (standIn !== undefined) {
+    if (standInParent !== null) {
+      markExpectedDOMChildMutation(standInParent, standIn, false);
+      markExpectedDOMChildMutation(standInParent, textInstance, true);
+      standInParent.replaceChild(textInstance, standIn);
+      clearExternalTextNodeStandIn(textInstance);
+    } else {
+      clearExternalTextNodeStandIn(textInstance);
+      const fiber = getInstanceFromNode(textInstance);
+      const currentFiber =
+        fiber === null ? null : getCurrentMutationFiber(fiber);
+      if (currentFiber !== null && currentFiber.tag === HostText) {
+        let parentFiber = currentFiber.return;
+        while (
+          parentFiber !== null &&
+          parentFiber.tag !== HostComponent &&
+          parentFiber.tag !== HostRoot &&
+          parentFiber.tag !== HostPortal &&
+          parentFiber.tag !== HostHoistable &&
+          parentFiber.tag !== HostSingleton
+        ) {
+          parentFiber = parentFiber.return;
+        }
+        if (parentFiber !== null) {
+          repairHostParentChildrenFromFiber(parentFiber);
+        }
+      }
+    }
+  }
+}
+
+function getParentNodeFromContainer(
+  container: Container,
+): Element | DocumentFragment | null {
+  if (container.nodeType === DOCUMENT_NODE) {
+    return (container as any).body;
+  }
+  if (!disableCommentsAsDOMContainers && container.nodeType === COMMENT_NODE) {
+    return container.parentNode as any;
+  }
+  if (container.nodeName === 'HTML') {
+    return (container as any).ownerDocument.body;
+  }
+  return container as any;
+}
+
+function getCurrentMutationFiber(fiber: Fiber): Fiber | null {
+  return findCurrentFiberUsingSlowPath(fiber);
+}
+
+function getHostRootForFiber(fiber: Fiber): Fiber | null {
+  let node: Fiber | null = fiber;
+  while (node !== null && node.tag !== HostRoot) {
+    node = node.return;
+  }
+  return node;
+}
+
+function addExternalMutationObserverParentFiber(
+  controller: ExternalDOMMutationObserver,
+  parent: Node,
+  fiber: Fiber,
+): void {
+  let fibers = controller.parentFibers.get(parent);
+  if (fibers === undefined) {
+    fibers = [];
+    controller.parentFibers.set(parent, fibers);
+  }
+  for (let i = 0; i < fibers.length; i++) {
+    if (fibers[i] === fiber || fibers[i].alternate === fiber) {
+      return;
+    }
+  }
+  fibers.push(fiber);
+}
+
+function linkExternalMutationObserverToRoot(
+  controller: ExternalDOMMutationObserver,
+  rootContainer: Node,
+): void {
+  let controllers = externalDOMMutationObserversByRoot.get(rootContainer);
+  if (controllers === undefined) {
+    controllers = new Set();
+    externalDOMMutationObserversByRoot.set(rootContainer, controllers);
+  }
+  controllers.add(controller);
+  controller.rootContainers.add(rootContainer);
+}
+
+function ensureExternalMutationObserver(
+  parent: Node,
+  rootContainer: Node,
+  parentFiber: Fiber,
+): ExternalDOMMutationObserver {
+  let controller = externalDOMMutationObserversByParent.get(parent);
+  if (controller === undefined) {
+    const ownerDocument =
+      parent.nodeType === DOCUMENT_NODE
+        ? (parent as any)
+        : parent.ownerDocument;
+    const Observer =
+      ownerDocument !== null &&
+      ownerDocument.defaultView !== null &&
+      typeof ownerDocument.defaultView.MutationObserver === 'function'
+        ? ownerDocument.defaultView.MutationObserver
+        : MutationObserver;
+    const newController: ExternalDOMMutationObserver = {
+      rootNode: parent,
+      observer: null as any,
+      dirtyParents: new Set(),
+      dirtyTextNodes: new Set(),
+      dirtyNodePositions: new Map(),
+      parentFibers: new WeakMap(),
+      rootContainers: new Set(),
+      isFlushing: false,
+    };
+    newController.observer = new Observer(records => {
+      flushExternalMutationRecords(newController, records, true);
+    });
+    newController.observer.observe(parent, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+      characterDataOldValue: true,
+    });
+    externalDOMMutationObserversByParent.set(parent, newController);
+    controller = newController;
+  }
+
+  addExternalMutationObserverParentFiber(controller, parent, parentFiber);
+  linkExternalMutationObserverToRoot(controller, rootContainer);
+  return controller;
+}
+
+function releaseExternalMutationObserverFromRoot(
+  rootContainer: Node,
+  controller: ExternalDOMMutationObserver,
+): void {
+  controller.rootContainers.delete(rootContainer);
+  const controllers = externalDOMMutationObserversByRoot.get(rootContainer);
+  if (controllers !== undefined) {
+    controllers.delete(controller);
+    if (controllers.size === 0) {
+      externalDOMMutationObserversByRoot.delete(rootContainer);
+    }
+  }
+  if (controller.rootContainers.size === 0) {
+    controller.observer.disconnect();
+    controller.dirtyParents.clear();
+    controller.dirtyTextNodes.clear();
+    controller.dirtyNodePositions.clear();
+    externalDOMMutationObserversByParent.delete(controller.rootNode);
+  }
+}
+
+function releaseRootMutationObserver(containerInfo: Container): void {
+  const rootContainer = containerInfo as any as Node;
+  const controllers = externalDOMMutationObserversByRoot.get(rootContainer);
+  if (controllers === undefined) {
+    return;
+  }
+  Array.from(controllers).forEach(controller => {
+    releaseExternalMutationObserverFromRoot(rootContainer, controller);
+  });
+}
+
+function schedulePortalMutationObserverCleanup(containerInfo: Container): void {
+  const rootContainer = containerInfo as any as Node;
+  const pendingCleanup = pendingPortalObserverCleanupByRoot.get(rootContainer);
+  if (pendingCleanup === undefined) {
+    return;
+  }
+  pendingPortalObserverCleanupByRoot.delete(rootContainer);
+
+  Promise.resolve().then(() => {
+    const rootFiber = getCurrentMutationFiber(pendingCleanup.rootFiber);
+    if (rootFiber === null || rootFiber.tag !== HostRoot) {
+      return;
+    }
+
+    const activePortalContainers = new Set<Node>();
+    const portalStack = [rootFiber];
+    while (
+      portalStack.length > 0 &&
+      activePortalContainers.size < pendingCleanup.portalContainers.size
+    ) {
+      const fiber = portalStack.pop();
+      if (fiber.tag === HostPortal) {
+        const portalContainer = fiber.stateNode.containerInfo;
+        if (pendingCleanup.portalContainers.has(portalContainer)) {
+          activePortalContainers.add(portalContainer);
+        }
+      }
+      let child = fiber.child;
+      while (child !== null) {
+        portalStack.push(child);
+        child = child.sibling;
+      }
+    }
+
+    const rootParent = getHostParentNodeFromFiber(rootFiber);
+    pendingCleanup.portalContainers.forEach(portalContainer => {
+      if (activePortalContainers.has(portalContainer)) {
+        return;
+      }
+      const portalParent = getParentNodeFromContainer(portalContainer);
+      if (portalParent === null || portalParent === rootParent) {
+        return;
+      }
+      const controller = externalDOMMutationObserversByParent.get(portalParent);
+      if (controller === undefined) {
+        return;
+      }
+
+      const fibers = controller.parentFibers.get(portalParent);
+      if (fibers !== undefined) {
+        const remainingFibers = fibers.filter(fiber => {
+          const fiberRoot = getHostRootForFiber(fiber);
+          return (
+            fiberRoot === null ||
+            fiberRoot.stateNode.containerInfo !== rootContainer
+          );
+        });
+        if (remainingFibers.length === 0) {
+          controller.parentFibers.delete(portalParent);
+        } else {
+          controller.parentFibers.set(portalParent, remainingFibers);
+        }
+      }
+      releaseExternalMutationObserverFromRoot(rootContainer, controller);
+    });
+  });
+}
+
+export function untrackHostParentForExternalMutationRecovery(
+  parentFiber: Fiber,
+): void {
+  if (!supportsExternalDOMMutationObserver || parentFiber.tag !== HostPortal) {
+    return;
+  }
+  const rootFiber = getHostRootForFiber(parentFiber);
+  if (rootFiber === null) {
+    return;
+  }
+  const rootContainer = rootFiber.stateNode.containerInfo;
+  const portalContainer = parentFiber.stateNode.containerInfo;
+  const portalParent = getParentNodeFromContainer(portalContainer);
+  if (
+    portalParent === null ||
+    portalParent === getHostParentNodeFromFiber(rootFiber)
+  ) {
+    return;
+  }
+  let pendingCleanup = pendingPortalObserverCleanupByRoot.get(rootContainer);
+  if (pendingCleanup === undefined) {
+    pendingCleanup = {rootFiber, portalContainers: new Set()};
+    pendingPortalObserverCleanupByRoot.set(rootContainer, pendingCleanup);
+  }
+  pendingCleanup.portalContainers.add(portalContainer);
+}
+
+setExternalMutationObserverCleanup(releaseRootMutationObserver);
+
+function markExpectedDOMChildMutation(
+  parent: Node,
+  child: Node,
+  isAdded: boolean,
+): void {
+  if (!supportsExternalDOMMutationObserver) {
+    return;
+  }
+  let mutations = expectedDOMChildMutations.get(parent);
+  if (mutations === undefined) {
+    mutations = {added: new Set(), removed: new Set()};
+    expectedDOMChildMutations.set(parent, mutations);
+  }
+  (isAdded ? mutations.added : mutations.removed).add(child);
+  expectedDOMMutationParents.add(parent);
+}
+
+function markExpectedDOMTextMutation(node: Node, text: string): void {
+  if (!supportsExternalDOMMutationObserver) {
+    return;
+  }
+  expectedDOMTextValues.set(node, text);
+  expectedDOMTextNodes.add(node);
+}
+
+function markExpectedDOMInsertion(parent: Node, child: Node): void {
+  const oldParent = child.parentNode;
+  if (oldParent !== null) {
+    markExpectedDOMChildMutation(oldParent, child, false);
+  }
+  markExpectedDOMChildMutation(parent, child, true);
+}
+
+function markExpectedDOMChildListFromSnapshot(
+  parent: Node,
+  previousChildren: Array<Node>,
+): void {
+  const previousChildrenSet = new Set(previousChildren);
+  for (let i = 0; i < previousChildren.length; i++) {
+    const child = previousChildren[i];
+    if (child.parentNode !== parent) {
+      markExpectedDOMChildMutation(parent, child, false);
+    }
+  }
+  let child = parent.firstChild;
+  while (child !== null) {
+    if (!previousChildrenSet.has(child)) {
+      markExpectedDOMChildMutation(parent, child, true);
+    }
+    child = child.nextSibling;
+  }
+}
+
+function isExpectedReactDOMMutation(record: MutationRecord): boolean {
+  if (record.type === 'characterData') {
+    return (
+      expectedDOMTextValues.has(record.target) &&
+      record.target.nodeValue === expectedDOMTextValues.get(record.target)
+    );
+  }
+  if (record.type !== 'childList') {
+    return false;
+  }
+  const expected = expectedDOMChildMutations.get(record.target);
+  if (expected === undefined) {
+    return false;
+  }
+  for (let i = 0; i < record.addedNodes.length; i++) {
+    if (!expected.added.has(record.addedNodes[i])) {
+      return false;
+    }
+  }
+  for (let i = 0; i < record.removedNodes.length; i++) {
+    if (!expected.removed.has(record.removedNodes[i])) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function markExpectedDOMTextRecovery(node: Node, text: string): void {
+  // A repair can be observed by more than one root or Portal observer. Keep
+  // this in a WeakMap so those observers can ignore the repair without
+  // retaining the Text node after it is detached.
+  expectedDOMTextValues.set(node, text);
+}
+
+function flushReactDOMCommitMutations(): void {
+  if (
+    expectedDOMMutationParents.size === 0 &&
+    expectedDOMTextNodes.size === 0
+  ) {
+    return;
+  }
+
+  const controllers = new Set<ExternalDOMMutationObserver>();
+  expectedDOMMutationParents.forEach(parent => {
+    let node: Node | null = parent;
+    while (node !== null) {
+      const controller = externalDOMMutationObserversByParent.get(node);
+      if (controller !== undefined) {
+        controllers.add(controller);
+      }
+      node = node.parentNode;
+    }
+  });
+  expectedDOMTextNodes.forEach(textNode => {
+    const parent = textNode.parentNode;
+    if (parent !== null) {
+      let node: Node | null = parent;
+      while (node !== null) {
+        const controller = externalDOMMutationObserversByParent.get(node);
+        if (controller !== undefined) {
+          controllers.add(controller);
+        }
+        node = node.parentNode;
+      }
+    }
+  });
+
+  controllers.forEach(controller => {
+    const records = controller.observer.takeRecords();
+    const unexpectedRecords: Array<MutationRecord> = [];
+    for (let i = 0; i < records.length; i++) {
+      if (!isExpectedReactDOMMutation(records[i])) {
+        unexpectedRecords.push(records[i]);
+      }
+    }
+    if (unexpectedRecords.length > 0) {
+      Promise.resolve().then(() => {
+        if (controller.rootContainers.size > 0) {
+          flushExternalMutationRecords(controller, unexpectedRecords, true);
+        }
+      });
+    }
+  });
+
+  expectedDOMMutationParents.forEach(parent => {
+    expectedDOMChildMutations.delete(parent);
+  });
+  expectedDOMTextNodes.forEach(textNode => {
+    expectedDOMTextValues.delete(textNode);
+  });
+  expectedDOMMutationParents.clear();
+  expectedDOMTextNodes.clear();
+}
+
+function queueExternalMutationRecords(
+  controller: ExternalDOMMutationObserver,
+  records: Array<MutationRecord>,
+): void {
+  const childListRecords: Map<
+    Node,
+    {removedManaged: boolean, addedExternal: Array<Node>},
+  > = new Map();
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    if (isExpectedReactDOMMutation(record)) {
+      continue;
+    }
+    let parent = record.target;
+    if (record.type === 'characterData') {
+      controller.dirtyTextNodes.add(record.target);
+      parent = parent.parentNode;
+      if (parent === null) {
+        continue;
+      }
+    }
+    if (
+      controller.parentFibers.has(parent) ||
+      getInstanceFromNode(parent) !== null
+    ) {
+      controller.dirtyParents.add(parent);
+    }
+    if (record.type === 'childList') {
+      let state = childListRecords.get(record.target);
+      if (state === undefined) {
+        state = {removedManaged: false, addedExternal: []};
+        childListRecords.set(record.target, state);
+      }
+      for (let j = 0; j < record.removedNodes.length; j++) {
+        const removedNode = record.removedNodes[j];
+        if (
+          getInstanceFromNode(removedNode) !== null ||
+          externalSuspenseBoundaryStartByEnd.has(removedNode)
+        ) {
+          state.removedManaged = true;
+          let positions = controller.dirtyNodePositions.get(record.target);
+          if (positions === undefined) {
+            positions = new Map();
+            controller.dirtyNodePositions.set(record.target, positions);
+          }
+          if (!positions.has(removedNode)) {
+            positions.set(removedNode, {
+              parent: record.target,
+              previousSibling: record.previousSibling,
+              nextSibling: record.nextSibling,
+            });
+          }
+        }
+      }
+      for (let j = 0; j < record.addedNodes.length; j++) {
+        const addedNode = record.addedNodes[j];
+        if (
+          getInstanceFromNode(addedNode) === null &&
+          !externalTextStandInNodes.has(addedNode)
+        ) {
+          state.addedExternal.push(addedNode);
+        }
+      }
+    }
+  }
+  childListRecords.forEach(state => {
+    if (state.removedManaged) {
+      state.addedExternal.forEach(node => externallyReplacedDOMNodes.add(node));
+    }
+  });
+}
+
+function isHostParentFiber(fiber: Fiber): boolean {
+  return (
+    fiber.tag === HostRoot ||
+    fiber.tag === HostComponent ||
+    fiber.tag === HostPortal ||
+    fiber.tag === HostHoistable ||
+    fiber.tag === HostSingleton
+  );
+}
+
+function getFiberForExternalMutationParent(
+  controller: ExternalDOMMutationObserver,
+  parent: Node,
+): Array<Fiber> {
+  const fibers: Array<Fiber> = [];
+  const directFiber = getInstanceFromNode(parent);
+  if (directFiber !== null) {
+    fibers.push(directFiber);
+  }
+  const parentFibers = controller.parentFibers.get(parent);
+  if (parentFibers !== undefined) {
+    for (let i = 0; i < parentFibers.length; i++) {
+      const candidate = parentFibers[i];
+      if (
+        fibers.indexOf(candidate) === -1 &&
+        fibers.indexOf(candidate.alternate) === -1
+      ) {
+        fibers.push(candidate);
+      }
+    }
+  }
+
+  const currentFibers: Array<Fiber> = [];
+  for (let i = 0; i < fibers.length; i++) {
+    const currentFiber = getCurrentMutationFiber(fibers[i]);
+    if (
+      currentFiber !== null &&
+      isHostParentFiber(currentFiber) &&
+      getHostParentNodeFromFiber(currentFiber) === parent &&
+      currentFibers.indexOf(currentFiber) === -1 &&
+      (!currentFiber.alternate ||
+        currentFibers.indexOf(currentFiber.alternate) === -1)
+    ) {
+      currentFibers.push(currentFiber);
+    }
+  }
+  return currentFibers;
+}
+
+function flushExternalMutationRecords(
+  controller: ExternalDOMMutationObserver,
+  records: Array<MutationRecord>,
+  preserveSelection: boolean,
+): void {
+  if (controller.isFlushing) {
+    const pendingRecords = records.concat(controller.observer.takeRecords());
+    recognizeGoogleTranslateMutations(pendingRecords);
+    queueExternalMutationRecords(controller, pendingRecords);
+    return;
+  }
+
+  const pendingRecords = records.concat(controller.observer.takeRecords());
+  recognizeGoogleTranslateMutations(pendingRecords);
+  queueExternalMutationRecords(controller, pendingRecords);
+  if (controller.dirtyParents.size === 0) {
+    return;
+  }
+
+  controller.isFlushing = true;
+  incrementHostParentRecoveryEpoch();
+
+  const previousEventsEnabled = ReactBrowserEventEmitterIsEnabled();
+  const selection = preserveSelection
+    ? getSelectionInformation(controller.rootNode as any as Container)
+    : null;
+  if (preserveSelection) {
+    ReactBrowserEventEmitterSetEnabled(false);
+  }
+
+  let attempts = 0;
+  try {
+    while (attempts < 10) {
+      attempts++;
+      let processedParent = false;
+      const dirtyParents = Array.from(controller.dirtyParents);
+      for (let i = 0; i < dirtyParents.length; i++) {
+        const parent = dirtyParents[i];
+        controller.dirtyParents.delete(parent);
+        const fibers = getFiberForExternalMutationParent(controller, parent);
+        const positions = controller.dirtyNodePositions.get(parent);
+        for (let j = 0; j < fibers.length; j++) {
+          repairHostParentChildrenFromFiber(fibers[j], parent, positions);
+          processedParent = true;
+        }
+        controller.dirtyNodePositions.delete(parent);
+      }
+
+      const dirtyTextNodes = Array.from(controller.dirtyTextNodes);
+      controller.dirtyTextNodes.clear();
+      for (let i = 0; i < dirtyTextNodes.length; i++) {
+        restoreExternalMutationText(dirtyTextNodes[i]);
+      }
+
+      const nextRecords = controller.observer.takeRecords();
+      if (nextRecords.length === 0) {
+        break;
+      }
+      queueExternalMutationRecords(controller, nextRecords);
+      if (!processedParent && attempts === 10) {
+        throw new Error(
+          'React could not restore externally mutated DOM because mutations continued during recovery.',
+        );
+      }
+    }
+
+    if (attempts === 10 && controller.dirtyParents.size > 0) {
+      throw new Error(
+        'React could not restore externally mutated DOM because mutations continued during recovery.',
+      );
+    }
+  } finally {
+    if (expectedDOMMutationParents.size > 0 || expectedDOMTextNodes.size > 0) {
+      flushReactDOMCommitMutations();
+    }
+    if (preserveSelection) {
+      restoreSelection(selection, controller.rootNode as any as Container);
+      ReactBrowserEventEmitterSetEnabled(previousEventsEnabled);
+    }
+    controller.isFlushing = false;
+  }
+}
+
+function isCustomElementInstance(node: Node): boolean {
+  if (node.nodeType !== ELEMENT_NODE) {
+    return false;
+  }
+  const element = node as any as Element;
+  const customElementName = element.getAttribute('is') || element.localName;
+  if (customElementName.indexOf('-') === -1) {
+    return false;
+  }
+  const ownerDocument = element.ownerDocument;
+  const registry =
+    ownerDocument === null || ownerDocument.defaultView === null
+      ? null
+      : ownerDocument.defaultView.customElements;
+  return registry !== null && registry.get(customElementName) !== undefined;
+}
+
+function flushExternalMutationRecordsForParent(parent: Node): void {
+  if (!supportsExternalDOMMutationObserver) {
+    return;
+  }
+  const controllers = new Set<ExternalDOMMutationObserver>();
+  let node: Node | null = parent;
+  while (node !== null) {
+    const controller = externalDOMMutationObserversByParent.get(node);
+    if (controller !== undefined) {
+      controllers.add(controller);
+    }
+    node = node.parentNode;
+  }
+  controllers.forEach(controller => {
+    if (controller.isFlushing) {
+      const records = controller.observer.takeRecords();
+      if (records.length > 0) {
+        queueExternalMutationRecords(controller, records);
+        Promise.resolve().then(() => {
+          if (controller.rootContainers.size > 0) {
+            flushExternalMutationRecords(controller, [], true);
+          }
+        });
+      }
+      return;
+    }
+    const records = controller.observer.takeRecords();
+    if (records.length === 0) {
+      return;
+    }
+    const externalRecords = [];
+    for (let i = 0; i < records.length; i++) {
+      if (!isExpectedReactDOMMutation(records[i])) {
+        externalRecords.push(records[i]);
+      }
+    }
+    if (externalRecords.length === 0) {
+      return;
+    }
+
+    controller.isFlushing = true;
+    const previousEventsEnabled = ReactBrowserEventEmitterIsEnabled();
+    const selection = getSelectionInformation(
+      controller.rootNode as any as Container,
+    );
+    ReactBrowserEventEmitterSetEnabled(false);
+    try {
+      let pendingRecords = externalRecords;
+      recognizeGoogleTranslateMutations(pendingRecords);
+      let attempts = 0;
+      while (pendingRecords.length > 0 && attempts < 10) {
+        attempts++;
+        // Later removals restore first so they can serve as anchors for earlier
+        // siblings that were removed in the same custom-element reaction.
+        for (let i = pendingRecords.length - 1; i >= 0; i--) {
+          if (!restoreExternalMutationRecord(pendingRecords[i])) {
+            throw new Error(
+              'React could not safely restore an external DOM mutation made during a custom element callback.',
+            );
+          }
+        }
+        pendingRecords = controller.observer
+          .takeRecords()
+          .filter(record => !isExpectedReactDOMMutation(record));
+        recognizeGoogleTranslateMutations(pendingRecords);
+      }
+      if (pendingRecords.length > 0) {
+        throw new Error(
+          'React could not safely restore external DOM mutations made during a custom element callback.',
+        );
+      }
+    } finally {
+      if (
+        expectedDOMMutationParents.size > 0 ||
+        expectedDOMTextNodes.size > 0
+      ) {
+        flushReactDOMCommitMutations();
+      }
+      restoreSelection(selection, controller.rootNode as any as Container);
+      ReactBrowserEventEmitterSetEnabled(previousEventsEnabled);
+      controller.isFlushing = false;
+    }
+  });
+}
+
+function isSiblingAfter(node: Node, sibling: Node): boolean {
+  let current = sibling.nextSibling;
+  while (current !== null) {
+    if (current === node) {
+      return true;
+    }
+    current = current.nextSibling;
+  }
+  return false;
+}
+
+function restoreExternalMutationRecord(record: MutationRecord): boolean {
+  if (record.type === 'characterData') {
+    const textNode = record.target;
+    const fiber = getInstanceFromNode(textNode);
+    if (fiber === null || isInContentEditableTree(fiber)) {
+      return true;
+    }
+    const expectedText = expectedDOMTextValues.get(textNode);
+    const previousText =
+      expectedText === undefined ? record.oldValue : expectedText;
+    if (previousText === null || previousText === undefined) {
+      return false;
+    }
+    if (textNode.nodeValue !== previousText) {
+      markExpectedDOMTextMutation(textNode, previousText);
+      textNode.nodeValue = previousText;
+    }
+    return true;
+  }
+
+  if (record.type !== 'childList') {
+    return true;
+  }
+
+  let removedManagedNode = false;
+  for (let i = record.removedNodes.length - 1; i >= 0; i--) {
+    const child = record.removedNodes[i];
+    if (isExternalTextStandInSource(child)) {
+      continue;
+    }
+    const suspenseStart = externalSuspenseBoundaryStartByEnd.get(child);
+    if (getInstanceFromNode(child) === null && suspenseStart === undefined) {
+      continue;
+    }
+    if (
+      suspenseStart !== undefined &&
+      suspenseStart.parentNode !== record.target
+    ) {
+      return false;
+    }
+    removedManagedNode = true;
+
+    let before: Node | null = null;
+    if (
+      record.nextSibling !== null &&
+      record.nextSibling.parentNode === record.target
+    ) {
+      if (
+        suspenseStart !== undefined &&
+        !isSiblingAfter(record.nextSibling, suspenseStart)
+      ) {
+        return false;
+      }
+      before = record.nextSibling;
+    } else if (record.previousSibling === null && record.nextSibling === null) {
+      before = null;
+    } else if (
+      record.previousSibling !== null &&
+      record.previousSibling.parentNode === record.target
+    ) {
+      if (
+        suspenseStart !== undefined &&
+        record.previousSibling !== suspenseStart &&
+        !isSiblingAfter(record.previousSibling, suspenseStart)
+      ) {
+        return false;
+      }
+      before = record.previousSibling.nextSibling;
+    } else {
+      return false;
+    }
+
+    if (child.parentNode !== record.target) {
+      markExpectedDOMInsertion(record.target, child);
+      insertDOMNode(record.target, child, before);
+      if (child.parentNode !== record.target) {
+        return false;
+      }
+    }
+  }
+
+  if (removedManagedNode) {
+    for (let i = 0; i < record.addedNodes.length; i++) {
+      const child = record.addedNodes[i];
+      if (
+        getInstanceFromNode(child) === null &&
+        !externalTextStandInNodes.has(child) &&
+        child.parentNode === record.target
+      ) {
+        markExpectedDOMChildMutation(record.target, child, false);
+        record.target.removeChild(child);
+      }
+    }
+  }
+  return true;
+}
+
+function flushExternalMutationsAfterCustomElementReaction(
+  instance: Node,
+): void {
+  if (isCustomElementInstance(instance)) {
+    const parent = instance.parentNode;
+    if (parent !== null) {
+      flushExternalMutationRecordsForParent(parent);
+    }
+  }
+}
+
+function getPortalContainerFiber(
+  rootFiber: Fiber,
+  container: Node,
+): Fiber | null {
+  const stack: Array<Fiber> = [rootFiber];
+  while (stack.length > 0) {
+    const fiber = stack.pop();
+    if (
+      fiber.tag === HostPortal &&
+      fiber.stateNode.containerInfo === container
+    ) {
+      return fiber;
+    }
+    let child = fiber.child;
+    while (child !== null) {
+      stack.push(child);
+      child = child.sibling;
+    }
+  }
+  return null;
+}
+
+function trackHostParentForExternalMutation(parentFiber: Fiber): void {
+  if (!supportsExternalDOMMutationObserver) {
+    return;
+  }
+
+  if (parentFiber.tag === HostRoot) {
+    const currentRoot = getCurrentMutationFiber(parentFiber);
+    if (currentRoot === null) {
+      return;
+    }
+    const parent = getHostParentNodeFromFiber(currentRoot);
+    if (parent !== null) {
+      ensureExternalMutationObserver(
+        parent,
+        currentRoot.stateNode.containerInfo,
+        currentRoot,
+      );
+    }
+    return;
+  }
+
+  if (parentFiber.tag !== HostPortal) {
+    return;
+  }
+
+  const rootFiber = getHostRootForFiber(parentFiber);
+  if (rootFiber === null) {
+    return;
+  }
+  const rootContainer = rootFiber.stateNode.containerInfo;
+  const currentPortal = getCurrentMutationFiber(parentFiber);
+  if (currentPortal !== null) {
+    const parent = getHostParentNodeFromFiber(currentPortal);
+    if (parent !== null) {
+      ensureExternalMutationObserver(parent, rootContainer, currentPortal);
+    }
+    return;
+  }
+
+  if (parentFiber.alternate === null) {
+    const parent = getHostParentNodeFromFiber(parentFiber);
+    if (parent !== null) {
+      ensureExternalMutationObserver(parent, rootContainer, parentFiber);
+    }
+    return;
+  }
+
+  const root = rootFiber.stateNode.current;
+  const portalContainer = parentFiber.stateNode.containerInfo;
+  if (getPortalContainerFiber(root, portalContainer) !== null) {
+    return;
+  }
+  const rootParent = getHostParentNodeFromFiber(root);
+  const portalParent = getParentNodeFromContainer(portalContainer);
+  if (rootParent === portalParent) {
+    return;
+  }
+  const controller =
+    portalParent === null
+      ? undefined
+      : externalDOMMutationObserversByParent.get(portalParent);
+  if (controller !== undefined) {
+    const fibers = controller.parentFibers.get(portalParent);
+    if (fibers !== undefined) {
+      const remainingFibers = fibers.filter(fiber => {
+        const fiberRoot = getHostRootForFiber(fiber);
+        return (
+          fiberRoot === null ||
+          fiberRoot.stateNode.containerInfo !== rootContainer
+        );
+      });
+      if (remainingFibers.length === 0) {
+        controller.parentFibers.delete(portalParent);
+      } else {
+        controller.parentFibers.set(portalParent, remainingFibers);
+      }
+    }
+    releaseExternalMutationObserverFromRoot(rootContainer, controller);
+  }
+}
+
+export function trackHostParentForExternalMutationRecovery(
+  parentFiber: Fiber,
+): void {
+  trackHostParentForExternalMutation(parentFiber);
+}
+
+function getHostParentNodeFromFiber(parentFiber: Fiber): Node | null {
+  switch (parentFiber.tag) {
+    case HostRoot:
+    case HostPortal: {
+      const containerInfo = parentFiber.stateNode.containerInfo;
+      // A comment container owns only a range of siblings. Without explicit
+      // range markers we cannot safely reconcile the whole parent.
+      if (containerInfo.nodeType === COMMENT_NODE) {
+        return null;
+      }
+      return getParentNodeFromContainer(containerInfo);
+    }
+    case HostComponent:
+    case HostHoistable:
+    case HostSingleton:
+      return parentFiber.stateNode;
+    default:
+      return null;
+  }
+}
+
+function isInDehydratedTree(parentFiber: Fiber): boolean {
+  let node: Fiber | null = parentFiber;
+  while (node !== null) {
+    if (node.tag === HostRoot) {
+      const rootState = node.memoizedState as any;
+      if (rootState !== null && rootState.isDehydrated) {
+        return true;
+      }
+    } else if (node.tag === SuspenseComponent) {
+      const suspenseState = node.memoizedState as any;
+      if (suspenseState !== null && suspenseState.dehydrated !== null) {
+        return true;
+      }
+    }
+    node = node.return;
+  }
+  return false;
+}
+
+function restoreExternalMutationText(textNode: Node): void {
+  const fiber = getInstanceFromNode(textNode);
+  if (fiber === null || fiber.tag !== HostText) {
+    return;
+  }
+
+  const currentFiber = getCurrentMutationFiber(fiber);
+  if (
+    currentFiber === null ||
+    currentFiber.tag !== HostText ||
+    currentFiber.stateNode !== textNode ||
+    isInDehydratedTree(currentFiber)
+  ) {
+    return;
+  }
+
+  if (isInContentEditableTree(currentFiber)) {
+    return;
+  }
+
+  let expectedText = currentFiber.memoizedProps;
+  let parent = currentFiber.return;
+  while (parent !== null) {
+    if (
+      (parent.tag === OffscreenComponent ||
+        parent.tag === LegacyHiddenComponent) &&
+      parent.memoizedState !== null &&
+      (parent.memoizedProps as any).mode !== 'unstable-defer-without-hiding'
+    ) {
+      expectedText = '';
+      break;
+    }
+    parent = parent.return;
+  }
+
+  if (typeof expectedText === 'string' && textNode.nodeValue !== expectedText) {
+    textNode.nodeValue = expectedText;
+    markExpectedDOMTextRecovery(textNode, expectedText);
+  }
+}
+
+function isInContentEditableTree(fiber: Fiber): boolean {
+  let parent: Fiber | null = fiber;
+  while (parent !== null) {
+    if (parent.tag === HostComponent) {
+      const props = parent.memoizedProps as any;
+      let editableState =
+        props != null && hasOwnProperty.call(props, 'contentEditable')
+          ? getContentEditableState(props.contentEditable)
+          : null;
+      if (editableState === null) {
+        const hostNode = parent.stateNode as any as Node | null;
+        if (hostNode !== null && hostNode.nodeType === ELEMENT_NODE) {
+          editableState = getContentEditableState(
+            (hostNode as any as Element).getAttribute('contenteditable'),
+          );
+        }
+      }
+      if (editableState !== null) {
+        return editableState;
+      }
+    }
+    if (parent.tag === HostPortal || parent.tag === HostRoot) {
+      const hostParentNode = getHostParentNodeFromFiber(parent);
+      let node = hostParentNode;
+      while (node !== null) {
+        if (node.nodeType === ELEMENT_NODE) {
+          const editableState = getContentEditableState(
+            (node as any as Element).getAttribute('contenteditable'),
+          );
+          if (editableState !== null) {
+            return editableState;
+          }
+        }
+        node = node.parentNode;
+      }
+      break;
+    }
+    parent = parent.return;
+  }
+  return false;
+}
+
+function getContentEditableState(value: mixed): boolean | null {
+  if (value === true) {
+    return true;
+  }
+  if (value === false) {
+    return false;
+  }
+  if (typeof value !== 'string') {
+    return null;
+  }
+  switch (value.toLowerCase()) {
+    case '':
+    case 'true':
+    case 'plaintext-only':
+      return true;
+    case 'false':
+      return false;
+    default:
+      return null;
+  }
+}
+
+function isGoogleTranslateStandIn(node: Node): boolean {
+  if (node.nodeType !== ELEMENT_NODE) {
+    return false;
+  }
+  const element = node as any as Element;
+  const translatedContent = element.firstElementChild;
+  return (
+    element.localName === 'font' &&
+    translatedContent !== null &&
+    translatedContent.localName === 'font'
+  );
+}
+
+function recognizeGoogleTranslateMutations(
+  records: Array<MutationRecord>,
+): void {
+  const additionsByParent = new Map<Node, Map<Node, Element>>();
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    if (record.type !== 'childList' || record.nextSibling === null) {
+      continue;
+    }
+    for (let j = 0; j < record.addedNodes.length; j++) {
+      const addedNode = record.addedNodes[j];
+      if (
+        isGoogleTranslateStandIn(addedNode) &&
+        record.nextSibling.nodeType === TEXT_NODE
+      ) {
+        let additions = additionsByParent.get(record.target);
+        if (additions === undefined) {
+          additions = new Map();
+          additionsByParent.set(record.target, additions);
+        }
+        additions.set(record.nextSibling, addedNode as any as Element);
+      }
+    }
+  }
+
+  for (let i = 0; i < records.length; i++) {
+    const record = records[i];
+    if (
+      record.type !== 'childList' ||
+      record.previousSibling === null ||
+      !isGoogleTranslateStandIn(record.previousSibling)
+    ) {
+      continue;
+    }
+    const additions = additionsByParent.get(record.target);
+    if (
+      additions === undefined ||
+      record.previousSibling.parentNode !== record.target
+    ) {
+      continue;
+    }
+
+    for (let j = 0; j < record.removedNodes.length; j++) {
+      const removedNode = record.removedNodes[j];
+      if (removedNode.nodeType !== TEXT_NODE) {
+        continue;
+      }
+      const textNode = removedNode as any as Text;
+      if (additions.get(textNode) !== record.previousSibling) {
+        continue;
+      }
+
+      const fiber = getInstanceFromNode(textNode);
+      const currentFiber =
+        fiber === null ? null : getCurrentMutationFiber(fiber);
+      if (
+        currentFiber !== null &&
+        currentFiber.tag === HostText &&
+        currentFiber.stateNode === textNode &&
+        !isInDehydratedTree(currentFiber) &&
+        !isInContentEditableTree(currentFiber)
+      ) {
+        externalTextNodeStandIns.set(
+          textNode,
+          record.previousSibling as any as Element,
+        );
+        externalTextStandInNodes.add(record.previousSibling);
+        externallyReplacedDOMNodes.delete(record.previousSibling);
+        continue;
+      }
+
+      const parentFiber = getInstanceFromNode(record.target);
+      const currentParentFiber =
+        parentFiber === null ? null : getCurrentMutationFiber(parentFiber);
+      if (
+        currentParentFiber === null ||
+        currentParentFiber.tag !== HostComponent ||
+        currentParentFiber.stateNode !== record.target ||
+        isInDehydratedTree(currentParentFiber) ||
+        isInContentEditableTree(currentParentFiber)
+      ) {
+        continue;
+      }
+      const props = currentParentFiber.memoizedProps as any;
+      if (
+        props.dangerouslySetInnerHTML != null ||
+        currentParentFiber.type === 'textarea' ||
+        currentParentFiber.type === 'noscript' ||
+        !shouldSetTextContent(currentParentFiber.type, props) ||
+        getDirectTextContent(props.children) === null
+      ) {
+        continue;
+      }
+      externalHostContentStandIns.set(
+        record.target,
+        record.previousSibling as any as Element,
+      );
+      externalTextStandInNodes.add(record.previousSibling);
+      externallyReplacedDOMNodes.delete(record.previousSibling);
+    }
+  }
+}
+
+function collectHostChildren(parentFiber: Fiber): {
+  children: Array<Node>,
+  hasDehydratedBoundary: boolean,
+} {
+  const children: Array<Node> = [];
+  let hasDehydratedBoundary = false;
+  let node = parentFiber.child;
+  const siblings: Array<Fiber> = [];
+
+  while (node !== null) {
+    let shouldDescend = false;
+    switch (node.tag) {
+      case HostComponent:
+      case HostSingleton:
+      case HostText: {
+        if (node.stateNode !== null) {
+          children.push(getExternalMutationHostNode(node.stateNode));
+        }
+        break;
+      }
+      case HostPortal:
+      case HostHoistable:
+        // Portals and hoistable resources have a different DOM parent.
+        break;
+      case DehydratedFragment:
+        hasDehydratedBoundary = true;
+        break;
+      case SuspenseComponent: {
+        const suspenseState = node.memoizedState as any;
+        if (suspenseState !== null && suspenseState.dehydrated !== null) {
+          hasDehydratedBoundary = true;
+          break;
+        }
+        // A hydrated or client-rendered Suspense boundary is transparent to
+        // its host parent.
+        shouldDescend = true;
+        break;
+      }
+      default:
+        shouldDescend = true;
+        break;
+    }
+
+    if (shouldDescend && node.child !== null) {
+      if (node.sibling !== null) {
+        siblings.push(node.sibling);
+      }
+      node = node.child;
+    } else if (node.sibling !== null) {
+      node = node.sibling;
+    } else {
+      node = siblings.pop() || null;
+    }
+  }
+
+  return {children, hasDehydratedBoundary};
+}
+
+function getNextOwnedHostChild(
+  node: Node | null,
+  expectedChildren: Set<Node>,
+  preserveUnownedChildren: boolean,
+): Node | null {
+  while (node !== null) {
+    if (node.nodeType === COMMENT_NODE) {
+      node = node.nextSibling;
+      continue;
+    }
+    // A parent may be shared with another React root or portal. Keep its
+    // nodes in place while reconciling only the children owned by this Fiber
+    // parent.
+    if (
+      !expectedChildren.has(node) &&
+      getInstanceFromNode(node) !== null &&
+      !isExternalTextStandInSource(node)
+    ) {
+      node = node.nextSibling;
+      continue;
+    }
+    if (
+      preserveUnownedChildren &&
+      !expectedChildren.has(node) &&
+      getInstanceFromNode(node) === null &&
+      !externallyReplacedDOMNodes.has(node)
+    ) {
+      node = node.nextSibling;
+      continue;
+    }
+    return node;
+  }
+  return null;
+}
+
+function hostChildrenMatch(
+  parentNode: Node,
+  expected: Array<Node>,
+  expectedChildren: Set<Node>,
+  preserveUnownedChildren: boolean,
+): boolean {
+  let expectedIndex = 0;
+  let actualChild = parentNode.firstChild;
+
+  while (expectedIndex < expected.length) {
+    if (actualChild === null) {
+      return false;
+    }
+    if (actualChild.nodeType === COMMENT_NODE) {
+      actualChild = actualChild.nextSibling;
+      continue;
+    }
+    if (
+      !expectedChildren.has(actualChild) &&
+      isExternalTextStandInSource(actualChild)
+    ) {
+      return false;
+    }
+    if (
+      preserveUnownedChildren &&
+      getInstanceFromNode(actualChild) === null &&
+      !externallyReplacedDOMNodes.has(actualChild)
+    ) {
+      actualChild = actualChild.nextSibling;
+      continue;
+    }
+    const expectedChild = expected[expectedIndex];
+    if (actualChild === expectedChild) {
+      expectedIndex++;
+      actualChild = actualChild.nextSibling;
+      continue;
+    }
+    if (getInstanceFromNode(actualChild) !== null) {
+      if (!expectedChildren.has(actualChild)) {
+        actualChild = actualChild.nextSibling;
+        continue;
+      }
+    }
+    return false;
+  }
+
+  while (actualChild !== null) {
+    if (
+      actualChild.nodeType !== COMMENT_NODE &&
+      getInstanceFromNode(actualChild) === null &&
+      !preserveUnownedChildren
+    ) {
+      return false;
+    }
+    if (
+      externallyReplacedDOMNodes.has(actualChild) &&
+      !expectedChildren.has(actualChild)
+    ) {
+      return false;
+    }
+    actualChild = actualChild.nextSibling;
+  }
+  return true;
+}
+
+/**
+ * Restores one host parent's DOM children from its current Fiber children when
+ * an external mutation has made their order or identity diverge. This runs
+ * only from a commit path that is already mutating that parent or one of its
+ * ancestors.
+ */
+export function repairHostParentChildren(
+  parentFiber: Fiber,
+  mutationNode?: Node | null,
+): void {
+  const parentNode = getHostParentNodeFromFiber(parentFiber);
+  const props = parentFiber.memoizedProps as any;
+  if (parentNode !== null) {
+    if (mutationNode != null) {
+      flushExternalMutationsForDetachedHostNodes(
+        parentNode,
+        mutationNode,
+        null,
+      );
+    } else if (
+      parentFiber.tag === HostComponent &&
+      props != null &&
+      shouldSetTextContent(parentFiber.type, props) &&
+      !isInContentEditableTree(parentFiber) &&
+      parentNode.firstChild !== null &&
+      isGoogleTranslateStandIn(parentNode.firstChild)
+    ) {
+      flushExternalMutationRecordsForParent(parentNode);
+    }
+  }
+  repairHostParentChildrenFromFiber(parentFiber);
+}
+
+function repairHostParentChildrenFromFiber(
+  parentFiber: Fiber,
+  expectedParentNode?: Node,
+  externalPositions?: Map<Node, ExternalDOMMutationPosition>,
+): void {
+  if (isInDehydratedTree(parentFiber) || isInContentEditableTree(parentFiber)) {
+    return;
+  }
+
+  const parentNode =
+    expectedParentNode || getHostParentNodeFromFiber(parentFiber);
+  if (parentNode === null) {
+    return;
+  }
+
+  const parentNodeForCache = parentNode;
+  if (
+    hostParentRecoveryEpochs.get(parentNodeForCache) === hostParentRecoveryEpoch
+  ) {
+    return;
+  }
+  hostParentRecoveryEpochs.set(parentNodeForCache, hostParentRecoveryEpoch);
+
+  const props = parentFiber.memoizedProps as any;
+  if (parentFiber.tag === HostComponent) {
+    if (shouldSetTextContent(parentFiber.type, props)) {
+      if (props.dangerouslySetInnerHTML != null) {
+        // HTML strings do not provide a Fiber-owned child list to reconcile.
+        return;
+      }
+      const standIn = externalHostContentStandIns.get(parentNode);
+      if (standIn !== undefined) {
+        let child = parentNode.firstChild;
+        while (child !== null) {
+          const nextChild = child.nextSibling;
+          if (child !== standIn) {
+            markExpectedDOMChildMutation(parentNode, child, false);
+            parentNode.removeChild(child);
+            externallyReplacedDOMNodes.delete(child);
+          }
+          child = nextChild;
+        }
+        if (
+          standIn.parentNode !== parentNode ||
+          parentNode.firstChild !== standIn
+        ) {
+          markExpectedDOMInsertion(parentNode, standIn);
+          insertDOMNode(parentNode, standIn, parentNode.firstChild);
+        }
+        return;
+      }
+      const text = getDirectTextContent(props.children);
+      if (
+        text === null ||
+        parentFiber.type === 'textarea' ||
+        parentFiber.type === 'noscript' ||
+        parentNode.textContent === text
+      ) {
+        return;
+      }
+      const previousChildren = Array.from(parentNode.childNodes);
+      setTextContent(parentNode as any as Element, text);
+      markExpectedDOMChildListFromSnapshot(parentNode, previousChildren);
+      const child = parentNode.firstChild;
+      if (
+        child !== null &&
+        child === previousChildren[0] &&
+        child.nodeType === TEXT_NODE
+      ) {
+        markExpectedDOMTextMutation(child, text);
+      }
+      return;
+    }
+  }
+
+  const {children, hasDehydratedBoundary} = collectHostChildren(parentFiber);
+  const preserveUnownedChildren = parentFiber.tag === HostPortal;
+  const expectedChildren = new Set(children);
+
+  let hasComments = false;
+  if (externalPositions !== undefined && externalPositions.size > 0) {
+    let comment = parentNode.firstChild;
+    while (comment !== null) {
+      if (comment.nodeType === COMMENT_NODE) {
+        hasComments = true;
+        break;
+      }
+      comment = comment.nextSibling;
+    }
+    if (!hasComments) {
+      externalPositions.forEach((position, node) => {
+        if (node.nodeType === COMMENT_NODE && position.parent === parentNode) {
+          hasComments = true;
+        }
+      });
+    }
+  }
+
+  if (hasComments) {
+    let positionsRestored = true;
+    if (externalPositions !== undefined) {
+      const positions = Array.from(externalPositions.entries()).reverse();
+      for (let i = 0; i < positions.length; i++) {
+        const node = positions[i][0];
+        const position = positions[i][1];
+        if (position.parent !== parentNode) {
+          continue;
+        }
+        const suspenseStart = externalSuspenseBoundaryStartByEnd.get(node);
+        if (suspenseStart !== undefined) {
+          if (suspenseStart.parentNode !== parentNode) {
+            positionsRestored = false;
+            continue;
+          }
+          const suspenseFiber = getInstanceFromNode(suspenseStart);
+          if (
+            suspenseFiber === null ||
+            getCurrentMutationFiber(suspenseFiber) === null
+          ) {
+            continue;
+          }
+        } else {
+          const fiber = getInstanceFromNode(node);
+          if (fiber === null || getCurrentMutationFiber(fiber) === null) {
+            continue;
+          }
+        }
+        if (
+          node.parentNode === parentNode &&
+          node.previousSibling === position.previousSibling &&
+          node.nextSibling === position.nextSibling
+        ) {
+          continue;
+        }
+
+        let before: Node | null = null;
+        if (
+          position.nextSibling !== null &&
+          position.nextSibling.parentNode === parentNode
+        ) {
+          if (
+            suspenseStart !== undefined &&
+            !isSiblingAfter(position.nextSibling, suspenseStart)
+          ) {
+            positionsRestored = false;
+            continue;
+          }
+          before = position.nextSibling;
+        } else if (
+          position.previousSibling === null &&
+          position.nextSibling === null
+        ) {
+          before = null;
+        } else if (
+          position.previousSibling !== null &&
+          position.previousSibling.parentNode === parentNode
+        ) {
+          if (
+            suspenseStart !== undefined &&
+            position.previousSibling !== suspenseStart &&
+            !isSiblingAfter(position.previousSibling, suspenseStart)
+          ) {
+            positionsRestored = false;
+            continue;
+          }
+          before = position.previousSibling.nextSibling;
+        } else {
+          positionsRestored = false;
+          continue;
+        }
+        insertDOMNode(parentNode, node, before);
+      }
+    }
+
+    let child = parentNode.firstChild;
+    while (child !== null) {
+      const nextChild = child.nextSibling;
+      if (
+        child.nodeType !== COMMENT_NODE &&
+        !expectedChildren.has(child) &&
+        (isExternalTextStandInSource(child) ||
+          (getInstanceFromNode(child) === null &&
+            (externallyReplacedDOMNodes.has(child) ||
+              !preserveUnownedChildren)))
+      ) {
+        markExpectedDOMChildMutation(parentNode, child, false);
+        parentNode.removeChild(child);
+        externallyReplacedDOMNodes.delete(child);
+      }
+      child = nextChild;
+    }
+
+    if (
+      !positionsRestored ||
+      !hostChildrenMatch(
+        parentNode,
+        children,
+        expectedChildren,
+        preserveUnownedChildren,
+      )
+    ) {
+      throw new Error(
+        'React could not safely restore externally mutated DOM around a comment-delimited range.',
+      );
+    }
+    return;
+  }
+
+  const matches = hostChildrenMatch(
+    parentNode,
+    children,
+    expectedChildren,
+    preserveUnownedChildren,
+  );
+  if (matches) {
+    return;
+  }
+  if (hasDehydratedBoundary) {
+    // A dehydrated boundary owns a server-rendered DOM range that is not
+    // represented by ordinary host child Fibers yet.
+    return;
+  }
+
+  let child = parentNode.firstChild;
+  hasComments = false;
+  let hasForeignReactChildren = false;
+  while (child !== null) {
+    const nextChild = child.nextSibling;
+    const childIsExpected = expectedChildren.has(child);
+    const childFiber = childIsExpected ? null : getInstanceFromNode(child);
+    if (child.nodeType === COMMENT_NODE) {
+      hasComments = true;
+    } else if (!childIsExpected && childFiber !== null) {
+      if (isExternalTextStandInSource(child)) {
+        markExpectedDOMChildMutation(parentNode, child, false);
+        parentNode.removeChild(child);
+      } else {
+        hasForeignReactChildren = true;
+      }
+    } else if (
+      !childIsExpected &&
+      childFiber === null &&
+      (externallyReplacedDOMNodes.has(child) || !preserveUnownedChildren)
+    ) {
+      parentNode.removeChild(child);
+      externallyReplacedDOMNodes.delete(child);
+    }
+    child = nextChild;
+  }
+
+  if (!preserveUnownedChildren && !hasComments && !hasForeignReactChildren) {
+    let anchor = null;
+    for (let i = children.length - 1; i >= 0; i--) {
+      const expectedChild = children[i];
+      if (
+        expectedChild.parentNode !== parentNode ||
+        expectedChild.nextSibling !== anchor
+      ) {
+        insertDOMNode(parentNode, expectedChild, anchor);
+      }
+      anchor = expectedChild;
+    }
+    return;
+  }
+
+  let actualChild = getNextOwnedHostChild(
+    parentNode.firstChild,
+    expectedChildren,
+    preserveUnownedChildren,
+  );
+  for (let i = 0; i < children.length; i++) {
+    const expectedChild = children[i];
+    if (actualChild === expectedChild) {
+      actualChild = getNextOwnedHostChild(
+        expectedChild.nextSibling,
+        expectedChildren,
+        preserveUnownedChildren,
+      );
+      continue;
+    }
+    if (actualChild === null) {
+      insertDOMNode(parentNode, expectedChild, null);
+    } else {
+      insertDOMNode(parentNode, expectedChild, actualChild);
+    }
+    actualChild = getNextOwnedHostChild(
+      expectedChild.nextSibling,
+      expectedChildren,
+      preserveUnownedChildren,
+    );
+  }
+}
+
+function getDirectTextContent(children: mixed): string | null {
+  if (
+    typeof children === 'string' ||
+    typeof children === 'number' ||
+    typeof children === 'bigint'
+  ) {
+    return '' + children;
+  }
+  return null;
+}
+
+function insertDOMNode(parent: Node, child: Node, before: Node | null): void {
+  if (child.nodeType === TEXT_NODE) {
+    claimPendingExternalTextStandIn(parent, child as any as Text, before);
+  }
+  child = getExternalMutationHostNode(child);
+  before = before === null ? null : getExternalMutationHostNode(before);
+  if (
+    supportsMoveBefore &&
+    child.parentNode !== null &&
+    parent.nodeType === ELEMENT_NODE
+  ) {
+    // $FlowFixMe[prop-missing]: We're doing the feature detection here.
+    parent.moveBefore(child, before);
+  } else if (before === null) {
+    parent.appendChild(child);
+  } else {
+    parent.insertBefore(child, before);
+  }
 }
 
 const supportsMoveBefore =
@@ -1024,15 +3276,54 @@ const supportsMoveBefore =
   typeof window !== 'undefined' &&
   typeof window.Element.prototype.moveBefore === 'function';
 
+function isDetachedCurrentHostText(node: Node, parent: Node): boolean {
+  if (
+    node.nodeType !== TEXT_NODE ||
+    node.parentNode === parent ||
+    !supportsExternalDOMMutationObserver
+  ) {
+    return false;
+  }
+  const fiber = getInstanceFromNode(node);
+  return fiber !== null && fiber.tag === HostText && fiber.alternate !== null;
+}
+
+function flushExternalMutationsForDetachedHostNodes(
+  parent: Node,
+  child: Node,
+  before: Node | null,
+): void {
+  if (
+    isDetachedCurrentHostText(child, parent) ||
+    (before !== null && isDetachedCurrentHostText(before, parent))
+  ) {
+    flushExternalMutationRecordsForParent(parent);
+  }
+}
+
 export function appendChild(
   parentInstance: Instance,
   child: Instance | TextInstance,
 ): void {
-  if (supportsMoveBefore && child.parentNode !== null) {
+  flushExternalMutationsForDetachedHostNodes(parentInstance, child, null);
+  const hostChild = getExternalMutationHostNodeForInsertion(
+    parentInstance,
+    child,
+    null,
+  );
+  markExpectedDOMInsertion(parentInstance, hostChild);
+  if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentInstance.moveBefore(child, null);
+    parentInstance.moveBefore(hostChild, null);
   } else {
-    parentInstance.appendChild(child);
+    parentInstance.appendChild(hostChild);
+  }
+  if (
+    hostChild.nodeType === ELEMENT_NODE &&
+    ((hostChild as any as Element).localName.indexOf('-') !== -1 ||
+      (hostChild as any as Element).hasAttribute('is'))
+  ) {
+    flushExternalMutationsAfterCustomElementReaction(hostChild);
   }
 }
 
@@ -1089,11 +3380,26 @@ export function appendChildToContainer(
     container.nodeType === COMMENT_NODE
   ) {
     parentNode = container.parentNode as any;
-    if (supportsMoveBefore && child.parentNode !== null) {
+    flushExternalMutationsForDetachedHostNodes(parentNode, child, container);
+    const hostChild = getExternalMutationHostNodeForInsertion(
+      parentNode,
+      child,
+      container,
+    );
+    const hostBefore = getExternalMutationHostNode(container);
+    markExpectedDOMInsertion(parentNode, hostChild);
+    if (supportsMoveBefore && hostChild.parentNode !== null) {
       // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-      parentNode.moveBefore(child, container);
+      parentNode.moveBefore(hostChild, hostBefore);
     } else {
-      parentNode.insertBefore(child, container);
+      parentNode.insertBefore(hostChild, hostBefore);
+    }
+    if (
+      hostChild.nodeType === ELEMENT_NODE &&
+      ((hostChild as any as Element).localName.indexOf('-') !== -1 ||
+        (hostChild as any as Element).hasAttribute('is'))
+    ) {
+      flushExternalMutationsAfterCustomElementReaction(hostChild);
     }
     return;
   } else if (container.nodeName === 'HTML') {
@@ -1101,11 +3407,27 @@ export function appendChildToContainer(
   } else {
     parentNode = container as any;
   }
-  if (supportsMoveBefore && child.parentNode !== null) {
+  flushExternalMutationsForDetachedHostNodes(parentNode, child, null);
+  const hostChild = getExternalMutationHostNodeForInsertion(
+    parentNode,
+    child,
+    null,
+  );
+  if (container.nodeType !== COMMENT_NODE) {
+    markExpectedDOMInsertion(parentNode, hostChild);
+  }
+  if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentNode.moveBefore(child, null);
+    parentNode.moveBefore(hostChild, null);
   } else {
-    parentNode.appendChild(child);
+    parentNode.appendChild(hostChild);
+  }
+  if (
+    hostChild.nodeType === ELEMENT_NODE &&
+    ((hostChild as any as Element).localName.indexOf('-') !== -1 ||
+      (hostChild as any as Element).hasAttribute('is'))
+  ) {
+    flushExternalMutationsAfterCustomElementReaction(hostChild);
   }
 
   // This container might be used for a portal.
@@ -1132,11 +3454,30 @@ export function insertBefore(
   child: Instance | TextInstance,
   beforeChild: Instance | TextInstance | SuspenseInstance | ActivityInstance,
 ): void {
-  if (supportsMoveBefore && child.parentNode !== null) {
+  flushExternalMutationsForDetachedHostNodes(
+    parentInstance,
+    child,
+    beforeChild,
+  );
+  const hostChild = getExternalMutationHostNodeForInsertion(
+    parentInstance,
+    child,
+    beforeChild,
+  );
+  const hostBeforeChild = getExternalMutationHostNode(beforeChild);
+  markExpectedDOMInsertion(parentInstance, hostChild);
+  if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentInstance.moveBefore(child, beforeChild);
+    parentInstance.moveBefore(hostChild, hostBeforeChild);
   } else {
-    parentInstance.insertBefore(child, beforeChild);
+    parentInstance.insertBefore(hostChild, hostBeforeChild);
+  }
+  if (
+    hostChild.nodeType === ELEMENT_NODE &&
+    ((hostChild as any as Element).localName.indexOf('-') !== -1 ||
+      (hostChild as any as Element).hasAttribute('is'))
+  ) {
+    flushExternalMutationsAfterCustomElementReaction(hostChild);
   }
 }
 
@@ -1161,11 +3502,26 @@ export function insertInContainerBefore(
   } else {
     parentNode = container as any;
   }
-  if (supportsMoveBefore && child.parentNode !== null) {
+  flushExternalMutationsForDetachedHostNodes(parentNode, child, beforeChild);
+  const hostChild = getExternalMutationHostNodeForInsertion(
+    parentNode,
+    child,
+    beforeChild,
+  );
+  const hostBeforeChild = getExternalMutationHostNode(beforeChild);
+  markExpectedDOMInsertion(parentNode, hostChild);
+  if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentNode.moveBefore(child, beforeChild);
+    parentNode.moveBefore(hostChild, hostBeforeChild);
   } else {
-    parentNode.insertBefore(child, beforeChild);
+    parentNode.insertBefore(hostChild, hostBeforeChild);
+  }
+  if (
+    hostChild.nodeType === ELEMENT_NODE &&
+    ((hostChild as any as Element).localName.indexOf('-') !== -1 ||
+      (hostChild as any as Element).hasAttribute('is'))
+  ) {
+    flushExternalMutationsAfterCustomElementReaction(hostChild);
   }
 }
 
@@ -1209,7 +3565,19 @@ export function removeChild(
   parentInstance: Instance,
   child: Instance | TextInstance | SuspenseInstance | ActivityInstance,
 ): void {
-  parentInstance.removeChild(child);
+  flushExternalMutationsForDetachedHostNodes(parentInstance, child, null);
+  const hostChild = getExternalMutationHostNode(child);
+  const stagedRemoval =
+    child.nodeType === TEXT_NODE &&
+    stageExternalTextStandInRemoval(parentInstance, child as any as Text);
+  if (!stagedRemoval) {
+    markExpectedDOMChildMutation(parentInstance, hostChild, false);
+    parentInstance.removeChild(hostChild);
+  }
+  if (child.nodeType === TEXT_NODE && !stagedRemoval) {
+    clearExternalTextNodeStandIn(child as any as Text);
+  }
+  flushExternalMutationRecordsForParent(parentInstance);
 }
 
 export function removeChildFromContainer(
@@ -1229,7 +3597,19 @@ export function removeChildFromContainer(
   } else {
     parentNode = container as any;
   }
-  parentNode.removeChild(child);
+  flushExternalMutationsForDetachedHostNodes(parentNode, child, null);
+  const hostChild = getExternalMutationHostNode(child);
+  const stagedRemoval =
+    child.nodeType === TEXT_NODE &&
+    stageExternalTextStandInRemoval(parentNode, child as any as Text);
+  if (!stagedRemoval) {
+    markExpectedDOMChildMutation(parentNode, hostChild, false);
+    parentNode.removeChild(hostChild);
+  }
+  if (child.nodeType === TEXT_NODE && !stagedRemoval) {
+    clearExternalTextNodeStandIn(child as any as Text);
+  }
+  flushExternalMutationRecordsForParent(parentNode);
 }
 
 function clearHydrationBoundary(
@@ -1243,11 +3623,13 @@ function clearHydrationBoundary(
   let depth = 0;
   do {
     const nextNode = node.nextSibling;
+    markExpectedDOMChildMutation(parentInstance, node, false);
     parentInstance.removeChild(node);
     if (nextNode && nextNode.nodeType === COMMENT_NODE) {
       const data = (nextNode as any).data as string;
       if (data === SUSPENSE_END_DATA || data === ACTIVITY_END_DATA) {
         if (depth === 0) {
+          markExpectedDOMChildMutation(parentInstance, nextNode, false);
           parentInstance.removeChild(nextNode);
           // Retry if any event replaying was blocked on this.
           retryIfBlockedOn(hydrationInstance);
@@ -1365,8 +3747,10 @@ function hideOrUnhideDehydratedBoundary(
       if (isHidden) {
         textNode._stashedText = textNode.nodeValue;
         textNode.nodeValue = '';
+        markExpectedDOMTextMutation(textNode, '');
       } else {
         textNode.nodeValue = textNode._stashedText || '';
+        markExpectedDOMTextMutation(textNode, textNode.nodeValue || '');
       }
     }
     if (nextNode && nextNode.nodeType === COMMENT_NODE) {
@@ -1413,7 +3797,22 @@ export function hideInstance(instance: Instance): void {
 }
 
 export function hideTextInstance(textInstance: TextInstance): void {
+  const standIn = supportsExternalDOMMutationObserver
+    ? externalTextNodeStandIns.get(textInstance)
+    : undefined;
+  if (standIn !== undefined) {
+    const style = (standIn as any as HTMLElement).style;
+    if (!externalTextStandInDisplay.has(standIn)) {
+      externalTextStandInDisplay.set(standIn, {
+        display: style.getPropertyValue('display'),
+        priority: style.getPropertyPriority('display'),
+      });
+    }
+    style.setProperty('display', 'none', 'important');
+    return;
+  }
   textInstance.nodeValue = '';
+  markExpectedDOMTextMutation(textInstance, '');
 }
 
 export function unhideDehydratedBoundary(
@@ -1444,7 +3843,28 @@ export function unhideTextInstance(
   textInstance: TextInstance,
   text: string,
 ): void {
+  const standIn = supportsExternalDOMMutationObserver
+    ? externalTextNodeStandIns.get(textInstance)
+    : undefined;
+  if (standIn !== undefined) {
+    const previousDisplay = externalTextStandInDisplay.get(standIn);
+    if (previousDisplay !== undefined) {
+      const style = (standIn as any as HTMLElement).style;
+      if (previousDisplay.display === '') {
+        style.removeProperty('display');
+      } else {
+        style.setProperty(
+          'display',
+          previousDisplay.display,
+          previousDisplay.priority,
+        );
+      }
+      externalTextStandInDisplay.delete(standIn);
+    }
+    return;
+  }
   textInstance.nodeValue = text;
+  markExpectedDOMTextMutation(textInstance, text);
 }
 
 function warnForBlockInsideInline(instance: HTMLElement) {
@@ -4576,6 +6996,7 @@ export function hydrateInstance(
   internalInstanceHandle: Object,
 ): boolean {
   precacheFiberNode(internalInstanceHandle, instance);
+  trackHostInstanceContent(instance, type, props);
   // TODO: Possibly defer this until the commit phase where all the events
   // get attached.
   updateFiberProps(instance, props);
@@ -4649,11 +7070,15 @@ export function hydrateSuspenseInstance(
   internalInstanceHandle: Object,
 ) {
   precacheFiberNode(internalInstanceHandle, suspenseInstance);
+  const endMarker = getHydrationBoundaryEndMarker(suspenseInstance);
+  if (endMarker !== null) {
+    externalSuspenseBoundaryStartByEnd.set(endMarker, suspenseInstance);
+  }
 }
 
-function getNextHydratableInstanceAfterHydrationBoundary(
+function getHydrationBoundaryEndMarker(
   hydrationInstance: SuspenseInstance | ActivityInstance,
-): null | HydratableInstance {
+): Node | null {
   let node = hydrationInstance.nextSibling;
   // Skip past all nodes within this suspense boundary.
   // There might be nested nodes so we need to keep track of how
@@ -4664,7 +7089,7 @@ function getNextHydratableInstanceAfterHydrationBoundary(
       const data = (node as any).data as string;
       if (data === SUSPENSE_END_DATA || data === ACTIVITY_END_DATA) {
         if (depth === 0) {
-          return getNextHydratableSibling(node as any);
+          return node;
         } else {
           depth--;
         }
@@ -4682,6 +7107,13 @@ function getNextHydratableInstanceAfterHydrationBoundary(
   }
   // TODO: Warn, we didn't find the end comment boundary.
   return null;
+}
+
+function getNextHydratableInstanceAfterHydrationBoundary(
+  hydrationInstance: SuspenseInstance | ActivityInstance,
+): null | HydratableInstance {
+  const endMarker = getHydrationBoundaryEndMarker(hydrationInstance);
+  return endMarker === null ? null : getNextHydratableSibling(endMarker as any);
 }
 
 export function getNextHydratableInstanceAfterActivityInstance(
