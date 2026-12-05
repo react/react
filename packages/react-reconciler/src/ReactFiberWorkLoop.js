@@ -770,8 +770,11 @@ export function getWorkInProgressRootRenderLanes(): Lanes {
   return workInProgressRootRenderLanes;
 }
 
-export function getWorkInProgressRootEntangledRenderLanes(): Lanes {
-  return workInProgressRootEntangledRenderLanes;
+// An update that was made to a hidden tree is not a base update: the base
+// lanes of the tree do not make it part of the render. It is part of the
+// render only if the root is rendering its lane.
+export function isHiddenUpdateInRender(lane: Lane): boolean {
+  return isSubsetOfLanes(workInProgressRootEntangledRenderLanes, lane);
 }
 
 export function hasPendingCommitEffects(): boolean {
@@ -3585,6 +3588,7 @@ function completeRoot(
     workInProgressRoot = null;
     workInProgress = null;
     workInProgressRootRenderLanes = NoLanes;
+    workInProgressRootEntangledRenderLanes = NoLanes;
   } else {
     // This indicates that the last root we worked on is not the same one that
     // we're committing now. This most commonly happens when a suspended root

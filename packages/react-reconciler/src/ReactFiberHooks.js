@@ -96,7 +96,7 @@ import {
 import {
   getWorkInProgressRoot,
   getWorkInProgressRootRenderLanes,
-  getWorkInProgressRootEntangledRenderLanes,
+  isHiddenUpdateInRender,
   scheduleUpdateOnFiber,
   requestUpdateLane,
   requestDeferredLane,
@@ -1379,10 +1379,7 @@ function updateReducerImpl<S, A>(
       // should not disregard the lanes that are entangled with the lanes we
       // started working on at the root: those are being rendered, too.
       let shouldSkipUpdate = isHiddenUpdate
-        ? !isSubsetOfLanes(
-            getWorkInProgressRootEntangledRenderLanes(),
-            updateLane,
-          )
+        ? !isHiddenUpdateInRender(updateLane)
         : !isSubsetOfLanes(renderLanes, updateLane);
 
       if (enableGestureTransition && updateLane === GestureLane) {

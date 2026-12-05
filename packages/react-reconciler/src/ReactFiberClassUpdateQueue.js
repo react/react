@@ -114,7 +114,7 @@ import {StrictLegacyMode} from './ReactTypeOfMode';
 import {
   markSkippedUpdateLanes,
   isUnsafeClassRenderPhaseUpdate,
-  getWorkInProgressRootEntangledRenderLanes,
+  isHiddenUpdateInRender,
 } from './ReactFiberWorkLoop';
 import {
   enqueueConcurrentClassUpdate,
@@ -569,10 +569,7 @@ export function processUpdateQueue<State>(
       // should not disregard the lanes that are entangled with the lanes we
       // started working on at the root: those are being rendered, too.
       const shouldSkipUpdate = isHiddenUpdate
-        ? !isSubsetOfLanes(
-            getWorkInProgressRootEntangledRenderLanes(),
-            updateLane,
-          )
+        ? !isHiddenUpdateInRender(updateLane)
         : !isSubsetOfLanes(renderLanes, updateLane);
 
       if (shouldSkipUpdate) {
