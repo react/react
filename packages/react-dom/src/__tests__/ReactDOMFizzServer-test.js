@@ -1919,6 +1919,137 @@ describe('ReactDOMFizzServer', () => {
     expect(getVisibleChildren(container)).toEqual(<div>Hello World</div>);
   });
 
+  it('keeps content that streams into a hidden Activity hidden', async () => {
+    let setMode;
+    function App({children}) {
+      const [mode, _setMode] = React.useState('visible');
+      setMode = _setMode;
+      return (
+        <div>
+          <React.Activity mode={mode}>{children}</React.Activity>
+        </div>
+      );
+    }
+
+    const children = (
+      <Suspense fallback={<p>Loading...</p>}>
+        <h1>
+          <AsyncText text="Hello" />
+        </h1>
+      </Suspense>
+    );
+
+    window.__INIT__ = function () {
+      ReactDOMClient.hydrateRoot(container, <App>{children}</App>);
+    };
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App>{children}</App>, {
+        bootstrapScriptContent: '__INIT__();',
+      });
+      pipe(writable);
+    });
+    await waitForAll([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>Loading...</p>
+      </div>,
+    );
+
+    // Hide the Activity while the server is still working on the content.
+    await clientAct(() => setMode('hidden'));
+    expect(container.getElementsByTagName('p')[0].style.display).toBe('none');
+
+    // The server finishes the content, and it replaces the fallback. The
+    // content is in a hidden Activity, so it is not shown.
+    await act(() => {
+      resolveText('Hello');
+    });
+    const h1 = container.getElementsByTagName('h1')[0];
+    expect(h1.textContent).toBe('Hello');
+    expect(h1.style.display).toBe('none');
+
+    await waitForAll([]);
+    expect(h1.style.display).toBe('none');
+
+    await clientAct(() => setMode('visible'));
+    expect(container.getElementsByTagName('h1')[0]).toBe(h1);
+    expect(h1.style.display).toBe('');
+    expect(h1.textContent).toBe('Hello');
+  });
+
+  it('keeps content that streams into a hidden dehydrated Activity hidden', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+    function Child() {
+      if (suspend) {
+        throw promise;
+      }
+      return null;
+    }
+
+    let setMode;
+    function App({children}) {
+      const [mode, _setMode] = React.useState('visible');
+      setMode = _setMode;
+      return (
+        <div>
+          <React.Activity mode={mode}>{children}</React.Activity>
+        </div>
+      );
+    }
+
+    // The inner Activity stays dehydrated on the client, because Child
+    // suspends there. The Suspense boundary inside it is never rendered on
+    // the client before the server finishes it.
+    const children = (
+      <React.Activity>
+        <Child />
+        <Suspense fallback={<p>Loading...</p>}>
+          <h1>
+            <AsyncText text="Hello" />
+          </h1>
+        </Suspense>
+      </React.Activity>
+    );
+
+    window.__INIT__ = function () {
+      suspend = true;
+      ReactDOMClient.hydrateRoot(container, <App>{children}</App>);
+    };
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App>{children}</App>, {
+        bootstrapScriptContent: '__INIT__();',
+      });
+      pipe(writable);
+    });
+    await waitForAll([]);
+
+    await clientAct(() => setMode('hidden'));
+    expect(container.getElementsByTagName('p')[0].style.display).toBe('none');
+
+    await act(() => {
+      resolveText('Hello');
+    });
+    const h1 = container.getElementsByTagName('h1')[0];
+    expect(h1.textContent).toBe('Hello');
+    expect(h1.style.display).toBe('none');
+
+    suspend = false;
+    await clientAct(async () => {
+      resolve();
+      await promise;
+    });
+    expect(h1.style.display).toBe('none');
+
+    await clientAct(() => setMode('visible'));
+    expect(container.getElementsByTagName('h1')[0]).toBe(h1);
+    expect(h1.style.display).toBe('');
+    expect(h1.textContent).toBe('Hello');
+  });
+
   it('waits for pending content to come in from the server and then hydrates it', async () => {
     const ref = React.createRef();
 
