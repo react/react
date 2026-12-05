@@ -1600,6 +1600,71 @@ describe('ReactFlight', () => {
     });
   });
 
+  it('catches a Server Component that returns an unsupported value in the nearest error boundary', async () => {
+    class Boundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        if (this.state.error) {
+          return 'Caught by ' + this.props.name;
+        }
+        return this.props.children;
+      }
+    }
+    const ClientBoundary = clientReference(Boundary);
+
+    function Throws() {
+      throw new Error('Oops');
+    }
+    function ReturnsFunction() {
+      return function notAComponent() {};
+    }
+    function ReturnsSymbol() {
+      return Symbol('local');
+    }
+    function ReturnsClassInstance() {
+      class Foo {}
+      return new Foo();
+    }
+    function ReturnsFailingIterable() {
+      return {
+        *[Symbol.iterator]() {
+          throw new Error('Oops');
+        },
+      };
+    }
+    const ReturnsFunctionLazily = React.lazy(async () => ({
+      default: ReturnsFunction,
+    }));
+
+    const components = [
+      Throws,
+      ReturnsFunction,
+      ReturnsSymbol,
+      ReturnsClassInstance,
+      ReturnsFailingIterable,
+      ReturnsFunctionLazily,
+    ];
+    for (let i = 0; i < components.length; i++) {
+      const Component = components[i];
+      const transport = ReactNoopFlightServer.render(
+        <ClientBoundary name="outer">
+          <ClientBoundary name="inner">
+            <Component />
+          </ClientBoundary>
+        </ClientBoundary>,
+        {onError() {}},
+      );
+      const root = ReactNoop.createRoot();
+      await act(async () => {
+        root.render(await ReactNoopFlightClient.read(transport));
+      });
+      expect(root).toMatchRenderedOutput('Caught by inner');
+    }
+  });
+
   it('should handle exotic stack frames', async () => {
     function ServerComponent() {
       const error = new Error('This is an error');
