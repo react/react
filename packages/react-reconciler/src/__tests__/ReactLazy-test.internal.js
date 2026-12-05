@@ -1710,4 +1710,195 @@ describe('ReactLazy', () => {
     ]);
     expect(root).toMatchRenderedOutput('ba');
   });
+
+  it('preserves state of a default memo component when swapping lazy wrappers', async () => {
+    let mounts = 0;
+    let unmounts = 0;
+    const setters = {};
+    function Base({id, label}) {
+      const [count, setCount] = React.useState(0);
+      setters[id] = setCount;
+      React.useEffect(() => {
+        mounts++;
+        return () => {
+          unmounts++;
+        };
+      }, []);
+      Scheduler.log('Render ' + id + ':' + label + ':' + count);
+      return <Text text={id + ':' + label + ':' + count} />;
+    }
+
+    const MemoDefault = React.memo(Base);
+    const MemoCustom = React.memo(Base, (a, b) => a.label === b.label);
+    const MemoA = React.memo(Base);
+    const MemoB = React.memo(Base);
+
+    async function checkCase(first, second, expectedText, expectedMounts) {
+      mounts = 0;
+      unmounts = 0;
+      // If the second wrapper resolves to a different component, pre-resolve
+      // its module so the swap itself doesn't suspend.
+      if (second !== first) {
+        fakeImport(second);
+        resolveFakeImport(second);
+      }
+      const Lazy1 = lazy(() => {
+        Scheduler.log('Init 1');
+        return fakeImport(first);
+      });
+      const Lazy2 = lazy(() => {
+        Scheduler.log('Init 2');
+        return fakeImport(second);
+      });
+
+      function Parent({useSecond}) {
+        return (
+          <Suspense fallback={<Text text="Loading..." />}>
+            {useSecond ? (
+              <Lazy2 id="only" label="v2" />
+            ) : (
+              <Lazy1 id="only" label="v1" />
+            )}
+          </Suspense>
+        );
+      }
+
+      const root = ReactTestRenderer.create(<Parent useSecond={false} />, {
+        unstable_isConcurrent: true,
+      });
+
+      await waitForAll(['Init 1', 'Loading...']);
+      await act(() => resolveFakeImport(first));
+      assertLog(['Render only:v1:0', 'only:v1:0']);
+      expect(root).toMatchRenderedOutput('only:v1:0');
+      expect(mounts).toBe(1);
+      expect(unmounts).toBe(0);
+
+      await act(() => {
+        setters.only(count => count + 1);
+      });
+      assertLog(['Render only:v1:1', 'only:v1:1']);
+      expect(root).toMatchRenderedOutput('only:v1:1');
+
+      await act(() => {
+        React.startTransition(() => {
+          root.update(<Parent useSecond={true} />);
+        });
+      });
+      assertLog([
+        'Init 2',
+        'Render only:' + expectedText,
+        'only:' + expectedText,
+      ]);
+      expect(root).toMatchRenderedOutput('only:' + expectedText);
+      expect(mounts).toBe(expectedMounts);
+      expect(unmounts).toBe(expectedMounts - 1);
+    }
+
+    // Default memo: swapping to a new lazy wrapper that resolves to the
+    // exact same memo object should preserve state, like it does for plain
+    // function components and custom compare memo.
+    await checkCase(MemoDefault, MemoDefault, 'v2:1', 1);
+    await checkCase(MemoCustom, MemoCustom, 'v2:1', 1);
+    await checkCase(Base, Base, 'v2:1', 1);
+    // Two separate memo() calls wrapping the same function are distinct
+    // types, so swapping between them should still remount.
+    await checkCase(MemoA, MemoB, 'v2:0', 2);
+  });
+
+  it('preserves state of default memo components in a list when swapping lazy wrappers', async () => {
+    let mounts = 0;
+    let unmounts = 0;
+    const setters = {};
+    function Base({id, label}) {
+      const [count, setCount] = React.useState(0);
+      setters[id] = setCount;
+      React.useEffect(() => {
+        mounts++;
+        return () => {
+          unmounts++;
+        };
+      }, []);
+      Scheduler.log('Render ' + id + ':' + label + ':' + count);
+      return <Text text={id + ':' + label + ':' + count} />;
+    }
+
+    const MemoDefault = React.memo(Base);
+    const LazyA1 = lazy(() => {
+      Scheduler.log('Init A1');
+      return fakeImport(MemoDefault);
+    });
+    const LazyB1 = lazy(() => {
+      Scheduler.log('Init B1');
+      return fakeImport(MemoDefault);
+    });
+    const LazyA2 = lazy(() => {
+      Scheduler.log('Init A2');
+      return fakeImport(MemoDefault);
+    });
+    const LazyB2 = lazy(() => {
+      Scheduler.log('Init B2');
+      return fakeImport(MemoDefault);
+    });
+
+    function Parent({useSecond}) {
+      return (
+        <Suspense fallback={<Text text="Loading..." />}>
+          {useSecond
+            ? [
+                <LazyA2 key="A" id="A" label="v2" />,
+                <LazyB2 key="B" id="B" label="v2" />,
+              ]
+            : [
+                <LazyA1 key="A" id="A" label="v1" />,
+                <LazyB1 key="B" id="B" label="v1" />,
+              ]}
+        </Suspense>
+      );
+    }
+
+    const root = ReactTestRenderer.create(<Parent useSecond={false} />, {
+      unstable_isConcurrent: true,
+    });
+
+    await waitForAll([
+      'Init A1',
+      'Loading...',
+      // pre-warming
+      'Init B1',
+    ]);
+    await act(() => resolveFakeImport(MemoDefault));
+    assertLog(['Render A:v1:0', 'A:v1:0', 'Render B:v1:0', 'B:v1:0']);
+    expect(root).toMatchRenderedOutput('A:v1:0B:v1:0');
+    expect(mounts).toBe(2);
+    expect(unmounts).toBe(0);
+
+    await act(() => {
+      setters.A(count => count + 1);
+      setters.B(count => count + 1);
+    });
+    assertLog(['Render A:v1:1', 'A:v1:1', 'Render B:v1:1', 'B:v1:1']);
+    expect(root).toMatchRenderedOutput('A:v1:1B:v1:1');
+
+    // Swap both wrappers in a transition, so the old children stay on
+    // screen while the new lazy wrappers load.
+    await act(() => {
+      React.startTransition(() => {
+        root.update(<Parent useSecond={true} />);
+      });
+    });
+    // Both wrappers resolve to the same memo object, so the fibers are
+    // reused and updated instead of remounted.
+    assertLog([
+      'Init A2',
+      'Init B2',
+      'Render A:v2:1',
+      'A:v2:1',
+      'Render B:v2:1',
+      'B:v2:1',
+    ]);
+    expect(root).toMatchRenderedOutput('A:v2:1B:v2:1');
+    expect(mounts).toBe(2);
+    expect(unmounts).toBe(0);
+  });
 });

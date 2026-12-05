@@ -36,6 +36,7 @@ import {
   REACT_FRAGMENT_TYPE,
   REACT_PORTAL_TYPE,
   REACT_LAZY_TYPE,
+  REACT_MEMO_TYPE,
   REACT_CONTEXT_TYPE,
   REACT_LEGACY_ELEMENT_TYPE,
   REACT_OPTIMISTIC_KEY,
@@ -46,6 +47,7 @@ import {
   HostPortal,
   Fragment,
   FunctionComponent,
+  SimpleMemoComponent,
 } from './ReactWorkTags';
 import isArray from 'shared/isArray';
 import {
@@ -562,6 +564,49 @@ function createChildReconciler(
     }
   }
 
+  // Lazy types should reconcile their resolved type. Most fibers store the
+  // resolved type on `fiber.type`, so comparing the resolved type is
+  // enough. However, a default `React.memo()` of a plain function component
+  // upgrades to a SimpleMemoComponent and overwrites `fiber.type` with the
+  // inner function, while `fiber.elementType` keeps the original element
+  // type: the memo object itself, or the lazy wrapper that resolved to it.
+  // For those fibers, compare the resolved memo objects by identity
+  // instead, so that swapping to a new lazy wrapper that resolves to the
+  // exact same memo object preserves state. Comparing by identity — rather
+  // than by the inner function — keeps two separate `React.memo()` calls
+  // wrapping the same function distinct, matching how they behave when
+  // rendered directly.
+  function isCompatibleLazyType(fiber: Fiber, elementType: any): boolean {
+    if (
+      typeof elementType !== 'object' ||
+      elementType === null ||
+      elementType.$$typeof !== REACT_LAZY_TYPE
+    ) {
+      return false;
+    }
+    const resolvedType = resolveLazy(elementType);
+    if (resolvedType === fiber.type) {
+      return true;
+    }
+    if (
+      fiber.tag !== SimpleMemoComponent ||
+      resolvedType === null ||
+      typeof resolvedType !== 'object' ||
+      resolvedType.$$typeof !== REACT_MEMO_TYPE ||
+      resolvedType.compare !== null
+    ) {
+      return false;
+    }
+    const prevElementType = fiber.elementType;
+    const prevResolvedType =
+      typeof prevElementType === 'object' &&
+      prevElementType !== null &&
+      prevElementType.$$typeof === REACT_LAZY_TYPE
+        ? resolveLazy(prevElementType)
+        : prevElementType;
+    return resolvedType === prevResolvedType;
+  }
+
   function updateElement(
     returnFiber: Fiber,
     current: Fiber | null,
@@ -592,10 +637,7 @@ function createChildReconciler(
         // We need to do this after the Hot Reloading check above,
         // because hot reloading has different semantics than prod because
         // it doesn't resuspend. So we can't let the call below suspend.
-        (typeof elementType === 'object' &&
-          elementType !== null &&
-          elementType.$$typeof === REACT_LAZY_TYPE &&
-          resolveLazy(elementType) === current.type)
+        isCompatibleLazyType(current, elementType)
       ) {
         // Move based on index
         const existing = useFiber(current, element.props);
@@ -1727,10 +1769,7 @@ function createChildReconciler(
             // We need to do this after the Hot Reloading check above,
             // because hot reloading has different semantics than prod because
             // it doesn't resuspend. So we can't let the call below suspend.
-            (typeof elementType === 'object' &&
-              elementType !== null &&
-              elementType.$$typeof === REACT_LAZY_TYPE &&
-              resolveLazy(elementType) === child.type)
+            isCompatibleLazyType(child, elementType)
           ) {
             deleteRemainingChildren(returnFiber, child.sibling);
             const existing = useFiber(child, element.props);
