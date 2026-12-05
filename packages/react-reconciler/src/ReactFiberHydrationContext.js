@@ -64,6 +64,7 @@ import {
   isFormStateMarkerMatching,
   validateHydratableInstance,
   validateHydratableTextInstance,
+  waitForHydrationIfBlocked,
 } from './ReactFiberConfig';
 import {OffscreenLane} from './ReactFiberLane';
 import {
@@ -472,6 +473,14 @@ function tryToClaimNextHydratableInstance(fiber: Fiber): void {
     !nextInstance ||
     !tryHydrateInstance(fiber, nextInstance, currentHostContext)
   ) {
+    // The document parser may not have reached the shell yet. Hydration
+    // inside an existing boundary keeps its normal mismatch recovery.
+    if (rootOrSingletonContext) {
+      const hydrationWait = waitForHydrationIfBlocked(getRootHostContainer());
+      if (hydrationWait !== null) {
+        throw hydrationWait;
+      }
+    }
     if (shouldKeepWarning) {
       warnNonHydratedInstance(fiber, nextInstance);
     }
