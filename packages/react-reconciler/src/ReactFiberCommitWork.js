@@ -1765,11 +1765,16 @@ function commitDeletionEffectsOnFiber(
           }
         }
         safelyDetachRef(deletedFiber, nearestMountedAncestor);
+        // Removing the host instances of this boundary is its own exit. It is
+        // not a mutation of the boundary around it, the same as when the host
+        // instances of a new boundary are inserted.
+        const prevMutationContext = pushMutationContext();
         recursivelyTraverseDeletionEffects(
           finishedRoot,
           nearestMountedAncestor,
           deletedFiber,
         );
+        popMutationContext(prevMutationContext);
         break;
       }
       // Fallthrough
