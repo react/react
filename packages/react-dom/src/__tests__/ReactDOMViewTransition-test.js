@@ -11,6 +11,7 @@
 
 let React;
 let ReactDOMClient;
+let Activity;
 let Suspense;
 let SuspenseList;
 let ViewTransition;
@@ -30,6 +31,7 @@ describe('ReactDOMViewTransition', () => {
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
     assertLog = require('internal-test-utils').assertLog;
+    Activity = React.Activity;
     Suspense = React.Suspense;
     ViewTransition = React.ViewTransition;
     startTransition = React.startTransition;
@@ -318,6 +320,97 @@ describe('ReactDOMViewTransition', () => {
       });
 
       expect(onExit).toHaveBeenCalledTimes(1);
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onExit for a hidden ViewTransition when it unmounts', async () => {
+      const onExit = jest.fn();
+      const onExitHidden = jest.fn();
+
+      function App({show}) {
+        if (!show) {
+          return null;
+        }
+        return (
+          <>
+            <ViewTransition onExit={onExit}>
+              <div>Visible</div>
+            </ViewTransition>
+            <Activity mode="hidden">
+              <ViewTransition onExit={onExitHidden}>
+                <div>Hidden</div>
+              </ViewTransition>
+            </Activity>
+          </>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+
+      // Initial render. The hidden content is prerendered.
+      await act(() => {
+        root.render(<App show={true} />);
+      });
+      expect(container.innerHTML).toBe(
+        '<div>Visible</div><div style="display: none;">Hidden</div>',
+      );
+
+      // Unmount both inside startTransition
+      await act(() => {
+        startTransition(() => {
+          root.render(<App show={false} />);
+        });
+      });
+
+      // The hidden tree was not on the screen, so it does not exit.
+      expect(container.innerHTML).toBe('');
+      expect(onExit).toHaveBeenCalledTimes(1);
+      expect(onExitHidden).not.toHaveBeenCalled();
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onEnter for a hidden ViewTransition when its parent is revealed', async () => {
+      const onEnter = jest.fn();
+      const onEnterHidden = jest.fn();
+
+      const children = (
+        <>
+          <ViewTransition onEnter={onEnter}>
+            <div>Visible</div>
+          </ViewTransition>
+          <Activity mode="hidden">
+            <ViewTransition onEnter={onEnterHidden}>
+              <div>Hidden</div>
+            </ViewTransition>
+          </Activity>
+        </>
+      );
+
+      function App({mode}) {
+        return <Activity mode={mode}>{children}</Activity>;
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+
+      // Initial render. Everything is prerendered, but it is hidden.
+      await act(() => {
+        root.render(<App mode="hidden" />);
+      });
+
+      // Reveal the outer tree inside startTransition
+      await act(() => {
+        startTransition(() => {
+          root.render(<App mode="visible" />);
+        });
+      });
+
+      // The inner tree is still hidden, so it does not enter.
+      expect(container.innerHTML).toBe(
+        '<div style="">Visible</div>' +
+          '<div style="display: none;">Hidden</div>',
+      );
+      expect(onEnter).toHaveBeenCalledTimes(1);
+      expect(onEnterHidden).not.toHaveBeenCalled();
     });
 
     // @gate enableViewTransition
