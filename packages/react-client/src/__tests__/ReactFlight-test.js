@@ -3075,6 +3075,93 @@ describe('ReactFlight', () => {
     );
   });
 
+  it('shares state when moving keyed Server Components that render the same array', async () => {
+    let nextState = 0;
+    function StatefulClient() {
+      const [state] = React.useState(() => 'state' + nextState++);
+      return <span>{state}</span>;
+    }
+    const Stateful = clientReference(StatefulClient);
+
+    const children = (
+      <>
+        <Stateful key="a" />
+        <Stateful key="b" />
+      </>
+    );
+
+    function ServerComponent() {
+      return children;
+    }
+
+    const transport = ReactNoopFlightServer.render(
+      <div>
+        <ServerComponent key="A" />
+        <ServerComponent key="B" />
+      </div>,
+    );
+
+    await act(async () => {
+      ReactNoop.render(await ReactNoopFlightClient.read(transport));
+    });
+
+    expect(ReactNoop).toMatchRenderedOutput(
+      <div>
+        <span>state0</span>
+        <span>state1</span>
+        <span>state2</span>
+        <span>state3</span>
+      </div>,
+    );
+
+    // We swap the Server Components and the state of each child inside each fragment should move.
+    const transport2 = ReactNoopFlightServer.render(
+      <div>
+        <ServerComponent key="B" />
+        <ServerComponent key="A" />
+      </div>,
+    );
+
+    await act(async () => {
+      ReactNoop.render(await ReactNoopFlightClient.read(transport2));
+    });
+
+    expect(ReactNoop).toMatchRenderedOutput(
+      <div>
+        <span>state2</span>
+        <span>state3</span>
+        <span>state0</span>
+        <span>state1</span>
+      </div>,
+    );
+  });
+
+  it('does not give the key of a Server Component to a Promise that is also outside of it', async () => {
+    function ServerComponent({promise}) {
+      return <>{promise}</>;
+    }
+
+    const promise1 = Promise.resolve(<div />);
+    const transport1 = ReactNoopFlightServer.render({
+      keyed: [<ServerComponent key="k" promise={promise1} />],
+      promise: promise1,
+    });
+    // Let the server write the value.
+    await promise1;
+    const result1 = await ReactNoopFlightClient.read(transport1);
+    expect((await result1.promise).key).toBe(null);
+
+    // The same model in the other order.
+    const promise2 = Promise.resolve(<div />);
+    const transport2 = ReactNoopFlightServer.render({
+      promise: promise2,
+      keyed: [<ServerComponent key="k" promise={promise2} />],
+    });
+    await promise2;
+    const result2 = await ReactNoopFlightClient.read(transport2);
+    expect((await result2.promise).key).toBe(null);
+  });
+
   // @gate enableAsyncIterableChildren
   it('shares state when moving keyed Server Components that render async iterables', async () => {
     function StatefulClient({name, initial}) {
