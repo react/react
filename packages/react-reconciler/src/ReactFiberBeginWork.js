@@ -195,6 +195,7 @@ import {
   reuseSuspenseHandlerOnStack,
   popSuspenseHandler,
 } from './ReactFiberSuspenseContext';
+import {peekEntangledActionLane} from './ReactFiberAsyncAction';
 import {
   pushHiddenContext,
   reuseHiddenContextOnStack,
@@ -818,7 +819,24 @@ function updateOffscreenComponent(
       pushTransition(workInProgress, prevCachePool, transitions);
 
       // Push the lanes that were skipped when we bailed out.
-      pushHiddenContext(workInProgress, prevState);
+      let hiddenContext: OffscreenState = prevState;
+      const actionLane = peekEntangledActionLane();
+      if (
+        actionLane !== NoLane &&
+        includesSomeLane(prevState.baseLanes, actionLane)
+      ) {
+        // The base lanes are the lanes that were rendered around this tree
+        // while it was hidden. One of them is the lane of an action that has
+        // not finished. Nothing outside of this tree shows its updates yet:
+        // a component that reads one suspends until the action finishes. So
+        // it is not added to the render lanes. The updates in it are skipped,
+        // and they render when the root renders that lane.
+        hiddenContext = {
+          baseLanes: removeLanes(prevState.baseLanes, actionLane),
+          cachePool: prevState.cachePool,
+        };
+      }
+      pushHiddenContext(workInProgress, hiddenContext);
       reuseSuspenseHandlerOnStack(workInProgress);
 
       // Since we're not hidden anymore, reset the state
