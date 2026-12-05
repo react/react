@@ -694,6 +694,126 @@ describe('FragmentRefs', () => {
 
   describe('events', () => {
     describe('add/remove event listeners', () => {
+      it('adds event listeners to children that hydrate later', async () => {
+        const fragmentRef = React.createRef();
+        const logs = [];
+        function handleClick() {
+          logs.push('fragmentRef');
+        }
+
+        let suspend = false;
+        let resolve;
+        const promise = new Promise(r => (resolve = r));
+        function Child() {
+          if (suspend) {
+            throw promise;
+          }
+          return (
+            <>
+              <div id="child">A</div>
+              <Activity mode="hidden">
+                <div id="hidden">B</div>
+              </Activity>
+            </>
+          );
+        }
+
+        function Test() {
+          React.useEffect(() => {
+            fragmentRef.current.addEventListener('click', handleClick);
+          }, []);
+          return (
+            <Fragment ref={fragmentRef}>
+              <React.Suspense fallback={null}>
+                <Child />
+              </React.Suspense>
+            </Fragment>
+          );
+        }
+
+        const ReactDOMServer = require('react-dom/server');
+        container.innerHTML = ReactDOMServer.renderToString(<Test />);
+
+        // The boundary stays dehydrated, because the child suspends.
+        suspend = true;
+        await act(() => {
+          ReactDOMClient.hydrateRoot(container, <Test />);
+        });
+
+        suspend = false;
+        await act(async () => {
+          resolve();
+          await promise;
+        });
+
+        container.querySelector('#child').click();
+        expect(logs).toEqual(['fragmentRef']);
+
+        // A child in a hidden Activity is not a child of the fragment.
+        container.querySelector('#hidden').click();
+        expect(logs).toEqual(['fragmentRef']);
+      });
+
+      it('adds event listeners to children of an Activity that hydrates later', async () => {
+        const fragmentRef = React.createRef();
+        const logs = [];
+        function handleClick() {
+          logs.push('fragmentRef');
+        }
+
+        let suspend = false;
+        let resolve;
+        const promise = new Promise(r => (resolve = r));
+        function Child() {
+          if (suspend) {
+            throw promise;
+          }
+          return (
+            <>
+              <div id="child">A</div>
+              <Activity mode="hidden">
+                <div id="hidden">B</div>
+              </Activity>
+            </>
+          );
+        }
+
+        function Test() {
+          React.useEffect(() => {
+            fragmentRef.current.addEventListener('click', handleClick);
+          }, []);
+          return (
+            <Fragment ref={fragmentRef}>
+              <Activity>
+                <Child />
+              </Activity>
+            </Fragment>
+          );
+        }
+
+        const ReactDOMServer = require('react-dom/server');
+        container.innerHTML = ReactDOMServer.renderToString(<Test />);
+
+        // The boundary stays dehydrated, because the child suspends.
+        suspend = true;
+        await act(() => {
+          ReactDOMClient.hydrateRoot(container, <Test />);
+        });
+
+        suspend = false;
+        await act(async () => {
+          resolve();
+          await promise;
+        });
+
+        container.querySelector('#child').click();
+        expect(logs).toEqual(['fragmentRef']);
+
+        // A child in a hidden Activity is not a child of the fragment.
+        container.querySelector('#hidden').click();
+        expect(logs).toEqual(['fragmentRef']);
+      });
+
       it('adds and removes event listeners from children', async () => {
         const parentRef = React.createRef();
         const fragmentRef = React.createRef();
