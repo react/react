@@ -421,6 +421,66 @@ describe('ReactDOMServerPartialHydration', () => {
     );
   });
 
+  it('reports a mismatch once if the client render is interrupted', async () => {
+    let client = false;
+    let setShowPanel;
+    function Panel() {
+      const [showPanel, _setShowPanel] = React.useState(false);
+      setShowPanel = _setShowPanel;
+      return showPanel ? (
+        <Suspense fallback="Loading panel...">
+          <span>Panel</span>
+        </Suspense>
+      ) : null;
+    }
+    function Mismatch() {
+      return <div>{client ? 'Client' : 'Server'}</div>;
+    }
+    function Child({text}) {
+      Scheduler.log(text);
+      return <div>{text}</div>;
+    }
+    function App() {
+      return (
+        <>
+          <Panel />
+          <Suspense fallback="Loading...">
+            <Mismatch />
+            <Child text="A" />
+            <Child text="B" />
+          </Suspense>
+        </>
+      );
+    }
+    const finalHTML = ReactDOMServer.renderToString(<App />);
+    const container = document.createElement('section');
+    container.innerHTML = finalHTML;
+    assertLog(['A', 'B']);
+
+    client = true;
+
+    ReactDOMClient.hydrateRoot(container, <App />, {
+      onRecoverableError(error) {
+        Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
+      },
+    });
+    // The boundary fails to hydrate and starts to render on the client.
+    await waitFor(['A']);
+
+    // An urgent update mounts another boundary before that render finishes.
+    // The mismatch is not part of this commit.
+    ReactDOM.flushSync(() => setShowPanel(true));
+    assertLog([]);
+    expect(container.textContent).toBe('PanelServerAB');
+
+    await waitForAll([
+      'A',
+      'B',
+      "onRecoverableError: Hydration failed because the server rendered text didn't match the client.",
+    ]);
+    expect(container.textContent).toBe('PanelClientAB');
+  });
+
   it('does not show a fallback if mismatch is after suspending', async () => {
     let client = false;
     let suspend = false;
