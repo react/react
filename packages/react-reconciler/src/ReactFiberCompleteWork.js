@@ -551,9 +551,7 @@ function preloadInstanceAndSuspendIfNeeded(
   const maySuspend =
     (enableSuspenseyImages ||
       (workInProgress.mode & SuspenseyImagesMode) !== NoMode) &&
-    (oldProps === null
-      ? maySuspendCommit(type, newProps)
-      : maySuspendCommitOnUpdate(type, oldProps, newProps));
+    maySuspendCommit(type, newProps);
 
   if (!maySuspend) {
     // If this flag was set previously, we can remove it. The flag
@@ -572,6 +570,16 @@ function preloadInstanceAndSuspendIfNeeded(
   // even though the tree has "mounted", its resources might not have
   // loaded yet.
   workInProgress.flags |= MaySuspendCommit;
+
+  if (
+    oldProps !== null &&
+    !maySuspendCommitOnUpdate(type, oldProps, newProps)
+  ) {
+    // This update doesn't change what the instance has to load, so this
+    // commit doesn't need to wait for it. We still keep the flag above: the
+    // instance may be in a tree that hasn't been revealed yet.
+    return;
+  }
 
   if (
     includesOnlySuspenseyCommitEligibleLanes(renderLanes) ||
