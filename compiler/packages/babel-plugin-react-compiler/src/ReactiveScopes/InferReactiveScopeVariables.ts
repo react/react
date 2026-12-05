@@ -221,6 +221,7 @@ function mayAllocate(_env: Environment, instruction: Instruction): boolean {
     case 'PrefixUpdateContext':
     case 'PrefixUpdateLocal':
     case 'Await':
+    case 'Yield':
     case 'DeclareLocal':
     case 'DeclareContext':
     case 'StoreLocal':
