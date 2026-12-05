@@ -107,6 +107,64 @@ function updateOptions(
   }
 }
 
+// Keeps the default of an uncontrolled select equal to its `defaultValue`,
+// so that this is what a form reset goes back to. This is what we do for
+// the `defaultValue` of an input. It does not change what is selected now.
+function updateDefaultOptions(
+  node: HTMLSelectElement,
+  multiple: boolean,
+  propValue: any,
+) {
+  const options: HTMLOptionsCollection = node.options;
+  let selectedValues: null | {[string]: boolean} = null;
+  let selectedValue: null | string = null;
+  if (multiple) {
+    const values = propValue as Array<string>;
+    const valueSet: {[string]: boolean} = {};
+    for (let i = 0; i < values.length; i++) {
+      // Prefix to avoid chaos with special keys.
+      valueSet['$' + values[i]] = true;
+    }
+    selectedValues = valueSet;
+  } else {
+    selectedValue = toString(getToStringValue(propValue));
+  }
+  let wasSelected: null | Array<boolean> = null;
+  let didSelectDefault = false;
+  for (let i = 0; i < options.length; i++) {
+    const option = options[i];
+    let isDefault;
+    if (selectedValues !== null) {
+      isDefault = selectedValues.hasOwnProperty('$' + option.value);
+    } else {
+      // Only the first match is selected, like in updateOptions.
+      isDefault = !didSelectDefault && option.value === selectedValue;
+      if (isDefault) {
+        didSelectDefault = true;
+      }
+    }
+    if (option.defaultSelected !== isDefault) {
+      if (wasSelected === null) {
+        // Changing the default of an option can change which options are
+        // selected, if the user has not picked one yet. Remember what was
+        // selected so we can put it back.
+        wasSelected = [];
+        for (let j = 0; j < options.length; j++) {
+          wasSelected.push(options[j].selected);
+        }
+      }
+      option.defaultSelected = isDefault;
+    }
+  }
+  if (wasSelected !== null) {
+    for (let i = 0; i < options.length; i++) {
+      if (options[i].selected !== wasSelected[i]) {
+        options[i].selected = wasSelected[i];
+      }
+    }
+  }
+}
+
 /**
  * Implements a <select> host component that allows optionally setting the
  * props `value` and `defaultValue`. If `multiple` is false, the prop must be a
@@ -230,6 +288,8 @@ export function updateSelect(
       // Revert the select back to its default unselected state.
       updateOptions(node, !!multiple, multiple ? [] : '', false);
     }
+  } else if (defaultValue != null) {
+    updateDefaultOptions(node, !!multiple, defaultValue);
   }
 }
 
