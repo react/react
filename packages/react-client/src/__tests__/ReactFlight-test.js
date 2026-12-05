@@ -3075,6 +3075,40 @@ describe('ReactFlight', () => {
     );
   });
 
+  it('does not replay a lazy Server Component with the thenables of the component before it', async () => {
+    const promise1 = Promise.resolve('one');
+    const promise2 = Promise.resolve('two');
+
+    function Inner() {
+      return <span>{ReactServer.use(promise2)}</span>;
+    }
+
+    let resolveInner;
+    const LazyInner = ReactServer.lazy(
+      () =>
+        new Promise(resolve => {
+          resolveInner = () => resolve({default: Inner});
+        }),
+    );
+
+    function Outer() {
+      ReactServer.use(promise1);
+      return <LazyInner />;
+    }
+
+    const transport = ReactNoopFlightServer.render(<Outer />);
+    // Let Outer finish. LazyInner is still loading.
+    await new Promise(resolve => setImmediate(resolve));
+    resolveInner();
+    await new Promise(resolve => setImmediate(resolve));
+
+    await act(async () => {
+      ReactNoop.render(await ReactNoopFlightClient.read(transport));
+    });
+
+    expect(ReactNoop).toMatchRenderedOutput(<span>two</span>);
+  });
+
   it('shares state when moving keyed Server Components that render the same array', async () => {
     let nextState = 0;
     function StatefulClient() {
