@@ -894,6 +894,10 @@ export function requestDeferredLane(): Lane {
     } else {
       // Everything else is spawned as a transition.
       workInProgressDeferredLane = claimNextTransitionDeferredLane();
+      // The deferred render is a transition that starts now. The time that
+      // its commit waits for a stylesheet or an image is measured from here,
+      // like it is from the end of a startTransition call.
+      markTransitionStarted();
     }
   }
 
