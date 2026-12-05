@@ -42,6 +42,7 @@ import {
   insertInContainerBefore,
   replaceContainerChildren,
   hideDehydratedBoundary,
+  insertDehydratedBoundaryBefore,
   hideInstance,
   hideTextInstance,
   unhideDehydratedBoundary,
@@ -348,6 +349,12 @@ function insertOrAppendPlacementNodeIntoContainer(
     // down its children. Instead, we'll get insertions from each child in
     // the portal directly.
     return;
+  } else if (tag === DehydratedFragment) {
+    // There are no fibers yet for the nodes of a boundary that is not
+    // hydrated, so we move them all. They are already in this parent.
+    insertDehydratedBoundaryBefore(node.stateNode, before);
+    trackHostMutation();
+    return;
   }
 
   if (supportsSingletons ? tag === HostSingleton : false) {
@@ -406,6 +413,12 @@ function insertOrAppendPlacementNode(
     // If the insertion itself is a portal, then we don't want to traverse
     // down its children. Instead, we'll get insertions from each child in
     // the portal directly.
+    return;
+  } else if (tag === DehydratedFragment) {
+    // There are no fibers yet for the nodes of a boundary that is not
+    // hydrated, so we move them all. They are already in this parent.
+    insertDehydratedBoundaryBefore(node.stateNode, before);
+    trackHostMutation();
     return;
   }
 
