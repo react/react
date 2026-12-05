@@ -1543,7 +1543,11 @@ function commitDeletionEffectsOnFiber(
         // a different fiber. To increase our chances of avoiding this, specifically
         // if you keyed a HostSingleton so there will be a delete followed by a Placement
         // we treat detach eagerly here
-        commitHostSingletonRelease(deletedFiber);
+        if (!offscreenSubtreeWasHidden) {
+          // If the tree was hidden, the singleton was already released, and
+          // another fiber may have acquired it since.
+          commitHostSingletonRelease(deletedFiber);
+        }
 
         hostParent = prevHostParent;
         hostParentIsContainer = prevHostParentIsContainer;
@@ -2227,7 +2231,11 @@ function commitMutationEffectsOnFiber(
             safelyDetachRef(current, current.return);
           }
         }
-        if (current !== null && flags & Update) {
+        if (current !== null && flags & Update && !offscreenSubtreeWasHidden) {
+          // If the tree was hidden, this fiber has released the singleton,
+          // and another fiber may have acquired it since. If the tree is
+          // being revealed, this fiber acquires it again with the new props
+          // in the layout phase.
           const newProps = finishedWork.memoizedProps;
           const oldProps = current.memoizedProps;
           commitHostUpdate(finishedWork, newProps, oldProps);
