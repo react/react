@@ -3,6 +3,7 @@ let ReactNoop;
 let Scheduler;
 let act;
 let assertLog;
+let waitFor;
 let useTransition;
 let useState;
 let useOptimistic;
@@ -22,6 +23,7 @@ describe('ReactAsyncActions', () => {
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
     assertLog = require('internal-test-utils').assertLog;
+    waitFor = require('internal-test-utils').waitFor;
     assertConsoleErrorDev =
       require('internal-test-utils').assertConsoleErrorDev;
     useTransition = React.useTransition;
@@ -1864,6 +1866,70 @@ describe('ReactAsyncActions', () => {
         <span>b-B</span>
       </div>,
     );
+  });
+
+  it('useOptimistic keeps an update that did not change the state when the render that applied it was thrown away', async () => {
+    const startTransition = React.startTransition;
+    const useDeferredValue = React.useDeferredValue;
+
+    let setOptimisticName;
+    function Name({name}) {
+      const [optimisticName, _setOptimisticName] = useOptimistic(name);
+      setOptimisticName = _setOptimisticName;
+      return <Text text={'Name: ' + optimisticName} />;
+    }
+
+    let setName;
+    function App() {
+      const [name, _setName] = useState('A');
+      setName = _setName;
+      const deferredName = useDeferredValue(name);
+      return (
+        <>
+          <Name name={deferredName} />
+          <Text text="Sibling" />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Name: A', 'Sibling']);
+    expect(root).toMatchRenderedOutput('Name: ASibling');
+
+    // Start an async action with an optimistic update. It stays pending.
+    await act(() => {
+      startTransition(async () => {
+        setOptimisticName('Z');
+        await getText('Wait');
+      });
+    });
+    assertLog(['Name: Z']);
+    expect(root).toMatchRenderedOutput('Name: ZSibling');
+
+    await act(async () => {
+      // The canonical name changes to the optimistic one. In the deferred
+      // render, the optimistic update does not change the state.
+      setName('Z');
+      await waitFor(['Name: Z', 'Sibling', 'Name: Z']);
+
+      // That render is thrown away. The canonical name changes again.
+      ReactNoop.flushSync(() => {
+        setName('B');
+      });
+    });
+    // The action has not finished, so the optimistic name is still shown.
+    assertLog(['Name: Z', 'Sibling', 'Name: Z', 'Sibling']);
+    expect(root).toMatchRenderedOutput('Name: ZSibling');
+
+    // Finish the action.
+    await act(() => {
+      resolveText('Wait');
+    });
+    assertLog(['Name: B']);
+    expect(root).toMatchRenderedOutput('Name: BSibling');
   });
 
   it('urgent reveal of an Activity does not suspend on an action that has not finished', async () => {
