@@ -63,6 +63,27 @@ type Options = {
 
 const PLUGIN_NAME = 'React Server Plugin';
 
+export function getChunkFiles(c: {
+  id: string,
+  files: Iterable<string>,
+}): Array<string> {
+  const chunks: Array<string> = [];
+  // eslint-disable-next-line no-for-of-loops/no-for-of-loops
+  for (const file of c.files) {
+    if (!(file.endsWith('.js') || file.endsWith('.mjs'))) {
+      continue;
+    }
+    if (
+      file.endsWith('.hot-update.js') ||
+      file.endsWith('.hot-update.mjs')
+    )
+      continue;
+    chunks.push(c.id, file);
+    break;
+  }
+  return chunks;
+}
+
 export default class ReactFlightWebpackPlugin {
   clientReferences: $ReadOnlyArray<ClientReferencePath>;
   chunkName: string;
@@ -275,19 +296,7 @@ export default class ReactFlightWebpackPlugin {
           compilation.chunkGroups.forEach(function (chunkGroup) {
             const chunks: Array<string> = [];
             chunkGroup.chunks.forEach(function (c) {
-              // eslint-disable-next-line no-for-of-loops/no-for-of-loops
-              for (const file of c.files) {
-                if (!(file.endsWith('.js') || file.endsWith('.mjs'))) {
-                  return;
-                }
-                if (
-                  file.endsWith('.hot-update.js') ||
-                  file.endsWith('.hot-update.mjs')
-                )
-                  return;
-                chunks.push(c.id, file);
-                break;
-              }
+              chunks.push(...getChunkFiles(c));
             });
 
             // $FlowFixMe[missing-local-annot]
