@@ -1059,7 +1059,10 @@ export function markRootEntangled(root: FiberRoot, entangledLanes: Lanes) {
   while (lanes) {
     const index = pickArbitraryLaneIndex(lanes);
     const lane = 1 << index;
-    entangledLanes |= entanglements[index];
+    // Leave out the lanes that have finished. Their own entanglements were
+    // cleared, but other lanes may still list them, and a finished lane may
+    // be given to an unrelated transition later.
+    entangledLanes |= entanglements[index] & root.pendingLanes;
     lanes &= ~lane;
   }
 
