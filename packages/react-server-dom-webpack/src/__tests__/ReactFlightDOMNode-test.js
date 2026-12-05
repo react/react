@@ -2212,6 +2212,63 @@ describe('ReactFlightDOMNode', () => {
       );
     });
   });
+  it('should revive an Error with no stack frames and a long message in debug info', async () => {
+    // Regression test for https://github.com/react/react/issues/38500
+    const longMessage = 'x'.repeat(1024);
+    const error = new Error(longMessage);
+    // Like an error created inside Node internals or a filtered framework:
+    // no stack frames.
+    error.stack = 'Error: ' + longMessage;
+
+    function App() {
+      return 'ok';
+    }
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(
+        <App error={error} />,
+        webpackMap,
+      ),
+    );
+    const readable = new Stream.PassThrough(streamOptions);
+    const parsedResult = ReactServerDOMClient.createFromNodeStream(readable, {
+      moduleMap: {},
+      moduleLoading: webpackModuleLoading,
+    });
+    stream.pipe(readable);
+
+    const result = await parsedResult;
+    expect(result).toBe('ok');
+  });
+
+  it('should revive an Error with no stack frames and a long name and message in debug info', async () => {
+    // Both a long name and a long message count against the object limit,
+    // so budgeting for only one of them is not enough.
+    const longMessage = 'x'.repeat(1024);
+    const error = new Error(longMessage);
+    error.name = 'y'.repeat(1024);
+    error.stack = error.name + ': ' + longMessage;
+
+    function App() {
+      return 'ok';
+    }
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(
+        <App error={error} />,
+        webpackMap,
+      ),
+    );
+    const readable = new Stream.PassThrough(streamOptions);
+    const parsedResult = ReactServerDOMClient.createFromNodeStream(readable, {
+      moduleMap: {},
+      moduleLoading: webpackModuleLoading,
+    });
+    stream.pipe(readable);
+
+    const result = await parsedResult;
+    expect(result).toBe('ok');
+  });
 
   it('warns with a tailored message if eval is not available in dev', async () => {
     // eslint-disable-next-line no-eval
