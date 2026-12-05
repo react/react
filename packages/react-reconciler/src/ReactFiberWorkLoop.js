@@ -1505,6 +1505,12 @@ function finishConcurrentRender(
         if (nextLanes !== NoLanes) {
           // There's additional work we can do on this root. We might as well
           // attempt to work on that while we're suspended.
+          //
+          // We are not going to commit this tree, and there is no timeout to
+          // bring the retry back. Its data has already resolved, so nothing
+          // else will ping it. Ping it now so that it renders again after
+          // the other work.
+          markRootPinged(root, lanes);
           return;
         }
 
@@ -1514,6 +1520,7 @@ function finishConcurrentRender(
         // TODO: Combine retry throttling with Suspensey commits. Right now they
         // run one after the other.
         pendingEffectsLanes = lanes;
+        root.suspendedCommitLanes = lanes;
         root.timeoutHandle = scheduleTimeout(
           completeRootWhenReady.bind(
             null,
@@ -1636,6 +1643,7 @@ function completeRootWhenReady(
       // us that it's ready. This will be canceled if we start work on the
       // root again.
       pendingEffectsLanes = lanes;
+      root.suspendedCommitLanes = lanes;
       root.cancelPendingCommit = schedulePendingCommit(
         completeRoot.bind(
           null,
@@ -2216,12 +2224,15 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
     // The timeout was holding back a throttled retry, whose data has already
     // resolved, so nothing else will ping it. Ping it now so that it renders
     // again once this render finishes or suspends.
-    markRootPinged(root, pendingEffectsLanes);
+    markRootPinged(root, root.suspendedCommitLanes);
   }
   const cancelPendingCommit = root.cancelPendingCommit;
   if (cancelPendingCommit !== null) {
     root.cancelPendingCommit = null;
     cancelPendingCommit();
+    // The renderer was holding back a finished tree, and it will not notify
+    // us anymore. Nothing else will ping these lanes, so ping them now.
+    markRootPinged(root, root.suspendedCommitLanes);
   }
 
   pendingEffectsLanes = NoLanes;
@@ -3661,6 +3672,7 @@ function completeRoot(
         pendingEffectsLanes = NoLanes;
       }
       // Schedule the root to be committed when the gesture completes.
+      root.suspendedCommitLanes = NoLanes;
       root.cancelPendingCommit = scheduleGestureCommit(
         committingGesture,
         completeRoot.bind(
