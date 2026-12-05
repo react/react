@@ -2464,6 +2464,11 @@ function commitMutationEffectsOnFiber(
           finishedWork.updateQueue = null;
           attachSuspenseRetryListeners(finishedWork, retryQueue);
         }
+        if (offscreenSubtreeIsHidden) {
+          // The layout phase skips a hidden tree. If this boundary hydrated
+          // while it is hidden, unblock what was waiting for it here.
+          commitActivityHydrationCallbacks(root, finishedWork);
+        }
       }
       break;
     }
@@ -2515,6 +2520,11 @@ function commitMutationEffectsOnFiber(
         if (retryQueue !== null) {
           finishedWork.updateQueue = null;
           attachSuspenseRetryListeners(finishedWork, retryQueue);
+        }
+        if (offscreenSubtreeIsHidden) {
+          // The layout phase skips a hidden tree. If this boundary hydrated
+          // while it is hidden, unblock what was waiting for it here.
+          commitSuspenseHydrationCallbacks(root, finishedWork);
         }
       }
       break;
