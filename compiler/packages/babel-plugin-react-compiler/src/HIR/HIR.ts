@@ -1065,6 +1065,12 @@ export type InstructionValue =
       loc: SourceLocation;
     }
   | {
+      kind: 'Yield';
+      value: Place;
+      delegate: boolean;
+      loc: SourceLocation;
+    }
+  | {
       kind: 'GetIterator';
       collection: Place; // the collection
       loc: SourceLocation;
