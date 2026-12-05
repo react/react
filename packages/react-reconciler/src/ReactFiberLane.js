@@ -1049,9 +1049,22 @@ export function markRootEntangled(root: FiberRoot, entangledLanes: Lanes) {
   // function and look at the tests that fail in ReactTransition-test.js. Try
   // commenting out one of the conditions below.
 
-  const rootEntangledLanes = (root.entangledLanes |= entangledLanes);
   const entanglements = root.entanglements;
-  let lanes = rootEntangledLanes;
+
+  // The given lanes may already be entangled with other lanes. Those are now
+  // entangled with all the given lanes, too. Add them first. This is so that
+  // each lane lists everything it is entangled with, however far: reading the
+  // entanglements of a lane does not follow them any further.
+  let lanes = entangledLanes;
+  while (lanes) {
+    const index = pickArbitraryLaneIndex(lanes);
+    const lane = 1 << index;
+    entangledLanes |= entanglements[index];
+    lanes &= ~lane;
+  }
+
+  const rootEntangledLanes = (root.entangledLanes |= entangledLanes);
+  lanes = rootEntangledLanes;
   while (lanes) {
     const index = pickArbitraryLaneIndex(lanes);
     const lane = 1 << index;
