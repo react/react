@@ -4783,14 +4783,15 @@ function renderModel(
   try {
     return renderModelDestructive(request, task, parent, key, value);
   } catch (thrownValue) {
-    // If the suspended/errored value was an element or lazy it can be reduced
-    // to a lazy reference, so that it doesn't error the parent.
-    const model = task.model;
+    // If the value in this slot was an element or lazy, the slot can be reduced
+    // to a lazy reference, so that it doesn't error the parent. This looks at
+    // the slot's own value and not at task.model, because by now task.model
+    // can be something that the element rendered to.
     const wasReactNode =
-      typeof model === 'object' &&
-      model !== null &&
-      ((model as any).$$typeof === REACT_ELEMENT_TYPE ||
-        (model as any).$$typeof === REACT_LAZY_TYPE);
+      typeof value === 'object' &&
+      value !== null &&
+      ((value as any).$$typeof === REACT_ELEMENT_TYPE ||
+        (value as any).$$typeof === REACT_LAZY_TYPE);
 
     if (request.status === ABORTING) {
       task.status = ABORTED;
