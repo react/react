@@ -1238,11 +1238,15 @@ function updateActivityComponent(
 
         return bailoutOffscreenComponent(null, primaryChildFragment);
       } else {
-        // We must push the suspense handler context *before* attempting to
-        // hydrate, to avoid a mismatch in case it errors.
-        pushDehydratedActivitySuspenseHandler(workInProgress);
+        // This throws if we fail to hydrate. It has to happen before we push
+        // this boundary as the suspense handler. Otherwise the boundary would
+        // catch its own error. Since it has no dehydrated state yet, the
+        // unwind would not pop the handler or leave hydration, and it would
+        // try to hydrate again, forever. So the error goes to the boundary
+        // above, or to the root.
         const dehydrated: ActivityInstance =
           claimNextHydratableActivityInstance(workInProgress);
+        pushDehydratedActivitySuspenseHandler(workInProgress);
         return mountDehydratedActivityComponent(
           workInProgress,
           dehydrated,
