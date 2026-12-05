@@ -3565,4 +3565,94 @@ describe('ReactDOMServerPartialHydrationActivity', () => {
     expect(div.style.display).toBe('');
     expect(container.textContent).toBe('0HelloWorld');
   });
+
+  it('recovers when an Activity is not in the server HTML', async () => {
+    let isClient = false;
+    function Child() {
+      Scheduler.log('Child');
+      return <span>Hello</span>;
+    }
+    function App() {
+      return (
+        <div>
+          {isClient ? (
+            <Activity>
+              <Child />
+            </Activity>
+          ) : (
+            <Child />
+          )}
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+    assertLog(['Child']);
+    const span = container.querySelector('span');
+
+    // Only the client renders the Activity. Hydration fails, and the root
+    // is rendered on the client.
+    isClient = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
+        },
+      });
+    });
+    assertLog([
+      'Child',
+      "onRecoverableError: Hydration failed because the server rendered HTML didn't match the client.",
+    ]);
+    expect(container.querySelector('span')).not.toBe(span);
+    expect(container.textContent).toBe('Hello');
+  });
+
+  it('recovers when an Activity inside a Suspense boundary is not in the server HTML', async () => {
+    let isClient = false;
+    function Child() {
+      Scheduler.log('Child');
+      return <span>Hello</span>;
+    }
+    function App() {
+      return (
+        <div>
+          <Suspense fallback="Loading...">
+            {isClient ? (
+              <Activity>
+                <Child />
+              </Activity>
+            ) : (
+              <Child />
+            )}
+          </Suspense>
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+    assertLog(['Child']);
+    const div = container.querySelector('div');
+    const span = container.querySelector('span');
+
+    // Hydration fails inside the boundary, and only the boundary is rendered
+    // on the client.
+    isClient = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
+        },
+      });
+    });
+    assertLog([
+      'Child',
+      "onRecoverableError: Hydration failed because the server rendered HTML didn't match the client.",
+    ]);
+    expect(container.querySelector('div')).toBe(div);
+    expect(container.querySelector('span')).not.toBe(span);
+    expect(container.textContent).toBe('Hello');
+  });
 });
