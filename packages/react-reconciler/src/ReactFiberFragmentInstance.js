@@ -16,6 +16,7 @@ import {
   HostSingleton,
   HostText,
   Fragment,
+  OffscreenComponent,
 } from './ReactWorkTags';
 import {
   supportsSingletons,
@@ -91,6 +92,11 @@ export function getParentFragmentInstances(
     }
     if (isFragmentInstanceHostBoundary(parent)) {
       break;
+    }
+    if (parent.tag === OffscreenComponent && parent.memoizedState !== null) {
+      // The child is in a hidden tree. A fragment instance only has its
+      // visible children. It gets this one when the tree is revealed.
+      return null;
     }
     parent = parent.return;
   }
