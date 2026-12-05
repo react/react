@@ -536,6 +536,67 @@ describe('ReactDOMViewTransition', () => {
     });
 
     // @gate enableViewTransition
+    it('handles events while it waits for the browser to start the transition', async () => {
+      const log = [];
+      function App({text}) {
+        return (
+          <>
+            <button onClick={() => log.push('Click')}>Button</button>
+            <input id="first" onBlur={() => log.push('Blur first')} />
+            <input id="second" onFocus={() => log.push('Focus second')} />
+            <ViewTransition>
+              <div>{text}</div>
+            </ViewTransition>
+          </>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="Short" />);
+        });
+      });
+      const button = container.querySelector('button');
+      const first = container.querySelector('#first');
+      const second = container.querySelector('#second');
+      first.focus();
+      expect(document.activeElement).toBe(first);
+
+      // The browser does not call back right away. It first takes a snapshot
+      // of the old content.
+      let pendingUpdate = null;
+      document.startViewTransition = function ({update}) {
+        pendingUpdate = update;
+        return {
+          ready: Promise.resolve(),
+          finished: Promise.resolve(),
+          skipTransition() {},
+        };
+      };
+      await act(() => {
+        startTransition(() => {
+          root.render(<App text="Much longer content here" />);
+        });
+      });
+      expect(pendingUpdate).not.toBe(null);
+      expect(container.textContent).toBe('ButtonShort');
+
+      // The user clicks and moves focus while React waits.
+      button.click();
+      second.focus();
+      expect(log).toEqual(['Click', 'Blur first', 'Focus second']);
+
+      await act(() => {
+        pendingUpdate();
+      });
+      expect(container.textContent).toBe('ButtonMuch longer content here');
+      // The focus stays where the user put it.
+      expect(document.activeElement).toBe(second);
+      expect(log).toEqual(['Click', 'Blur first', 'Focus second']);
+    });
+
+    // @gate enableViewTransition
     it('fires onUpdate when an Activity inside a ViewTransition is revealed or hidden', async () => {
       const onUpdate = jest.fn();
 
