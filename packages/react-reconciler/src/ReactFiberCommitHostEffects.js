@@ -712,6 +712,19 @@ export function commitHostHydratedContainer(
   }
 }
 
+function commitHydratedBoundaryToFragmentInstances(finishedWork: Fiber) {
+  // The nodes of a boundary that hydrates are new children of the fragment
+  // instances above it, the same as when they are inserted. They were not
+  // children before, because they had no fibers.
+  const parentFragmentInstances = getParentFragmentInstances(finishedWork);
+  if (parentFragmentInstances !== null) {
+    commitImmutablePlacementNodeToFragmentInstances(
+      finishedWork,
+      parentFragmentInstances,
+    );
+  }
+}
+
 export function commitHostHydratedActivity(
   activityInstance: ActivityInstance,
   finishedWork: Fiber,
@@ -726,6 +739,7 @@ export function commitHostHydratedActivity(
     } else {
       commitHydratedActivityInstance(activityInstance);
     }
+    commitHydratedBoundaryToFragmentInstances(finishedWork);
   } catch (error) {
     captureCommitPhaseError(finishedWork, finishedWork.return, error);
   }
@@ -745,6 +759,7 @@ export function commitHostHydratedSuspense(
     } else {
       commitHydratedSuspenseInstance(suspenseInstance);
     }
+    commitHydratedBoundaryToFragmentInstances(finishedWork);
   } catch (error) {
     captureCommitPhaseError(finishedWork, finishedWork.return, error);
   }
