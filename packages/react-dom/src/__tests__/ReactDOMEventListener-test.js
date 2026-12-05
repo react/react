@@ -703,6 +703,50 @@ describe('ReactDOMEventListener', () => {
     }
   });
 
+  it('should dispatch the same events to a hydrated element as to a mounted one', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    try {
+      const log = [];
+      const dialogRef = React.createRef();
+      const embedRef = React.createRef();
+      const sourceRef = React.createRef();
+      const tree = (
+        <div>
+          <dialog
+            ref={dialogRef}
+            onBeforeToggle={() => log.push('dialog beforetoggle')}
+            onToggle={() => log.push('dialog toggle')}
+          />
+          <embed ref={embedRef} onError={() => log.push('embed error')} />
+          <video>
+            <source ref={sourceRef} onLoad={() => log.push('source load')} />
+          </video>
+        </div>
+      );
+      container.innerHTML = ReactDOMServer.renderToString(tree);
+      await act(() => {
+        ReactDOMClient.hydrateRoot(container, tree);
+      });
+      await act(() => {
+        dialogRef.current.dispatchEvent(
+          new Event('beforetoggle', {bubbles: false}),
+        );
+        dialogRef.current.dispatchEvent(new Event('toggle', {bubbles: false}));
+        embedRef.current.dispatchEvent(new Event('error', {bubbles: false}));
+        sourceRef.current.dispatchEvent(new Event('load', {bubbles: false}));
+      });
+      expect(log).toEqual([
+        'dialog beforetoggle',
+        'dialog toggle',
+        'embed error',
+        'source load',
+      ]);
+    } finally {
+      document.body.removeChild(container);
+    }
+  });
+
   it('should not bubble non-native toggle events', async () => {
     const container = document.createElement('div');
     const ref = React.createRef();
