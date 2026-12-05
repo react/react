@@ -7,6 +7,7 @@ let Suspense;
 let Activity;
 let SuspenseList;
 let useMemo;
+let useState;
 let Scheduler;
 let act;
 let assertLog;
@@ -25,6 +26,7 @@ describe('ReactSuspenseyCommitPhase', () => {
     }
     Activity = React.Activity;
     useMemo = React.useMemo;
+    useState = React.useState;
     startTransition = React.startTransition;
     resolveSuspenseyThing = ReactNoop.resolveSuspenseyThing;
     getSuspenseyThingStatus = ReactNoop.getSuspenseyThingStatus;
@@ -393,6 +395,109 @@ describe('ReactSuspenseyCommitPhase', () => {
     );
   });
 
+  // @gate enableSuspenseList && enableSuspenseyImages
+  it('shows a row of a SuspenseList that was forced to show a fallback', async () => {
+    function App() {
+      return (
+        <SuspenseList revealOrder="together">
+          <Suspense fallback={<Text text="Loading A" />}>
+            <Text text="A" />
+          </Suspense>
+          <Suspense fallback={<Text text="Loading B" />}>
+            <SuspenseyImage src="B" />
+          </Suspense>
+        </SuspenseList>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog([
+      'A',
+      'Image requested [B]',
+      'Loading B',
+      // Both rows are forced to show a fallback.
+      'Loading A',
+      'Loading B',
+      // The list is rendered again. This time the commit waits for the image.
+      'A',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading ALoading B');
+
+    // The rows are shown when the image has loaded.
+    resolveSuspenseyThing('B');
+    expect(root).toMatchRenderedOutput(
+      <>
+        A
+        <suspensey-thing src="B" />
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseList && enableSuspenseyImages
+  it('shows a row of a SuspenseList that was left out of a hidden tail', async () => {
+    function App() {
+      return (
+        <SuspenseList revealOrder="forwards" tail="hidden">
+          <Suspense fallback={<Text text="Loading A" />}>
+            <Text text="A" />
+          </Suspense>
+          <SuspenseyImage src="B" />
+        </SuspenseList>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['A', 'Image requested [B]']);
+    expect(root).toMatchRenderedOutput('A');
+
+    // The row is shown when the image has loaded.
+    resolveSuspenseyThing('B');
+    expect(root).toMatchRenderedOutput(
+      <>
+        A
+        <suspensey-thing src="B" />
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseList && enableSuspenseyImages
+  it('shows a row of a SuspenseList that was left out of a hidden tail, when the row is a boundary', async () => {
+    function App() {
+      return (
+        <SuspenseList revealOrder="forwards" tail="hidden">
+          <Suspense fallback={<Text text="Loading A" />}>
+            <Text text="A" />
+          </Suspense>
+          <Suspense fallback={<Text text="Loading B" />}>
+            <SuspenseyImage src="B" />
+          </Suspense>
+        </SuspenseList>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['A', 'Image requested [B]', 'Loading B']);
+    expect(root).toMatchRenderedOutput('A');
+
+    // The row is shown when the image has loaded.
+    resolveSuspenseyThing('B');
+    expect(root).toMatchRenderedOutput(
+      <>
+        A
+        <suspensey-thing src="B" />
+      </>,
+    );
+  });
+
   // @gate enableSuspenseyImages
   it('avoid triggering a fallback if resource loads immediately', async () => {
     const root = ReactNoop.createRoot();
@@ -505,6 +610,84 @@ describe('ReactSuspenseyCommitPhase', () => {
     );
   });
 
+  // @gate enableSuspenseyImages
+  it('host instances suspend when they are revealed, even if they are rendered again', async () => {
+    function App({mode}) {
+      return (
+        <Activity mode={mode}>
+          <SuspenseyImage src="A" />
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App mode="hidden" />);
+    });
+    assertLog(['Image requested [A]']);
+    expect(root).toMatchRenderedOutput(
+      <suspensey-thing hidden={true} src="A" />,
+    );
+
+    // Reveal the prerendered content. The image is rendered again with the
+    // same props. This update should suspend, because the image still hasn't
+    // loaded, and it has never been shown.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App mode="visible" />);
+      });
+    });
+    expect(root).toMatchRenderedOutput(
+      <suspensey-thing hidden={true} src="A" />,
+    );
+
+    // Now resolve the image. The transition should complete.
+    resolveSuspenseyThing('A');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+  });
+
+  // @gate enableSuspenseyImages
+  it("host instances in a Suspense boundary don't suspend during prerendering", async () => {
+    function App({mode}) {
+      const content = useMemo(
+        () => (
+          <Suspense fallback={<Text text="Loading..." />}>
+            <SuspenseyImage src="A" />
+          </Suspense>
+        ),
+        [],
+      );
+      return <Activity mode={mode}>{content}</Activity>;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App mode="hidden" />);
+    });
+    // The prerender commits even though the image is still loading, because
+    // it's hidden. It does not show the fallback, and it is not retried.
+    assertLog(['Image requested [A]']);
+    expect(root).toMatchRenderedOutput(
+      <suspensey-thing hidden={true} src="A" />,
+    );
+
+    // Reveal the prerendered content. This update should suspend, because the
+    // image that is being revealed still hasn't loaded.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App mode="visible" />);
+      });
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput(
+      <suspensey-thing hidden={true} src="A" />,
+    );
+
+    // Now resolve the image. The transition should complete.
+    resolveSuspenseyThing('A');
+    expect(root).toMatchRenderedOutput(<suspensey-thing src="A" />);
+  });
+
   // FIXME: Should pass with `enableYieldingBeforePassive`
   // @gate !enableYieldingBeforePassive && enableSuspenseyImages
   it('runs passive effects after suspended commit resolves', async () => {
@@ -543,6 +726,62 @@ describe('ReactSuspenseyCommitPhase', () => {
       <>
         {'render effect'}
         <suspensey-thing src="A" />
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseyImages
+  it('commits a transition that waits for an image after an idle update', async () => {
+    let setIdleText;
+    function Idle() {
+      const [text, setText] = useState('Idle 0');
+      setIdleText = setText;
+      return <Text text={text} />;
+    }
+
+    function App({src}) {
+      return (
+        <>
+          {src !== null ? <SuspenseyImage src={src} /> : null}
+          <Idle />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App src={null} />);
+    });
+    assertLog(['Idle 0']);
+
+    // The transition is finished, but the commit waits for the image.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App src="A" />);
+      });
+    });
+    assertLog(['Image requested [A]', 'Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // An idle update cancels the commit. Idle work does not start until the
+    // transition is done, so the transition renders again and waits again.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setIdleText('Idle 1');
+      });
+    });
+    assertLog(['Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // The image loads. The transition commits, and then the idle update.
+    await act(() => {
+      resolveSuspenseyThing('A');
+    });
+    assertLog(['Idle 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <suspensey-thing src="A" />
+        Idle 1
       </>,
     );
   });

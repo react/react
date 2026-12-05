@@ -16,6 +16,7 @@ let Scheduler;
 let Suspense;
 let startTransition;
 let waitForAll;
+let waitFor;
 
 let textCache;
 
@@ -31,6 +32,7 @@ describe('ReactSuspenseThrottledRetry', () => {
 
     const InternalTestUtils = require('internal-test-utils');
     waitForAll = InternalTestUtils.waitForAll;
+    waitFor = InternalTestUtils.waitFor;
 
     textCache = new Map();
   });
@@ -155,6 +157,61 @@ describe('ReactSuspenseThrottledRetry', () => {
     // doesn't commit. The retry still needs to render again, even though
     // nothing will ping it, since its data already resolved.
     resolveText('O2');
+    await waitForAll(['Suspend! [O2 (more)]', 'Loading other...', 'A']);
+    expect(root).toMatchRenderedOutput('Loading A...O1');
+
+    // The retry is throttled again. Once the throttle expires, it commits,
+    // even though the unrelated transition is still suspended.
+    jest.advanceTimersByTime(5000);
+    await waitForAll(['Suspend! [O2 (more)]', 'Loading other...']);
+    expect(root).toMatchRenderedOutput('AO1');
+
+    resolveText('O2 (more)');
+    await waitForAll(['O2']);
+    expect(root).toMatchRenderedOutput('AO2');
+  });
+
+  // @gate alwaysThrottleRetries
+  it('commits a throttled retry after it gives way to an unrelated transition that suspends again', async () => {
+    resolveText('O1');
+    const root = ReactNoop.createRoot();
+    React.startTransition(() => {
+      root.render(<App readMore={true} />);
+    });
+    await waitForAll([
+      'Suspend! [A]',
+      'Loading A...',
+      'O1',
+      // Pre-warm the suspended content
+      'Suspend! [A]',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading A...O1');
+
+    // Start an unrelated transition that suspends. It stays on the old
+    // content because it's a transition.
+    startTransition(() => setOtherText('O2'));
+    await waitForAll([
+      'Suspend! [O2]',
+      'Loading other...',
+      // Pre-warm the suspended content
+      'Suspend! [A]',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading A...O1');
+
+    // Resolve A. The transition gets another try, too, and suspends again.
+    // Then the retry for A starts to render.
+    resolveText('A');
+    await waitFor(['Suspend! [O2]', 'Loading other...', 'A']);
+
+    // Before the retry finishes, resolve the transition's first piece of
+    // data. This pings the transition.
+    resolveText('O2');
+
+    // The retry finishes. Its commit is throttled, and there is other work
+    // to do, so React moves on to the transition without scheduling a
+    // timeout for the retry. The transition suspends on more data and doesn't
+    // commit. The retry still needs to render again, even though nothing
+    // will ping it, since its data already resolved.
     await waitForAll(['Suspend! [O2 (more)]', 'Loading other...', 'A']);
     expect(root).toMatchRenderedOutput('Loading A...O1');
 
