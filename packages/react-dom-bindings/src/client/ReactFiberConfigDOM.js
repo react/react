@@ -80,6 +80,7 @@ import {compareDocumentPositionForEmptyFragment} from 'shared/ReactDOMFragmentRe
 export {detachDeletedInstance};
 import {hasRole} from './DOMAccessibilityRoles';
 import type {SingletonType} from './ReactDOMComponent';
+import {updateValueIfChanged} from './inputValueTracking';
 import {
   setInitialProperties,
   restoreControlledState,
@@ -7160,5 +7161,10 @@ export function resetFormInstance(form: FormInstance): void {
         restoreControlledState(element, element.nodeName.toLowerCase(), props);
       }
     }
+    // The reset did not go through the value tracker. Let it know what the
+    // field shows now. Otherwise, if the user enters what the field had
+    // before the reset, it looks like nothing changed, and onChange is
+    // not called.
+    updateValueIfChanged(element as any);
   }
 }
