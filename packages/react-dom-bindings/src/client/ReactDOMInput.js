@@ -10,7 +10,14 @@
 // TODO: direct imports like some-package/src/* are bad. Fix me.
 import {getCurrentFiberOwnerNameInDevOrNull} from 'react-reconciler/src/ReactCurrentFiber';
 
-import {getFiberCurrentPropsFromNode} from './ReactDOMComponentTree';
+import {
+  getClosestInstanceFromNode,
+  getFiberCurrentPropsFromNode,
+} from './ReactDOMComponentTree';
+import {
+  ActivityComponent,
+  SuspenseComponent,
+} from 'react-reconciler/src/ReactWorkTags';
 import {getToStringValue, toString} from './ToStringValue';
 import {track, trackHydrated, updateValueIfChanged} from './inputValueTracking';
 import {
@@ -444,6 +451,17 @@ export function restoreControlledInputState(element: Element, props: Object) {
       const otherProps: any = getFiberCurrentPropsFromNode(otherNode);
 
       if (!otherProps) {
+        const closestInstance = getClosestInstanceFromNode(otherNode);
+        if (
+          closestInstance !== null &&
+          (closestInstance.tag === SuspenseComponent ||
+            closestInstance.tag === ActivityComponent)
+        ) {
+          // This radio is in a boundary that is not hydrated yet. It is ours,
+          // but it has no props yet. We leave the HTML from the server as it
+          // is until it hydrates.
+          continue;
+        }
         throw new Error(
           'ReactDOMInput: Mixing React and non-React radio inputs with the ' +
             'same `name` is not supported.',
