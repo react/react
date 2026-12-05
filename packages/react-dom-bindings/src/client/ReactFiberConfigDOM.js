@@ -1509,17 +1509,33 @@ function countClientRects(rects: Array<ClientRect>): number {
   return count;
 }
 
+function encodeViewTransitionName(name: string): string {
+  // btoa only accepts Latin-1, but a view transition name can be any string.
+  // Encode each UTF-16 code unit as two bytes, then use the URL-safe base64
+  // alphabet so the result is a valid CSS identifier. Keep this in sync with
+  // the inline Fizz runtime's copy.
+  let binary = '';
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i);
+    binary += String.fromCharCode(code & 0xff, code >> 8);
+  }
+  return (
+    'r-' +
+    btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '')
+  );
+}
+
 export function applyViewTransitionName(
   instance: Instance,
   name: string,
   className: ?string,
 ): void {
   instance = instance as any as HTMLElement;
-  // If the name isn't valid CSS identifier, base64 encode the name instead.
+  // If the name isn't valid CSS identifier, encode the name instead.
   // This doesn't let you select it in custom CSS selectors but it does work in current
   // browsers.
   const escapedName =
-    CSS.escape(name) !== name ? 'r-' + btoa(name).replace(/=/g, '') : name;
+    CSS.escape(name) !== name ? encodeViewTransitionName(name) : name;
   // $FlowFixMe[prop-missing]
   instance.style.viewTransitionName = escapedName;
   if (className != null) {
