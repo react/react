@@ -1217,6 +1217,31 @@ function hideOrUnhideAllChildrenOnFiber(fiber: Fiber, isHidden: boolean) {
       }
       return;
     }
+    case ViewTransitionComponent: {
+      if (enableViewTransition) {
+        // Showing or hiding the host instances of this boundary is its own
+        // enter or exit. It is not a mutation of the boundary around it, the
+        // same as when they are inserted or removed.
+        const prevMutationContext = pushMutationContext();
+        hideOrUnhideAllChildren(fiber, isHidden);
+        popMutationContext(prevMutationContext);
+        return;
+      }
+      hideOrUnhideAllChildren(fiber, isHidden);
+      return;
+    }
+    case HostPortal: {
+      // A portal is not necessarily inside the boundary around it, so its
+      // host instances are not a mutation of that boundary. Like when they
+      // are inserted or removed, we treat it as a change to the root.
+      const prevMutationContext = pushMutationContext();
+      hideOrUnhideAllChildren(fiber, isHidden);
+      if (viewTransitionMutationContext && inUpdateViewTransition) {
+        rootViewTransitionAffected = true;
+      }
+      popMutationContext(prevMutationContext);
+      return;
+    }
     default: {
       hideOrUnhideAllChildren(fiber, isHidden);
       return;
