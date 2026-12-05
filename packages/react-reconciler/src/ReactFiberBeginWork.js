@@ -2615,8 +2615,9 @@ function updateSuspenseComponent(
         renderLanes,
       );
       const primaryChildFragment: Fiber = workInProgress.child as any;
-      const prevOffscreenState: OffscreenState | null = (current.child as any)
-        .memoizedState;
+      const currentPrimaryChildFragment: Fiber = current.child as any;
+      const prevOffscreenState: OffscreenState | null =
+        currentPrimaryChildFragment.memoizedState;
       primaryChildFragment.memoizedState =
         prevOffscreenState === null
           ? mountSuspenseOffscreenState(renderLanes)
@@ -2654,6 +2655,14 @@ function updateSuspenseComponent(
           }
         }
       }
+      // Since the primary children will resume rendering in a separate
+      // render, we need to propagate parent contexts now so we don't lose
+      // track of which ones changed.
+      propagateParentContextChangesToDeferredTree(
+        currentPrimaryChildFragment,
+        primaryChildFragment,
+        renderLanes,
+      );
       primaryChildFragment.childLanes = getRemainingWorkInPrimaryTree(
         current,
         didPrimaryChildrenDefer,
