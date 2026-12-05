@@ -7939,7 +7939,10 @@ function retryTaskWithRequest(request: Request, task: Task): void {
     // Track the root so we know that we have to emit this object even though it
     // already has an ID. This is needed because we might see this object twice
     // in the same resolveModel walk if it is cyclic.
-    modelRoot = task.model;
+    const model = task.model;
+    modelRoot = model;
+    // Whether what this row holds depends on the Server Components around it.
+    const isContextual = task.keyPath !== null || task.implicitSlot;
 
     if (__DEV__) {
       // Track that we can emit debug info for the current task.
@@ -7983,6 +7986,22 @@ function retryTaskWithRequest(request: Request, task: Task): void {
       if (task.timed) {
         markOperationEndTime(request, task, performance.now());
       }
+    }
+
+    if (
+      !isContextual &&
+      typeof model === 'object' &&
+      model !== null &&
+      model !== resolvedModel &&
+      !request.writtenObjects.has(model)
+    ) {
+      // The model was written as something else, like a Map that is written
+      // as a reference to its entries. On the client, this row is the value
+      // made from it. Remember the model by this row, so that every other
+      // place that has it gets that same value. createTask does this for the
+      // model a task starts with, but this model was set later, like the value
+      // of a Promise.
+      writeToDedupeMap(request, model, task.id, serializeByValueID(task.id));
     }
 
     if (typeof resolvedModel === 'object' && resolvedModel !== null) {
