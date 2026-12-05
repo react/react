@@ -1695,6 +1695,101 @@ describe('Activity Suspense', () => {
     );
   });
 
+  test('update made to a hidden tree during a render is not revealed with the batch that was rendering', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return (
+        <>
+          <span>
+            <Text text={'Outer' + step} />
+          </span>
+          <span>
+            <Text text={'Sibling' + step} />
+          </span>
+        </>
+      );
+    }
+
+    let setChild;
+    function Child() {
+      const [step, _setChild] = useState(0);
+      setChild = _setChild;
+      return <Text text={'Child' + step} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('hidden');
+      setMode = _setMode;
+      return (
+        <>
+          <Outer />
+          <Activity mode={mode}>
+            <span>
+              <Child />
+            </span>
+          </Activity>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Outer0', 'Sibling0', 'Child0']);
+
+    await act(async () => {
+      // One batch updates Outer, and Child, which is hidden.
+      ReactNoop.idleUpdates(() => {
+        setOuter(1);
+        setChild(1);
+      });
+      await waitFor(['Outer1']);
+
+      // While that is rendering, another batch in the same lane.
+      ReactNoop.idleUpdates(() => {
+        setOuter(2);
+        setChild(2);
+      });
+
+      // The first batch commits. The lane is still pending, because of the
+      // second update.
+      await waitForPaint(['Sibling1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer1</span>
+          <span>Sibling1</span>
+          <span hidden={true}>Child0</span>
+        </>,
+      );
+
+      // Reveal the tree before it is prerendered. Outer is showing the first
+      // batch, so Child has to show the first batch too, and not the second.
+      ReactNoop.flushSync(() => {
+        setMode('visible');
+      });
+      assertLog(['Outer1', 'Sibling1', 'Child1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer1</span>
+          <span>Sibling1</span>
+          <span>Child1</span>
+        </>,
+      );
+    });
+    assertLog(['Outer2', 'Sibling2', 'Child2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Outer2</span>
+        <span>Sibling2</span>
+        <span>Child2</span>
+      </>,
+    );
+  });
+
   test('update to a hidden tree is revealed with its batch when its lane is entangled, and is updated again during the render', async () => {
     let setOuter;
     function Outer() {

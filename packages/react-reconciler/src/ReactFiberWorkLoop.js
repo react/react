@@ -272,7 +272,7 @@ import {
 import {
   enqueueConcurrentRenderForLane,
   finishQueueingConcurrentUpdates,
-  getConcurrentlyUpdatedLanes,
+  getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 
 import {
@@ -1457,6 +1457,7 @@ function finishConcurrentRender(
       root,
       finishedWork,
       lanes,
+      workInProgressRootEntangledRenderLanes,
       workInProgressRootRecoverableErrors,
       workInProgressTransitions,
       workInProgressRootDidIncludeRecursiveRenderUpdate,
@@ -1513,6 +1514,7 @@ function finishConcurrentRender(
             workInProgressTransitions,
             workInProgressRootDidIncludeRecursiveRenderUpdate,
             lanes,
+            workInProgressRootEntangledRenderLanes,
             workInProgressDeferredLane,
             workInProgressRootInterleavedUpdatedLanes,
             workInProgressSuspendedRetryLanes,
@@ -1534,6 +1536,7 @@ function finishConcurrentRender(
       workInProgressTransitions,
       workInProgressRootDidIncludeRecursiveRenderUpdate,
       lanes,
+      workInProgressRootEntangledRenderLanes,
       workInProgressDeferredLane,
       workInProgressRootInterleavedUpdatedLanes,
       workInProgressSuspendedRetryLanes,
@@ -1553,6 +1556,7 @@ function completeRootWhenReady(
   transitions: Array<Transition> | null,
   didIncludeRenderPhaseUpdate: boolean,
   lanes: Lanes,
+  entangledLanes: Lanes,
   spawnedLane: Lane,
   updatedLanes: Lanes,
   suspendedRetryLanes: Lanes,
@@ -1629,6 +1633,7 @@ function completeRootWhenReady(
           root,
           finishedWork,
           lanes,
+          entangledLanes,
           recoverableErrors,
           transitions,
           didIncludeRenderPhaseUpdate,
@@ -1656,6 +1661,7 @@ function completeRootWhenReady(
     root,
     finishedWork,
     lanes,
+    entangledLanes,
     recoverableErrors,
     transitions,
     didIncludeRenderPhaseUpdate,
@@ -2242,7 +2248,7 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   entangledRenderLanes = workInProgressRootEntangledRenderLanes =
     getEntangledLanes(root, lanes);
 
-  finishQueueingConcurrentUpdates();
+  finishQueueingConcurrentUpdates(root);
 
   if (__DEV__) {
     resetOwnerStackLimit();
@@ -2721,8 +2727,8 @@ function renderRootSync(
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
 
-    // It's safe to process the queue now that the render phase is complete.
-    finishQueueingConcurrentUpdates();
+    // Don't process the queue of concurrent updates yet. See the comment in
+    // flushMutationEffects.
   }
 
   return exitStatus;
@@ -3005,8 +3011,8 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
 
-    // It's safe to process the queue now that the render phase is complete.
-    finishQueueingConcurrentUpdates();
+    // Don't process the queue of concurrent updates yet. See the comment in
+    // flushMutationEffects.
 
     // Return the final exit status.
     return workInProgressRootExitStatus;
@@ -3473,6 +3479,7 @@ function completeRoot(
   root: FiberRoot,
   finishedWork: null | Fiber,
   lanes: Lanes,
+  entangledLanes: Lanes,
   recoverableErrors: null | Array<CapturedValue<mixed>>,
   transitions: Array<Transition> | null,
   didIncludeRenderPhaseUpdate: boolean,
@@ -3651,6 +3658,7 @@ function completeRoot(
           root,
           finishedWork,
           lanes,
+          entangledLanes,
           recoverableErrors,
           transitions,
           didIncludeRenderPhaseUpdate,
@@ -3674,6 +3682,7 @@ function completeRoot(
     root,
     finishedWork,
     lanes,
+    entangledLanes,
     spawnedLane,
     updatedLanes,
     suspendedRetryLanes,
@@ -3687,6 +3696,7 @@ function commitRoot(
   root: FiberRoot,
   finishedWork: Fiber,
   lanes: Lanes,
+  entangledLanes: Lanes,
   spawnedLane: Lane,
   updatedLanes: Lanes,
   suspendedRetryLanes: Lanes,
@@ -3702,7 +3712,7 @@ function commitRoot(
 
   // Make sure to account for lanes that were updated by a concurrent event
   // during the render phase; don't mark them as finished.
-  const concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanes();
+  const concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanesForRoot(root);
   remainingLanes = mergeLanes(remainingLanes, concurrentlyUpdatedLanes);
 
   if (enableGestureTransition && root.pendingGestures === null) {
@@ -3720,6 +3730,7 @@ function commitRoot(
   markRootFinished(
     root,
     lanes,
+    entangledLanes,
     remainingLanes,
     spawnedLane,
     updatedLanes,
@@ -4011,6 +4022,17 @@ function flushMutationEffects(): void {
   // work is current during componentDidMount/Update.
   root.current = finishedWork;
   pendingEffectsStatus = PENDING_LAYOUT_PHASE;
+
+  // It's safe to process the queue of concurrent updates now. These are the
+  // updates that were dispatched while this tree was rendering. When an update
+  // is added to its queue, we check whether it was made to a hidden tree, and
+  // this commit may have just hidden or revealed that tree. So we can't do it
+  // when the render phase is complete: we have to wait until the visibility
+  // is up to date, which is now.
+  //
+  // If the render does not commit, the updates stay in the queue until the
+  // next render starts.
+  finishQueueingConcurrentUpdates(root);
 }
 
 function flushLayoutEffects(): void {
