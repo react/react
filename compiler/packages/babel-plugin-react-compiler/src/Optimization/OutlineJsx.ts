@@ -112,6 +112,7 @@ function outlineJsxImpl(
         }
         case 'ArrayExpression':
         case 'Await':
+        case 'Yield':
         case 'BinaryExpression':
         case 'CallExpression':
         case 'ComputedDelete':
