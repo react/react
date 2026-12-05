@@ -102,6 +102,7 @@ import {
 } from './ReactFiberPerformanceTrack';
 
 import {
+  prepareForCommit,
   resetAfterCommit,
   scheduleTimeout,
   cancelTimeout,
@@ -731,6 +732,9 @@ let pendingEffectsRenderEndTime: number = -0; // Profiling-only
 let pendingPassiveTransitions: Array<Transition> | null = null;
 let pendingRecoverableErrors: null | Array<CapturedValue<mixed>> = null;
 let pendingViewTransition: null | RunningViewTransition = null;
+// Whether the renderer has to prepare for the commit again before the mutation
+// phase, because we let it reset while we waited for a View Transition.
+let pendingNeedsPrepareForCommit: boolean = false;
 let pendingViewTransitionEvents: Array<
   (types: Array<string>) => void | (() => void),
 > | null = null;
@@ -3888,6 +3892,16 @@ function commitRoot(
     if (enableProfilerTimer && enableComponentPerformanceTrack) {
       startAnimating(lanes);
     }
+    if (subtreeHasBeforeMutationEffects || rootHasBeforeMutationEffect) {
+      // The mutation phase does not run until the browser is ready, and other
+      // tasks run before that. The renderer prepared for the commit in the
+      // before mutation phase. In React DOM, this turns off events and saves
+      // the selection. That is only meant to last while we change the host
+      // tree, so undo it while we wait, or we would drop the events of the
+      // user. We prepare again right before the mutation phase.
+      resetAfterCommit(root.containerInfo);
+      pendingNeedsPrepareForCommit = true;
+    }
     pendingViewTransition = startViewTransition(
       suspendedState,
       root.containerInfo,
@@ -4010,6 +4024,8 @@ function flushMutationEffects(): void {
   const subtreeMutationHasEffects =
     (finishedWork.subtreeFlags & MutationMask) !== NoFlags;
   const rootMutationHasEffect = (finishedWork.flags & MutationMask) !== NoFlags;
+  const needsPrepareForCommit = pendingNeedsPrepareForCommit;
+  pendingNeedsPrepareForCommit = false;
 
   if (subtreeMutationHasEffects || rootMutationHasEffect) {
     const prevTransition = ReactSharedInternals.T;
@@ -4019,6 +4035,10 @@ function flushMutationEffects(): void {
     const prevExecutionContext = executionContext;
     executionContext |= CommitContext;
     try {
+      if (needsPrepareForCommit) {
+        // We reset the renderer while we waited for the View Transition.
+        prepareForCommit(root.containerInfo);
+      }
       // The next phase is the mutation phase, where we mutate the host tree.
       commitMutationEffects(root, finishedWork, lanes);
 
