@@ -11,6 +11,7 @@ let startTransition;
 let textCache;
 let waitFor;
 let waitForPaint;
+let waitForMicrotasks;
 let assertLog;
 
 describe('Activity Suspense', () => {
@@ -31,6 +32,7 @@ describe('Activity Suspense', () => {
     const InternalTestUtils = require('internal-test-utils');
     waitFor = InternalTestUtils.waitFor;
     waitForPaint = InternalTestUtils.waitForPaint;
+    waitForMicrotasks = InternalTestUtils.waitForMicrotasks;
     assertLog = InternalTestUtils.assertLog;
 
     textCache = new Map();
@@ -1140,6 +1142,621 @@ describe('Activity Suspense', () => {
         <span>Inner: 2</span>
         <span>Outer: 2</span>
         <span>Sibling: 2</span>
+      </>,
+    );
+  });
+
+  test('detect updates to a hidden tree during a concurrent event, in the same lane', async () => {
+    // The same as the previous test, but with idle updates. There is only one
+    // idle lane, so the update that is made while the tree is about to be
+    // hidden is in the lane that the tree is hidden in. That lane becomes a
+    // base lane of the hidden tree. The update must still be detected as an
+    // update to a hidden tree, or it would be processed when the tree is
+    // revealed, ahead of the update outside the tree.
+    let setInner;
+    function Child({outer}) {
+      const [inner, _setInner] = useState(0);
+      setInner = _setInner;
+
+      useEffect(() => {
+        // Inner and outer values are always updated simultaneously, so they
+        // should always be consistent.
+        if (inner !== outer) {
+          Scheduler.log('Tearing! Inner and outer are inconsistent!');
+        } else {
+          Scheduler.log('Inner and outer are consistent');
+        }
+      }, [inner, outer]);
+
+      return <Text text={'Inner: ' + inner} />;
+    }
+
+    let setOuter;
+    function App({show}) {
+      const [outer, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return (
+        <>
+          <Activity mode={show ? 'visible' : 'hidden'}>
+            <span>
+              <Child outer={outer} />
+            </span>
+          </Activity>
+          <span>
+            <Text text={'Outer: ' + outer} />
+          </span>
+          <Suspense fallback={<Text text="Loading..." />}>
+            <span>
+              <Text text={'Sibling: ' + outer} />
+            </span>
+          </Suspense>
+        </>
+      );
+    }
+
+    // Render a hidden tree
+    const root = ReactNoop.createRoot();
+    resolveText('Async: 0');
+    await act(() => {
+      root.render(<App show={true} />);
+    });
+    assertLog([
+      'Inner: 0',
+      'Outer: 0',
+      'Sibling: 0',
+      'Inner and outer are consistent',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Inner: 0</span>
+        <span>Outer: 0</span>
+        <span>Sibling: 0</span>
+      </>,
+    );
+
+    await act(async () => {
+      // Update a value both inside and outside the hidden tree. These values
+      // must always be consistent.
+      ReactNoop.idleUpdates(() => {
+        setOuter(1);
+        setInner(1);
+        // In the same render, also hide the offscreen tree.
+        root.render(<App show={false} />);
+      });
+
+      await waitFor([
+        // The outer update will commit, but the inner update is deferred until
+        // a later render.
+        'Outer: 1',
+      ]);
+
+      // Assert that we haven't committed quite yet
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Inner: 0</span>
+          <span>Outer: 0</span>
+          <span>Sibling: 0</span>
+        </>,
+      );
+
+      // Before the tree commits, schedule a concurrent event. The inner update
+      // is to a tree that's just about to be hidden.
+      ReactNoop.idleUpdates(() => {
+        setOuter(2);
+        setInner(2);
+      });
+
+      // Finish rendering and commit the in-progress render.
+      await waitForPaint(['Sibling: 1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span hidden={true}>Inner: 0</span>
+          <span>Outer: 1</span>
+          <span>Sibling: 1</span>
+        </>,
+      );
+
+      // Now reveal the hidden tree at high priority.
+      ReactNoop.flushSync(() => {
+        root.render(<App show={true} />);
+      });
+      assertLog([
+        // There are two pending updates on Inner, but only the first one
+        // is processed, even though they share the same lane. If the second
+        // update were erroneously processed, then Inner would be inconsistent
+        // with Outer.
+        'Inner: 1',
+        'Outer: 1',
+        'Sibling: 1',
+        'Inner and outer are consistent',
+      ]);
+    });
+    assertLog([
+      'Inner: 2',
+      'Outer: 2',
+      'Sibling: 2',
+      'Inner and outer are consistent',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Inner: 2</span>
+        <span>Outer: 2</span>
+        <span>Sibling: 2</span>
+      </>,
+    );
+  });
+
+  test('detect updates to a hidden tree during a concurrent event, when the commit dispatches an update that does not change the state', async () => {
+    // The same as the previous test, but the commit that hides the tree also
+    // dispatches an update that does not change the state, to an unrelated
+    // component, before the tree is hidden. That update does not need a
+    // render, so it is added to its queue right away. This must not add the
+    // other updates to their queues: the update to the tree that is about to
+    // be hidden has to wait until the tree is hidden, or it would not be
+    // detected as an update to a hidden tree.
+    let setInner;
+    function Child({outer}) {
+      const [inner, _setInner] = useState(0);
+      setInner = _setInner;
+
+      useEffect(() => {
+        // Inner and outer values are always updated simultaneously, so they
+        // should always be consistent.
+        if (inner !== outer) {
+          Scheduler.log('Tearing! Inner and outer are inconsistent!');
+        } else {
+          Scheduler.log('Inner and outer are consistent');
+        }
+      }, [inner, outer]);
+
+      return <Text text={'Inner: ' + inner} />;
+    }
+
+    let setOther;
+    function Other() {
+      const [, _setOther] = useState(0);
+      setOther = _setOther;
+      return null;
+    }
+
+    function DispatchOnUnmount() {
+      React.useLayoutEffect(() => {
+        return () => {
+          setOther(0);
+        };
+      }, []);
+      return null;
+    }
+
+    let setOuter;
+    function App({show}) {
+      const [outer, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return (
+        <>
+          <Other />
+          {show ? <DispatchOnUnmount /> : null}
+          <Activity mode={show ? 'visible' : 'hidden'}>
+            <span>
+              <Child outer={outer} />
+            </span>
+          </Activity>
+          <span>
+            <Text text={'Outer: ' + outer} />
+          </span>
+          <Suspense fallback={<Text text="Loading..." />}>
+            <span>
+              <Text text={'Sibling: ' + outer} />
+            </span>
+          </Suspense>
+        </>
+      );
+    }
+
+    // Render a hidden tree
+    const root = ReactNoop.createRoot();
+    resolveText('Async: 0');
+    await act(() => {
+      root.render(<App show={true} />);
+    });
+    assertLog([
+      'Inner: 0',
+      'Outer: 0',
+      'Sibling: 0',
+      'Inner and outer are consistent',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Inner: 0</span>
+        <span>Outer: 0</span>
+        <span>Sibling: 0</span>
+      </>,
+    );
+
+    await act(async () => {
+      // Update a value both inside and outside the hidden tree. These values
+      // must always be consistent.
+      ReactNoop.idleUpdates(() => {
+        setOuter(1);
+        setInner(1);
+        // In the same render, also hide the offscreen tree.
+        root.render(<App show={false} />);
+      });
+
+      await waitFor([
+        // The outer update will commit, but the inner update is deferred until
+        // a later render.
+        'Outer: 1',
+      ]);
+
+      // Assert that we haven't committed quite yet
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Inner: 0</span>
+          <span>Outer: 0</span>
+          <span>Sibling: 0</span>
+        </>,
+      );
+
+      // Before the tree commits, schedule a concurrent event. The inner update
+      // is to a tree that's just about to be hidden.
+      ReactNoop.idleUpdates(() => {
+        setOuter(2);
+        setInner(2);
+      });
+
+      // Finish rendering and commit the in-progress render.
+      await waitForPaint(['Sibling: 1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span hidden={true}>Inner: 0</span>
+          <span>Outer: 1</span>
+          <span>Sibling: 1</span>
+        </>,
+      );
+
+      // Now reveal the hidden tree at high priority.
+      ReactNoop.flushSync(() => {
+        root.render(<App show={true} />);
+      });
+      assertLog([
+        // There are two pending updates on Inner, but only the first one
+        // is processed, even though they share the same lane. If the second
+        // update were erroneously processed, then Inner would be inconsistent
+        // with Outer.
+        'Inner: 1',
+        'Outer: 1',
+        'Sibling: 1',
+        'Inner and outer are consistent',
+      ]);
+    });
+    assertLog([
+      'Inner: 2',
+      'Outer: 2',
+      'Sibling: 2',
+      'Inner and outer are consistent',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Inner: 2</span>
+        <span>Outer: 2</span>
+        <span>Sibling: 2</span>
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseyImages
+  test('detect updates to a hidden tree during a concurrent event, when another root renders before the commit', async () => {
+    // The same as the test with idle updates, but the commit that hides the
+    // tree has to wait, and another root renders in the meantime. This must
+    // not add the updates of the first root to their queues: the update to
+    // the tree that is about to be hidden has to wait until the tree is
+    // hidden, or it would not be detected as an update to a hidden tree.
+    let setInner;
+    function Child() {
+      const [inner, _setInner] = useState(0);
+      setInner = _setInner;
+      return <Text text={'Inner: ' + inner} />;
+    }
+
+    let setOuter;
+    function App({show, image}) {
+      const [outer, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return (
+        <>
+          <Activity mode={show ? 'visible' : 'hidden'}>
+            <span>
+              <Child />
+            </span>
+          </Activity>
+          <span>
+            <Text text={'Outer: ' + outer} />
+          </span>
+          <span>
+            <Text text={'Sibling: ' + outer} />
+          </span>
+          {image ? <suspensey-thing src="A" timeout={100} /> : null}
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    const otherRoot = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App show={true} image={false} />);
+    });
+    assertLog(['Inner: 0', 'Outer: 0', 'Sibling: 0']);
+
+    await act(async () => {
+      // Update a value both inside and outside the tree, and hide the tree
+      // in the same render. The commit will wait for the image.
+      ReactNoop.idleUpdates(() => {
+        setOuter(1);
+        setInner(1);
+        root.render(<App show={false} image={true} />);
+      });
+      await waitFor(['Outer: 1']);
+
+      // Before the render finishes, schedule a concurrent event. The inner
+      // update is to a tree that's just about to be hidden.
+      ReactNoop.idleUpdates(() => {
+        setOuter(2);
+        setInner(2);
+      });
+
+      // Finish rendering. The commit is waiting.
+      await waitFor(['Sibling: 1']);
+      Scheduler.unstable_flushAllWithoutAsserting();
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Inner: 0</span>
+          <span>Outer: 0</span>
+          <span>Sibling: 0</span>
+        </>,
+      );
+
+      // Render another root.
+      ReactNoop.flushSync(() => {
+        otherRoot.render(<Text text="Other root" />);
+      });
+      assertLog(['Other root']);
+
+      // Commit.
+      ReactNoop.resolveSuspenseyThing('A');
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span hidden={true}>Inner: 0</span>
+          <span>Outer: 1</span>
+          <span>Sibling: 1</span>
+          <suspensey-thing src="A" />
+        </>,
+      );
+
+      // Now reveal the hidden tree at high priority.
+      ReactNoop.flushSync(() => {
+        root.render(<App show={true} image={true} />);
+      });
+      assertLog([
+        // There are two pending updates on Inner, but only the first one
+        // is processed, even though they share the same lane.
+        'Inner: 1',
+        'Outer: 1',
+        'Sibling: 1',
+      ]);
+    });
+    assertLog(['Inner: 2', 'Outer: 2', 'Sibling: 2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Inner: 2</span>
+        <span>Outer: 2</span>
+        <span>Sibling: 2</span>
+        <suspensey-thing src="A" />
+      </>,
+    );
+  });
+
+  test('update to a hidden tree is revealed with its batch when its lane is updated again during the render', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return (
+        <>
+          <span>
+            <Text text={'Outer' + step} />
+          </span>
+          <span>
+            <Text text={'Sibling' + step} />
+          </span>
+        </>
+      );
+    }
+
+    let setChild;
+    function Child() {
+      const [step, _setChild] = useState(0);
+      setChild = _setChild;
+      return <Text text={'Child' + step} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('hidden');
+      setMode = _setMode;
+      return (
+        <>
+          <Outer />
+          <Activity mode={mode}>
+            <span>
+              <Child />
+            </span>
+          </Activity>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Outer0', 'Sibling0', 'Child0']);
+
+    await act(async () => {
+      // One batch updates Outer, and Child, which is hidden.
+      ReactNoop.idleUpdates(() => {
+        setOuter(1);
+        setChild(1);
+      });
+      await waitFor(['Outer1']);
+
+      // While that is rendering, another update in the same lane.
+      ReactNoop.idleUpdates(() => {
+        setOuter(2);
+      });
+
+      // The first batch commits. The lane is still pending, because of the
+      // second update.
+      await waitForPaint(['Sibling1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer1</span>
+          <span>Sibling1</span>
+          <span hidden={true}>Child0</span>
+        </>,
+      );
+
+      // Reveal the tree before it is prerendered. Outer is showing the first
+      // batch, so Child has to show it too.
+      ReactNoop.flushSync(() => {
+        setMode('visible');
+      });
+      assertLog(['Outer1', 'Sibling1', 'Child1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer1</span>
+          <span>Sibling1</span>
+          <span>Child1</span>
+        </>,
+      );
+    });
+    assertLog(['Outer2', 'Sibling2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Outer2</span>
+        <span>Sibling2</span>
+        <span>Child1</span>
+      </>,
+    );
+  });
+
+  test('update to a hidden tree is revealed with its batch when its lane is entangled, and is updated again during the render', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return (
+        <>
+          <span>
+            <Text text={'Outer' + step} />
+          </span>
+          <span>
+            <Text text={'Sibling' + step} />
+          </span>
+        </>
+      );
+    }
+
+    let setChild;
+    function Child() {
+      const [text, _setChild] = useState('');
+      setChild = _setChild;
+      return <Text text={'Child[' + text + ']'} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('hidden');
+      setMode = _setMode;
+      return (
+        <>
+          <Outer />
+          <Activity mode={mode}>
+            <span>
+              <Child />
+            </span>
+          </Activity>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    const otherRoot = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Outer0', 'Sibling0', 'Child[]']);
+
+    await act(async () => {
+      // A transition updates Child, which is hidden.
+      startTransition(() => {
+        setChild(text => text + 'A');
+      });
+      // Each event gets its own transition lane.
+      await waitForMicrotasks();
+
+      // A second transition updates Child too, and Outer. Both transitions
+      // updated Child, so they are entangled: they are rendered together.
+      startTransition(() => {
+        setOuter(1);
+        setChild(text => text + 'B');
+      });
+      await waitFor(['Outer1']);
+
+      // While they are rendering, another update in the lane of the second
+      // transition. There are ten transition lanes and they are assigned in
+      // turns, so go around once to get the same lane.
+      for (let i = 0; i < 9; i++) {
+        await waitForMicrotasks();
+        startTransition(() => {
+          otherRoot.render(null);
+        });
+      }
+      await waitForMicrotasks();
+      startTransition(() => {
+        setOuter(2);
+      });
+
+      // Both transitions commit. The lane of the second one is still pending.
+      await waitForPaint(['Sibling1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer1</span>
+          <span>Sibling1</span>
+          <span hidden={true}>Child[]</span>
+        </>,
+      );
+
+      // Reveal the tree before it is prerendered. Outer is showing the second
+      // transition, so Child has to show it too.
+      ReactNoop.flushSync(() => {
+        setMode('visible');
+      });
+      assertLog(['Outer1', 'Sibling1', 'Child[AB]']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer1</span>
+          <span>Sibling1</span>
+          <span>Child[AB]</span>
+        </>,
+      );
+    });
+    assertLog(['Outer2', 'Sibling2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>Outer2</span>
+        <span>Sibling2</span>
+        <span>Child[AB]</span>
       </>,
     );
   });
