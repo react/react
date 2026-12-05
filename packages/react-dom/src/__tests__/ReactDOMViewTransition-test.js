@@ -181,6 +181,51 @@ describe('ReactDOMViewTransition', () => {
     expect(container.textContent).toContain('Card 3');
   });
 
+  // @gate enableViewTransition
+  it('does not detach the ref of a hidden ViewTransition again when it unmounts', async () => {
+    function App({show, mode}) {
+      if (!show) {
+        return null;
+      }
+      return (
+        <Activity mode={mode}>
+          <ViewTransition
+            ref={instance => {
+              Scheduler.log(
+                instance === null
+                  ? 'Detach ViewTransition'
+                  : 'Attach ViewTransition',
+              );
+            }}>
+            <div
+              ref={instance => {
+                Scheduler.log(instance === null ? 'Detach div' : 'Attach div');
+              }}
+            />
+          </ViewTransition>
+        </Activity>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<App show={true} mode="visible" />);
+    });
+    assertLog(['Attach div', 'Attach ViewTransition']);
+
+    // Hiding the tree detaches the refs.
+    await act(() => {
+      root.render(<App show={true} mode="hidden" />);
+    });
+    assertLog(['Detach ViewTransition', 'Detach div']);
+
+    // Unmounting the hidden tree does not detach them a second time.
+    await act(() => {
+      root.render(<App show={false} mode="hidden" />);
+    });
+    assertLog([]);
+  });
+
   describe('ViewTransition event callbacks', () => {
     let originalGetBoundingClientRect;
     let originalGetAnimations;
