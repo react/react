@@ -263,7 +263,7 @@ import {
   markSkippedUpdateLanes,
   markRenderDerivedCause,
   getWorkInProgressRoot,
-  getWorkInProgressRootEntangledRenderLanes,
+  getLanesOfHiddenUpdatesNotInRender,
   peekDeferredLane,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
@@ -643,11 +643,14 @@ function removeLanesExceptHiddenUpdates(
   // lanes are still pending on the root. The root has already finished the
   // others, so if we kept them, the root would render them again, the subtree
   // would keep them again, and the root would never run out of work.
+  //
+  // The hidden updates are tracked per lane for the whole root, not per
+  // subtree. So a hidden update anywhere on the root makes every subtree that
+  // gets here keep its lane, even a subtree that has no update in that lane.
+  // That is on purpose. The cost is one extra visit that bails out when the
+  // root renders the lane.
   let remainingLanes = removeLanes(pendingLanes, lanes);
-  const lanesNotRenderedByRoot = removeLanes(
-    lanes,
-    getWorkInProgressRootEntangledRenderLanes(),
-  );
+  const lanesNotRenderedByRoot = getLanesOfHiddenUpdatesNotInRender(lanes);
   const root = getWorkInProgressRoot();
   if (lanesNotRenderedByRoot !== NoLanes && root !== null) {
     remainingLanes = mergeLanes(
