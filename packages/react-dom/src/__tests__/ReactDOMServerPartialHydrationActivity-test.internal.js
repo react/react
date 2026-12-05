@@ -3286,4 +3286,283 @@ describe('ReactDOMServerPartialHydrationActivity', () => {
     ]);
     expect(container.querySelector('#sibling')).toBe(sibling);
   });
+
+  it('reveals a dehydrated boundary that was hidden again by an update in the hidden tree', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Child() {
+      if (suspend) {
+        throw promise;
+      }
+      return null;
+    }
+
+    let setOuter;
+    let setCount;
+    function App({children}) {
+      const [outer, _setOuter] = React.useState('visible');
+      const [count, _setCount] = React.useState(0);
+      setOuter = _setOuter;
+      setCount = _setCount;
+      return (
+        <Activity mode={outer}>
+          <span>{count}</span>
+          {children}
+        </Activity>
+      );
+    }
+
+    const children = (
+      <Suspense fallback="Loading...">
+        <div style={{display: 'flex'}}>Hello</div>
+        World
+        <Child />
+      </Suspense>
+    );
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App>{children}</App>);
+    const div = container.querySelector('div');
+
+    // The boundary stays dehydrated, because the child suspends.
+    suspend = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App>{children}</App>, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
+        },
+      });
+    });
+
+    await act(() => setOuter('hidden'));
+    expect(div.style.display).toBe('none');
+
+    // An update inside the hidden tree hides everything in it again.
+    await act(() => setCount(1));
+    expect(div.style.display).toBe('none');
+
+    await act(() => setOuter('visible'));
+    expect(div.getAttribute('style')).toBe('display:flex');
+    expect(container.textContent).toBe('1HelloWorld');
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+
+    assertLog([]);
+    expect(container.querySelector('div')).toBe(div);
+    expect(div.getAttribute('style')).toBe('display:flex');
+    expect(container.textContent).toBe('1HelloWorld');
+  });
+
+  it('reveals a dehydrated boundary that was hidden by two nested Activities', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Child() {
+      if (suspend) {
+        throw promise;
+      }
+      return null;
+    }
+
+    let setOuter;
+    let setInner;
+    function App({children}) {
+      const [outer, _setOuter] = React.useState('visible');
+      const [inner, _setInner] = React.useState('visible');
+      setOuter = _setOuter;
+      setInner = _setInner;
+      return (
+        <Activity mode={outer}>
+          <span>0</span>
+          <Activity mode={inner}>{children}</Activity>
+        </Activity>
+      );
+    }
+
+    const children = (
+      <Suspense fallback="Loading...">
+        <div style={{display: 'flex'}}>Hello</div>
+        World
+        <Child />
+      </Suspense>
+    );
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App>{children}</App>);
+    const div = container.querySelector('div');
+
+    // The boundary stays dehydrated, because the child suspends.
+    suspend = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App>{children}</App>, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
+        },
+      });
+    });
+
+    await act(() => setOuter('hidden'));
+    await act(() => setInner('hidden'));
+    expect(div.style.display).toBe('none');
+
+    await act(() => setOuter('visible'));
+    expect(div.style.display).toBe('none');
+
+    await act(() => setInner('visible'));
+    expect(div.getAttribute('style')).toBe('display:flex');
+    expect(container.textContent).toBe('0HelloWorld');
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+
+    assertLog([]);
+    expect(container.querySelector('div')).toBe(div);
+    expect(div.getAttribute('style')).toBe('display:flex');
+    expect(container.textContent).toBe('0HelloWorld');
+  });
+
+  it('hydrates a dehydrated boundary while it is hidden', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Child() {
+      if (suspend) {
+        throw promise;
+      }
+      return null;
+    }
+
+    let setOuter;
+    function App({children}) {
+      const [outer, _setOuter] = React.useState('visible');
+      setOuter = _setOuter;
+      return (
+        <Activity mode={outer}>
+          <span>0</span>
+          {children}
+        </Activity>
+      );
+    }
+
+    const children = (
+      <Suspense fallback="Loading...">
+        <div style={{display: 'flex'}}>Hello</div>
+        World
+        <Child />
+      </Suspense>
+    );
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App>{children}</App>);
+    const div = container.querySelector('div');
+
+    // The boundary stays dehydrated, because the child suspends.
+    suspend = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App>{children}</App>, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
+        },
+      });
+    });
+
+    await act(() => setOuter('hidden'));
+    expect(div.style.display).toBe('none');
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+
+    // The server HTML matched. It was only hidden.
+    assertLog([]);
+    expect(container.querySelector('div')).toBe(div);
+    expect(div.style.display).toBe('none');
+
+    await act(() => setOuter('visible'));
+    assertLog([]);
+    expect(container.querySelector('div')).toBe(div);
+    expect(div.getAttribute('style')).toBe('display: flex;');
+    expect(container.textContent).toBe('0HelloWorld');
+  });
+
+  it('hydrates an element with no style in a dehydrated boundary while it is hidden', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Child() {
+      if (suspend) {
+        throw promise;
+      }
+      return null;
+    }
+
+    let setOuter;
+    function App({children}) {
+      const [outer, _setOuter] = React.useState('visible');
+      setOuter = _setOuter;
+      return (
+        <Activity mode={outer}>
+          <span>0</span>
+          {children}
+        </Activity>
+      );
+    }
+
+    const children = (
+      <Suspense fallback="Loading...">
+        <div>Hello</div>
+        World
+        <Child />
+      </Suspense>
+    );
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App>{children}</App>);
+    const div = container.querySelector('div');
+
+    // The boundary stays dehydrated, because the child suspends.
+    suspend = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App>{children}</App>, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
+        },
+      });
+    });
+
+    await act(() => setOuter('hidden'));
+    expect(div.style.display).toBe('none');
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+
+    // The server HTML matched. It was only hidden. The style that hid the
+    // element is not reported as an extra attribute.
+    assertLog([]);
+    expect(container.querySelector('div')).toBe(div);
+    expect(div.style.display).toBe('none');
+
+    await act(() => setOuter('visible'));
+    assertLog([]);
+    expect(container.querySelector('div')).toBe(div);
+    expect(div.style.display).toBe('');
+    expect(container.textContent).toBe('0HelloWorld');
+  });
 });
