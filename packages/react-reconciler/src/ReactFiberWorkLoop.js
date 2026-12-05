@@ -1417,7 +1417,10 @@ function finishConcurrentRender(
       throw new Error('Root did not complete. This is a bug in React.');
     }
     case RootSuspendedWithDelay: {
-      if (!includesOnlyTransitions(lanes) && !includesOnlyRetries(lanes)) {
+      if (
+        !includesOnlyTransitionsOfBatch(root, lanes) &&
+        !includesOnlyRetries(lanes)
+      ) {
         // Commit the placeholder.
         break;
       }
@@ -2420,6 +2423,21 @@ function handleThrow(root: FiberRoot, thrownValue: any): void {
   }
 }
 
+function includesOnlyTransitionsOfBatch(
+  root: FiberRoot,
+  lanes: Lanes,
+): boolean {
+  // When transitions are flushed synchronously, like in a popstate event, the
+  // render lanes include SyncLane to mark the whole batch as sync, even if
+  // there is no sync update. Such a batch still has only transitions in it,
+  // and when it suspends it has to wait like any other transition. The sync
+  // lane only counts if the root really has a pending sync update.
+  if (!includesSyncLane(root.pendingLanes)) {
+    lanes = removeLanes(lanes, SyncLane);
+  }
+  return includesOnlyTransitions(lanes);
+}
+
 export function shouldRemainOnPreviousScreen(): boolean {
   // This is asking whether it's better to suspend the transition and remain
   // on the previous screen, versus showing a fallback as soon as possible. It
@@ -2446,7 +2464,13 @@ export function shouldRemainOnPreviousScreen(): boolean {
   // TODO: Once `use` has fully replaced the `throw promise` pattern, we should
   // be able to remove the equivalent check in finishConcurrentRender, and rely
   // just on this one.
-  if (includesOnlyTransitions(workInProgressRootRenderLanes)) {
+  if (
+    workInProgressRoot !== null &&
+    includesOnlyTransitionsOfBatch(
+      workInProgressRoot,
+      workInProgressRootRenderLanes,
+    )
+  ) {
     if (getShellBoundary() === null) {
       // We're rendering inside the "shell" of the app. Activating the nearest
       // fallback would cause visible content to disappear. It's better to
@@ -2550,7 +2574,11 @@ export function renderDidSuspendDelayIfPossible(): void {
     // TODO: Consider aligning this better with the rest of the logic. Maybe
     // we should only set the exit status to RootSuspendedWithDelay if this
     // condition is true? And remove the equivalent checks elsewhere.
-    (includesOnlyTransitions(workInProgressRootRenderLanes) ||
+    ((workInProgressRoot !== null &&
+      includesOnlyTransitionsOfBatch(
+        workInProgressRoot,
+        workInProgressRootRenderLanes,
+      )) ||
       getSuspenseHandler() === null)
   ) {
     // This render may not have originally been scheduled as a prerender, but
