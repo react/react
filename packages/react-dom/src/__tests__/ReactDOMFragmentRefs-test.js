@@ -1669,6 +1669,89 @@ describe('FragmentRefs', () => {
           expect(logs).toEqual(['clicked 2', 'clicked 1']);
         });
 
+        it('does not apply event listeners to a child that is added to a hidden tree', async () => {
+          const fragmentRef = React.createRef();
+          const childRef = React.createRef();
+          const root = ReactDOMClient.createRoot(container);
+
+          function Test({showChild, mode}) {
+            return (
+              <Fragment ref={fragmentRef}>
+                <Activity mode={mode}>
+                  {showChild ? <div ref={childRef}>Child</div> : null}
+                </Activity>
+              </Fragment>
+            );
+          }
+
+          await act(() => {
+            root.render(<Test showChild={false} mode="hidden" />);
+          });
+
+          const logs = [];
+          const listener = () => {
+            logs.push('clicked');
+          };
+          fragmentRef.current.addEventListener('click', listener);
+
+          // The child is added while the tree is hidden.
+          await act(() => {
+            root.render(<Test showChild={true} mode="hidden" />);
+          });
+          const child = container.firstChild;
+          child.click();
+          expect(logs).toEqual([]);
+
+          // The listener is removed before the tree is revealed.
+          fragmentRef.current.removeEventListener('click', listener);
+          await act(() => {
+            root.render(<Test showChild={true} mode="visible" />);
+          });
+          expect(childRef.current).toBe(child);
+          child.click();
+          expect(logs).toEqual([]);
+        });
+
+        it('applies event listeners to a child that was added to a hidden tree when it is revealed', async () => {
+          const fragmentRef = React.createRef();
+          const root = ReactDOMClient.createRoot(container);
+
+          function Test({showActivity, mode}) {
+            return (
+              <Fragment ref={fragmentRef}>
+                {showActivity ? (
+                  <Activity mode={mode}>
+                    <div>Child</div>
+                  </Activity>
+                ) : null}
+              </Fragment>
+            );
+          }
+
+          await act(() => {
+            root.render(<Test showActivity={false} mode="hidden" />);
+          });
+
+          const logs = [];
+          fragmentRef.current.addEventListener('click', () => {
+            logs.push('clicked');
+          });
+
+          // A whole hidden tree is added.
+          await act(() => {
+            root.render(<Test showActivity={true} mode="hidden" />);
+          });
+          const child = container.firstChild;
+          child.click();
+          expect(logs).toEqual([]);
+
+          await act(() => {
+            root.render(<Test showActivity={true} mode="visible" />);
+          });
+          child.click();
+          expect(logs).toEqual(['clicked']);
+        });
+
         it('does not dispatch fragment events from text children while hidden', async () => {
           const parentRef = React.createRef();
           const fragmentRef = React.createRef();
