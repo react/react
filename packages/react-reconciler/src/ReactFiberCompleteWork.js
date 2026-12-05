@@ -1683,9 +1683,9 @@ function completeWork(
         workInProgress.child === current.child
       ) {
         // The list bailed out without rendering its rows, because none of
-        // them had work. They are still blocked in the same way as before, so
-        // there is nothing to do. We must not start a second pass in this
-        // case: the rows are the current fibers, not work-in-progress copies.
+        // them had work. So its rows are the current fibers, not
+        // work-in-progress copies. There is nothing to complete, and we must
+        // not start a second pass on them.
         bubbleProperties(workInProgress);
         return null;
       }
