@@ -189,6 +189,40 @@ describe('parseHookNames', () => {
     ]);
   });
 
+  it('should parse TypeScript sources that mention "@flow" outside of a pragma', async () => {
+    const Component =
+      require('./__source__/__untransformed__/ComponentWithUseState').Component;
+
+    // Serve the component as a TypeScript source: no "@flow" pragma, but an
+    // import that mentions "@flow" and syntax that only TypeScript supports.
+    // Lines are only replaced or appended so that hook locations still match.
+    fetchMock.mockIf(/.+$/, async request => {
+      const source = await requireText(request.url, 'utf8');
+      return (
+        source.replace(' * @flow', ' *') +
+        "\nimport {Button} from '@flowbite/react';\n" +
+        'interface Props {\n  readonly name: string;\n}\n'
+      );
+    });
+
+    const hookNames = await getHookNamesForComponent(Component);
+    expectHookNamesToEqual(hookNames, ['foo', 'bar', 'baz', null]);
+  });
+
+  it('should parse Flow sources with an "@flow" pragma', async () => {
+    const Component =
+      require('./__source__/__untransformed__/ComponentWithUseState').Component;
+
+    // Add syntax that only Flow supports to the component's source.
+    fetchMock.mockIf(/.+$/, async request => {
+      const source = await requireText(request.url, 'utf8');
+      return source + '\ntype Props = {+name: string};\n';
+    });
+
+    const hookNames = await getHookNamesForComponent(Component);
+    expectHookNamesToEqual(hookNames, ['foo', 'bar', 'baz', null]);
+  });
+
   // TODO Test that cache purge works
 
   // TODO Test that cached metadata is purged when Fast Refresh scheduled
