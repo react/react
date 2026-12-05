@@ -132,6 +132,7 @@ import {isRootDehydrated} from './ReactFiberShellHydration';
 import {
   getIsHydrating,
   popHydrationStateOnInterruptedWork,
+  resetHydrationErrors,
 } from './ReactFiberHydrationContext';
 import {
   NoMode,
@@ -1979,6 +1980,10 @@ function resetWorkInProgressStack() {
     );
     interruptedWork = interruptedWork.return;
   }
+  // Hydration errors are reported by the render that recovers from them.
+  // This render was thrown away before it finished, so drop the ones it
+  // queued. If the same hydration is attempted again, it queues them again.
+  resetHydrationErrors();
   workInProgress = null;
 }
 

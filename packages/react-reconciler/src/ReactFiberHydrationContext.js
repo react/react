@@ -917,6 +917,11 @@ function getIsHydrating(): boolean {
   return isHydrating;
 }
 
+// Called when a render is thrown away before it finished.
+export function resetHydrationErrors(): void {
+  hydrationErrors = null;
+}
+
 export function queueHydrationError(error: CapturedValue<mixed>): void {
   if (hydrationErrors === null) {
     hydrationErrors = [error];
