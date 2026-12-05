@@ -929,6 +929,10 @@ function getDeferredAction(
   if (isCurrentTreeHidden()) {
     // The render lanes include the base lanes of a parent that is hidden or
     // was hidden, so the lane may be one that the parent has to catch up with.
+    // TODO: This means that a tree nested in another hidden tree still shows
+    // a fallback when it is revealed while the action is running. To tell the
+    // two cases apart here, the parent would have to track which of its base
+    // lanes it has to catch up with.
     return null;
   }
   return includesSomeLane(renderLanes, peekEntangledActionLane())

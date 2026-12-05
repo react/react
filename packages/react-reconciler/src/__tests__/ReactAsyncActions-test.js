@@ -2219,6 +2219,7 @@ describe('ReactAsyncActions', () => {
         });
       });
 
+      let didShowFallback = false;
       // Reveal the tab before the action has finished.
       await act(async () => {
         resolveData();
@@ -2239,6 +2240,7 @@ describe('ReactAsyncActions', () => {
             Loading
           </>,
         ]).toContainEqual(root.getChildrenAsJSX());
+        didShowFallback = root.getChildrenAsJSX().props.children.length === 3;
       });
 
       await act(() => finishAction());
@@ -2248,13 +2250,19 @@ describe('ReactAsyncActions', () => {
           <span>Tab: 1</span>
         </>,
       );
+      return didShowFallback;
     }
 
     // Transition lanes are reused. Repeat this with a different number of
     // transitions in between, so that one of the actions gets the lane of the
     // transition that updated the hidden tab.
+    let fallbackCount = 0;
     for (let i = 0; i < 12; i++) {
-      await revealDuringAction(i);
+      if (await revealDuringAction(i)) {
+        fallbackCount++;
+      }
     }
+    // That happened once. Every other time, the tab was revealed right away.
+    expect(fallbackCount).toBe(1);
   });
 });
