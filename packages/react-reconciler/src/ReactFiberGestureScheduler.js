@@ -197,6 +197,7 @@ export function cancelScheduledGesture(
           markRootFinished(
             root,
             GestureLane,
+            GestureLane,
             remainingLanes,
             NoLane,
             NoLane,
