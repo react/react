@@ -1496,6 +1496,12 @@ function finishConcurrentRender(
         if (nextLanes !== NoLanes) {
           // There's additional work we can do on this root. We might as well
           // attempt to work on that while we're suspended.
+          //
+          // We are not going to commit this tree, and there is no timeout to
+          // bring the retry back. Its data has already resolved, so nothing
+          // else will ping it. Ping it now so that it renders again after
+          // the other work.
+          markRootPinged(root, lanes);
           return;
         }
 
@@ -2213,6 +2219,9 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   if (cancelPendingCommit !== null) {
     root.cancelPendingCommit = null;
     cancelPendingCommit();
+    // The renderer was holding back a finished tree, and it will not notify
+    // us anymore. Nothing else will ping these lanes, so ping them now.
+    markRootPinged(root, pendingEffectsLanes);
   }
 
   pendingEffectsLanes = NoLanes;

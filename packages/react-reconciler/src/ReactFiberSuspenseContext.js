@@ -15,7 +15,7 @@ import type {SuspenseState} from './ReactFiberSuspenseComponent';
 import {enableSuspenseAvoidThisFallback} from 'shared/ReactFeatureFlags';
 import {createCursor, push, pop} from './ReactFiberStack';
 import {isCurrentTreeHidden} from './ReactFiberHiddenContext';
-import {OffscreenComponent} from './ReactWorkTags';
+import {OffscreenComponent, SuspenseListComponent} from './ReactWorkTags';
 
 // The Suspense handler is the boundary that should capture if something
 // suspends, i.e. it's the nearest `catch` block on the stack.
@@ -85,6 +85,7 @@ export function pushPrimaryTreeSuspenseHandler(handler: Fiber): void {
   // TODO: If the parent Suspense handler already suspended, there's no reason
   // to push a nested Suspense handler, because it will get replaced by the
   // outer fallback, anyway. Consider this as a future optimization.
+  const parentHandler = suspenseHandlerStackCursor.current;
   push(suspenseHandlerStackCursor, handler, handler);
   if (shellBoundary === null) {
     if (current === null || isCurrentTreeHidden()) {
@@ -98,6 +99,15 @@ export function pushPrimaryTreeSuspenseHandler(handler: Fiber): void {
         shellBoundary = handler;
       }
     }
+  } else if (
+    shellBoundary === parentHandler &&
+    shellBoundary.tag === SuspenseListComponent
+  ) {
+    // This boundary is at the top of a row that the SuspenseList will drop if
+    // it suspends (see pushSuspenseListCatch). Its fallback will not be shown,
+    // so suspending here hides the row, the same as suspending in the row
+    // outside of any boundary.
+    shellBoundary = handler;
   }
 }
 
@@ -154,8 +164,14 @@ export function getSuspenseHandler(): Fiber | null {
 export function popSuspenseHandler(fiber: Fiber): void {
   pop(suspenseHandlerStackCursor, fiber);
   if (shellBoundary === fiber) {
-    // Popping back into the shell.
-    shellBoundary = null;
+    const parentHandler = suspenseHandlerStackCursor.current;
+    if (parentHandler !== null && parentHandler.tag === SuspenseListComponent) {
+      // Popping back into a row that the SuspenseList will drop if it suspends.
+      shellBoundary = parentHandler;
+    } else {
+      // Popping back into the shell.
+      shellBoundary = null;
+    }
   }
   pop(suspenseStackCursor, fiber);
 }

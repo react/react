@@ -161,6 +161,7 @@ import {
   getRenderTargetTime,
   getWorkInProgressTransitions,
   shouldRemainOnPreviousScreen,
+  getWorkInProgressRootRenderLanes,
   markSpawnedRetryLane,
 } from './ReactFiberWorkLoop';
 import {
@@ -550,9 +551,7 @@ function preloadInstanceAndSuspendIfNeeded(
   const maySuspend =
     (enableSuspenseyImages ||
       (workInProgress.mode & SuspenseyImagesMode) !== NoMode) &&
-    (oldProps === null
-      ? maySuspendCommit(type, newProps)
-      : maySuspendCommitOnUpdate(type, oldProps, newProps));
+    maySuspendCommit(type, newProps);
 
   if (!maySuspend) {
     // If this flag was set previously, we can remove it. The flag
@@ -573,6 +572,16 @@ function preloadInstanceAndSuspendIfNeeded(
   workInProgress.flags |= MaySuspendCommit;
 
   if (
+    oldProps !== null &&
+    !maySuspendCommitOnUpdate(type, oldProps, newProps)
+  ) {
+    // This update doesn't change what the instance has to load, so this
+    // commit doesn't need to wait for it. We still keep the flag above: the
+    // instance may be in a tree that hasn't been revealed yet.
+    return;
+  }
+
+  if (
     includesOnlySuspenseyCommitEligibleLanes(renderLanes) ||
     maySuspendCommitInSyncRender(type, newProps)
   ) {
@@ -581,7 +590,12 @@ function preloadInstanceAndSuspendIfNeeded(
     // @TODO we should probably do the preload in begin work
     const isReady = preloadInstance(workInProgress.stateNode, type, newProps);
     if (!isReady) {
-      if (shouldRemainOnPreviousScreen()) {
+      if (
+        // A prerender is not shown, so it has nothing to wait for. If the
+        // tree is revealed later, that commit checks the instance again.
+        includesSomeLane(getWorkInProgressRootRenderLanes(), OffscreenLane) ||
+        shouldRemainOnPreviousScreen()
+      ) {
         workInProgress.flags |= ShouldSuspendCommit;
       } else {
         suspendCommit();
@@ -612,7 +626,12 @@ function preloadResourceAndSuspendIfNeeded(
 
   const isReady = preloadResource(resource);
   if (!isReady) {
-    if (shouldRemainOnPreviousScreen()) {
+    if (
+      // A prerender is not shown, so it has nothing to wait for. If the tree
+      // is revealed later, that commit checks the resource again.
+      includesSomeLane(getWorkInProgressRootRenderLanes(), OffscreenLane) ||
+      shouldRemainOnPreviousScreen()
+    ) {
       workInProgress.flags |= ShouldSuspendCommit;
     } else {
       suspendCommit();
@@ -1735,6 +1754,13 @@ function completeWork(
                   suspended.updateQueue as any;
                 workInProgress.updateQueue = retryQueue;
                 scheduleRetryEffect(workInProgress, retryQueue);
+                if (retryQueue === null) {
+                  // Something that has no thenable, like an image that has to
+                  // load before the commit, asks for a retry instead. The row
+                  // is about to be reset, so the list has to retry for it.
+                  // This is scheduled at the end of the second pass.
+                  workInProgress.flags |= suspended.flags & ScheduleRetry;
+                }
 
                 // Rerender the whole list, but this time, we'll force fallbacks
                 // to stay in place.
@@ -1784,6 +1810,12 @@ function completeWork(
           }
         } else {
           cutOffTailIfNeeded(renderState, false);
+          if (workInProgress.flags & ScheduleRetry) {
+            // A row that is not going to commit asked for a retry: either a row
+            // that was reset for the second pass, or a row in the tail that
+            // suspended outside of any boundary (see throwException).
+            scheduleRetryEffect(workInProgress, null);
+          }
         }
         // Next we're going to render the tail.
       } else {
@@ -1798,6 +1830,12 @@ function completeWork(
             // get lost if this row ends up dropped during a second pass.
             const retryQueue: RetryQueue | null = suspended.updateQueue as any;
             workInProgress.updateQueue = retryQueue;
+            if (retryQueue === null) {
+              // Something that has no thenable, like an image that has to
+              // load before the commit, asks for a retry instead. Transfer
+              // that, too.
+              workInProgress.flags |= suspended.flags & ScheduleRetry;
+            }
             scheduleRetryEffect(workInProgress, retryQueue);
 
             cutOffTailIfNeeded(renderState, true);
