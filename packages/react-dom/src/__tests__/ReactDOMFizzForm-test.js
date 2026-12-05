@@ -759,4 +759,191 @@ describe('ReactDOMFizzForm', () => {
 
     expect(invoked).toBe(true);
   });
+
+  it('can hydrate a submit input with a bound formAction as the last child of a wrapper', async () => {
+    const inputRef = React.createRef();
+    const errors = [];
+
+    let invoked = false;
+    function saveItem(formData) {
+      invoked = true;
+    }
+    // Simulate the default bound Server Action encoder: the submitter gets
+    // the name "$ACTION_REF_<prefix>" and the bound arguments are emitted
+    // as hidden fields named "$ACTION_<prefix>:<index>" right after it.
+    saveItem.$$FORM_ACTION = function (identifierPrefix) {
+      const extraFields = new FormData();
+      extraFields.append(
+        '$ACTION_' + identifierPrefix + ':0',
+        '{"id":"act","bound":"$@1"}',
+      );
+      extraFields.append('$ACTION_' + identifierPrefix + ':1', '["x"]');
+      return {
+        action: '',
+        name: '$ACTION_REF_' + identifierPrefix,
+        method: 'POST',
+        encType: 'multipart/form-data',
+        data: extraFields,
+      };
+    };
+
+    function App() {
+      return (
+        <form>
+          <div>
+            <input
+              type="submit"
+              formAction={saveItem}
+              value="Go"
+              ref={inputRef}
+            />
+          </div>
+        </form>
+      );
+    }
+
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App />),
+    );
+    await readIntoContainer(stream);
+
+    const submitter = container.querySelector('input[type="submit"]');
+    expect(submitter.getAttribute('name')).toMatch(/^\$ACTION_REF_/);
+    expect(container.querySelectorAll('input[type="hidden"]').length).toBe(2);
+
+    await act(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError: error => errors.push(error),
+      });
+    });
+
+    expect(errors).toEqual([]);
+    expect(inputRef.current).toBe(submitter);
+    // The bound action fields stay in the DOM for the form submission.
+    expect(container.querySelectorAll('input[type="hidden"]').length).toBe(2);
+
+    submit(inputRef.current);
+    expect(invoked).toBe(true);
+  });
+
+  it('can hydrate an adjacent hidden input after a submit input with a bound formAction', async () => {
+    const inputRef = React.createRef();
+    const csrfRef = React.createRef();
+    const errors = [];
+
+    function saveItem(formData) {}
+    saveItem.$$FORM_ACTION = function (identifierPrefix) {
+      const extraFields = new FormData();
+      extraFields.append(
+        '$ACTION_' + identifierPrefix + ':0',
+        '{"id":"act","bound":"$@1"}',
+      );
+      return {
+        action: '',
+        name: '$ACTION_REF_' + identifierPrefix,
+        method: 'POST',
+        encType: 'multipart/form-data',
+        data: extraFields,
+      };
+    };
+
+    function App() {
+      return (
+        <form>
+          <div>
+            <input
+              type="submit"
+              formAction={saveItem}
+              value="Go"
+              ref={inputRef}
+            />
+            <input
+              type="hidden"
+              name="csrf"
+              defaultValue="token"
+              ref={csrfRef}
+            />
+          </div>
+        </form>
+      );
+    }
+
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App />),
+    );
+    await readIntoContainer(stream);
+
+    const csrfField = container.querySelector('[name=csrf]');
+
+    await act(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError: error => errors.push(error),
+      });
+    });
+
+    expect(errors).toEqual([]);
+    // The adjacent hidden input hydrates to the original SSR node and is
+    // not skipped along with the submitter's own action fields.
+    expect(csrfRef.current).toBe(csrfField);
+    expect(csrfRef.current.value).toBe('token');
+  });
+
+  it('still reports a mismatch for an unexpected trailing hidden input', async () => {
+    const inputRef = React.createRef();
+    const errors = [];
+
+    function saveItem(formData) {}
+    saveItem.$$FORM_ACTION = function (identifierPrefix) {
+      const extraFields = new FormData();
+      extraFields.append(
+        '$ACTION_' + identifierPrefix + ':0',
+        '{"id":"act","bound":"$@1"}',
+      );
+      return {
+        action: '',
+        name: '$ACTION_REF_' + identifierPrefix,
+        method: 'POST',
+        encType: 'multipart/form-data',
+        data: extraFields,
+      };
+    };
+
+    function App() {
+      return (
+        <form>
+          <div>
+            <input
+              type="submit"
+              formAction={saveItem}
+              value="Go"
+              ref={inputRef}
+            />
+          </div>
+        </form>
+      );
+    }
+
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App />),
+    );
+    await readIntoContainer(stream);
+
+    // A trailing hidden input that does not belong to the submitter's
+    // action (different prefix) is not part of the React tree.
+    const wrapper = container.querySelector('div');
+    const unexpected = document.createElement('input');
+    unexpected.setAttribute('type', 'hidden');
+    unexpected.setAttribute('name', '$ACTION_999:0');
+    unexpected.setAttribute('value', 'unexpected');
+    wrapper.appendChild(unexpected);
+
+    await act(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError: error => errors.push(error),
+      });
+    });
+
+    expect(errors.length).toBe(1);
+    expect(errors[0].message).toMatch('Hydration failed');
+  });
 });
