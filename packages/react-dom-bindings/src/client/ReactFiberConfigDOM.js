@@ -1069,11 +1069,14 @@ export function commitTextUpdate(
   oldText: string,
   newText: string,
 ): void {
-  const parent = getHostParentForTextInstance(textInstance);
-  if (parent !== null && textInstance.parentNode !== parent) {
-    flushExternalMutationRecordsForParent(parent);
-  }
   const standIn = getExternalTextStandIn(textInstance);
+  let parent: Node | null = null;
+  if (textInstance.parentNode === null || standIn !== null) {
+    parent = getHostParentForTextInstance(textInstance);
+    if (parent !== null && textInstance.parentNode !== parent) {
+      flushExternalMutationRecordsForParent(parent);
+    }
+  }
   if (
     parent !== null &&
     textInstance.parentNode !== parent &&

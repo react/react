@@ -69,6 +69,101 @@ describe('ReactDOM external text mutations', () => {
     await act(() => root.unmount());
   });
 
+  it('recovers multiple translated Text nodes from the same mutation batch', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <div>
+          {'First'}
+          <i />
+          {'Second'}
+        </div>,
+      ),
+    );
+    const parent = container.firstChild;
+    const textNodes = Array.from(parent.childNodes).filter(
+      node => node.nodeType === Node.TEXT_NODE,
+    );
+    expect(textNodes).toHaveLength(2);
+
+    replaceTextWithTranslatedMarkup(textNodes[0], 'Translated first');
+    replaceTextWithTranslatedMarkup(textNodes[1], 'Translated second');
+    await flushMutationObservers();
+
+    await act(() =>
+      root.render(
+        <div>
+          {'Updated first'}
+          <i />
+          {'Updated second'}
+        </div>,
+      ),
+    );
+
+    expect(container.textContent).toBe('Updated firstUpdated second');
+    expect(parent.querySelector('font')).toBe(null);
+    expect(parent.childNodes[1].nodeName).toBe('I');
+    expect(parent.childNodes[0].nodeType).toBe(Node.TEXT_NODE);
+    expect(parent.childNodes[2].nodeType).toBe(Node.TEXT_NODE);
+    await act(() => root.unmount());
+  });
+
+  it('restores a removed HostText before nodes added afterward', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<div>{['Original']}</div>));
+
+    const parent = container.firstChild;
+    const textNode = parent.firstChild;
+    expect(textNode.nodeType).toBe(Node.TEXT_NODE);
+    const firstExternalNode = document.createElement('span');
+    firstExternalNode.textContent = 'First external';
+    const secondExternalNode = document.createElement('span');
+    secondExternalNode.textContent = 'Second external';
+    parent.removeChild(textNode);
+    parent.appendChild(firstExternalNode);
+    parent.appendChild(secondExternalNode);
+
+    await act(() => root.render(<div>{['Updated']}</div>));
+
+    expect(parent.childNodes[0]).toBe(textNode);
+    expect(parent.childNodes[1]).toBe(firstExternalNode);
+    expect(parent.childNodes[2]).toBe(secondExternalNode);
+    expect(parent.textContent).toBe('UpdatedFirst externalSecond external');
+    await act(() => root.unmount());
+  });
+
+  it('preserves the order of removed HostText siblings before nodes added afterward', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<div>{['First', 'Second']}</div>));
+
+    const parent = container.firstChild;
+    const textNodes = Array.from(parent.childNodes).filter(
+      node => node.nodeType === Node.TEXT_NODE,
+    );
+    expect(textNodes).toHaveLength(2);
+    const firstExternalNode = document.createElement('span');
+    firstExternalNode.textContent = 'First external';
+    const secondExternalNode = document.createElement('span');
+    secondExternalNode.textContent = 'Second external';
+
+    parent.replaceChildren();
+    parent.appendChild(firstExternalNode);
+    parent.appendChild(secondExternalNode);
+
+    await act(() =>
+      root.render(<div>{['Updated first', 'Updated second']}</div>),
+    );
+
+    expect(parent.childNodes[0]).toBe(textNodes[0]);
+    expect(parent.childNodes[1]).toBe(textNodes[1]);
+    expect(parent.childNodes[2]).toBe(firstExternalNode);
+    expect(parent.childNodes[3]).toBe(secondExternalNode);
+    expect(parent.textContent).toBe(
+      'Updated firstUpdated secondFirst externalSecond external',
+    );
+    await act(() => root.unmount());
+  });
+
   it('recovers text removed by a connected callback before the next commit', async () => {
     const tagName = 'x-remove-text-on-connect';
     if (!customElements.get(tagName)) {
@@ -482,6 +577,113 @@ describe('ReactDOM external text mutations', () => {
       '#text',
       'B',
     ]);
+    expect(parent.childNodes[1]).toBe(textNode);
+    await act(() => root.unmount());
+  });
+
+  it('restores a Text node moved to another parent before a synchronous update', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <div>
+          <span>{['Original']}</span>
+          <aside />
+        </div>,
+      ),
+    );
+    const parent = container.querySelector('span');
+    const destination = container.querySelector('aside');
+    const textNode = parent.firstChild;
+    destination.appendChild(textNode);
+
+    await act(() =>
+      ReactDOM.flushSync(() =>
+        root.render(
+          <div>
+            <span>{['Updated']}</span>
+            <aside />
+          </div>,
+        ),
+      ),
+    );
+
+    expect(parent.firstChild).toBe(textNode);
+    expect(parent.textContent).toBe('Updated');
+    expect(destination.childNodes).toHaveLength(0);
+    await act(() => root.unmount());
+  });
+
+  it('synchronously recovers portal text observed by a nested root', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <div>
+          <section />
+          <aside />
+        </div>,
+      ),
+    );
+
+    const nestedContainer = container.querySelector('section');
+    const nestedRoot = ReactDOMClient.createRoot(nestedContainer);
+    await act(() => nestedRoot.render(<div />));
+
+    const portalContainer = nestedContainer.firstChild;
+    const renderPortalText = text =>
+      root.render(
+        <div>
+          <section />
+          <aside />
+          {ReactDOM.createPortal([text], portalContainer)}
+        </div>,
+      );
+    await act(() => renderPortalText('Original'));
+
+    const textNode = portalContainer.firstChild;
+    const destination = container.querySelector('aside');
+    await act(() => {
+      destination.appendChild(textNode);
+      ReactDOM.flushSync(() => renderPortalText('Updated'));
+      expect(portalContainer.firstChild).toBe(textNode);
+      expect(portalContainer.textContent).toBe('Updated');
+      expect(destination.childNodes).toHaveLength(0);
+    });
+
+    await act(() => root.unmount());
+    await act(() => nestedRoot.unmount());
+  });
+
+  it('restores a moved Text node before children inserted in the same commit', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <div>
+          <span>{['Original']}</span>
+          <aside />
+        </div>,
+      ),
+    );
+
+    const parent = container.querySelector('span');
+    const destination = container.querySelector('aside');
+    const textNode = parent.firstChild;
+    destination.appendChild(textNode);
+
+    await act(() =>
+      ReactDOM.flushSync(() =>
+        root.render(
+          <div>
+            <span>{['Updated', <b key="new">New</b>]}</span>
+            <aside />
+          </div>,
+        ),
+      ),
+    );
+
+    expect(parent.childNodes[0]).toBe(textNode);
+    expect(parent.childNodes[1].nodeName).toBe('B');
+    expect(parent.textContent).toBe('UpdatedNew');
+    expect(destination.childNodes).toHaveLength(0);
     await act(() => root.unmount());
   });
 

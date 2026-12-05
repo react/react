@@ -234,6 +234,14 @@ function ensureExternalMutationObserver(
     controller = newController;
   }
 
+  addExternalMutationObserverToRoot(controller, rootContainer);
+  return controller;
+}
+
+function addExternalMutationObserverToRoot(
+  controller: ExternalDOMMutationObserver,
+  rootContainer: Node,
+): void {
   let controllers = observersByRoot.get(rootContainer);
   if (controllers === undefined) {
     controllers = new Set();
@@ -241,7 +249,19 @@ function ensureExternalMutationObserver(
   }
   controllers.add(controller);
   controller.roots.add(rootContainer);
-  return controller;
+}
+
+function trackPortalContainerForRoot(
+  controller: ExternalDOMMutationObserver,
+  rootContainer: Node,
+  portalContainer: Node,
+): void {
+  let portalContainers = controller.portalContainersByRoot.get(rootContainer);
+  if (portalContainers === undefined) {
+    portalContainers = new Set();
+    controller.portalContainersByRoot.set(rootContainer, portalContainers);
+  }
+  portalContainers.add(portalContainer);
 }
 
 export function trackExternalMutationRoot(containerInfo: Node): void {
@@ -266,23 +286,30 @@ export function trackExternalMutationPortal(portalFiber: Fiber): void {
   const rootParent = getParentNodeFromContainer(rootContainer);
   const portalContainer: Node = portalFiber.stateNode.containerInfo;
   const portalParent = getParentNodeFromContainer(portalContainer);
-  if (
-    portalParent === null ||
-    portalParent === rootParent ||
-    (rootParent !== null && (rootParent as any).contains(portalParent))
-  ) {
+  if (portalParent === null || portalParent === rootParent) {
+    return;
+  }
+
+  if (rootParent !== null && (rootParent as any).contains(portalParent)) {
+    // The root observer covers this portal container unless a nested root has
+    // a closer observer that owns mutations in the target subtree.
+    const nestedController = getObserverForNode(portalParent);
+    if (nestedController === null || nestedController.rootNode === rootParent) {
+      return;
+    }
+    addExternalMutationObserverToRoot(nestedController, rootContainer);
+    trackPortalContainerForRoot(
+      nestedController,
+      rootContainer,
+      portalContainer,
+    );
     return;
   }
   const controller = ensureExternalMutationObserver(
     portalParent,
     rootContainer,
   );
-  let portalContainers = controller.portalContainersByRoot.get(rootContainer);
-  if (portalContainers === undefined) {
-    portalContainers = new Set();
-    controller.portalContainersByRoot.set(rootContainer, portalContainers);
-  }
-  portalContainers.add(portalContainer);
+  trackPortalContainerForRoot(controller, rootContainer, portalContainer);
 }
 
 function releaseExternalMutationObserverFromRoot(
@@ -373,27 +400,21 @@ export function untrackExternalMutationPortal(portalFiber: Fiber): void {
       if (rootUsesPortalContainer(rootContainer, container)) {
         return;
       }
-      const parent = getParentNodeFromContainer(container);
-      if (parent === null) {
-        return;
-      }
-      const rootParent = getParentNodeFromContainer(rootContainer);
-      if (
-        parent === rootParent ||
-        (rootParent !== null && (rootParent as any).contains(parent))
-      ) {
-        return;
-      }
-      const controller = observersByParent.get(parent);
-      if (controller !== undefined) {
-        const trackedContainers =
-          controller.portalContainersByRoot.get(rootContainer);
-        if (trackedContainers !== undefined) {
-          trackedContainers.delete(container);
-          if (trackedContainers.size === 0) {
-            releaseExternalMutationObserverFromRoot(rootContainer, controller);
+      const controllers = observersByRoot.get(rootContainer);
+      if (controllers !== undefined) {
+        Array.from(controllers).forEach(controller => {
+          const trackedContainers =
+            controller.portalContainersByRoot.get(rootContainer);
+          if (trackedContainers !== undefined) {
+            trackedContainers.delete(container);
+            if (trackedContainers.size === 0) {
+              releaseExternalMutationObserverFromRoot(
+                rootContainer,
+                controller,
+              );
+            }
           }
-        }
+        });
       }
     });
   });
@@ -638,6 +659,7 @@ function restoreNodeAtMutationPosition(
   previousSibling: Node | null,
   nextSibling: Node | null,
   removedInBatch: Set<Node>,
+  addedInBatch: Set<Node>,
 ): void {
   let before: Node | null = null;
   if (nextSibling !== null && nextSibling.parentNode === parent) {
@@ -649,15 +671,22 @@ function restoreNodeAtMutationPosition(
     before = previousSibling.nextSibling || null;
   } else if (previousSibling === null && nextSibling === null) {
     let child: Node | null = parent.firstChild || null;
-    while (child != null && removedInBatch.has(child)) {
-      child = child.nextSibling || null;
-    }
-    if (child !== null) {
+    while (child !== null) {
+      if (addedInBatch.has(child)) {
+        before = child;
+        break;
+      }
+      if (removedInBatch.has(child)) {
+        child = child.nextSibling || null;
+        continue;
+      }
       throw new Error(
         'React could not safely recover a text node after an external DOM mutation.',
       );
     }
-    before = parent.firstChild || null;
+    if (child === null) {
+      before = parent.firstChild || null;
+    }
   } else {
     throw new Error(
       'React could not safely recover a text node after an external DOM mutation.',
@@ -693,17 +722,31 @@ function flushExternalMutationRecords(
       consumeExpectedMutations(controller, pendingRecords);
       recognizeGoogleTranslateMutations(externalRecords);
 
+      if (externalRecords.length === 0) {
+        pendingRecords = controller.observer.takeRecords();
+        continue;
+      }
+
       const removedInBatch: Set<Node> = new Set();
+      const addedInBatchByParent: Map<Node, Set<Node>> = new Map();
       for (let i = 0; i < externalRecords.length; i++) {
         const record = externalRecords[i];
         for (let j = 0; j < record.removedNodes.length; j++) {
           removedInBatch.add(record.removedNodes[j]);
         }
+        let addedInBatch = addedInBatchByParent.get(record.target);
+        for (let j = 0; j < record.addedNodes.length; j++) {
+          if (addedInBatch === undefined) {
+            addedInBatch = new Set();
+            addedInBatchByParent.set(record.target, addedInBatch);
+          }
+          addedInBatch.add(record.addedNodes[j]);
+        }
       }
 
       for (let i = externalRecords.length - 1; i >= 0; i--) {
         const record = externalRecords[i];
-        for (let j = record.removedNodes.length - 1; j >= 0; j--) {
+        for (let j = 0; j < record.removedNodes.length; j++) {
           const node = record.removedNodes[j];
           if (node.nodeType === TEXT_NODE) {
             const textNode = node as any as Text;
@@ -719,6 +762,7 @@ function flushExternalMutationRecords(
               record.previousSibling,
               record.nextSibling,
               removedInBatch,
+              addedInBatchByParent.get(record.target) || new Set(),
             );
             continue;
           }
@@ -737,6 +781,7 @@ function flushExternalMutationRecords(
               record.previousSibling,
               record.nextSibling,
               removedInBatch,
+              addedInBatchByParent.get(record.target) || new Set(),
             );
           }
         }
