@@ -2422,6 +2422,13 @@ export function shouldRemainOnPreviousScreen(): boolean {
   // takes into account both the priority of render and also whether showing a
   // fallback would produce a desirable user experience.
 
+  if (includesSomeLane(workInProgressRootRenderLanes, OffscreenLane)) {
+    // This is a prerender of a hidden tree. It is not shown, so there is
+    // nothing to wait for and no reason to show a fallback inside it. If the
+    // tree is revealed later, that commit checks again.
+    return true;
+  }
+
   const handler = getSuspenseHandler();
   if (handler === null) {
     // There's no Suspense boundary that can provide a fallback. We have no
@@ -2450,13 +2457,7 @@ export function shouldRemainOnPreviousScreen(): boolean {
     }
   }
 
-  if (
-    includesOnlyRetries(workInProgressRootRenderLanes) ||
-    // In this context, an OffscreenLane counts as a Retry
-    // TODO: It's become increasingly clear that Retries and Offscreen are
-    // deeply connected. They probably can be unified further.
-    includesSomeLane(workInProgressRootRenderLanes, OffscreenLane)
-  ) {
+  if (includesOnlyRetries(workInProgressRootRenderLanes)) {
     // During a retry, we can suspend rendering if the nearest Suspense boundary
     // is the boundary of the "shell", because we're guaranteed not to block
     // any new content from appearing.

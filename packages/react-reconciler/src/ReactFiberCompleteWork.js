@@ -162,7 +162,6 @@ import {
   getRenderTargetTime,
   getWorkInProgressTransitions,
   shouldRemainOnPreviousScreen,
-  getWorkInProgressRootRenderLanes,
   markSpawnedRetryLane,
 } from './ReactFiberWorkLoop';
 import {
@@ -583,12 +582,7 @@ function preloadInstanceAndSuspendIfNeeded(
     // @TODO we should probably do the preload in begin work
     const isReady = preloadInstance(workInProgress.stateNode, type, newProps);
     if (!isReady) {
-      if (
-        // A prerender is not shown, so it has nothing to wait for. If the
-        // tree is revealed later, that commit checks the instance again.
-        includesSomeLane(getWorkInProgressRootRenderLanes(), OffscreenLane) ||
-        shouldRemainOnPreviousScreen()
-      ) {
+      if (shouldRemainOnPreviousScreen()) {
         workInProgress.flags |= ShouldSuspendCommit;
       } else {
         suspendCommit();
@@ -619,12 +613,7 @@ function preloadResourceAndSuspendIfNeeded(
 
   const isReady = preloadResource(resource);
   if (!isReady) {
-    if (
-      // A prerender is not shown, so it has nothing to wait for. If the tree
-      // is revealed later, that commit checks the resource again.
-      includesSomeLane(getWorkInProgressRootRenderLanes(), OffscreenLane) ||
-      shouldRemainOnPreviousScreen()
-    ) {
+    if (shouldRemainOnPreviousScreen()) {
       workInProgress.flags |= ShouldSuspendCommit;
     } else {
       suspendCommit();
