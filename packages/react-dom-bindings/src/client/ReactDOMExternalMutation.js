@@ -386,7 +386,14 @@ export function untrackExternalMutationPortal(portalFiber: Fiber): void {
       }
       const controller = observersByParent.get(parent);
       if (controller !== undefined) {
-        releaseExternalMutationObserverFromRoot(rootContainer, controller);
+        const trackedContainers =
+          controller.portalContainersByRoot.get(rootContainer);
+        if (trackedContainers !== undefined) {
+          trackedContainers.delete(container);
+          if (trackedContainers.size === 0) {
+            releaseExternalMutationObserverFromRoot(rootContainer, controller);
+          }
+        }
       }
     });
   });

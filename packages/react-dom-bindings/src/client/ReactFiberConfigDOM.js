@@ -1175,6 +1175,7 @@ export function appendChildToContainer(
     warnForReactChildrenConflict(container);
   }
   let parentNode: DocumentFragment | Element;
+  let beforeChild: Node | null = null;
   if (container.nodeType === DOCUMENT_NODE) {
     parentNode = (container as any).body;
   } else if (
@@ -1182,13 +1183,7 @@ export function appendChildToContainer(
     container.nodeType === COMMENT_NODE
   ) {
     parentNode = container.parentNode as any;
-    if (supportsMoveBefore && child.parentNode !== null) {
-      // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-      parentNode.moveBefore(child, container);
-    } else {
-      parentNode.insertBefore(child, container);
-    }
-    return;
+    beforeChild = container;
   } else if (container.nodeName === 'HTML') {
     parentNode = container.ownerDocument.body as any;
   } else {
@@ -1212,7 +1207,9 @@ export function appendChildToContainer(
   markExpectedDOMInsertion(parentNode, hostChild);
   if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentNode.moveBefore(hostChild, null);
+    parentNode.moveBefore(hostChild, beforeChild);
+  } else if (beforeChild !== null) {
+    parentNode.insertBefore(hostChild, beforeChild);
   } else {
     parentNode.appendChild(hostChild);
   }

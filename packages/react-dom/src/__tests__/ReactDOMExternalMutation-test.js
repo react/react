@@ -231,6 +231,68 @@ describe('ReactDOM external text mutations', () => {
     await act(() => root.unmount());
   });
 
+  it('keeps observing portals that share a host parent', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    const render = (includeDocumentPortal, text) => (
+      <section>
+        {includeDocumentPortal &&
+          ReactDOM.createPortal(<span>Temporary</span>, document, 'document')}
+        {ReactDOM.createPortal(
+          <div data-testid="body-portal">
+            <i />
+            {text}
+          </div>,
+          document.body,
+          'body',
+        )}
+      </section>
+    );
+
+    await act(() => root.render(render(true, 'Original')));
+    await act(() => root.render(render(false, 'Original')));
+
+    const textNode = document.body.querySelector('[data-testid="body-portal"]')
+      .childNodes[1];
+    replaceTextWithTranslatedMarkup(textNode);
+    await flushMutationObservers();
+
+    await act(() => root.render(render(false, 'Updated')));
+
+    expect(
+      document.body.querySelector('[data-testid="body-portal"]').textContent,
+    ).toBe('Updated');
+    await act(() => root.unmount());
+  });
+
+  // @gate !disableCommentsAsDOMContainers
+  it('moves translated text before a comment container anchor', async () => {
+    const commentContainer = document.createElement('div');
+    commentContainer.innerHTML = 'A<!-- react-mount-point-unstable -->B';
+    const comment = commentContainer.childNodes[1];
+
+    function Character({children}) {
+      return children;
+    }
+    function list(chars) {
+      return chars
+        .split('')
+        .map(char => <Character key={char}>{char}</Character>);
+    }
+
+    const root = ReactDOMClient.createRoot(comment);
+    await act(() => root.render(list('aeiou')));
+
+    replaceTextWithTranslatedMarkup(commentContainer.childNodes[1]);
+    await flushMutationObservers();
+
+    await act(() => root.render(list('yea')));
+
+    expect(commentContainer.textContent).toBe('AyetranslatedB');
+    expect(commentContainer.childNodes[3].nodeName).toBe('FONT');
+    expect(commentContainer.childNodes[3].textContent).toBe('translated');
+    await act(() => root.unmount());
+  });
+
   it('updates translated text after hydration', async () => {
     const markup = ReactDOMServer.renderToString(
       <div>
