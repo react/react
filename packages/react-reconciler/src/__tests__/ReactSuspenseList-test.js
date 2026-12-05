@@ -3671,4 +3671,99 @@ describe('ReactSuspenseList', () => {
         '    in Foo (at **)',
     ]);
   });
+
+  // @gate enableSuspenseList
+  it('does not render the rows again if the list bailed out with a row that is suspended', async () => {
+    const A1 = createAsyncText('A1');
+    const A2 = createAsyncText('A2');
+    const B1 = createAsyncText('B1');
+
+    let setA;
+    function A() {
+      const [step, _setA] = React.useState(0);
+      setA = _setA;
+      if (step === 1) {
+        return <A1 />;
+      }
+      if (step === 2) {
+        return <A2 />;
+      }
+      return <Text text="A0" />;
+    }
+
+    let setB;
+    function B() {
+      const [step, _setB] = React.useState(0);
+      setB = _setB;
+      if (step === 1) {
+        return <B1 />;
+      }
+      return <Text text="B0" />;
+    }
+
+    function Foo() {
+      return (
+        <Suspense fallback={<Text text="Loading..." />}>
+          <A />
+          <SuspenseList revealOrder="forwards">
+            <Suspense fallback={<Text text="Loading first..." />}>
+              <Text text="First" />
+            </Suspense>
+            <Suspense fallback={<Text text="Loading B..." />}>
+              <B />
+            </Suspense>
+          </SuspenseList>
+        </Suspense>
+      );
+    }
+
+    await act(() => {
+      ReactNoop.render(<Foo />);
+    });
+    assertLog(['A0', 'First', 'B0']);
+
+    // A suspends, and the outer boundary shows its fallback.
+    await act(() => {
+      setA(1);
+    });
+    assertLog(['Suspend! [A1]', 'Loading...', 'Suspend! [A1]']);
+
+    await act(async () => {
+      // A's data arrives. Before the boundary is retried, B is updated behind
+      // the fallback, and a transition updates A again.
+      await A1.resolve();
+      setB(1);
+      React.startTransition(() => {
+        setA(2);
+      });
+    });
+    assertLog([
+      'A1',
+      'Suspend! [B1]',
+      'Loading B...',
+      'Suspend! [A2]',
+      'Loading...',
+      'Suspend! [A2]',
+      'Loading...',
+      'Suspend! [B1]',
+      'Suspend! [A2]',
+      'Loading...',
+      'Suspend! [B1]',
+      'Suspend! [A2]',
+      'Loading...',
+    ]);
+
+    await act(async () => {
+      await B1.resolve();
+      await A2.resolve();
+    });
+    assertLog(['A2', 'B1']);
+    expect(ReactNoop).toMatchRenderedOutput(
+      <>
+        <span>A2</span>
+        <span>First</span>
+        <span>B1</span>
+      </>,
+    );
+  });
 });
