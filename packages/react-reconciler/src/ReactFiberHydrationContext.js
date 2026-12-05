@@ -887,6 +887,15 @@ function popHydrationStateOnInterruptedWork(fiber: Fiber): void {
   popToNextHostParent(fiber);
   if (fiber.tag === HostComponent && fiber.stateNode != null) {
     nextHydratableInstance = fiber.stateNode;
+  } else if (supportsSingletons && fiber.tag === HostSingleton) {
+    // A singleton doesn't claim a node from the cursor, but when beginWork
+    // re-runs, it enters the singleton again. Leave it first, the same way
+    // popHydrationState does, so that the cursor is where it was before
+    // we entered.
+    nextHydratableInstance = getNextHydratableSiblingAfterSingleton(
+      fiber.type,
+      nextHydratableInstance,
+    );
   }
 }
 
