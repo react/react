@@ -1644,7 +1644,7 @@ function updateReducerImpl<S, A>(
     // zero once the queue is empty. Keep the lanes of updates that were
     // dispatched during this render. Those may be for this queue, and they
     // are not in it yet: they are added later.
-    queue.lanes = intersectLanes(queue.lanes, getConcurrentlyUpdatedLanes());
+    queue.lanes = intersectLanes(queue.lanes, getLanesUpdatedDuringRender());
   }
 
   const dispatch: Dispatch<A> = queue.dispatch as any;
