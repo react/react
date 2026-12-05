@@ -749,6 +749,72 @@ describe('ReactDOMFiberAsync', () => {
     expect(div.textContent).toBe('/path/b');
   });
 
+  it('urgent update in popState shows the fallback even with a transition in the same event', async () => {
+    const promise = new Promise(() => {});
+
+    function Text({text}) {
+      Scheduler.log(text);
+      return text;
+    }
+
+    function Page({pathname}) {
+      if (pathname !== '/path/a') {
+        try {
+          React.use(promise);
+        } catch (e) {
+          Scheduler.log(`Suspend! [${pathname}]`);
+          throw e;
+        }
+      }
+      return <Text text={pathname} />;
+    }
+
+    function App() {
+      const [pathname, setPathname] = React.useState('/path/a');
+      const [, setOther] = React.useState(0);
+
+      React.useEffect(() => {
+        function onPopstate() {
+          React.startTransition(() => {
+            setOther(1);
+          });
+          setPathname('/path/b');
+        }
+        window.addEventListener('popstate', onPopstate);
+        return () => window.removeEventListener('popstate', onPopstate);
+      }, []);
+
+      return (
+        <div>
+          <React.Suspense fallback={<Text text="Loading..." />}>
+            <Page pathname={pathname} />
+          </React.Suspense>
+        </div>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    assertLog(['/path/a']);
+
+    const div = container.getElementsByTagName('div')[0];
+    await act(async () => {
+      const popStateEvent = new Event('popstate');
+      window.event = popStateEvent;
+      window.dispatchEvent(popStateEvent);
+      await waitForMicrotasks();
+      window.event = undefined;
+
+      // The update to the path is urgent, so it does not wait.
+      assertLog(['Suspend! [/path/b]', 'Loading...']);
+      expect(div.textContent).toBe('Loading...');
+    });
+    Scheduler.unstable_clearLog();
+    expect(div.textContent).toBe('Loading...');
+  });
+
   it('transition lane in popState should be allowed to suspend', async () => {
     let resolvePromise;
     const promise = new Promise(res => {
