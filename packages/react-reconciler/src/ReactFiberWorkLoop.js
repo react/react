@@ -1330,11 +1330,21 @@ function recoverFromConcurrentError(
         root.errorRecoveryDisabledLanes,
         mergeLanes(originallyAttemptedLanes, workInProgressDeferredLane),
       );
+
+      // The retry includes all the pending lanes, and one of the other lanes
+      // may be what suspended. Don't mark the lanes that errored as suspended
+      // with the rest. They will be attempted again on their own.
+      workInProgressRootInterleavedUpdatedLanes |= originallyAttemptedLanes;
     }
   } else if (exitStatus !== RootErrored) {
     // Successfully finished rendering on retry
 
-    if (workInProgressRootDidAttachPingListener && !wasRootDehydrated) {
+    if (
+      (workInProgressRootDidAttachPingListener ||
+        (exitStatus === RootSuspendedWithDelay &&
+          errorRetryLanes !== originallyAttemptedLanes)) &&
+      !wasRootDehydrated
+    ) {
       // During the synchronous render, we attached additional ping listeners.
       // This is highly suggestive of an uncached promise (though it's not the
       // only reason this would happen). If it was an uncached promise, then
@@ -1348,6 +1358,12 @@ function recoverFromConcurrentError(
       // concurrent data races and unwrapping uncached promise values. We
       // have to choose one or the other. Because the data race recovery is
       // a last ditch effort, we'll disable it.
+      //
+      // We also get here if the retry would replace content that is already
+      // on the screen with a fallback, and it includes lanes that did not
+      // error. Then what suspended may be one of those lanes, like a
+      // transition. (It may not have attached a ping listener: one may be
+      // there from an earlier retry.)
       root.errorRecoveryDisabledLanes = mergeLanes(
         root.errorRecoveryDisabledLanes,
         originallyAttemptedLanes,
@@ -1356,8 +1372,11 @@ function recoverFromConcurrentError(
       // Mark the current render as suspended and force it to restart. Once
       // these lanes finish successfully, we'll re-enable the error recovery
       // mechanism for subsequent updates.
+      //
+      // We don't commit this tree, even if the lanes that errored are not
+      // transitions: the lanes that errored will render again on their own.
       workInProgressRootInterleavedUpdatedLanes |= originallyAttemptedLanes;
-      return RootSuspendedWithDelay;
+      return RootSuspendedAtTheShell;
     }
 
     // The errors from the failed first attempt have been recovered. Add
