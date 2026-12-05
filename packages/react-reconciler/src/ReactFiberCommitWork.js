@@ -149,6 +149,7 @@ import {NoMode, ProfileMode} from './ReactTypeOfMode';
 import {deferHiddenCallbacks} from './ReactFiberClassUpdateQueue';
 import {
   supportsMutation,
+  untrackHostParentForExternalMutationRecovery,
   supportsPersistence,
   supportsHydration,
   supportsResources,
@@ -1618,6 +1619,7 @@ function commitDeletionEffectsOnFiber(
     }
     case HostPortal: {
       if (supportsMutation) {
+        untrackHostParentForExternalMutationRecovery(deletedFiber);
         // When we go into a portal, it becomes the parent to remove from.
         const prevHostParent = hostParent;
         const prevHostParentIsContainer = hostParentIsContainer;

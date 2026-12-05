@@ -98,6 +98,23 @@ import {hydrateSelect} from './ReactDOMSelect';
 import {getSelectionInformation, restoreSelection} from './ReactInputSelection';
 import setTextContent from './setTextContent';
 import {
+  clearExternalTextStandIn,
+  cleanupExternalMutationRootIfEmpty,
+  flushExpectedDOMMutationsForRoot,
+  flushExternalMutationRecordsForParent,
+  getExternalMutationHostNode,
+  getExternalTextStandIn,
+  getHostParentForTextInstance,
+  hideExternalTextStandIn,
+  markExpectedDOMChildMutation,
+  markExpectedDOMInsertion,
+  supportsExternalDOMMutationObserver as supportsExternalDOMMutationObserverImpl,
+  trackExternalMutationPortal,
+  trackExternalMutationRoot,
+  unhideExternalTextStandIn,
+  untrackExternalMutationPortal,
+} from './ReactDOMExternalMutation';
+import {
   validateDOMNesting,
   validateTextNesting,
   updatedAncestorInfoDev,
@@ -135,6 +152,7 @@ import {
 import {
   HostComponent,
   HostHoistable,
+  HostPortal,
   HostText,
   HostSingleton,
 } from 'react-reconciler/src/ReactWorkTags';
@@ -418,6 +436,8 @@ export function getPublicInstance(instance: Instance): Instance {
 }
 
 export function prepareForCommit(containerInfo: Container): Object | null {
+  trackExternalMutationRoot(containerInfo as any as Node);
+  flushExpectedDOMMutationsForRoot(containerInfo as any as Node);
   eventsEnabled = ReactBrowserEventEmitterIsEnabled();
   selectionInformation = getSelectionInformation(containerInfo);
   let activeInstance = null;
@@ -451,6 +471,8 @@ export function afterActiveInstanceBlur(): void {
 }
 
 export function resetAfterCommit(containerInfo: Container): void {
+  flushExpectedDOMMutationsForRoot(containerInfo as any as Node);
+  cleanupExternalMutationRootIfEmpty(containerInfo as any as Node);
   restoreSelection(selectionInformation, containerInfo);
   ReactBrowserEventEmitterSetEnabled(eventsEnabled);
   eventsEnabled = null;
@@ -837,6 +859,25 @@ const localRequestAnimationFrame =
 
 export {getClosestInstanceFromNode as getInstanceFromNode};
 
+export const supportsExternalDOMMutationObserver: boolean =
+  supportsExternalDOMMutationObserverImpl;
+
+export function trackHostParentForExternalMutationRecovery(
+  parentFiber: Fiber,
+): void {
+  if (parentFiber.tag === HostPortal) {
+    trackExternalMutationPortal(parentFiber);
+  }
+}
+
+export function untrackHostParentForExternalMutationRecovery(
+  parentFiber: Fiber,
+): void {
+  if (parentFiber.tag === HostPortal) {
+    untrackExternalMutationPortal(parentFiber);
+  }
+}
+
 export function preparePortalMount(portalInstance: Instance): void {
   listenToAllSupportedEvents(portalInstance);
 }
@@ -1010,12 +1051,48 @@ export function resetTextContent(domElement: Instance): void {
   setTextContent(domElement, '');
 }
 
+function flushExternalTextMutationForHostOperation(
+  parent: Node,
+  textNode: Node,
+): void {
+  if (
+    supportsExternalDOMMutationObserver &&
+    textNode.nodeType === TEXT_NODE &&
+    textNode.parentNode !== parent
+  ) {
+    flushExternalMutationRecordsForParent(parent);
+  }
+}
+
 export function commitTextUpdate(
   textInstance: TextInstance,
   oldText: string,
   newText: string,
 ): void {
+  const parent = getHostParentForTextInstance(textInstance);
+  if (parent !== null && textInstance.parentNode !== parent) {
+    flushExternalMutationRecordsForParent(parent);
+  }
+  const standIn = getExternalTextStandIn(textInstance);
+  if (
+    parent !== null &&
+    textInstance.parentNode !== parent &&
+    (standIn === null || standIn.parentNode !== parent)
+  ) {
+    throw new Error(
+      'React could not safely recover a text node after an external DOM mutation.',
+    );
+  }
   textInstance.nodeValue = newText;
+  if (standIn !== null) {
+    const standInParent = standIn.parentNode;
+    if (standInParent != null) {
+      markExpectedDOMChildMutation(standInParent, standIn, false);
+      markExpectedDOMChildMutation(standInParent, textInstance, true);
+      standInParent.replaceChild(textInstance, standIn);
+      clearExternalTextStandIn(textInstance);
+    }
+  }
 }
 
 const supportsMoveBefore =
@@ -1028,11 +1105,27 @@ export function appendChild(
   parentInstance: Instance,
   child: Instance | TextInstance,
 ): void {
-  if (supportsMoveBefore && child.parentNode !== null) {
+  if (child.nodeType === TEXT_NODE && child.parentNode === null) {
+    const parent = getHostParentForTextInstance(child as any as Text);
+    if (parent !== null) {
+      flushExternalMutationRecordsForParent(parentInstance);
+      if (
+        child.parentNode === null &&
+        getExternalTextStandIn(child as any as Text) === null
+      ) {
+        throw new Error(
+          'React could not safely recover a text node after an external DOM mutation.',
+        );
+      }
+    }
+  }
+  const hostChild = getExternalMutationHostNode(child);
+  markExpectedDOMInsertion(parentInstance, hostChild);
+  if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentInstance.moveBefore(child, null);
+    parentInstance.moveBefore(hostChild, null);
   } else {
-    parentInstance.appendChild(child);
+    parentInstance.appendChild(hostChild);
   }
 }
 
@@ -1101,11 +1194,27 @@ export function appendChildToContainer(
   } else {
     parentNode = container as any;
   }
-  if (supportsMoveBefore && child.parentNode !== null) {
+  if (child.nodeType === TEXT_NODE && child.parentNode === null) {
+    const parent = getHostParentForTextInstance(child as any as Text);
+    if (parent !== null) {
+      flushExternalMutationRecordsForParent(parentNode);
+      if (
+        child.parentNode === null &&
+        getExternalTextStandIn(child as any as Text) === null
+      ) {
+        throw new Error(
+          'React could not safely recover a text node after an external DOM mutation.',
+        );
+      }
+    }
+  }
+  const hostChild = getExternalMutationHostNode(child);
+  markExpectedDOMInsertion(parentNode, hostChild);
+  if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentNode.moveBefore(child, null);
+    parentNode.moveBefore(hostChild, null);
   } else {
-    parentNode.appendChild(child);
+    parentNode.appendChild(hostChild);
   }
 
   // This container might be used for a portal.
@@ -1132,11 +1241,37 @@ export function insertBefore(
   child: Instance | TextInstance,
   beforeChild: Instance | TextInstance | SuspenseInstance | ActivityInstance,
 ): void {
-  if (supportsMoveBefore && child.parentNode !== null) {
+  flushExternalTextMutationForHostOperation(parentInstance, beforeChild);
+  if (child.nodeType === TEXT_NODE && child.parentNode === null) {
+    const parent = getHostParentForTextInstance(child as any as Text);
+    if (parent !== null) {
+      flushExternalMutationRecordsForParent(parentInstance);
+      if (
+        child.parentNode === null &&
+        getExternalTextStandIn(child as any as Text) === null
+      ) {
+        throw new Error(
+          'React could not safely recover a text node after an external DOM mutation.',
+        );
+      }
+    }
+  }
+  const hostChild = getExternalMutationHostNode(child);
+  const hostBeforeChild = getExternalMutationHostNode(beforeChild);
+  if (
+    beforeChild.nodeType === TEXT_NODE &&
+    hostBeforeChild.parentNode !== parentInstance
+  ) {
+    throw new Error(
+      'React could not safely recover a text node after an external DOM mutation.',
+    );
+  }
+  markExpectedDOMInsertion(parentInstance, hostChild);
+  if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentInstance.moveBefore(child, beforeChild);
+    parentInstance.moveBefore(hostChild, hostBeforeChild);
   } else {
-    parentInstance.insertBefore(child, beforeChild);
+    parentInstance.insertBefore(hostChild, hostBeforeChild);
   }
 }
 
@@ -1161,11 +1296,37 @@ export function insertInContainerBefore(
   } else {
     parentNode = container as any;
   }
-  if (supportsMoveBefore && child.parentNode !== null) {
+  flushExternalTextMutationForHostOperation(parentNode, beforeChild);
+  if (child.nodeType === TEXT_NODE && child.parentNode === null) {
+    const parent = getHostParentForTextInstance(child as any as Text);
+    if (parent !== null) {
+      flushExternalMutationRecordsForParent(parentNode);
+      if (
+        child.parentNode === null &&
+        getExternalTextStandIn(child as any as Text) === null
+      ) {
+        throw new Error(
+          'React could not safely recover a text node after an external DOM mutation.',
+        );
+      }
+    }
+  }
+  const hostChild = getExternalMutationHostNode(child);
+  const hostBeforeChild = getExternalMutationHostNode(beforeChild);
+  if (
+    beforeChild.nodeType === TEXT_NODE &&
+    hostBeforeChild.parentNode !== parentNode
+  ) {
+    throw new Error(
+      'React could not safely recover a text node after an external DOM mutation.',
+    );
+  }
+  markExpectedDOMInsertion(parentNode, hostChild);
+  if (supportsMoveBefore && hostChild.parentNode !== null) {
     // $FlowFixMe[prop-missing]: We've checked this with supportsMoveBefore.
-    parentNode.moveBefore(child, beforeChild);
+    parentNode.moveBefore(hostChild, hostBeforeChild);
   } else {
-    parentNode.insertBefore(child, beforeChild);
+    parentNode.insertBefore(hostChild, hostBeforeChild);
   }
 }
 
@@ -1209,7 +1370,18 @@ export function removeChild(
   parentInstance: Instance,
   child: Instance | TextInstance | SuspenseInstance | ActivityInstance,
 ): void {
-  parentInstance.removeChild(child);
+  flushExternalTextMutationForHostOperation(parentInstance, child);
+  const hostChild = getExternalMutationHostNode(child);
+  if (child.nodeType === TEXT_NODE && hostChild.parentNode !== parentInstance) {
+    throw new Error(
+      'React could not safely recover a text node after an external DOM mutation.',
+    );
+  }
+  markExpectedDOMChildMutation(parentInstance, hostChild, false);
+  parentInstance.removeChild(hostChild);
+  if (child.nodeType === TEXT_NODE) {
+    clearExternalTextStandIn(child as any as Text);
+  }
 }
 
 export function removeChildFromContainer(
@@ -1229,7 +1401,18 @@ export function removeChildFromContainer(
   } else {
     parentNode = container as any;
   }
-  parentNode.removeChild(child);
+  flushExternalTextMutationForHostOperation(parentNode, child);
+  const hostChild = getExternalMutationHostNode(child);
+  if (child.nodeType === TEXT_NODE && hostChild.parentNode !== parentNode) {
+    throw new Error(
+      'React could not safely recover a text node after an external DOM mutation.',
+    );
+  }
+  markExpectedDOMChildMutation(parentNode, hostChild, false);
+  parentNode.removeChild(hostChild);
+  if (child.nodeType === TEXT_NODE) {
+    clearExternalTextStandIn(child as any as Text);
+  }
 }
 
 function clearHydrationBoundary(
@@ -1413,6 +1596,9 @@ export function hideInstance(instance: Instance): void {
 }
 
 export function hideTextInstance(textInstance: TextInstance): void {
+  if (hideExternalTextStandIn(textInstance)) {
+    return;
+  }
   textInstance.nodeValue = '';
 }
 
@@ -1444,6 +1630,9 @@ export function unhideTextInstance(
   textInstance: TextInstance,
   text: string,
 ): void {
+  if (unhideExternalTextStandIn(textInstance)) {
+    return;
+  }
   textInstance.nodeValue = text;
 }
 

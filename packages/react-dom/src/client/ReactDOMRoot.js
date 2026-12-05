@@ -81,6 +81,7 @@ import {
   markContainerAsRoot,
   unmarkContainerAsRoot,
 } from 'react-dom-bindings/src/client/ReactDOMComponentTree';
+import {releaseExternalMutationRoot} from 'react-dom-bindings/src/client/ReactDOMExternalMutation';
 import {listenToAllSupportedEvents} from 'react-dom-bindings/src/events/DOMPluginEventSystem';
 import {COMMENT_NODE} from 'react-dom-bindings/src/client/HTMLNodeType';
 
@@ -164,6 +165,7 @@ ReactDOMHydrationRoot.prototype.unmount = ReactDOMRoot.prototype.unmount =
       }
       updateContainerSync(null, root, null, null);
       flushSyncWork();
+      releaseExternalMutationRoot(container);
       unmarkContainerAsRoot(container);
     }
   };
