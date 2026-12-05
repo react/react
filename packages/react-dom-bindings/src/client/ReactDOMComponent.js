@@ -2084,7 +2084,14 @@ function diffHydratedStyles(
   // This lets us bail out on anything that used to pass in this form.
   // It also lets us compare anything that's not parsed by this browser.
   const clientValue = createDangerousStringForStyles(value);
-  const serverValue = domElement.getAttribute('style');
+  // The style of an element in a dehydrated boundary is replaced while the
+  // boundary is hidden. The attribute from the server is stashed on the
+  // element. See hideOrUnhideDehydratedBoundary.
+  const stashedStyle = (domElement as any)._stashedStyle;
+  const serverValue =
+    stashedStyle !== undefined
+      ? stashedStyle
+      : domElement.getAttribute('style');
 
   if (serverValue === clientValue) {
     return;
@@ -3370,11 +3377,12 @@ export function hydrateText(
   text: string,
   parentProps: null | Object,
 ): boolean {
-  const isDifferent = textNode.nodeValue !== text;
+  const serverText = getServerText(textNode);
+  const isDifferent = serverText !== text;
   if (
     isDifferent &&
     (parentProps === null || parentProps.suppressHydrationWarning !== true) &&
-    !checkForUnmatchedText(textNode.nodeValue, text)
+    !checkForUnmatchedText(serverText, text)
   ) {
     return false;
   }
@@ -3382,17 +3390,24 @@ export function hydrateText(
 }
 
 export function diffHydratedText(textNode: Text, text: string): null | string {
-  if (textNode.nodeValue === text) {
+  const serverText = getServerText(textNode);
+  if (serverText === text) {
     return null;
   }
   const normalizedClientText = normalizeMarkupForTextOrAttribute(text);
-  const normalizedServerText = normalizeMarkupForTextOrAttribute(
-    textNode.nodeValue,
-  );
+  const normalizedServerText = normalizeMarkupForTextOrAttribute(serverText);
   if (normalizedServerText === normalizedClientText) {
     return null;
   }
-  return textNode.nodeValue;
+  return serverText;
+}
+
+function getServerText(textNode: Text): string {
+  // The text of a dehydrated boundary is emptied while the boundary is
+  // hidden. The text from the server is stashed on the node. See
+  // hideOrUnhideDehydratedBoundary.
+  const stashedText = (textNode as any)._stashedText;
+  return typeof stashedText === 'string' ? stashedText : textNode.nodeValue;
 }
 
 export function restoreControlledState(
