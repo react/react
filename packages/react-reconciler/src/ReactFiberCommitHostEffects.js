@@ -26,6 +26,7 @@ import {
   HostText,
   HostPortal,
   DehydratedFragment,
+  OffscreenComponent,
 } from './ReactWorkTags';
 import {ContentReset, Placement} from './ReactFiberFlags';
 import {
@@ -363,6 +364,12 @@ function insertOrAppendPlacementNodeIntoContainer(
     }
   }
 
+  if (tag === OffscreenComponent && node.memoizedState !== null) {
+    // The children are hidden. A fragment instance only has its visible
+    // children. It gets these when the tree is revealed.
+    parentFragmentInstances = null;
+  }
+
   const child = node.child;
   if (child !== null) {
     insertOrAppendPlacementNodeIntoContainer(
@@ -419,6 +426,12 @@ function insertOrAppendPlacementNode(
       // the parent for child insertions and appends
       parent = node.stateNode;
     }
+  }
+
+  if (tag === OffscreenComponent && node.memoizedState !== null) {
+    // The children are hidden. A fragment instance only has its visible
+    // children. It gets these when the tree is revealed.
+    parentFragmentInstances = null;
   }
 
   const child = node.child;
