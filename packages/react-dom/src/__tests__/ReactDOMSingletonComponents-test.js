@@ -1331,4 +1331,77 @@ describe('ReactDOM HostSingleton', () => {
       </html>,
     );
   });
+
+  it('does not release a hidden singleton again when it unmounts', async () => {
+    const Activity = React.Activity;
+    function App({page, keepFirst}) {
+      return (
+        <html>
+          <head />
+          {keepFirst ? (
+            <Activity mode={page === 'first' ? 'visible' : 'hidden'}>
+              <body className="first">First</body>
+            </Activity>
+          ) : null}
+          {page === 'second' ? <body className="second">Second</body> : null}
+        </html>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(document);
+    root.render(<App page="first" keepFirst={true} />);
+    await waitForAll([]);
+    expect(document.body.className).toBe('first');
+    expect(document.body.textContent).toBe('First');
+
+    // Hide the first body. It releases the singleton, and the second
+    // body acquires it.
+    root.render(<App page="second" keepFirst={true} />);
+    await waitForAll([]);
+    expect(document.body.className).toBe('second');
+    expect(document.body.textContent).toBe('Second');
+
+    // Unmount the first body. It has nothing left to release.
+    root.render(<App page="second" keepFirst={false} />);
+    await waitForAll([]);
+    expect(document.body.className).toBe('second');
+    expect(document.body.textContent).toBe('Second');
+  });
+
+  it('does not update a singleton from a hidden tree', async () => {
+    const Activity = React.Activity;
+    function App({page, firstClassName}) {
+      return (
+        <html>
+          <head />
+          <Activity mode={page === 'first' ? 'visible' : 'hidden'}>
+            <body className={firstClassName}>First</body>
+          </Activity>
+          {page === 'second' ? <body className="second">Second</body> : null}
+        </html>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(document);
+    root.render(<App page="first" firstClassName="first" />);
+    await waitForAll([]);
+    expect(document.body.className).toBe('first');
+
+    // Hide the first body. The second body acquires the singleton.
+    root.render(<App page="second" firstClassName="first" />);
+    await waitForAll([]);
+    expect(document.body.className).toBe('second');
+
+    // Update the first body while it is hidden. The singleton belongs to
+    // the second body now.
+    root.render(<App page="second" firstClassName="first updated" />);
+    await waitForAll([]);
+    expect(document.body.className).toBe('second');
+
+    // Reveal the first body. It acquires the singleton with its latest props.
+    root.render(<App page="first" firstClassName="first updated" />);
+    await waitForAll([]);
+    expect(document.body.className).toBe('first updated');
+    expect(document.body.textContent).toBe('First');
+  });
 });
