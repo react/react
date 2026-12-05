@@ -2,6 +2,7 @@
 
 const fs = require('fs');
 const path = require('path');
+const {execFileSync} = require('child_process');
 
 const directory = path.resolve(
   process.argv[2] ||
@@ -21,6 +22,16 @@ function compareDistribution(baseline, candidate) {
     candidate,
     p50DeltaPercent:
       baseline.p50 === 0 ? null : (candidate.p50 / baseline.p50 - 1) * 100,
+    p95DeltaPercent:
+      baseline.p95 === 0 ? null : (candidate.p95 / baseline.p95 - 1) * 100,
+    p99DeltaPercent:
+      baseline.p99 === 0 ? null : (candidate.p99 / baseline.p99 - 1) * 100,
+    meanDeltaPercent:
+      baseline.mean === 0 ? null : (candidate.mean / baseline.mean - 1) * 100,
+    stddevDeltaPercent:
+      baseline.stddev === 0
+        ? null
+        : (candidate.stddev / baseline.stddev - 1) * 100,
   };
 }
 
@@ -69,6 +80,63 @@ for (const size of sizes) {
         candidate.cases[size].summary[workload][metric]
       );
     }
+    const baselineCPU = baseline.cases[size].cpu[workload];
+    const candidateCPU = candidate.cases[size].cpu[workload];
+    render[size][workload].batchCPU = {
+      baseline: baselineCPU,
+      candidate: candidateCPU,
+      cpuMsPerOperationDeltaPercent:
+        baselineCPU.cpuMsPerOperation === 0
+          ? null
+          : (candidateCPU.cpuMsPerOperation / baselineCPU.cpuMsPerOperation -
+              1) *
+            100,
+      cpuPercentDeltaPercent:
+        baselineCPU.cpuPercent === 0
+          ? null
+          : (candidateCPU.cpuPercent / baselineCPU.cpuPercent - 1) * 100,
+    };
+  }
+}
+
+const production = {};
+for (const size of sizes) {
+  const baseline = readJSON(`baseline-production-21-${size}.json`);
+  const candidate = readJSON(`fixed-production-21-${size}.json`);
+  production[size] = {
+    translatedTextUpdateSuccesses: {
+      baseline: baseline.cases[size].translatedTextUpdateSuccesses,
+      candidate: candidate.cases[size].translatedTextUpdateSuccesses,
+    },
+  };
+  for (const workload of workloads) {
+    const baselineCPU = baseline.cases[size].cpu[workload];
+    const candidateCPU = candidate.cases[size].cpu[workload];
+    production[size][workload] = {
+      wallMs: compareDistribution(
+        baseline.cases[size].summary[workload].wallMs,
+        candidate.cases[size].summary[workload].wallMs
+      ),
+      cpuMs: compareDistribution(
+        baseline.cases[size].summary[workload].cpuMs,
+        candidate.cases[size].summary[workload].cpuMs
+      ),
+      batchCPU: {
+        baseline: baselineCPU,
+        candidate: candidateCPU,
+        cpuMsPerOperationDeltaPercent:
+          baselineCPU.cpuMsPerOperation === 0
+            ? null
+            : (candidateCPU.cpuMsPerOperation /
+                baselineCPU.cpuMsPerOperation -
+                1) *
+              100,
+        cpuPercentDeltaPercent:
+          baselineCPU.cpuPercent === 0
+            ? null
+            : (candidateCPU.cpuPercent / baselineCPU.cpuPercent - 1) * 100,
+      },
+    };
   }
 }
 
@@ -124,13 +192,17 @@ for (const size of sizes) {
 }
 const summary = {
   metadata: {
+    benchmarkCommit: execFileSync('git', ['rev-parse', 'HEAD'], {
+      encoding: 'utf8',
+    }).trim(),
     baselineCommit: readJSON('baseline-101-100.json').metadata.sourceRevision,
     candidateCommit: readJSON('fixed-101-100.json').metadata.sourceRevision,
     latestMainCommit: '1b7f0e2940856d3bf7aaf4be97b5f236691feec3',
     renderRoundsPerVersionAndSize: 101,
+    uninstrumentedProductionRoundsPerVersionAndSize: 21,
     memoryAndRecoveryRoundsPerVersionAndSize: 21,
     renderMeasurement:
-      'Separate Node processes; baseline build preceded candidate build.',
+      'Separate Node processes; baseline and candidate were run consecutively for each node count.',
     heapMeasurement: baselineMemory.metadata.note,
     environment: {
       node: baselineMemory.metadata.node,
@@ -140,6 +212,7 @@ const summary = {
     },
   },
   render,
+  uninstrumentedProduction: production,
   bundle: {
     baseline: bundle.baseline,
     candidate: bundle.candidate,
