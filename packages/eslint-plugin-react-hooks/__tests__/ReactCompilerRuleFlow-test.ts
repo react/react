@@ -53,6 +53,16 @@ const tests: CompilerTestCases = {
         };
       `,
     },
+    {
+      name: '[Heuristic/Flow] Skips lowercase variable initialized with a wrapper call',
+      filename: 'utils.js',
+      code: normalizeIndent`
+        const helper = someWrapper(function(obj) {
+          obj.key = 'value';
+          return obj;
+        });
+      `,
+    },
   ],
   invalid: [
     // ===========================================
@@ -131,6 +141,55 @@ const tests: CompilerTestCases = {
       errors: [
         {
           message: /Modifying component props or hook arguments/,
+        },
+      ],
+    },
+    // ===========================================
+    // HOC-wrapped components. The heuristic must look through the wrapper
+    // call expression to find the inner component function.
+    // ===========================================
+    {
+      name: '[Heuristic/Flow] Compiles memo-wrapped function expression - detects prop mutation',
+      filename: 'component.js',
+      code: normalizeIndent`
+        const MyComponent = memo(function MyComponent(a: {key: string}) {
+          a.key = 'value';
+          return <div />;
+        });
+      `,
+      errors: [
+        {
+          message: /Modifying component props/,
+        },
+      ],
+    },
+    {
+      name: '[Heuristic/Flow] Compiles nested memo/forwardRef-wrapped function expression - detects prop mutation',
+      filename: 'component.js',
+      code: normalizeIndent`
+        const MyComponent = memo(forwardRef(function MyComponent(a: {key: string}, ref) {
+          a.key = 'value';
+          return <div ref={ref} />;
+        }));
+      `,
+      errors: [
+        {
+          message: /Modifying component props/,
+        },
+      ],
+    },
+    {
+      name: '[Heuristic/Flow] Compiles default exported memo-wrapped function - detects prop mutation',
+      filename: 'component.js',
+      code: normalizeIndent`
+        export default memo(function MyComponent(a: {key: string}) {
+          a.key = 'value';
+          return <div />;
+        });
+      `,
+      errors: [
+        {
+          message: /Modifying component props/,
         },
       ],
     },
