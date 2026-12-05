@@ -4537,4 +4537,110 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(content.style.display).not.toBe('none');
     expect(content.textContent).toBe('b');
   });
+
+  it('does not unmount a component that was never mounted when a boundary that failed to hydrate hides an Activity', async () => {
+    const log = [];
+    let isClient = false;
+
+    class Child extends React.Component {
+      componentDidMount() {
+        log.push('Mount');
+      }
+      componentWillUnmount() {
+        log.push('Unmount');
+      }
+      render() {
+        return <span>Child</span>;
+      }
+    }
+
+    function Mismatch() {
+      return <i>{isClient ? 'Client' : 'Server'}</i>;
+    }
+
+    function Content() {
+      const mode = React.useDeferredValue('hidden', 'visible');
+      return (
+        <Activity mode={mode}>{mode === 'hidden' ? <Child /> : null}</Activity>
+      );
+    }
+
+    function App() {
+      return (
+        <Suspense fallback="Loading...">
+          <Mismatch />
+          <Content />
+        </Suspense>
+      );
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+
+    isClient = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {},
+      });
+    });
+
+    // The Activity is hidden in the same render that client renders the
+    // boundary. The child is new, so it is only prerendered.
+    expect(log).toEqual([]);
+    expect(container.textContent).toBe('ClientChild');
+    expect(container.querySelector('span').style.display).toBe('none');
+  });
+
+  it('unmounts layout effects when a boundary that failed to hydrate hides nested Activities', async () => {
+    const log = [];
+    let isClient = false;
+
+    function Child() {
+      React.useLayoutEffect(() => {
+        log.push('Mount');
+        return () => {
+          log.push('Unmount');
+        };
+      }, []);
+      return <span>Child</span>;
+    }
+
+    function Mismatch() {
+      return <i>{isClient ? 'Client' : 'Server'}</i>;
+    }
+
+    function Content() {
+      const mode = React.useDeferredValue('hidden', 'visible');
+      return (
+        <Activity mode={mode}>
+          <div>
+            <Activity mode={mode}>
+              <Child />
+            </Activity>
+          </div>
+        </Activity>
+      );
+    }
+
+    function App() {
+      return (
+        <Suspense fallback="Loading...">
+          <Mismatch />
+          <Content />
+        </Suspense>
+      );
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+
+    isClient = true;
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {},
+      });
+    });
+
+    expect(log).toEqual(['Mount', 'Unmount']);
+  });
 });
