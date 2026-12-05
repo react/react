@@ -1596,6 +1596,102 @@ describe('ReactDOMForm', () => {
     expect(divRef.current.textContent).toEqual('Current username: acdlite');
   });
 
+  it('controlled select keeps its value after the action completes', async () => {
+    const formRef = React.createRef();
+    const selectRef = React.createRef();
+
+    let setChoice;
+    function App() {
+      const [choice, _setChoice] = useState('a');
+      setChoice = _setChoice;
+      return (
+        <form ref={formRef} action={async () => {}}>
+          <select
+            ref={selectRef}
+            name="choice"
+            value={choice}
+            onChange={e => setChoice(e.target.value)}>
+            <option value="a">A</option>
+            <option value="b">B</option>
+          </select>
+        </form>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    expect(selectRef.current.value).toBe('a');
+
+    // The user picks the second option.
+    await act(() => setChoice('b'));
+    expect(selectRef.current.value).toBe('b');
+
+    // The form is reset after the action. The select is controlled, so it
+    // still shows its value.
+    await submit(formRef.current);
+    expect(selectRef.current.value).toBe('b');
+  });
+
+  it('controlled checkbox and radio keep their value after the action completes', async () => {
+    const formRef = React.createRef();
+    const checkboxRef = React.createRef();
+    const radioARef = React.createRef();
+    const radioBRef = React.createRef();
+
+    let setChecked;
+    let setPlan;
+    function App() {
+      const [checked, _setChecked] = useState(false);
+      const [plan, _setPlan] = useState('a');
+      setChecked = _setChecked;
+      setPlan = _setPlan;
+      return (
+        <form ref={formRef} action={async () => {}}>
+          <input
+            ref={checkboxRef}
+            type="checkbox"
+            name="agree"
+            checked={checked}
+            onChange={e => setChecked(e.target.checked)}
+          />
+          <input
+            ref={radioARef}
+            type="radio"
+            name="plan"
+            value="a"
+            checked={plan === 'a'}
+            onChange={() => setPlan('a')}
+          />
+          <input
+            ref={radioBRef}
+            type="radio"
+            name="plan"
+            value="b"
+            checked={plan === 'b'}
+            onChange={() => setPlan('b')}
+          />
+        </form>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    expect(checkboxRef.current.checked).toBe(false);
+    expect(radioARef.current.checked).toBe(true);
+
+    await act(() => {
+      setChecked(true);
+      setPlan('b');
+    });
+    expect(checkboxRef.current.checked).toBe(true);
+    expect(radioBRef.current.checked).toBe(true);
+
+    await submit(formRef.current);
+    expect(checkboxRef.current.checked).toBe(true);
+    expect(radioARef.current.checked).toBe(false);
+    expect(radioBRef.current.checked).toBe(true);
+  });
+
   it('should fire onReset on automatic form reset', async () => {
     const formRef = React.createRef();
     const inputRef = React.createRef();
