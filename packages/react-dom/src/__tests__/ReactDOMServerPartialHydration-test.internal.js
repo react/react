@@ -4324,6 +4324,55 @@ describe('ReactDOMServerPartialHydration', () => {
     );
   });
 
+  it('Can hydrate even when lazy content resumes immediately inside head', async () => {
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = () => r({default: <title>hi</title>});
+    });
+
+    const lazyContent = React.lazy(() => {
+      Scheduler.log('Lazy initializer called');
+      return promise;
+    });
+
+    function App() {
+      return (
+        <html>
+          <head>{lazyContent}</head>
+          <body>
+            <div>value</div>
+          </body>
+        </html>
+      );
+    }
+
+    // Server-rendered HTML
+    document.head.innerHTML = '<title>hi</title>';
+    document.body.innerHTML = '<div>value</div>';
+    const div = document.body.firstChild;
+
+    const hydrationErrors = [];
+
+    React.startTransition(() => {
+      ReactDOMClient.hydrateRoot(document, <App />, {
+        onRecoverableError(error) {
+          console.log('[DEBUG] hydration error:', error.message);
+          hydrationErrors.push(error.message);
+        },
+      });
+    });
+
+    await waitFor(['Lazy initializer called']);
+    resolve();
+    await waitForAll([]);
+
+    expect(document.body.firstChild).toBe(div);
+    expect(hydrationErrors).toEqual([]);
+    expect(document.documentElement.outerHTML).toEqual(
+      '<html><head><title>hi</title></head><body><div>value</div></body></html>',
+    );
+  });
+
   it('Can hydrate even when lazy content resumes immediately inside a Suspense', async () => {
     let resolve;
     const promise = new Promise(r => {
