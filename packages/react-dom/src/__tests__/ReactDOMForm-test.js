@@ -945,6 +945,59 @@ describe('ReactDOMForm', () => {
     assertLog(['Async action finished', 'No pending action']);
   });
 
+  it('useFormStatus reads the status when the form did not re-render', async () => {
+    const formRef = React.createRef();
+    let setCount;
+
+    function Status() {
+      const status = useFormStatus();
+      Scheduler.log(
+        `pending: ${String(status.pending)}, data: ${String(status.data)}`,
+      );
+      return null;
+    }
+
+    function Fields() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return (
+        <>
+          <Status />
+          {count}
+        </>
+      );
+    }
+
+    async function myAction() {
+      await getText('Wait');
+    }
+
+    const fields = <Fields />;
+    function App() {
+      return (
+        <form action={myAction} ref={formRef}>
+          {fields}
+        </form>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    assertLog(['pending: false, data: null']);
+
+    await submit(formRef.current);
+    assertLog(['pending: true, data: [object FormData]']);
+
+    await act(() => resolveText('Wait'));
+    assertLog(['pending: false, data: null']);
+
+    // Only the children of the form re-render. They read the same status as
+    // when the form itself rendered.
+    await act(() => setCount(1));
+    assertLog(['pending: false, data: null']);
+    expect(container.textContent).toBe('1');
+  });
+
   it('should error if submitting a form manually', async () => {
     const ref = React.createRef();
 
