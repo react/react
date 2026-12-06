@@ -4572,7 +4572,7 @@ describe('ReactDOMFizzServer', () => {
   // This test is not actually asserting much because there is possibly a bug in the closeing logic for the
   // Node implementation of Fizz. The close leads to an abort which sets the destination to null before the Float
   // method has an opportunity to schedule a write. We should fix this probably and once we do this test will start
-  // to fail if the underyling issue of writing after stream completion isn't fixed
+  // to fail if the underlying issue of writing after stream completion isn't fixed
   it('does not try to write to the stream after it has been closed', async () => {
     async function preloadLate() {
       await 1;
