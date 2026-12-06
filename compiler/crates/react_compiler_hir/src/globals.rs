@@ -2188,6 +2188,29 @@ fn build_typed_globals(
     typed_globals.push(("performance".to_string(), perf_global.clone()));
     globals.insert("performance".to_string(), perf_global);
 
+    // URL.createObjectURL returns a new blob URL on every call
+    let url_create_object_url = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            positional_params: vec![Effect::Read],
+            return_type: Type::Primitive,
+            return_value_kind: ValueKind::Primitive,
+            impure: true,
+            canonical_name: Some("URL.createObjectURL".to_string()),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let url_global = add_object(
+        shapes,
+        Some("URL"),
+        vec![("createObjectURL".to_string(), url_create_object_url)],
+    );
+    typed_globals.push(("URL".to_string(), url_global.clone()));
+    globals.insert("URL".to_string(), url_global);
+
     // Date: constructor is a function so `new Date()` gets a call signature.
     // Zero-arg construction reads the clock (`impure_if_no_args`); `Date.now`
     // remains a static method on the same shape.

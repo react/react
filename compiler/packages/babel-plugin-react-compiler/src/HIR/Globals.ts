@@ -279,6 +279,24 @@ const TYPED_GLOBALS: Array<[string, BuiltInType]> = [
     ]),
   ],
   [
+    'URL',
+    addObject(DEFAULT_SHAPES, 'URL', [
+      [
+        'createObjectURL',
+        // URL.createObjectURL(blob): returns a new blob URL on every call
+        addFunction(DEFAULT_SHAPES, [], {
+          positionalParams: [Effect.Read],
+          restParam: null,
+          returnType: {kind: 'Primitive'},
+          calleeEffect: Effect.Read,
+          returnValueKind: ValueKind.Primitive,
+          impure: true,
+          canonicalName: 'URL.createObjectURL',
+        }),
+      ],
+    ]),
+  ],
+  [
     'Date',
     addFunction(
       DEFAULT_SHAPES,
