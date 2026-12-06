@@ -275,7 +275,9 @@ impl<'a> Context<'a> {
                 };
                 return Ok((target.block(), kind));
             }
-            has_preceding_loop = has_preceding_loop || target.is_loop();
+            has_preceding_loop = has_preceding_loop
+                || target.is_loop()
+                || matches!(target, ControlFlowTarget::Switch { .. });
         }
         Err(CompilerDiagnostic::new(
             ErrorCategory::Invariant,
@@ -457,8 +459,8 @@ impl<'a, 'b> Driver<'a, 'b> {
                         } else {
                             None
                         };
-                    if let Some(ft) = fallthrough_id {
-                        schedule_ids.push(self.cx.schedule(ft, "switch")?);
+                    if !self.cx.is_scheduled(*fallthrough) {
+                        schedule_ids.push(self.cx.schedule(*fallthrough, "switch")?);
                     }
 
                     // TS processes cases in reverse order, then reverses the result.
