@@ -6259,6 +6259,13 @@ export function processBinaryChunk(
         if (byte === 44 /* "," */) {
           // Finished the rowLength, next we'll buffer up to that length.
           rowState = ROW_CHUNK_BY_LENGTH;
+          if (rowLength === 0) {
+            // An empty row is complete already. Process it now, since its
+            // header can be the last bytes of this chunk and the next chunk
+            // can be a string, which can't complete a binary row.
+            lastIdx = i;
+            break;
+          }
         } else {
           rowLength = (rowLength << 4) | (byte > 96 ? byte - 87 : byte - 48);
         }

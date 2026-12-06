@@ -3249,4 +3249,25 @@ describe('ReactFlightDOMNode', () => {
       AsyncLocalStorage.snapshot = snapshot;
     }
   });
+
+  it('reads an empty typed array whose row ends a binary chunk before a string chunk', async () => {
+    // The row of the empty typed array is just a header, which is copied into
+    // the binary chunk. The next row is long enough to be written as its own
+    // string chunk, so the header ends the binary chunk.
+    const model = {
+      data: new Uint8Array(0),
+      list: Array.from({length: 40}, () => 'x'.repeat(40)),
+    };
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(model),
+    );
+    const readable = new Stream.PassThrough(streamOptions);
+    const promise = ReactServerDOMClient.createFromNodeStream(readable, {
+      moduleMap: {},
+      moduleLoading: webpackModuleLoading,
+    });
+    stream.pipe(readable);
+    const result = await promise;
+    expect(result).toEqual(model);
+  });
 });
