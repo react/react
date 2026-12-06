@@ -31,6 +31,15 @@ function setTextContent(node: Element, text: string): void {
       return;
     }
   }
+  if (node.nodeName === 'SCRIPT') {
+    while (node.firstChild) {
+      node.removeChild(node.firstChild);
+    }
+    if (text) {
+      node.appendChild(node.ownerDocument.createTextNode(text));
+    }
+    return;
+  }
   node.textContent = text;
 }
 
