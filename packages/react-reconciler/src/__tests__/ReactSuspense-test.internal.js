@@ -713,4 +713,97 @@ describe('ReactSuspense', () => {
     assertLog(['Child 1', 'Child 2']);
     expect(container.textContent).toEqual(['Child 1', 'Child 2'].join(''));
   });
+
+  it('does not get stuck with fallback when a nested fallback suspends', async () => {
+    let setShouldSuspend;
+    function App() {
+      const [shouldSuspend, _setShouldSuspend] = React.useState(false);
+      setShouldSuspend = _setShouldSuspend;
+      return (
+        <Suspense fallback={<AsyncText text="Inner loading..." />}>
+          {shouldSuspend ? <AsyncText text="A" /> : <Text text="Initial" />}
+        </Suspense>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Outer loading..." />}>
+          <App />
+        </Suspense>,
+      );
+    });
+    assertLog(['Initial']);
+    expect(container.textContent).toEqual('Initial');
+
+    // The content suspends, and so does the fallback of the boundary around
+    // it. The outer boundary shows its fallback.
+    await act(() => setShouldSuspend(true));
+    assertLog([
+      'Suspend! [A]',
+      'Suspend! [Inner loading...]',
+      'Outer loading...',
+      // pre-warming
+      'Suspend! [A]',
+      'Suspend! [Inner loading...]',
+    ]);
+    expect(container.textContent).toEqual('Outer loading...');
+
+    // The content's data arrives. The fallback that suspended is no longer
+    // needed, so its data should not be what we wait for.
+    await act(() => resolveText('A'));
+    assertLog(['A']);
+    expect(container.textContent).toEqual('A');
+  });
+
+  it('does not get stuck with fallback when a boundary inside a nested fallback suspends', async () => {
+    let setShouldSuspend;
+    function App() {
+      const [shouldSuspend, _setShouldSuspend] = React.useState(false);
+      setShouldSuspend = _setShouldSuspend;
+      return (
+        <Suspense
+          fallback={
+            <Suspense fallback={<AsyncText text="Inner loading..." />}>
+              <AsyncText text="B" />
+            </Suspense>
+          }>
+          {shouldSuspend ? <AsyncText text="A" /> : <Text text="Initial" />}
+        </Suspense>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Outer loading..." />}>
+          <App />
+        </Suspense>,
+      );
+    });
+    assertLog(['Initial']);
+    expect(container.textContent).toEqual('Initial');
+
+    // The content suspends. Its fallback has a boundary of its own, which
+    // suspends too, and so does that boundary's fallback. Both boundaries are
+    // unwound, and the outer boundary shows its fallback.
+    await act(() => setShouldSuspend(true));
+    assertLog([
+      'Suspend! [A]',
+      'Suspend! [B]',
+      'Suspend! [Inner loading...]',
+      'Outer loading...',
+      // pre-warming
+      'Suspend! [A]',
+      'Suspend! [B]',
+      'Suspend! [Inner loading...]',
+    ]);
+    expect(container.textContent).toEqual('Outer loading...');
+
+    // The content's data arrives. Neither fallback is needed anymore.
+    await act(() => resolveText('A'));
+    assertLog(['A']);
+    expect(container.textContent).toEqual('A');
+  });
 });
