@@ -104,8 +104,6 @@ export const enableViewTransition: boolean = true;
 
 export const enableViewTransitionParentEnterExit = __EXPERIMENTAL__;
 
-export const enableViewTransitionForPersistenceMode: boolean = false;
-
 export const enableGestureTransition = __EXPERIMENTAL__;
 
 export const enableScrollEndPolyfill = __EXPERIMENTAL__;
