@@ -126,6 +126,9 @@ import {
   REACT_FORWARD_REF_TYPE,
   REACT_MEMO_TYPE,
   REACT_CONTEXT_TYPE,
+  REACT_FRAGMENT_TYPE,
+  REACT_SUSPENSE_TYPE,
+  REACT_ACTIVITY_TYPE,
 } from 'shared/ReactSymbols';
 import {REACT_RECOVERABLE_DIGEST} from 'shared/ReactRecoverable';
 import {setCurrentFiber} from './ReactCurrentFiber';
@@ -172,7 +175,7 @@ import {
   createHoistableInstance,
   HostTransitionContext,
 } from './ReactFiberConfig';
-import type {ActivityInstance, SuspenseInstance} from './ReactFiberConfig';
+import type {ActivityInstance, HydratableInstance, SuspenseInstance} from './ReactFiberConfig';
 import {shouldError, shouldSuspend} from './ReactFiberReconciler';
 import {
   pushHostContext,
@@ -191,6 +194,7 @@ import {
   pushDehydratedActivitySuspenseHandler,
   pushOffscreenSuspenseHandler,
   reuseSuspenseHandlerOnStack,
+  getSuspenseHandler,
   popSuspenseHandler,
 } from './ReactFiberSuspenseContext';
 import {
@@ -231,6 +235,11 @@ import {
   enterHydrationState,
   reenterHydrationStateFromDehydratedActivityInstance,
   reenterHydrationStateFromDehydratedSuspenseInstance,
+  skipClientRenderedBoundaryErrorTemplate,
+  isTemplateEmpty,
+  countHydratableChildrenWithinSuspenseInstance,
+  getHydratableChildrenWithinSuspenseInstance,
+  upgradeHydrationErrorsToRecoverable,
   resetHydrationState,
   claimHydratableSingleton,
   tryToClaimNextHydratableInstance,
@@ -248,6 +257,7 @@ import {
   resolveClassComponentProps,
 } from './ReactFiberClassComponent';
 import {
+  createFiber,
   createFiberFromTypeAndProps,
   createFiberFromFragment,
   createFiberFromOffscreen,
@@ -2810,6 +2820,144 @@ function mountDehydratedSuspenseComponent(
   return null;
 }
 
+function countTopLevelFallbackNodes(children: mixed): number {
+  if (
+    children === null ||
+    children === undefined ||
+    typeof children === 'boolean'
+  ) {
+    return 0;
+  }
+  if (typeof children === 'string' || typeof children === 'number') {
+    return 1;
+  }
+  if (Array.isArray(children)) {
+    let count = 0;
+    for (let i = 0; i < children.length; i++) {
+      count += countTopLevelFallbackNodes(children[i]);
+    }
+    return count;
+  }
+  if (typeof children === 'object') {
+    const type = (children: any).type;
+    // A fragment contributes its children, not itself. Any other element
+    // (host element or component) contributes a single top-level node; a
+    // component is opaque here, so it counts as one node whose type we can't
+    // check statically. Note a component may render 0 or 2+ top-level nodes,
+    // which miscounts here — the safe degradation is an unnecessary recreate
+    // (if we over-count) or a hydrate attempt that falls into the recovery
+    // path with a DEV warning (if we under-count).
+    if (type === REACT_FRAGMENT_TYPE) {
+      return countTopLevelFallbackNodes((children: any).props.children);
+    }
+    return 1;
+  }
+  return 0;
+}
+
+function getTopLevelFallbackNodeTypes(children: mixed): Array<string | null> {
+  if (
+    children === null ||
+    children === undefined ||
+    typeof children === 'boolean'
+  ) {
+    return [];
+  }
+  if (typeof children === 'string' || typeof children === 'number') {
+    // Text renders as a single text node, whose nodeName is '#text'.
+    return ['#text'];
+  }
+  if (Array.isArray(children)) {
+    let types: Array<string | null> = [];
+    for (let i = 0; i < children.length; i++) {
+      const childTypes = getTopLevelFallbackNodeTypes(children[i]);
+      for (let j = 0; j < childTypes.length; j++) {
+        types.push(childTypes[j]);
+      }
+    }
+    return types;
+  }
+  if (typeof children === 'object') {
+    const type = (children: any).type;
+    // A fragment contributes its children, not itself. Any other element
+    // contributes a single top-level node: a host element contributes its
+    // tag; a component is opaque here, so it contributes null (unknown
+    // type) — the type check skips it, exactly like the count above treats
+    // it as one node whose type we can't check statically.
+    if (type === REACT_FRAGMENT_TYPE) {
+      return getTopLevelFallbackNodeTypes((children: any).props.children);
+    }
+    if (typeof type === 'string') {
+      return [type];
+    }
+    return [null];
+  }
+  return [];
+}
+
+function doFallbackNodeTypesMatch(
+  serverInstances: Array<HydratableInstance>,
+  fallbackChildren: mixed,
+): boolean {
+  const expectedTypes = getTopLevelFallbackNodeTypes(fallbackChildren);
+  if (serverInstances.length !== expectedTypes.length) {
+    return false;
+  }
+  for (let i = 0; i < expectedTypes.length; i++) {
+    const expectedType = expectedTypes[i];
+    if (expectedType === null) {
+      // Opaque component: its rendered output type can't be known
+      // statically, so don't fail the check on it.
+      continue;
+    }
+    // Compare DOM nodeName (e.g. 'DIV', '#text', '#comment') against the
+    // expected tag (e.g. 'div', '#text'), case-insensitively. A comment
+    // marker (e.g. a nested boundary the client doesn't render) never
+    // matches, so it degrades to a recreate. Guard the nodeName read: host
+    // configs whose instances carry no string nodeName (e.g. a non-DOM
+    // host) must not throw here — treat it as a mismatch and recreate.
+    const serverNodeName = (serverInstances[i]: any).nodeName;
+    if (
+      typeof serverNodeName !== 'string' ||
+      serverNodeName.toLowerCase() !== expectedType.toLowerCase()
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function hasTopLevelSuspenseOrActivity(children: mixed): boolean {
+  if (
+    children === null ||
+    children === undefined ||
+    typeof children === 'boolean' ||
+    typeof children === 'string' ||
+    typeof children === 'number'
+  ) {
+    return false;
+  }
+  if (Array.isArray(children)) {
+    for (let i = 0; i < children.length; i++) {
+      if (hasTopLevelSuspenseOrActivity(children[i])) {
+        return true;
+      }
+    }
+    return false;
+  }
+  if (typeof children === 'object') {
+    const type = (children: any).type;
+    if (type === REACT_SUSPENSE_TYPE || type === REACT_ACTIVITY_TYPE) {
+      return true;
+    }
+    if (type === REACT_FRAGMENT_TYPE) {
+      return hasTopLevelSuspenseOrActivity((children: any).props.children);
+    }
+    return false;
+  }
+  return false;
+}
+
 function updateDehydratedSuspenseComponent(
   current: Fiber,
   workInProgress: Fiber,
@@ -3008,6 +3156,41 @@ function updateDehydratedSuspenseComponent(
     if (workInProgress.flags & ForceClientRender) {
       // Something errored during hydration. Try again without hydrating.
       // The error should've already been logged in throwException.
+      // If the kept-fallback path entered the hydration state and then the
+      // fallback failed to hydrate, that state is still active (the boundary
+      // never completed, so nothing reset it). Exit it now, or the retry
+      // below would still try to claim DOM nodes and mismatch again.
+      if (getIsHydrating()) {
+        resetHydrationState();
+      }
+      // If the boundary had hydrated its fallback in place (kept fallback),
+      // the primary was already attempted moments ago and suspended, so
+      // retrying it now would only suspend again and re-enter the kept
+      // fallback path. Recreate the fallback instead, exactly like the
+      // normal suspended path below.
+      if (workInProgress.memoizedState === SUSPENDED_MARKER) {
+        pushFallbackTreeSuspenseHandler(workInProgress);
+        const nextPrimaryChildren = nextProps.children;
+        const nextFallbackChildren = nextProps.fallback;
+        mountSuspenseFallbackAfterRetryWithoutHydrating(
+          current,
+          workInProgress,
+          nextPrimaryChildren,
+          nextFallbackChildren,
+          renderLanes,
+        );
+        const primaryChildFragment: Fiber = workInProgress.child as any;
+        primaryChildFragment.memoizedState =
+          mountSuspenseOffscreenState(renderLanes);
+        primaryChildFragment.childLanes = getRemainingWorkInPrimaryTree(
+          current,
+          didPrimaryChildrenDefer,
+          renderLanes,
+        );
+        workInProgress.memoizedState = SUSPENDED_MARKER;
+        workInProgress.flags &= ~ForceClientRender;
+        return bailoutOffscreenComponent(null, primaryChildFragment);
+      }
       pushPrimaryTreeSuspenseHandler(workInProgress);
       workInProgress.flags &= ~ForceClientRender;
       return retrySuspenseComponentWithoutHydrating(
@@ -3029,6 +3212,154 @@ function updateDehydratedSuspenseComponent(
       // but the normal suspense pass doesn't.
       workInProgress.flags |= DidCapture;
       return null;
+    } else if (
+      isSuspenseInstanceFallback(suspenseInstance) &&
+      !didReceiveUpdate &&
+      !includesSomeLane(renderLanes, current.childLanes) &&
+      // We retry when the data we suspended on resolves. Suspensey resources,
+      // like stylesheets, don't leave anything to wait on here, and only
+      // retry once a fallback commits, so for those we recreate the fallback
+      // as before.
+      workInProgress.updateQueue !== null
+    ) {
+      // The server left this boundary in its fallback state, and the client
+      // render suspended. Nothing has changed since the server render, so the
+      // fallback we would mount is the one already in the DOM. Replacing it
+      // would restart animations, so hydrate it in place instead: re-enter
+      // the hydration state from the dehydrated instance so the fallback
+      // children claim the existing DOM nodes. The fallback becomes a live
+      // fiber tree, so event handlers work and prop/context updates apply
+      // in place when the boundary re-renders. The primary children are
+      // mounted hidden as usual and retried when the data resolves.
+      // Only push the handler if this boundary isn't already the handler:
+      // the boundary can be re-entered in this render (e.g. after the
+      // primary suspends), and pushing twice would leak a stack entry.
+      if (getSuspenseHandler() !== workInProgress) {
+        pushFallbackTreeSuspenseHandler(workInProgress);
+      }
+
+      // Report the error queued in the first pass now, as we would if we had
+      // recreated the fallback. This must happen before re-entering the
+      // hydration state, because that resets the queued errors.
+      upgradeHydrationErrorsToRecoverable();
+
+      reenterHydrationStateFromDehydratedSuspenseInstance(
+        workInProgress,
+        suspenseInstance,
+        suspenseState.treeContext,
+      );
+      // The server may have emitted a <template data-dgst data-msg ...>
+      // error node as the first child of the instance. It's metadata, not
+      // fallback content, so skip past it to the real fallback nodes. Keep
+      // the node: if the pre-check below passes and we hydrate the fallback
+      // in place, the template is deleted at commit time (see below).
+      const errorTemplate = skipClientRenderedBoundaryErrorTemplate();
+
+      const nextPrimaryChildren = nextProps.children;
+      const nextFallbackChildren = nextProps.fallback;
+      // Before hydrating the fallback in place, check that the client
+      // fallback has the same number of top-level nodes as the server
+      // rendered, that the nodes have the same types (e.g. the client must
+      // not render a <div> where the server rendered a <p>), and that it
+      // does not contain a top-level Suspense or Activity boundary. If the
+      // counts differ (e.g. the client renders an extra node the server
+      // didn't, or vice versa), or the types differ, the fallback cannot
+      // hydrate and must be recreated instead. A top-level nested boundary
+      // is also recreated: its server-side instance markers may not exist
+      // (the server may have rendered the nested content inline), and
+      // hydrating it in place can corrupt the Suspense handler stack when
+      // the nested boundary fails to claim an instance. Recreate it exactly
+      // like the normal suspended path below, so a mismatch degrades to the
+      // old behavior rather than throwing a hydration mismatch out of the
+      // render.
+      if (
+        countHydratableChildrenWithinSuspenseInstance(suspenseInstance) !==
+          countTopLevelFallbackNodes(nextFallbackChildren) ||
+        hasTopLevelSuspenseOrActivity(nextFallbackChildren) ||
+        !doFallbackNodeTypesMatch(
+          getHydratableChildrenWithinSuspenseInstance(suspenseInstance),
+          nextFallbackChildren,
+        )
+      ) {
+        resetHydrationState();
+        // The fallback handler was already pushed above; do not push again.
+        mountSuspenseFallbackAfterRetryWithoutHydrating(
+          current,
+          workInProgress,
+          nextPrimaryChildren,
+          nextFallbackChildren,
+          renderLanes,
+        );
+        const recreatedPrimaryFragment: Fiber = workInProgress.child as any;
+        recreatedPrimaryFragment.memoizedState =
+          mountSuspenseOffscreenState(renderLanes);
+        recreatedPrimaryFragment.childLanes = getRemainingWorkInPrimaryTree(
+          current,
+          didPrimaryChildrenDefer,
+          renderLanes,
+        );
+        workInProgress.memoizedState = SUSPENDED_MARKER;
+        return bailoutOffscreenComponent(null, recreatedPrimaryFragment);
+      }
+      if (errorTemplate !== null && isTemplateEmpty(errorTemplate)) {
+        // The fallback is hydrated in place, so the server's error template
+        // would otherwise be left behind in the DOM as an orphan. Queue it
+        // for deletion at commit time: a bare HostComponent fiber whose
+        // stateNode is the template node. Only an empty template is deleted:
+        // Fizz emits the error template with no children, while a template
+        // with children is user-authored fallback content that must be left
+        // alone. This only happens on the keep path — if the pre-check above
+        // failed, the whole dehydrated segment (template included) is deleted
+        // by the recreate path instead, so the template is never deleted
+        // twice.
+        const templateFiber = createFiber(
+          HostComponent,
+          null,
+          null,
+          workInProgress.mode,
+        );
+        templateFiber.elementType = 'template';
+        templateFiber.type = 'template';
+        templateFiber.stateNode = errorTemplate;
+        templateFiber.return = workInProgress;
+        const deletions = workInProgress.deletions;
+        if (deletions === null) {
+          workInProgress.deletions = [templateFiber];
+          workInProgress.flags |= ChildDeletion;
+        } else {
+          deletions.push(templateFiber);
+        }
+      }
+      const primaryChildFragment = mountSuspensePrimaryChildren(
+        workInProgress,
+        nextPrimaryChildren,
+        renderLanes,
+      );
+      // Create the fallback fragment without Placement. Its children will
+      // claim the server-rendered DOM nodes during the begin phase because
+      // we're in a hydration state. Mark it as hydrating so the commit phase
+      // knows this subtree was hydrated (e.g. for event replay).
+      const fallbackChildFragment = createFiberFromFragment(
+        nextFallbackChildren,
+        workInProgress.mode,
+        renderLanes,
+        null,
+      );
+      fallbackChildFragment.flags |= Hydrating;
+      primaryChildFragment.return = workInProgress;
+      fallbackChildFragment.return = workInProgress;
+      primaryChildFragment.sibling = fallbackChildFragment;
+      workInProgress.child = primaryChildFragment;
+
+      primaryChildFragment.memoizedState =
+        mountSuspenseOffscreenState(renderLanes);
+      primaryChildFragment.childLanes = getRemainingWorkInPrimaryTree(
+        current,
+        didPrimaryChildrenDefer,
+        renderLanes,
+      );
+      workInProgress.memoizedState = SUSPENDED_MARKER;
+      return bailoutOffscreenComponent(null, primaryChildFragment);
     } else {
       // Suspended but we should no longer be in dehydrated mode.
       // Therefore we now have to render the fallback.

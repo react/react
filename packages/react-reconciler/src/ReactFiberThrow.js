@@ -452,6 +452,39 @@ function throwException(
       }
       return false;
     } else {
+      // No Suspense handler is on the stack. This can happen when the error
+      // was thrown while hydrating a boundary's fallback after its primary
+      // suspended: the unwind pops the handler before the fallback renders.
+      // Fall back to the fiber tree and find the nearest Suspense boundary
+      // ancestor of the fiber that threw, so the boundary can still recover
+      // by client rendering instead of the whole root.
+      let ancestor: Fiber | null = sourceFiber.return;
+      while (ancestor !== null) {
+        if (
+          ancestor.tag === SuspenseComponent ||
+          ancestor.tag === ActivityComponent
+        ) {
+          break;
+        }
+        ancestor = ancestor.return;
+      }
+      if (ancestor !== null) {
+        if ((ancestor.flags & ShouldCapture) === NoFlags) {
+          ancestor.flags |= ForceClientRender;
+        }
+        markSuspenseBoundaryShouldCapture(ancestor, rootRenderLanes);
+        if (value !== HydrationMismatchException) {
+          const wrapperError = new Error(
+            'There was an error while hydrating but React was able to recover by ' +
+              'instead client rendering from the nearest Suspense boundary.',
+            {cause: value},
+          );
+          queueHydrationError(
+            createCapturedValueAtFiber(wrapperError, sourceFiber),
+          );
+        }
+        return false;
+      }
       if (value !== HydrationMismatchException) {
         const wrapperError = new Error(
           'There was an error while hydrating but React was able to recover by ' +
