@@ -9251,6 +9251,56 @@ background-color: green;
       );
     });
 
+    it('hydrates a hoisted meta tag whose content is a falsy number', async () => {
+      function App({showPrice}) {
+        return (
+          <html>
+            <body>
+              {showPrice && (
+                <meta property="product:price:amount" content={0} />
+              )}
+            </body>
+          </html>
+        );
+      }
+
+      await act(() => {
+        const {pipe} = renderToPipeableStream(<App showPrice={true} />);
+        pipe(writable);
+      });
+      expect(getMeaningfulChildren(document)).toEqual(
+        <html>
+          <head>
+            <meta property="product:price:amount" content="0" />
+          </head>
+          <body />
+        </html>,
+      );
+
+      const root = ReactDOMClient.hydrateRoot(
+        document,
+        <App showPrice={true} />,
+      );
+      await waitForAll([]);
+      expect(getMeaningfulChildren(document)).toEqual(
+        <html>
+          <head>
+            <meta property="product:price:amount" content="0" />
+          </head>
+          <body />
+        </html>,
+      );
+
+      root.render(<App showPrice={false} />);
+      await waitForAll([]);
+      expect(getMeaningfulChildren(document)).toEqual(
+        <html>
+          <head />
+          <body />
+        </html>,
+      );
+    });
+
     it('can hoist meta tags on the client', async () => {
       const root = ReactDOMClient.createRoot(container);
       await act(() => {
