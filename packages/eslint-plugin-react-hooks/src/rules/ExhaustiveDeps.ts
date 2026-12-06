@@ -806,7 +806,28 @@ const rule = {
                       declaredDependencyNode,
                     )}\``,
                     fix(fixer) {
-                      return fixer.removeRange(declaredDependencyNode.range!);
+                      // Also remove the adjacent comma so that we don't leave
+                      // a hole (e.g. `[a, , b]`) in the dependency array.
+                      const sourceCode = getSourceCode();
+                      const [start, end] = declaredDependencyNode.range!;
+                      const tokenBefore = sourceCode.getTokenBefore(
+                        declaredDependencyNode,
+                      );
+                      if (tokenBefore != null && tokenBefore.value === ',') {
+                        // `[a, onStuff]` -> `[a]`
+                        return fixer.removeRange([tokenBefore.range[0], end]);
+                      }
+                      const tokenAfter = sourceCode.getTokenAfter(
+                        declaredDependencyNode,
+                      );
+                      if (tokenAfter != null && tokenAfter.value === ',') {
+                        // `[onStuff, a]` -> `[a]`
+                        const nextToken = sourceCode.getTokenAfter(tokenAfter);
+                        if (nextToken != null) {
+                          return fixer.removeRange([start, nextToken.range[0]]);
+                        }
+                      }
+                      return fixer.removeRange([start, end]);
                     },
                   },
                 ],

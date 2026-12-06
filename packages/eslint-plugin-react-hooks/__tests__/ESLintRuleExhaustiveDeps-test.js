@@ -7897,6 +7897,156 @@ const tests = {
         },
       ],
     },
+    {
+      code: normalizeIndent`
+        function MyComponent({ a, b }) {
+          const onTick = useEffectEvent(() => {});
+          useEffect(() => {
+            onTick(a, b);
+          }, [onTick, a, b]);
+        }
+      `,
+      errors: [
+        {
+          message:
+            'Functions returned from `useEffectEvent` must not be included in the dependency array. ' +
+            'Remove `onTick` from the list.',
+          suggestions: [
+            {
+              desc: 'Remove the dependency `onTick`',
+              output: normalizeIndent`
+                function MyComponent({ a, b }) {
+                  const onTick = useEffectEvent(() => {});
+                  useEffect(() => {
+                    onTick(a, b);
+                  }, [a, b]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function MyComponent({ a, b }) {
+          const onTick = useEffectEvent(() => {});
+          useEffect(() => {
+            onTick(a, b);
+          }, [a, onTick, b]);
+        }
+      `,
+      errors: [
+        {
+          message:
+            'Functions returned from `useEffectEvent` must not be included in the dependency array. ' +
+            'Remove `onTick` from the list.',
+          suggestions: [
+            {
+              desc: 'Remove the dependency `onTick`',
+              output: normalizeIndent`
+                function MyComponent({ a, b }) {
+                  const onTick = useEffectEvent(() => {});
+                  useEffect(() => {
+                    onTick(a, b);
+                  }, [a, b]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function MyComponent({ a, b }) {
+          const onTick = useEffectEvent(() => {});
+          useEffect(() => {
+            onTick(a, b);
+          }, [a, b, onTick]);
+        }
+      `,
+      errors: [
+        {
+          message:
+            'Functions returned from `useEffectEvent` must not be included in the dependency array. ' +
+            'Remove `onTick` from the list.',
+          suggestions: [
+            {
+              desc: 'Remove the dependency `onTick`',
+              output: normalizeIndent`
+                function MyComponent({ a, b }) {
+                  const onTick = useEffectEvent(() => {});
+                  useEffect(() => {
+                    onTick(a, b);
+                  }, [a, b]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function MyComponent({ a, b }) {
+          const onTick = useEffectEvent(() => {});
+          useEffect(() => {
+            onTick(a, b);
+          }, [a, b, onTick,]);
+        }
+      `,
+      errors: [
+        {
+          message:
+            'Functions returned from `useEffectEvent` must not be included in the dependency array. ' +
+            'Remove `onTick` from the list.',
+          suggestions: [
+            {
+              desc: 'Remove the dependency `onTick`',
+              output: normalizeIndent`
+                function MyComponent({ a, b }) {
+                  const onTick = useEffectEvent(() => {});
+                  useEffect(() => {
+                    onTick(a, b);
+                  }, [a, b,]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function MyComponent({ a, b }) {
+          const onTick = useEffectEvent(() => {});
+          useEffect(() => {
+            onTick(a, b);
+          }, [onTick, a, b,]);
+        }
+      `,
+      errors: [
+        {
+          message:
+            'Functions returned from `useEffectEvent` must not be included in the dependency array. ' +
+            'Remove `onTick` from the list.',
+          suggestions: [
+            {
+              desc: 'Remove the dependency `onTick`',
+              output: normalizeIndent`
+                function MyComponent({ a, b }) {
+                  const onTick = useEffectEvent(() => {});
+                  useEffect(() => {
+                    onTick(a, b);
+                  }, [a, b,]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
   ],
 };
 
