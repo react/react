@@ -768,6 +768,24 @@ export class Environment {
     return this.#contextIdentifiers.has(node);
   }
 
+  /**
+   * Whether a reference to the global `name` in the compiled function could
+   * resolve to a local declaration instead. This includes declarations in nested
+   * scopes, since inlining (eg of useMemo callbacks) can move them into the body.
+   */
+  isGlobalShadowed(name: string): boolean {
+    if (!this.programContext.scope.hasReference(name)) {
+      return false;
+    }
+    let isShadowed = this.parentFunction.scope.getBinding(name) != null;
+    this.parentFunction.traverse({
+      Scopable(path) {
+        isShadowed ||= path.scope.hasOwnBinding(name);
+      },
+    });
+    return isShadowed;
+  }
+
   isHoistedIdentifier(node: t.Identifier): boolean {
     return this.#hoistedIdentifiers.has(node);
   }

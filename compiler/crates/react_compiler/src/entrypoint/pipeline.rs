@@ -59,6 +59,11 @@ pub fn compile_fn(
 
     env.reference_node_ids = scope_info.ref_node_id_to_binding.keys().copied().collect();
 
+    let scope_id = scope_info
+        .resolve_scope_for_node(func.node_id())
+        .unwrap_or(scope_info.program_scope);
+    let is_symbol_shadowed = scope_info.is_global_shadowed(scope_id, "Symbol");
+
     context.timing.start("lower");
     let mut hir = react_compiler_lowering::lower(func, fn_name, scope_info, &mut env)?;
     context.timing.stop();
@@ -926,7 +931,11 @@ pub fn compile_fn(
     }
 
     context.timing.start("PropagateEarlyReturns");
-    react_compiler_reactive_scopes::propagate_early_returns(&mut reactive_fn, &mut env);
+    react_compiler_reactive_scopes::propagate_early_returns(
+        &mut reactive_fn,
+        &mut env,
+        is_symbol_shadowed,
+    );
     context.timing.stop();
 
     if context.debug_enabled {
@@ -1054,6 +1063,7 @@ pub fn compile_fn(
         &mut env,
         unique_identifiers,
         fbt_operands,
+        is_symbol_shadowed,
     )?;
     context.timing.stop();
 
@@ -1102,6 +1112,17 @@ pub fn compile_fn(
     // Re-compile outlined functions through the full pipeline.
     // This mirrors TS behavior where outlined functions from JSX outlining
     // are pushed back onto the compilation queue and compiled as components.
+    //
+    // They are inserted as siblings of function declarations, and otherwise at
+    // the end of the program.
+    let outlined_parent_scope = match func {
+        FunctionNode::FunctionDeclaration(_) => scope_info.scopes[scope_id.0 as usize].parent,
+        _ => None,
+    }
+    .unwrap_or(scope_info.program_scope);
+    let is_symbol_shadowed_in_parent = scope_info
+        .get_binding(outlined_parent_scope, "Symbol")
+        .is_some();
     let mut compiled_outlined: Vec<OutlinedFunction> = Vec::new();
     for o in codegen_result.outlined {
         let outlined_codegen = CodegenFunction {
@@ -1128,6 +1149,7 @@ pub fn compile_fn(
                 mode,
                 env_config,
                 context,
+                is_symbol_shadowed_in_parent,
             ) {
                 Ok(compiled) => {
                     compiled_outlined.push(OutlinedFunction {
@@ -1181,6 +1203,7 @@ pub fn compile_outlined_fn(
     mode: CompilerOutputMode,
     env_config: &EnvironmentConfig,
     context: &mut ProgramContext,
+    is_symbol_shadowed_in_parent: bool,
 ) -> Result<CodegenFunction, CompilerError> {
     let mut env = Environment::with_config(env_config.clone());
     env.fn_type = fn_type;
@@ -1208,6 +1231,8 @@ pub fn compile_outlined_fn(
 
     // Build scope info without changing the identifiers' source offsets.
     let scope_info = build_outlined_scope_info(&mut outlined_decl);
+    let is_symbol_shadowed = is_symbol_shadowed_in_parent
+        || scope_info.is_global_shadowed(scope_info.program_scope, "Symbol");
 
     let func_node = react_compiler_lowering::FunctionNode::FunctionDeclaration(&outlined_decl);
     let mut hir = react_compiler_lowering::lower(&func_node, fn_name, &scope_info, &mut env)?;
@@ -1216,7 +1241,7 @@ pub fn compile_outlined_fn(
         return Err(env.take_invariant_errors());
     }
 
-    run_pipeline_passes(&mut hir, &mut env, context)
+    run_pipeline_passes(&mut hir, &mut env, context, is_symbol_shadowed)
 }
 
 /// Build a ScopeInfo for an outlined function declaration by assigning unique
@@ -1648,6 +1673,7 @@ fn run_pipeline_passes(
     hir: &mut react_compiler_hir::HirFunction,
     env: &mut Environment,
     context: &mut ProgramContext,
+    is_symbol_shadowed: bool,
 ) -> Result<CodegenFunction, CompilerError> {
     react_compiler_optimization::prune_maybe_throws(hir, &mut env.functions)?;
 
@@ -1772,7 +1798,11 @@ fn run_pipeline_passes(
         env,
     )?;
     react_compiler_reactive_scopes::prune_always_invalidating_scopes(&mut reactive_fn, env)?;
-    react_compiler_reactive_scopes::propagate_early_returns(&mut reactive_fn, env);
+    react_compiler_reactive_scopes::propagate_early_returns(
+        &mut reactive_fn,
+        env,
+        is_symbol_shadowed,
+    );
     react_compiler_reactive_scopes::prune_unused_lvalues(&mut reactive_fn, env);
     react_compiler_reactive_scopes::promote_used_temporaries(&mut reactive_fn, env);
     react_compiler_reactive_scopes::extract_scope_declarations_from_destructuring(
@@ -1800,6 +1830,7 @@ fn run_pipeline_passes(
         env,
         unique_identifiers,
         fbt_operands,
+        is_symbol_shadowed,
     )?;
 
     Ok(CodegenFunction {
@@ -2254,6 +2285,7 @@ mod tests {
                 CompilerOutputMode::Client,
                 &EnvironmentConfig::default(),
                 &mut context,
+                false,
             )
             .expect("outlined JSX compilation succeeds");
 
