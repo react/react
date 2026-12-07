@@ -1686,6 +1686,19 @@ function completeWork(
         return null;
       }
 
+      if (
+        current !== null &&
+        workInProgress.child !== null &&
+        workInProgress.child === current.child
+      ) {
+        // The list bailed out without rendering its rows, because none of
+        // them had work. So its rows are the current fibers, not
+        // work-in-progress copies. There is nothing to complete, and we must
+        // not start a second pass on them.
+        bubbleProperties(workInProgress);
+        return null;
+      }
+
       let didSuspendAlready = (workInProgress.flags & DidCapture) !== NoFlags;
 
       const renderedTail = renderState.rendering;
