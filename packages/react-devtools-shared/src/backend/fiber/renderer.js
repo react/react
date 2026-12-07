@@ -5769,6 +5769,25 @@ export function attach(
 
   const FALLBACK_THROTTLE_MS: number = 300;
 
+  function isValidSuspenseThrottle(value: mixed): boolean {
+    return typeof value === 'number' && value >= 0 && value !== Infinity;
+  }
+
+  // The throttle that applies to a Suspense boundary. Newer versions of React
+  // let you configure it for the whole root with the `suspenseThrottle` root
+  // option.
+  function getSuspenseThrottle(suspenseNode: SuspenseNode): number {
+    let rootNode = suspenseNode;
+    while (rootNode.parent !== null) {
+      rootNode = rootNode.parent;
+    }
+    const root = rootNode.instance.data.stateNode;
+    if (root != null && isValidSuspenseThrottle(root.suspenseThrottle)) {
+      return root.suspenseThrottle;
+    }
+    return FALLBACK_THROTTLE_MS;
+  }
+
   function getSuspendedByRange(
     suspenseNode: SuspenseNode,
   ): null | [number, number] {
@@ -5791,8 +5810,10 @@ export function attach(
         }
       });
       // The parent max is theoretically the earlier the parent could've committed.
-      // Therefore, the theoretical max that the child could be throttled is that plus 300ms.
-      const throttleTime = parentMax + FALLBACK_THROTTLE_MS;
+      // Therefore, the theoretical max that the child could be throttled is that plus
+      // the throttle (300ms by default).
+      const throttle = getSuspenseThrottle(suspenseNode);
+      const throttleTime = parentMax + throttle;
       if (throttleTime > max) {
         // If the theoretical throttle time is later than the earliest reveal then we extend
         // the max time to show that this is timespan could possibly get throttled.
@@ -5802,7 +5823,7 @@ export function attach(
       // We use the end of the previous boundary as the start time for this boundary unless,
       // that's earlier than we'd need to expand to the full fallback throttle range. It
       // suggests that the parent was loaded earlier than this one.
-      let startTime = max - FALLBACK_THROTTLE_MS;
+      let startTime = max - throttle;
       if (parentMax > startTime) {
         startTime = parentMax;
       }
