@@ -35,6 +35,7 @@ export {
   unstable_SuspenseList,
   ViewTransition,
   unstable_startGestureTransition,
+  unstable_useOptimisticTransition,
   addTransitionType,
   unstable_useCacheRefresh,
   useId,

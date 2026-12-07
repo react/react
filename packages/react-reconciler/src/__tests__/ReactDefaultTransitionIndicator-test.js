@@ -238,6 +238,108 @@ describe('ReactDefaultTransitionIndicator', () => {
     expect(root).toMatchRenderedOutput(<div>Hello</div>);
   });
 
+  // @gate enableDefaultTransitionIndicator && enableOptimisticTransitions
+  it('does not trigger the default indicator for an optimistic transition update if there is an isPending update', async () => {
+    let resolveB;
+    const promiseB = new Promise(r => (resolveB = r));
+    let start;
+    let setOptimisticLabel;
+    function App({label, children}) {
+      const [isPending, startTransition] = useTransition();
+      const [optimisticLabel, _setOptimisticLabel] =
+        React.unstable_useOptimisticTransition(label);
+      start = startTransition;
+      setOptimisticLabel = _setOptimisticLabel;
+      return (
+        <div>
+          {isPending ? 'Loading...' : ''}
+          {optimisticLabel}
+          {children}
+        </div>
+      );
+    }
+
+    const root = ReactNoop.createRoot({
+      onDefaultTransitionIndicator() {
+        Scheduler.log('start');
+        return () => {
+          Scheduler.log('stop');
+        };
+      },
+    });
+    await act(() => {
+      root.render(<App label="A">Hi</App>);
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput(<div>AHi</div>);
+
+    await act(() => {
+      start(() => {
+        setOptimisticLabel('B');
+        root.render(<App label="B">{promiseB}</App>);
+      });
+    });
+    // The transition is suspended, so the optimistic version of it is shown.
+    assertLog([]);
+    expect(root).toMatchRenderedOutput(<div>BHi</div>);
+
+    await act(async () => {
+      await resolveB('Hello');
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput(<div>BHello</div>);
+  });
+
+  // @gate enableDefaultTransitionIndicator && enableOptimisticTransitions
+  it('stops the default indicator when the optimistic version of the transition commits', async () => {
+    let resolveB;
+    const promiseB = new Promise(r => (resolveB = r));
+    let setOptimisticLabel;
+    function App({label, children}) {
+      const [optimisticLabel, _setOptimisticLabel] =
+        React.unstable_useOptimisticTransition(label);
+      setOptimisticLabel = _setOptimisticLabel;
+      return (
+        <div>
+          {optimisticLabel}
+          {children}
+        </div>
+      );
+    }
+
+    const root = ReactNoop.createRoot({
+      onDefaultTransitionIndicator() {
+        Scheduler.log('start');
+        return () => {
+          Scheduler.log('stop');
+        };
+      },
+    });
+    await act(() => {
+      root.render(<App label="A">Hi</App>);
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput(<div>AHi</div>);
+
+    await act(() => {
+      React.startTransition(() => {
+        setOptimisticLabel('B');
+        root.render(<App label="B">{promiseB}</App>);
+      });
+    });
+    // There's no synchronous loading state, so the indicator starts. The
+    // transition is suspended, so its optimistic version renders, which
+    // counts as a loading state and stops the indicator.
+    assertLog(['start', 'stop']);
+    expect(root).toMatchRenderedOutput(<div>BHi</div>);
+
+    await act(async () => {
+      await resolveB('Hello');
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput(<div>BHello</div>);
+  });
+
   // @gate enableDefaultTransitionIndicator
   it('triggers the default indicator while an async transition is ongoing', async () => {
     let resolve;

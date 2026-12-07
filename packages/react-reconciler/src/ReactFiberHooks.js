@@ -42,6 +42,7 @@ import {
   enableNoCloningMemoCache,
   enableViewTransition,
   enableGestureTransition,
+  enableOptimisticTransitions,
 } from 'shared/ReactFeatureFlags';
 import {
   REACT_CONTEXT_TYPE,
@@ -63,6 +64,8 @@ import {
   removeLanes,
   intersectLanes,
   isTransitionLane,
+  isOptimisticTransitionLane,
+  getOptimisticTransitionLane,
   markRootEntangled,
   includesSomeLane,
   isGestureRender,
@@ -144,7 +147,7 @@ import {
   SuspenseActionException,
 } from './ReactFiberThenable';
 import type {ThenableState} from './ReactFiberThenable';
-import type {Transition} from 'react/src/ReactStartTransition';
+import type {Transition, TransitionScope} from 'react/src/ReactStartTransition';
 import {
   peekEntangledActionLane,
   peekEntangledActionThenable,
@@ -160,7 +163,8 @@ import {scheduleGesture} from './ReactFiberGestureScheduler';
 
 export type Update<S, A> = {
   lane: Lane,
-  revertLane: Lane,
+  // The lanes that revert this update. Usually a single lane.
+  revertLane: Lanes,
   action: A,
   hasEagerState: boolean,
   eagerState: S | null,
@@ -1365,6 +1369,7 @@ function updateReducerImpl<S, A>(
     let newBaseQueueLast: Update<S, A> | null = null;
     let update = first;
     let didReadFromEntangledAsyncAction = false;
+    let didDropUpdateFromEntangledAsyncAction = false;
     do {
       // An extra OffscreenLane bit is added to updates that were made to
       // a hidden tree, so that we can distinguish them from updates that were
@@ -1404,6 +1409,34 @@ function updateReducerImpl<S, A>(
         }
       }
 
+      if (
+        enableOptimisticTransitions &&
+        shouldSkipUpdate &&
+        update.revertLane !== NoLane &&
+        updateLane !== GestureLane &&
+        includesSomeLane(renderLanes, update.revertLane)
+      ) {
+        // This is an optimistic update that hasn't rendered yet, but a render
+        // that reverts it is happening now. Drop the update instead of
+        // skipping it, so it can't be applied later on top of what replaced
+        // it. Usually this is an optimistic transition update whose
+        // transition is rendering. It can also be an urgent optimistic update
+        // that hasn't rendered because the sync lane was rendered together
+        // with the transition lane (as in a popstate event) and was blocked
+        // by it, while the optimistic lane rendered by itself.
+        const actionLane = peekEntangledActionLane();
+        if (
+          includesSomeLane(update.revertLane, actionLane) &&
+          includesSomeLane(renderLanes, actionLane)
+        ) {
+          // The update belongs to an async action that's still pending. See
+          // where this is checked, after the loop.
+          didDropUpdateFromEntangledAsyncAction = true;
+        }
+        update = update.next;
+        continue;
+      }
+
       if (shouldSkipUpdate) {
         // Priority is insufficient. Skip this update. If this is the first
         // skipped update, the previous update/state is the new base
@@ -1431,6 +1464,20 @@ function updateReducerImpl<S, A>(
           updateLane,
         );
         markSkippedUpdateLanes(updateLane);
+        if (
+          enableOptimisticTransitions &&
+          isOptimisticTransitionLane(updateLane) &&
+          update.revertLane !== NoLane
+        ) {
+          // This is an optimistic transition update that hasn't rendered yet.
+          // It's dropped when its transition renders, whether or not it has
+          // rendered by then, so this fiber has work on that lane, too.
+          currentlyRenderingFiber.lanes = mergeLanes(
+            currentlyRenderingFiber.lanes,
+            update.revertLane,
+          );
+          markSkippedUpdateLanes(update.revertLane);
+        }
       } else {
         // This update does have sufficient priority.
 
@@ -1467,7 +1514,14 @@ function updateReducerImpl<S, A>(
           // sufficient, don't apply the update. Otherwise, apply the update,
           // but leave it in the queue so it can be either reverted or
           // rebased in a subsequent render.
-          if (isSubsetOfLanes(renderLanes, revertLane)) {
+          if (
+            enableOptimisticTransitions
+              ? // The revert lanes of an urgent optimistic update include
+                // both the transition lane and its optimistic lane. Either
+                // one reverts it.
+                includesSomeLane(renderLanes, revertLane)
+              : isSubsetOfLanes(renderLanes, revertLane)
+          ) {
             // The transition that this optimistic update is associated with
             // has finished. Pretend the update doesn't exist by skipping
             // over it.
@@ -1476,7 +1530,26 @@ function updateReducerImpl<S, A>(
             // Check if this update is part of a pending async action. If so,
             // we'll need to suspend until the action has finished, so that it's
             // batched together with future updates in the same action.
-            if (revertLane === peekEntangledActionLane()) {
+            if (enableOptimisticTransitions) {
+              // An urgent optimistic update is also reverted when the
+              // optimistic lane of its transition renders. That render is
+              // the optimistic version of the action's result, so it doesn't
+              // wait for the action. Only wait if the action's own lane is
+              // part of this render.
+              const actionLane = peekEntangledActionLane();
+              if (
+                includesSomeLane(revertLane, actionLane) &&
+                includesSomeLane(renderLanes, actionLane)
+              ) {
+                didReadFromEntangledAsyncAction = true;
+                if (isOptimisticTransitionLane(updateLane)) {
+                  // An optimistic transition update that never rendered,
+                  // in a render that includes both of its lanes. See where
+                  // this is checked, after the loop.
+                  didDropUpdateFromEntangledAsyncAction = true;
+                }
+              }
+            } else if (revertLane === peekEntangledActionLane()) {
               didReadFromEntangledAsyncAction = true;
             }
             continue;
@@ -1556,6 +1629,35 @@ function updateReducerImpl<S, A>(
           // by userspace.
           throw entangledActionThenable;
         }
+      }
+    }
+
+    if (enableOptimisticTransitions && didDropUpdateFromEntangledAsyncAction) {
+      // We dropped an optimistic update that never rendered, because its
+      // transition is part of this render, but the async action it belongs
+      // to is still pending. Suspend until the action finishes. (This is
+      // almost always an optimistic transition update. The rest of this
+      // comment describes that case.)
+      //
+      // Unlike the check above, this has to happen even though the state
+      // didn't change. The dropped update was never part of the rendered
+      // state, so dropping it leaves the state as it was. But if this render
+      // committed, the update would be gone from the queue for good, and the
+      // optimistic state would never show, even though the action that it's
+      // standing in for hasn't finished.
+      //
+      // This is the usual case, not an edge case. Dispatching an optimistic
+      // transition update also schedules work on the transition lane, and
+      // the transition lane is rendered before its optimistic lane. So the
+      // first render after the dispatch includes the transition lane, and
+      // this is what blocks it. Suspending marks the transition lane as
+      // suspended, which lets the optimistic lane render by itself and show
+      // the optimistic state. When the action finishes, the transition lane
+      // renders again, and this time the update is dropped for good, in the
+      // same render as the action's result.
+      const entangledActionThenable = peekEntangledActionThenable();
+      if (entangledActionThenable !== null) {
+        throw entangledActionThenable;
       }
     }
 
@@ -1963,6 +2065,21 @@ function mountOptimistic<S, A>(
   passthrough: S,
   reducer: ?(S, A) => S,
 ): [S, (A) => void] {
+  return mountOptimisticImpl(passthrough, reducer, false);
+}
+
+function mountOptimisticTransition<S, A>(
+  passthrough: S,
+  reducer: ?(S, A) => S,
+): [S, (A) => void] {
+  return mountOptimisticImpl(passthrough, reducer, true);
+}
+
+function mountOptimisticImpl<S, A>(
+  passthrough: S,
+  reducer: ?(S, A) => S,
+  isTransition: boolean,
+): [S, (A) => void] {
   const hook = mountWorkInProgressHook();
   hook.memoizedState = hook.baseState = passthrough;
   const queue: UpdateQueue<S, A> = {
@@ -1974,11 +2091,14 @@ function mountOptimistic<S, A>(
     lastRenderedState: null,
   };
   hook.queue = queue;
-  // This is different than the normal setState function.
+  // This is different than the normal setState function. Whether the updates
+  // are urgent or part of the transition is fixed when the hook mounts. The
+  // update functions are shared by both hooks.
   const dispatch: A => void = dispatchOptimisticSetState.bind(
     null,
     currentlyRenderingFiber,
     true,
+    isTransition,
     queue,
   ) as any;
   queue.dispatch = dispatch;
@@ -2191,6 +2311,13 @@ function runActionStateAction<S, P>(
     }
     if (enableGestureTransition) {
       currentTransition.gesture = null;
+    }
+    if (enableOptimisticTransitions) {
+      // A nested transition is part of the same scope as the outer one.
+      currentTransition.scope =
+        prevTransition !== null && prevTransition.scope != null
+          ? prevTransition.scope
+          : {optimisticUpdates: null, optimisticRoots: null};
     }
     if (enableTransitionTracing) {
       currentTransition.name = null;
@@ -2414,6 +2541,7 @@ function mountActionState<S, P>(
   const setPendingState: boolean => void = dispatchOptimisticSetState.bind(
     null,
     currentlyRenderingFiber,
+    false,
     false,
     pendingStateHook.queue as any as UpdateQueue<
       S | Awaited<S>,
@@ -3177,6 +3305,13 @@ function startTransition<S>(
   if (enableGestureTransition) {
     currentTransition.gesture = null;
   }
+  if (enableOptimisticTransitions) {
+    // A nested transition is part of the same scope as the outer one.
+    currentTransition.scope =
+      prevTransition !== null && prevTransition.scope != null
+        ? prevTransition.scope
+        : {optimisticUpdates: null, optimisticRoots: null};
+  }
   if (enableTransitionTracing) {
     currentTransition.name =
       options !== undefined && options.name !== undefined ? options.name : null;
@@ -3193,7 +3328,7 @@ function startTransition<S>(
   // diverges; for example, both an optimistic update and this one should
   // share the same lane.
   ReactSharedInternals.T = currentTransition;
-  dispatchOptimisticSetState(fiber, false, queue, pendingState);
+  dispatchOptimisticSetState(fiber, false, false, queue, pendingState);
 
   try {
     const returnValue = callback();
@@ -3758,9 +3893,100 @@ function dispatchSetStateInternal<S, A>(
   return false;
 }
 
+function associateWithOptimisticTransitionScope<S, A>(
+  scope: TransitionScope,
+  root: FiberRoot,
+  update: Update<S, A>,
+  isTransition: boolean,
+): void {
+  // An urgent optimistic update is reverted when the optimistic version of
+  // its transition renders, but only if that optimistic version includes an
+  // optimistic transition update from the same scope: the same
+  // startTransition call, up to its first `await`. An optimistic transition
+  // update from another scope may share the same lanes (for example, any
+  // transition started while an async action is pending gets the action's
+  // lane), but it isn't standing in for this update's transition, so it
+  // doesn't revert it.
+  //
+  // This is per root. We don't guarantee consistency across roots, but each
+  // root should behave the same as if it were rendering by itself. An urgent
+  // update on a root that has no optimistic transition update from its scope
+  // is only reverted when the transition renders.
+  //
+  // The optimistic transition update can come after the urgent one in the
+  // same scope. (The pending state of useTransition is always set before the
+  // callback runs.) So we keep track of the urgent updates until then, and
+  // add the optimistic lane to their revert lanes when an optimistic
+  // transition update is dispatched on the same root. Because the scope is
+  // synchronous, the urgent updates haven't rendered yet at that point, so
+  // they'll leave work behind on the optimistic lane when they do.
+  //
+  // TODO: The exception is an urgent update that already rendered before the
+  // optimistic transition update was dispatched, because something flushed
+  // sync work inside the scope (flushSync, or a discrete event dispatched
+  // synchronously). The copy of it in the hook's base queue has the old
+  // revert lane, and its fiber has no work on the optimistic lane, so it's
+  // only reverted when the transition itself renders. To fix this, schedule
+  // optimistic lane work on its fiber here, and let the copy find out that
+  // it was associated (for example, a side table from the update to its
+  // scope that's carried over when the update is copied).
+  //
+  // We're deferring this because it's rare and the failure is benign. It
+  // requires flushing sync work in the middle of a transition callback,
+  // after an urgent optimistic update and before the optimistic transition
+  // update. And the result is that the urgent update stays visible longer
+  // than it should, the same as if there were no optimistic transition
+  // update at all. It's never reverted too early, and never applied on top
+  // of the result. The fix would add per-update bookkeeping to a path that
+  // otherwise doesn't need any.
+  const optimisticRoots = scope.optimisticRoots;
+  if (isTransition) {
+    if (optimisticRoots === null) {
+      scope.optimisticRoots = [root];
+    } else if (optimisticRoots.indexOf(root) === -1) {
+      optimisticRoots.push(root);
+    } else {
+      // The urgent updates on this root were already associated.
+      return;
+    }
+    const urgentUpdates = scope.optimisticUpdates;
+    if (urgentUpdates !== null) {
+      let remaining = null;
+      for (let i = 0; i < urgentUpdates.length; i++) {
+        const entry = urgentUpdates[i];
+        if (entry.root === root) {
+          addOptimisticRevertLane(entry.update);
+        } else if (remaining === null) {
+          remaining = [entry];
+        } else {
+          remaining.push(entry);
+        }
+      }
+      scope.optimisticUpdates = remaining;
+    }
+  } else if (optimisticRoots !== null && optimisticRoots.indexOf(root) !== -1) {
+    // There's already an optimistic transition update on this root.
+    addOptimisticRevertLane(update);
+  } else if (scope.optimisticUpdates === null) {
+    scope.optimisticUpdates = [{root, update}];
+  } else {
+    scope.optimisticUpdates.push({root, update});
+  }
+}
+
+function addOptimisticRevertLane(update: {revertLane: Lanes, ...}): void {
+  // The revert lane of an urgent optimistic update starts as the transition
+  // lane. Add the optimistic lane that's paired with it.
+  update.revertLane = mergeLanes(
+    update.revertLane,
+    getOptimisticTransitionLane(update.revertLane),
+  );
+}
+
 function dispatchOptimisticSetState<S, A>(
   fiber: Fiber,
   throwIfDuringRender: boolean,
+  isTransition: boolean,
   queue: UpdateQueue<S, A>,
   action: A,
 ): void {
@@ -3803,17 +4029,31 @@ function dispatchOptimisticSetState<S, A>(
     }
   }
 
-  // For regular Transitions an optimistic update commits synchronously.
-  // For gesture Transitions an optimistic update commits on the GestureLane.
-  const lane =
-    enableGestureTransition && transition !== null && transition.gesture
-      ? GestureLane
-      : SyncLane;
+  // After committing, the optimistic update is "reverted" using the same
+  // lane as the transition it's associated with.
+  const revertLane: Lanes = requestTransitionLane(transition);
+  let lane: Lane;
+  if (enableGestureTransition && transition !== null && transition.gesture) {
+    // For gesture Transitions an optimistic update commits on the GestureLane.
+    // TODO: isTransition is ignored here. Decide how optimistic
+    // transitions and gestures compose.
+    lane = GestureLane;
+  } else if (enableOptimisticTransitions && isTransition) {
+    // An optimistic transition update is an optimistic version of the result
+    // of the transition: the next screen. It renders on the transition's
+    // optimistic lane, so it doesn't block the current screen, and it can
+    // commit while the transition itself is blocked.
+    lane = getOptimisticTransitionLane(revertLane);
+  } else {
+    // For regular Transitions an optimistic update commits synchronously.
+    // If there's an optimistic transition update in the same scope, the
+    // optimistic lane is added to its revert lanes later. See
+    // associateWithOptimisticTransitionScope.
+    lane = SyncLane;
+  }
   const update: Update<S, A> = {
-    lane: lane,
-    // After committing, the optimistic update is "reverted" using the same
-    // lane as the transition it's associated with.
-    revertLane: requestTransitionLane(transition),
+    lane,
+    revertLane,
     gesture: null,
     action,
     hasEagerState: false,
@@ -3839,14 +4079,48 @@ function dispatchOptimisticSetState<S, A>(
   } else {
     const root = enqueueConcurrentHookUpdate(fiber, queue, update, lane);
     if (root !== null) {
-      // NOTE: The optimistic update implementation assumes that the transition
-      // will never be attempted before the optimistic update. This currently
-      // holds because the optimistic update is always synchronous. If we ever
-      // change that, we'll need to account for this.
+      // NOTE: An urgent optimistic update is usually rendered before its
+      // transition is attempted, because the update is synchronous. When
+      // optimistic transitions are enabled, that's not guaranteed (a
+      // popstate event renders the sync lane together with the transition
+      // lane), so an optimistic update that hasn't rendered by the time it's
+      // reverted is dropped instead. See updateReducerImpl.
       startUpdateTimerByLane(lane, 'setOptimistic()', fiber);
       scheduleUpdateOnFiber(root, fiber, lane);
-      // Optimistic updates are always synchronous, so we don't need to call
-      // entangleTransitionUpdate here.
+      if (
+        enableOptimisticTransitions &&
+        transition !== null &&
+        lane !== GestureLane
+      ) {
+        const scope = transition.scope;
+        if (scope != null) {
+          associateWithOptimisticTransitionScope(
+            scope,
+            root,
+            update,
+            isTransition,
+          );
+        }
+      }
+      if (enableOptimisticTransitions && isOptimisticTransitionLane(lane)) {
+        // Optimistic transition updates to the same queue are entangled, like
+        // regular transition updates are. An earlier one never renders
+        // without the later ones.
+        entangleTransitionUpdate(root, queue, lane);
+        // The update is reverted when the transition renders, even if the
+        // update never gets to render itself, and even if nothing else was
+        // scheduled on the transition. So there has to be work on the
+        // transition's lane, too.
+        const transitionRoot = enqueueConcurrentRenderForLane(
+          fiber,
+          revertLane,
+        );
+        if (transitionRoot !== null) {
+          scheduleUpdateOnFiber(transitionRoot, fiber, revertLane);
+        }
+      }
+      // Urgent optimistic updates are synchronous, so we don't need to call
+      // entangleTransitionUpdate for those.
       if (enableGestureTransition && transition !== null) {
         const provider = transition.gesture;
         if (provider !== null) {
@@ -3951,6 +4225,7 @@ export const ContextOnlyDispatcher: Dispatcher = {
   useFormState: throwInvalidHookError,
   useActionState: throwInvalidHookError,
   useOptimistic: throwInvalidHookError,
+  useOptimisticTransition: throwInvalidHookError,
   useMemoCache: throwInvalidHookError,
   useCacheRefresh: throwInvalidHookError,
   useEffectEvent: throwInvalidHookError,
@@ -3979,6 +4254,7 @@ const HooksDispatcherOnMount: Dispatcher = {
   useFormState: mountActionState,
   useActionState: mountActionState,
   useOptimistic: mountOptimistic,
+  useOptimisticTransition: mountOptimisticTransition,
   useMemoCache,
   useCacheRefresh: mountRefresh,
   useEffectEvent: mountEvent,
@@ -4007,6 +4283,7 @@ const HooksDispatcherOnUpdate: Dispatcher = {
   useFormState: updateActionState,
   useActionState: updateActionState,
   useOptimistic: updateOptimistic,
+  useOptimisticTransition: updateOptimistic,
   useMemoCache,
   useCacheRefresh: updateRefresh,
   useEffectEvent: updateEvent,
@@ -4035,6 +4312,7 @@ const HooksDispatcherOnRerender: Dispatcher = {
   useFormState: rerenderActionState,
   useActionState: rerenderActionState,
   useOptimistic: rerenderOptimistic,
+  useOptimisticTransition: rerenderOptimistic,
   useMemoCache,
   useCacheRefresh: updateRefresh,
   useEffectEvent: updateEvent,
@@ -4221,6 +4499,14 @@ if (__DEV__) {
       mountHookTypesDev();
       return mountOptimistic(passthrough, reducer);
     },
+    useOptimisticTransition<S, A>(
+      passthrough: S,
+      reducer: ?(S, A) => S,
+    ): [S, (A) => void] {
+      currentHookNameInDev = 'useOptimisticTransition';
+      mountHookTypesDev();
+      return mountOptimisticTransition(passthrough, reducer);
+    },
     useHostTransitionStatus,
     useMemoCache,
     useCacheRefresh() {
@@ -4384,6 +4670,14 @@ if (__DEV__) {
       currentHookNameInDev = 'useOptimistic';
       updateHookTypesDev();
       return mountOptimistic(passthrough, reducer);
+    },
+    useOptimisticTransition<S, A>(
+      passthrough: S,
+      reducer: ?(S, A) => S,
+    ): [S, (A) => void] {
+      currentHookNameInDev = 'useOptimisticTransition';
+      updateHookTypesDev();
+      return mountOptimisticTransition(passthrough, reducer);
     },
     useHostTransitionStatus,
     useMemoCache,
@@ -4549,6 +4843,14 @@ if (__DEV__) {
       updateHookTypesDev();
       return updateOptimistic(passthrough, reducer);
     },
+    useOptimisticTransition<S, A>(
+      passthrough: S,
+      reducer: ?(S, A) => S,
+    ): [S, (A) => void] {
+      currentHookNameInDev = 'useOptimisticTransition';
+      updateHookTypesDev();
+      return updateOptimistic(passthrough, reducer);
+    },
     useHostTransitionStatus,
     useMemoCache,
     useCacheRefresh() {
@@ -4710,6 +5012,14 @@ if (__DEV__) {
       reducer: ?(S, A) => S,
     ): [S, (A) => void] {
       currentHookNameInDev = 'useOptimistic';
+      updateHookTypesDev();
+      return rerenderOptimistic(passthrough, reducer);
+    },
+    useOptimisticTransition<S, A>(
+      passthrough: S,
+      reducer: ?(S, A) => S,
+    ): [S, (A) => void] {
+      currentHookNameInDev = 'useOptimisticTransition';
       updateHookTypesDev();
       return rerenderOptimistic(passthrough, reducer);
     },
@@ -4897,6 +5207,15 @@ if (__DEV__) {
       warnInvalidHookAccess();
       mountHookTypesDev();
       return mountOptimistic(passthrough, reducer);
+    },
+    useOptimisticTransition<S, A>(
+      passthrough: S,
+      reducer: ?(S, A) => S,
+    ): [S, (A) => void] {
+      currentHookNameInDev = 'useOptimisticTransition';
+      warnInvalidHookAccess();
+      mountHookTypesDev();
+      return mountOptimisticTransition(passthrough, reducer);
     },
     useMemoCache(size: number): Array<any> {
       warnInvalidHookAccess();
@@ -5087,6 +5406,15 @@ if (__DEV__) {
       updateHookTypesDev();
       return updateOptimistic(passthrough, reducer);
     },
+    useOptimisticTransition<S, A>(
+      passthrough: S,
+      reducer: ?(S, A) => S,
+    ): [S, (A) => void] {
+      currentHookNameInDev = 'useOptimisticTransition';
+      warnInvalidHookAccess();
+      updateHookTypesDev();
+      return updateOptimistic(passthrough, reducer);
+    },
     useMemoCache(size: number): Array<any> {
       warnInvalidHookAccess();
       return useMemoCache(size);
@@ -5272,6 +5600,15 @@ if (__DEV__) {
       reducer: ?(S, A) => S,
     ): [S, (A) => void] {
       currentHookNameInDev = 'useOptimistic';
+      warnInvalidHookAccess();
+      updateHookTypesDev();
+      return rerenderOptimistic(passthrough, reducer);
+    },
+    useOptimisticTransition<S, A>(
+      passthrough: S,
+      reducer: ?(S, A) => S,
+    ): [S, (A) => void] {
+      currentHookNameInDev = 'useOptimisticTransition';
       warnInvalidHookAccess();
       updateHookTypesDev();
       return rerenderOptimistic(passthrough, reducer);

@@ -905,6 +905,7 @@ export const HooksDispatcher: Dispatcher = supportsClientAPIs
       // Subscriptions are not setup in a server environment.
       useSyncExternalStore,
       useOptimistic,
+      useOptimisticTransition: useOptimistic,
       useActionState,
       useFormState: useActionState,
       useHostTransitionStatus,
@@ -934,6 +935,7 @@ export const HooksDispatcher: Dispatcher = supportsClientAPIs
       useFormState: useActionState,
       useActionState,
       useOptimistic,
+      useOptimisticTransition: useOptimistic,
       useMemoCache,
       useCacheRefresh,
       useEffectEvent,

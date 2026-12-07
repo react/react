@@ -1423,5 +1423,155 @@ describe('ReactDOMViewTransition', () => {
         }
       });
     });
+
+    // @gate enableViewTransition && enableOptimisticTransitions
+    it('passes transition types to both the optimistic and the real commit', async () => {
+      const onUpdate = jest.fn();
+      // Returns the types passed to each ViewTransition that updated since the
+      // last call.
+      function takeTypes() {
+        const types = onUpdate.mock.calls.map(call => call[1]);
+        onUpdate.mockClear();
+        expect(types.length).toBeGreaterThan(0);
+        return types;
+      }
+
+      let setNextText;
+      function Page({text, children}) {
+        const [nextText, _setNextText] =
+          React.unstable_useOptimisticTransition(text);
+        setNextText = _setNextText;
+        return (
+          <ViewTransition onUpdate={onUpdate}>
+            <div>
+              {nextText}
+              {children}
+            </div>
+          </ViewTransition>
+        );
+      }
+      let setSiblingText;
+      function Sibling() {
+        const [siblingText, _setSiblingText] = React.useState('Sibling');
+        setSiblingText = _setSiblingText;
+        return (
+          <ViewTransition onUpdate={onUpdate}>
+            <div>{siblingText}</div>
+          </ViewTransition>
+        );
+      }
+      function App({text, children}) {
+        return (
+          <>
+            <Page text={text}>{children}</Page>
+            <Sibling />
+          </>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App text="A">Hi</App>);
+      });
+
+      let resolve;
+      const promise = new Promise(r => (resolve = r));
+      await act(() => {
+        startTransition(() => {
+          React.addTransitionType('navigate');
+          setNextText('B');
+          root.render(<App text="B">{promise}</App>);
+        });
+      });
+      // The transition is suspended, so its optimistic version commits.
+      expect(container.textContent).toBe('BHiSibling');
+      const optimisticTypes = onUpdate.mock.calls[0][1];
+      let types = takeTypes();
+      expect(types).toEqual(types.map(() => ['navigate']));
+
+      // An unrelated transition commits while the first one is still
+      // suspended. It only gets its own types.
+      await act(() => {
+        startTransition(() => {
+          React.addTransitionType('other');
+          setSiblingText('Updated sibling');
+        });
+      });
+      expect(container.textContent).toBe('BHiUpdated sibling');
+      types = takeTypes();
+      expect(types).toEqual(types.map(() => ['other']));
+
+      // The first transition commits with the same types as its optimistic
+      // version.
+      await act(() => resolve('Hello'));
+      expect(container.textContent).toBe('BHelloUpdated sibling');
+      types = takeTypes();
+      expect(types).toEqual(types.map(() => ['navigate']));
+      // The types already passed to a callback did not change.
+      expect(optimisticTypes).toEqual(['navigate']);
+    });
+
+    // @gate enableViewTransition && enableOptimisticTransitions
+    it('fires a view transition when an optimistic transition update commits', async () => {
+      const onUpdate = jest.fn();
+      const startViewTransitionSpy = jest.fn(document.startViewTransition);
+      document.startViewTransition = startViewTransitionSpy;
+
+      let setUrgentText;
+      let setNextText;
+      function App({text}) {
+        const [urgentText, _setUrgentText] = React.useOptimistic(text);
+        const [nextText, _setNextText] =
+          React.unstable_useOptimisticTransition(text);
+        setUrgentText = _setUrgentText;
+        setNextText = _setNextText;
+        return (
+          <ViewTransition onUpdate={onUpdate}>
+            <div>{urgentText === text ? nextText : urgentText}</div>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App text="Initial" />);
+      });
+      expect(startViewTransitionSpy).not.toHaveBeenCalled();
+
+      // An urgent optimistic update commits synchronously and does not fire a
+      // view transition.
+      let resolveUrgentAction;
+      await act(() => {
+        startTransition(async () => {
+          setUrgentText('Urgent optimistic update');
+          await new Promise(resolve => (resolveUrgentAction = resolve));
+        });
+      });
+      expect(container.textContent).toBe('Urgent optimistic update');
+      expect(startViewTransitionSpy).not.toHaveBeenCalled();
+      expect(onUpdate).not.toHaveBeenCalled();
+
+      // Finish the action so the optimistic state reverts.
+      await act(() => resolveUrgentAction());
+      expect(container.textContent).toBe('Initial');
+      startViewTransitionSpy.mockClear();
+      onUpdate.mockClear();
+
+      // An optimistic transition update fires a view transition when it
+      // commits, while the action is still pending.
+      let resolveTransitionAction;
+      await act(() => {
+        startTransition(async () => {
+          setNextText('Optimistic transition');
+          await new Promise(resolve => (resolveTransitionAction = resolve));
+        });
+      });
+      expect(container.textContent).toBe('Optimistic transition');
+      expect(startViewTransitionSpy).toHaveBeenCalledTimes(1);
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+
+      await act(() => resolveTransitionAction());
+      expect(container.textContent).toBe('Initial');
+    });
   });
 });

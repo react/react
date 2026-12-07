@@ -4019,6 +4019,66 @@ body {
     );
   });
 
+  // @gate enableOptimisticTransitions
+  it('does not hold a transition behind the suspended commit of its optimistic version', async () => {
+    let resolveData;
+    const data = new Promise(resolve => (resolveData = resolve));
+    function Final() {
+      React.use(data);
+      return 'final';
+    }
+
+    let setPage;
+    let setOptimisticPage;
+    function App() {
+      const [page, _setPage] = React.useState('initial');
+      const [optimisticPage, _setOptimisticPage] =
+        React.unstable_useOptimisticTransition(page);
+      setPage = _setPage;
+      setOptimisticPage = _setOptimisticPage;
+      React.useLayoutEffect(() => {
+        Scheduler.log('commit: ' + optimisticPage);
+      }, [optimisticPage]);
+      let content;
+      if (optimisticPage === 'preview') {
+        content = (
+          <>
+            preview
+            <link rel="stylesheet" href="slow.css" precedence="default" />
+          </>
+        );
+      } else if (optimisticPage === 'final') {
+        content = <Final />;
+      } else {
+        content = 'initial';
+      }
+      return (
+        <html>
+          <body>{content}</body>
+        </html>
+      );
+    }
+    const root = ReactDOMClient.createRoot(document);
+    root.render(<App />);
+    await waitForAll(['commit: initial']);
+
+    // The transition suspends on data, so its optimistic version renders. Its
+    // commit waits for the stylesheet.
+    React.startTransition(() => {
+      setOptimisticPage('preview');
+      setPage('final');
+    });
+    await waitForAll([]);
+    expect(document.body.textContent).toBe('initial');
+
+    // The data resolves while the stylesheet is still loading. The transition
+    // is ready, so it commits without waiting for the stylesheet, and the
+    // optimistic version never commits.
+    resolveData();
+    await waitForAll(['commit: final']);
+    expect(document.body.textContent).toBe('final');
+  });
+
   it('loading a stylesheet as part of an error boundary UI, during initial render', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};

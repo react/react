@@ -58,6 +58,7 @@ import {
   enableViewTransition,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
+  enableOptimisticTransitions,
 } from 'shared/ReactFeatureFlags';
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
@@ -209,6 +210,8 @@ import {
   claimNextTransitionDeferredLane,
   checkIfRootIsPrerendering,
   includesOnlyViewTransitionEligibleLanes,
+  includesOnlyOptimisticTransitionLanes,
+  getTransitionLanesOfOptimisticLanes,
   isGestureRender,
   GestureLane,
   SomeTransitionLane,
@@ -400,7 +403,10 @@ import {
   scheduleGestureCommit,
   stopCommittedGesture,
 } from './ReactFiberGestureScheduler';
-import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
+import {
+  claimQueuedTransitionTypes,
+  peekQueuedTransitionTypes,
+} from './ReactFiberTransitionTypes';
 
 const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
 
@@ -3727,10 +3733,28 @@ function commitRoot(
   if (enableViewTransition) {
     pendingViewTransitionEvents = null;
     if (includesOnlyViewTransitionEligibleLanes(lanes)) {
-      // Claim any pending Transition Types for this commit.
-      pendingTransitionTypes = claimQueuedTransitionTypes(root);
+      if (
+        enableOptimisticTransitions &&
+        includesOnlyOptimisticTransitionLanes(lanes)
+      ) {
+        // This commit is the optimistic version of a transition. It gets the
+        // transition's types, but doesn't consume them: the transition itself
+        // gets them too when it commits.
+        pendingTransitionTypes = peekQueuedTransitionTypes(
+          root,
+          getTransitionLanesOfOptimisticLanes(lanes),
+        );
+      } else {
+        // Claim any pending Transition Types for this commit.
+        pendingTransitionTypes = claimQueuedTransitionTypes(root, lanes);
+      }
       passiveSubtreeMask = PassiveTransitionMask;
     } else {
+      if (enableOptimisticTransitions) {
+        // The types are stored per lane. These lanes have committed, so their
+        // types are no longer needed.
+        claimQueuedTransitionTypes(root, lanes);
+      }
       pendingTransitionTypes = null;
       passiveSubtreeMask = PassiveMask;
     }
@@ -5070,6 +5094,27 @@ function pingSuspendedRoot(
     // was created by an older render.
     if (workInProgressSuspendedRetryLanes === workInProgressRootRenderLanes) {
       workInProgressSuspendedRetryLanes = NoLanes;
+    }
+  }
+
+  if (enableOptimisticTransitions) {
+    const cancelPendingCommit = root.cancelPendingCommit;
+    if (
+      cancelPendingCommit !== null &&
+      includesOnlyOptimisticTransitionLanes(pendingEffectsLanes) &&
+      includesSomeLane(
+        pingedLanes,
+        getTransitionLanesOfOptimisticLanes(pendingEffectsLanes),
+      )
+    ) {
+      // The commit of a transition's optimistic version is waiting on the
+      // renderer (e.g. for a stylesheet to load), and the transition itself
+      // was just pinged. The optimistic version only exists to be shown while
+      // the transition is blocked, so don't make the transition wait for it.
+      // Discard the commit so the transition can render. If the transition
+      // suspends again, the optimistic version renders again.
+      root.cancelPendingCommit = null;
+      cancelPendingCommit();
     }
   }
 

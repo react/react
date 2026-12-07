@@ -63,6 +63,7 @@ export type HookType =
   | 'useId'
   | 'useCacheRefresh'
   | 'useOptimistic'
+  | 'useOptimisticTransition'
   | 'useFormState'
   | 'useActionState';
 
@@ -291,6 +292,8 @@ type BaseFiberRootProperties = {
 
   // enableViewTransition only
   transitionTypes: null | TransitionTypes, // TODO: Make this a LaneMap.
+  // enableViewTransition && enableOptimisticTransitions only
+  transitionTypesByLane: null | LaneMap<null | TransitionTypes>,
   // enableGestureTransition only
   pendingGestures: null | ScheduledGesture,
   gestureClone: null | Instance,
@@ -442,6 +445,10 @@ export type Dispatcher = {
   useMemoCache: (size: number) => Array<any>,
   useHostTransitionStatus: () => TransitionStatus,
   useOptimistic: <S, A>(
+    passthrough: S,
+    reducer: ?(S, A) => S,
+  ) => [S, (A) => void],
+  useOptimisticTransition: <S, A>(
     passthrough: S,
     reducer: ?(S, A) => S,
   ) => [S, (A) => void],

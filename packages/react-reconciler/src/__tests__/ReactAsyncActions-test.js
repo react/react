@@ -6,6 +6,7 @@ let assertLog;
 let useTransition;
 let useState;
 let useOptimistic;
+let useOptimisticTransition;
 let textCache;
 let assertConsoleErrorDev;
 
@@ -27,6 +28,7 @@ describe('ReactAsyncActions', () => {
     useTransition = React.useTransition;
     useState = React.useState;
     useOptimistic = React.useOptimistic;
+    useOptimisticTransition = React.unstable_useOptimisticTransition;
 
     textCache = new Map();
   });
@@ -1865,4 +1867,808 @@ describe('ReactAsyncActions', () => {
       </div>,
     );
   });
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition update is reverted when the canonical ' +
+      'update renders',
+    async () => {
+      const startTransition = React.startTransition;
+
+      let setOptimisticText;
+      function App({text}) {
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setOptimisticText = _setOptimisticText;
+        return <AsyncText text={optimisticText} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      resolveText('A');
+      await act(() => root.render(<App text="A" />));
+      assertLog(['A']);
+      expect(root).toMatchRenderedOutput('A');
+
+      // Start an async action with an optimistic transition. The optimistic
+      // screen suspends because its data hasn't loaded yet. Because the
+      // update renders on a transition lane, we stay on the current screen.
+      await act(() => {
+        startTransition(async () => {
+          setOptimisticText('B');
+          await getText('Wait for action to finish');
+          startTransition(() => root.render(<App text="C" />));
+        });
+      });
+      assertLog(['Suspend! [B]']);
+      expect(root).toMatchRenderedOutput('A');
+
+      // The data for the optimistic screen loads. The optimistic state
+      // commits while the action is still pending.
+      await act(() => resolveText('B'));
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('B');
+
+      // Finish the action. The canonical update and the revert of the
+      // optimistic state commit together, in a single render.
+      resolveText('C');
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['C']);
+      expect(root).toMatchRenderedOutput('C');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'if the canonical render suspends, the committed optimistic state ' +
+      'stays on screen',
+    async () => {
+      const startTransition = React.startTransition;
+
+      let setOptimisticText;
+      function App({text}) {
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setOptimisticText = _setOptimisticText;
+        return <AsyncText text={optimisticText} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      resolveText('A');
+      await act(() => root.render(<App text="A" />));
+      assertLog(['A']);
+      expect(root).toMatchRenderedOutput('A');
+
+      // Start an async action with an optimistic transition whose data is
+      // already available (e.g. a partially prerendered screen).
+      resolveText('B');
+      await act(() => {
+        startTransition(async () => {
+          setOptimisticText('B');
+          await getText('Wait for action to finish');
+          startTransition(() => root.render(<App text="C" />));
+        });
+      });
+      // The optimistic screen commits while the action is still pending.
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('B');
+
+      // Finish the action. The canonical render reverts the optimistic state,
+      // but the canonical data hasn't loaded, so it suspends, like any other
+      // transition. The optimistic screen stays visible.
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['Suspend! [C]']);
+      expect(root).toMatchRenderedOutput('B');
+
+      // When the canonical data loads, the canonical screen replaces the
+      // optimistic one.
+      await act(() => resolveText('C'));
+      assertLog(['C']);
+      expect(root).toMatchRenderedOutput('C');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition does not hide visible content behind a ' +
+      'Suspense fallback',
+    async () => {
+      const startTransition = React.startTransition;
+
+      let setOptimisticText;
+      function Content({text}) {
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setOptimisticText = _setOptimisticText;
+        return <AsyncText text={optimisticText} />;
+      }
+
+      function App({text}) {
+        return (
+          <React.Suspense fallback={<Text text="Loading..." />}>
+            <Content text={text} />
+          </React.Suspense>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      resolveText('A');
+      await act(() => root.render(<App text="A" />));
+      assertLog(['A']);
+      expect(root).toMatchRenderedOutput('A');
+
+      // The optimistic screen suspends. Because it's a transition, the
+      // current screen stays visible instead of the fallback.
+      await act(() => {
+        startTransition(async () => {
+          setOptimisticText('B');
+          await getText('Wait for action to finish');
+        });
+      });
+      assertLog([
+        // The canonical render is attempted first. It's blocked by the
+        // pending action.
+        'Loading...',
+        // Then the optimistic render. It's blocked by its data.
+        'Suspend! [B]',
+        'Loading...',
+      ]);
+      // Neither attempt commits a fallback.
+      expect(root).toMatchRenderedOutput('A');
+
+      await act(() => resolveText('B'));
+      assertLog([
+        'B',
+        // After the commit, the canonical render is attempted again. It's
+        // still blocked by the pending action.
+        'Loading...',
+      ]);
+      expect(root).toMatchRenderedOutput('B');
+
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['A']);
+      expect(root).toMatchRenderedOutput('A');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition that has not committed is dropped when the ' +
+      'action finishes, even if the action has no other updates',
+    async () => {
+      const startTransition = React.startTransition;
+
+      let setOptimisticText;
+      function App({text}) {
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setOptimisticText = _setOptimisticText;
+        return <AsyncText text={optimisticText} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      resolveText('A');
+      await act(() => root.render(<App text="A" />));
+      assertLog(['A']);
+
+      await act(() => {
+        startTransition(async () => {
+          setOptimisticText('B');
+          await getText('Wait for action to finish');
+        });
+      });
+      assertLog(['Suspend! [B]']);
+      expect(root).toMatchRenderedOutput('A');
+
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog([]);
+      expect(root).toMatchRenderedOutput('A');
+
+      // The optimistic update was dropped when the action finished. It does
+      // not appear once its data loads.
+      await act(() => resolveText('B'));
+      assertLog([]);
+      expect(root).toMatchRenderedOutput('A');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition is never applied on top of the canonical ' +
+      'state of its own action',
+    async () => {
+      // The reducer is not idempotent: if the optimistic update were applied
+      // on top of the canonical list, the item would appear twice.
+      const startTransition = React.startTransition;
+
+      let addOptimisticItem;
+      function App({items}) {
+        const [optimisticItems, _addOptimisticItem] = useOptimisticTransition(
+          items,
+          (canonicalItems, optimisticText) =>
+            canonicalItems.concat(optimisticText),
+        );
+        addOptimisticItem = _addOptimisticItem;
+        return <Text text={optimisticItems.join(', ')} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App items={['A']} />));
+      assertLog(['A']);
+
+      await act(() => {
+        startTransition(async () => {
+          addOptimisticItem('B');
+          await getText('Wait for action to finish');
+          startTransition(() => root.render(<App items={['A', 'B']} />));
+        });
+      });
+      // The optimistic append commits while the action is pending.
+      assertLog(['A, B']);
+      expect(root).toMatchRenderedOutput('A, B');
+
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['A, B']);
+      expect(root).toMatchRenderedOutput('A, B');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'optimistic transitions to the same hook are entangled: an earlier one ' +
+      'never renders without the subsequent ones',
+    async () => {
+      const startTransition = React.startTransition;
+
+      let setText;
+      let setOptimisticText;
+      function App() {
+        const [text, _setText] = useState('A');
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setText = _setText;
+        setOptimisticText = _setOptimisticText;
+        return <AsyncText text={optimisticText} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      resolveText('A');
+      await act(() => root.render(<App />));
+      assertLog(['A']);
+      expect(root).toMatchRenderedOutput('A');
+
+      // Start a transition with an optimistic transition. Neither the
+      // canonical screen nor the optimistic screen has loaded.
+      await act(() => {
+        startTransition(() => {
+          setOptimisticText('One');
+          setText('B');
+        });
+      });
+      assertLog([
+        // The canonical render is attempted first.
+        'Suspend! [B]',
+        // The canonical render is blocked, so we try the optimistic one.
+        'Suspend! [One]',
+      ]);
+      expect(root).toMatchRenderedOutput('A');
+
+      // Start another transition, with another optimistic transition to the
+      // same hook. Its data hasn't loaded either.
+      await act(() => {
+        startTransition(() => {
+          setOptimisticText('Two');
+          setText('C');
+        });
+      });
+      assertLog(['Suspend! [C]', 'Suspend! [Two]']);
+      expect(root).toMatchRenderedOutput('A');
+
+      // The data for the first optimistic update loads, pinging the lane it
+      // was suspended on. Because the optimistic transitions on a hook are
+      // entangled, the render also includes the newer update, which is still
+      // missing its data. Stale 'One' must never appear.
+      await act(() => resolveText('One'));
+      assertLog(['Suspend! [Two]']);
+      expect(root).toMatchRenderedOutput('A');
+
+      // The data for the second optimistic update loads. Now the latest
+      // optimistic state commits.
+      await act(() => resolveText('Two'));
+      assertLog(['Two', 'Suspend! [C]']);
+      expect(root).toMatchRenderedOutput('Two');
+
+      await act(() => resolveText('C'));
+      assertLog(['C']);
+      expect(root).toMatchRenderedOutput('C');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'useTransition isPending reverts when the optimistic transition ' +
+      'commits, while the action is still pending',
+    async () => {
+      let start;
+      let setOptimisticText;
+      function App({text}) {
+        const [isPending, _start] = useTransition();
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        start = _start;
+        setOptimisticText = _setOptimisticText;
+        return (
+          <>
+            <Text text={'Pending: ' + isPending} />
+            <AsyncText text={optimisticText} />
+          </>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      resolveText('A');
+      resolveText('B');
+      await act(() => root.render(<App text="A" />));
+      assertLog(['Pending: false', 'A']);
+
+      await act(() => {
+        start(async () => {
+          setOptimisticText('B');
+          await getText('Wait for action to finish');
+          React.startTransition(() => root.render(<App text="B" />));
+        });
+      });
+      assertLog([
+        // isPending is an urgent optimistic update.
+        'Pending: true',
+        'A',
+        // The optimistic transition is the next screen. It replaces the
+        // pending state of the previous screen.
+        'Pending: false',
+        'B',
+      ]);
+      expect(root).toMatchRenderedOutput('Pending: falseB');
+
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['Pending: false', 'B']);
+      expect(root).toMatchRenderedOutput('Pending: falseB');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it('reverts the optimistic transition if the action errors', async () => {
+    const startTransition = React.startTransition;
+
+    let setOptimisticText;
+    function App({text}) {
+      const [optimisticText, _setOptimisticText] =
+        useOptimisticTransition(text);
+      setOptimisticText = _setOptimisticText;
+      return <AsyncText text={optimisticText} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('A');
+    resolveText('B');
+    await act(() => root.render(<App text="A" />));
+    assertLog(['A']);
+
+    await act(() => {
+      startTransition(async () => {
+        setOptimisticText('B');
+        await getText('Wait for action to finish');
+        throw new Error('Oops!');
+      });
+    });
+    assertLog(['B']);
+    expect(root).toMatchRenderedOutput('B');
+
+    // The action errors. The optimistic state is reverted and the error is
+    // reported.
+    await act(() => resolveText('Wait for action to finish'));
+    assertLog(['reportError: Oops!', 'A']);
+    expect(root).toMatchRenderedOutput('A');
+  });
+
+  // @gate enableOptimisticTransitions
+  it('unmounting a pending optimistic transition does not crash', async () => {
+    const startTransition = React.startTransition;
+
+    let setOptimisticText;
+    function Content({text}) {
+      const [optimisticText, _setOptimisticText] =
+        useOptimisticTransition(text);
+      setOptimisticText = _setOptimisticText;
+      return <AsyncText text={optimisticText} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('A');
+    resolveText('B');
+    await act(() => root.render(<Content text="A" />));
+    assertLog(['A']);
+
+    await act(() => {
+      startTransition(async () => {
+        setOptimisticText('B');
+        await getText('Wait for action to finish');
+      });
+    });
+    assertLog(['B']);
+
+    // Unmount the component while its optimistic transition is pending.
+    await act(() => root.render(<Text text="Empty" />));
+    assertLog(['Empty']);
+
+    // Finishing the action is a no-op.
+    await act(() => resolveText('Wait for action to finish'));
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Empty');
+  });
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an urgent canonical update from an unrelated source rebases under ' +
+      'the optimistic transition',
+    async () => {
+      const startTransition = React.startTransition;
+
+      let setCanonicalText;
+      let setOptimisticText;
+      function App() {
+        const [text, _setText] = useState('A');
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setCanonicalText = _setText;
+        setOptimisticText = _setOptimisticText;
+        return <AsyncText text={optimisticText} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      resolveText('A');
+      resolveText('B');
+      resolveText('C');
+      await act(() => root.render(<App />));
+      assertLog(['A']);
+
+      await act(() => {
+        startTransition(async () => {
+          setOptimisticText('B');
+          await getText('Wait for action to finish');
+        });
+      });
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('B');
+
+      // An urgent canonical update from outside the action. The optimistic
+      // state stays applied on top of the new canonical state; there is no
+      // flash of 'C'.
+      await act(() => setCanonicalText('C'));
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('B');
+
+      // When the action finishes, the optimistic state is reverted, revealing
+      // the latest canonical state.
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['C']);
+      expect(root).toMatchRenderedOutput('C');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition in a synchronous transition never appears ' +
+      'if the canonical render is not blocked',
+    async () => {
+      // The canonical render is attempted before the optimistic one. With no
+      // async action and no suspended data, nothing blocks it, so the
+      // optimistic state is reverted before it ever renders.
+      const startTransition = React.startTransition;
+
+      let setText;
+      let setOptimisticText;
+      function App() {
+        const [text, _setText] = useState('A');
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setText = _setText;
+        setOptimisticText = _setOptimisticText;
+        return <Text text={optimisticText} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+      assertLog(['A']);
+
+      await act(() => {
+        startTransition(() => {
+          setOptimisticText('B (optimistic)');
+          setText('B');
+        });
+      });
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('B');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition update that an urgent render skipped is still ' +
+      'dropped when its transition renders',
+    async () => {
+      let setCount;
+      let setOptimisticText;
+      function Content({text}) {
+        const [count, _setCount] = useState(0);
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setCount = _setCount;
+        setOptimisticText = _setOptimisticText;
+        return <Text text={optimisticText + count} />;
+      }
+
+      let setOtherText;
+      function Other() {
+        const [otherText, _setOtherText] = useState('x');
+        setOtherText = _setOtherText;
+        return <Text text={otherText} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <>
+            <Content text="A" />
+            <Other />
+          </>,
+        ),
+      );
+      assertLog(['A0', 'x']);
+
+      await act(() => {
+        React.startTransition(() => {
+          setOptimisticText('B');
+          setOtherText('y');
+        });
+        // An urgent update to the same component renders first, and skips the
+        // optimistic transition update.
+        setCount(1);
+      });
+      // The transition isn't blocked, so it renders next. It still visits the
+      // component and drops the optimistic transition update, so the
+      // optimistic version never shows, not even after the transition
+      // commits.
+      assertLog(['A1', 'y']);
+      expect(root).toMatchRenderedOutput('A1y');
+    },
+  );
+
+  // Renders an urgent pending state, and content with an optimistic
+  // transition in a different component. Used by the tests below about which
+  // urgent optimistic updates an optimistic transition update reverts.
+  async function renderPendingStateAndContent() {
+    let setIsPending;
+    function PendingIndicator() {
+      const [isPending, _setIsPending] = useOptimistic(false);
+      setIsPending = _setIsPending;
+      return <Text text={'Pending: ' + isPending} />;
+    }
+
+    let setOptimisticText;
+    const Content = React.memo(function Content({text}) {
+      const [optimisticText, _setOptimisticText] =
+        useOptimisticTransition(text);
+      setOptimisticText = _setOptimisticText;
+      return <AsyncText text={optimisticText} />;
+    });
+
+    const indicator = <PendingIndicator />;
+    function App({text}) {
+      return (
+        <>
+          {indicator}
+          <Content text={text} />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    resolveText('A');
+    resolveText('B');
+    await act(() => root.render(<App text="A" />));
+    assertLog(['Pending: false', 'A']);
+    expect(root).toMatchRenderedOutput('Pending: falseA');
+    return {
+      root,
+      App,
+      setIsPending: value => setIsPending(value),
+      setOptimisticText: value => setOptimisticText(value),
+    };
+  }
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition update does not revert urgent optimistic ' +
+      'updates from a different startTransition, even if they share a lane',
+    async () => {
+      const startTransition = React.startTransition;
+      const {root, setIsPending, setOptimisticText} =
+        await renderPendingStateAndContent();
+
+      // An async action sets an urgent optimistic update.
+      await act(() => {
+        startTransition(async () => {
+          setIsPending(true);
+          await getText('Wait for action to finish');
+        });
+      });
+      assertLog(['Pending: true']);
+      expect(root).toMatchRenderedOutput('Pending: trueA');
+
+      // A different transition, started while the action is pending, gets the
+      // action's lane. Its optimistic transition update renders, but it isn't
+      // associated with the action's pending state, so the pending state
+      // stays.
+      await act(() => {
+        startTransition(() => {
+          setOptimisticText('B');
+        });
+      });
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('Pending: trueB');
+
+      // Both are reverted when the action finishes.
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['Pending: false', 'A']);
+      expect(root).toMatchRenderedOutput('Pending: falseA');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition update in a nested startTransition reverts ' +
+      'urgent optimistic updates from the outer one',
+    async () => {
+      const startTransition = React.startTransition;
+      const {root, App, setIsPending, setOptimisticText} =
+        await renderPendingStateAndContent();
+
+      await act(() => {
+        startTransition(async () => {
+          setIsPending(true);
+          // For example, a router's navigate function, called from inside an
+          // action. It's part of the same scope as the outer startTransition.
+          startTransition(() => {
+            setOptimisticText('B');
+          });
+          await getText('Wait for action to finish');
+          startTransition(() => root.render(<App text="B" />));
+        });
+      });
+      assertLog(['Pending: true', 'Pending: false', 'B']);
+      expect(root).toMatchRenderedOutput('Pending: falseB');
+
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('Pending: falseB');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition update reverts urgent optimistic updates ' +
+      'from a nested startTransition',
+    async () => {
+      const startTransition = React.startTransition;
+      const {root, App, setIsPending, setOptimisticText} =
+        await renderPendingStateAndContent();
+
+      await act(() => {
+        startTransition(async () => {
+          // The nested startTransition is part of the same scope as the
+          // outer one, in either direction.
+          startTransition(() => {
+            setIsPending(true);
+          });
+          setOptimisticText('B');
+          await getText('Wait for action to finish');
+          startTransition(() => root.render(<App text="B" />));
+        });
+      });
+      assertLog(['Pending: true', 'Pending: false', 'B']);
+      expect(root).toMatchRenderedOutput('Pending: falseB');
+
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('Pending: falseB');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'an optimistic transition update after an await does not revert urgent ' +
+      'optimistic updates from before the await',
+    async () => {
+      const startTransition = React.startTransition;
+      const {root, App, setIsPending, setOptimisticText} =
+        await renderPendingStateAndContent();
+
+      await act(() => {
+        startTransition(async () => {
+          setIsPending(true);
+          await getText('Wait for data');
+          // After an await, this is a separate scope.
+          startTransition(() => {
+            setOptimisticText('B');
+          });
+          await getText('Wait for action to finish');
+          startTransition(() => root.render(<App text="B" />));
+        });
+      });
+      assertLog(['Pending: true']);
+      expect(root).toMatchRenderedOutput('Pending: trueA');
+
+      // The optimistic transition update renders, but the pending state
+      // stays until the action finishes.
+      await act(() => resolveText('Wait for data'));
+      assertLog(['B']);
+      expect(root).toMatchRenderedOutput('Pending: trueB');
+
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['Pending: false', 'B']);
+      expect(root).toMatchRenderedOutput('Pending: falseB');
+    },
+  );
+
+  // @gate enableOptimisticTransitions
+  it(
+    'urgent optimistic updates on a root without an optimistic transition ' +
+      'update are not reverted by one on another root',
+    async () => {
+      // We don't guarantee consistency across roots, but each root behaves
+      // as if it were rendering by itself.
+      const startTransition = React.startTransition;
+
+      let setIsPending;
+      function PendingIndicator() {
+        const [isPending, _setIsPending] = useOptimistic(false);
+        setIsPending = _setIsPending;
+        return <Text text={'Pending: ' + isPending} />;
+      }
+
+      let setOptimisticText;
+      function Content({text}) {
+        const [optimisticText, _setOptimisticText] =
+          useOptimisticTransition(text);
+        setOptimisticText = _setOptimisticText;
+        return <Text text={optimisticText} />;
+      }
+
+      const root1 = ReactNoop.createRoot();
+      const root2 = ReactNoop.createRoot();
+      await act(() => {
+        root1.render(<PendingIndicator />);
+        root2.render(<Content text="A" />);
+      });
+      assertLog(['Pending: false', 'A']);
+
+      await act(() => {
+        startTransition(async () => {
+          setIsPending(true);
+          setOptimisticText('B');
+          await getText('Wait for action to finish');
+        });
+      });
+      // The optimistic transition update renders on the second root. The
+      // first root has no optimistic transition update, so its pending state
+      // stays until the action finishes.
+      assertLog(['Pending: true', 'B']);
+      expect(root1).toMatchRenderedOutput('Pending: true');
+      expect(root2).toMatchRenderedOutput('B');
+
+      await act(() => resolveText('Wait for action to finish'));
+      assertLog(['A', 'Pending: false']);
+      expect(root1).toMatchRenderedOutput('Pending: false');
+      expect(root2).toMatchRenderedOutput('A');
+    },
+  );
 });

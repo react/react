@@ -88,6 +88,7 @@ export const HooksDispatcher: Dispatcher = {
   useFormState: unsupportedHook as any,
   useActionState: unsupportedHook as any,
   useOptimistic: unsupportedHook as any,
+  useOptimisticTransition: unsupportedHook as any,
   useMemoCache(size: number): Array<any> {
     const data = new Array<any>(size);
     for (let i = 0; i < size; i++) {
