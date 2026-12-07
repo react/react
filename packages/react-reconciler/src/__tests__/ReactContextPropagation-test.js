@@ -7,6 +7,7 @@ let useState;
 let useContext;
 let Suspense;
 let SuspenseList;
+let Activity;
 let getCacheForType;
 let caches;
 let seededCache;
@@ -24,6 +25,7 @@ describe('ReactLazyContextPropagation', () => {
     useState = React.useState;
     useContext = React.useContext;
     Suspense = React.Suspense;
+    Activity = React.Activity;
     if (gate(flags => flags.enableSuspenseList)) {
       SuspenseList = React.unstable_SuspenseList;
     }
@@ -1051,5 +1053,408 @@ describe('ReactLazyContextPropagation', () => {
     });
     assertLog(['Content']);
     expect(root).toMatchRenderedOutput('ContentB');
+  });
+
+  it('context change propagates to memo-wrapped consumer inside re-suspended Suspense boundary', async () => {
+    const root = ReactNoop.createRoot();
+    const Context = React.createContext('A');
+
+    let pending = null;
+    let resolvePending = null;
+    let triggerSuspend;
+    let setContext;
+
+    function Suspender() {
+      const [, setTick] = useState(0);
+      triggerSuspend = () => setTick(t => t + 1);
+      if (pending !== null) {
+        use(pending);
+      }
+      return <Text text="Ready" />;
+    }
+
+    function Consumer() {
+      const value = useContext(Context);
+      return <Text text={value} />;
+    }
+
+    const MemoSubtree = React.memo(function MemoSubtree() {
+      return <Consumer />;
+    });
+
+    function App() {
+      const [value, _setValue] = useState('A');
+      setContext = _setValue;
+      return (
+        <Context.Provider value={value}>
+          <Suspense fallback={<Text text="Loading" />}>
+            <Suspender />
+            <MemoSubtree />
+          </Suspense>
+        </Context.Provider>
+      );
+    }
+
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Ready', 'A']);
+    expect(root).toMatchRenderedOutput('ReadyA');
+
+    // Re-suspend on update so the existing primary OffscreenComponent is hidden.
+    pending = new Promise(resolve => {
+      resolvePending = resolve;
+    });
+    await act(() => {
+      triggerSuspend();
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    // Update context while Suspense is showing its fallback.
+    // Fallback renders first, then pre-warming renders the updated consumer.
+    await act(() => {
+      setContext('B');
+    });
+    assertLog(['Loading', 'B']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    // Resolve the promise and reveal the primary subtree.
+    await act(async () => {
+      const resolve = resolvePending;
+      pending = null;
+      resolve();
+    });
+    assertLog(['Ready', 'B']);
+    expect(root).toMatchRenderedOutput('ReadyB');
+  });
+
+  it('context change propagates to memo-wrapped consumer in hidden Activity wrapping suspended Suspense', async () => {
+    const root = ReactNoop.createRoot();
+    const Context = React.createContext('A');
+
+    let pending = null;
+    let resolvePending = null;
+    let triggerSuspend;
+    let setContext;
+    let setMode;
+
+    function Suspender() {
+      const [, setTick] = useState(0);
+      triggerSuspend = () => setTick(t => t + 1);
+      if (pending !== null) {
+        use(pending);
+      }
+      return <Text text="Ready" />;
+    }
+
+    function Consumer() {
+      const value = useContext(Context);
+      return <Text text={value} />;
+    }
+
+    const MemoSubtree = React.memo(function MemoSubtree() {
+      return <Consumer />;
+    });
+
+    function App() {
+      const [value, _setValue] = useState('A');
+      const [mode, _setMode] = useState('visible');
+      setContext = _setValue;
+      setMode = _setMode;
+      return (
+        <Context.Provider value={value}>
+          <Activity mode={mode}>
+            <Suspense fallback={<Text text="Loading" />}>
+              <Suspender />
+              <MemoSubtree />
+            </Suspense>
+          </Activity>
+        </Context.Provider>
+      );
+    }
+
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Ready', 'A']);
+    expect(root).toMatchRenderedOutput('ReadyA');
+
+    // Suspend the inner Suspense boundary so its primary fibers remain hidden.
+    pending = new Promise(resolve => {
+      resolvePending = resolve;
+    });
+    await act(() => {
+      triggerSuspend();
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    // Hide the outer Activity.
+    await act(() => {
+      setMode('hidden');
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('');
+
+    // Update context while Activity is hidden and Suspense is suspended.
+    await act(() => {
+      setContext('B');
+    });
+    assertLog(['B', 'Loading']);
+    expect(root).toMatchRenderedOutput('');
+
+    // Resolve the promise and reveal the Activity.
+    await act(async () => {
+      const resolve = resolvePending;
+      pending = null;
+      resolve();
+      setMode('visible');
+    });
+    assertLog(['Ready', 'B']);
+    expect(root).toMatchRenderedOutput('ReadyB');
+  });
+
+  it('context change propagates to nested memo-wrapped consumer inside hidden Activity under outer React.memo', async () => {
+    const root = ReactNoop.createRoot();
+    const Context = React.createContext('A');
+
+    let setContext;
+    let setMode;
+
+    function ConsumerB() {
+      const value = useContext(Context);
+      return <Text text={'B:' + value} />;
+    }
+
+    const MemoB = React.memo(function MemoB() {
+      return <ConsumerB />;
+    });
+
+    function ConsumerA() {
+      const value = useContext(Context);
+      return (
+        <>
+          <Text text={'A:' + value} />
+          <MemoB />
+        </>
+      );
+    }
+
+    const MemoA = React.memo(function MemoA() {
+      return <ConsumerA />;
+    });
+
+    const OuterMemo = React.memo(function OuterMemo({mode}) {
+      return (
+        <Activity mode={mode}>
+          <MemoA />
+        </Activity>
+      );
+    });
+
+    function App() {
+      const [value, _setValue] = useState('A');
+      const [mode, _setMode] = useState('visible');
+      setContext = _setValue;
+      setMode = _setMode;
+      return (
+        <Context.Provider value={value}>
+          <OuterMemo mode={mode} />
+        </Context.Provider>
+      );
+    }
+
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['A:A', 'B:A']);
+    expect(root).toMatchRenderedOutput('A:AB:A');
+
+    await act(() => {
+      setMode('hidden');
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('');
+
+    // OuterMemo bails out and lazily marks ConsumerA (stopping before MemoB),
+    // stamping DidPropagateContext. Deferring Activity must still propagate
+    // through the entire hidden subtree so ConsumerB is also marked.
+    await act(() => {
+      setContext('B');
+    });
+    assertLog(['A:B', 'B:B']);
+    expect(root).toMatchRenderedOutput('');
+
+    await act(() => {
+      setMode('visible');
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('A:BB:B');
+  });
+
+  it('context change propagates to nested memo-wrapped consumer inside suspended Suspense under outer React.memo', async () => {
+    const root = ReactNoop.createRoot();
+    const Context = React.createContext('A');
+
+    let pending = null;
+    let resolvePending = null;
+    let triggerSuspend;
+    let setContext;
+
+    function Suspender() {
+      const [, setTick] = useState(0);
+      triggerSuspend = () => setTick(t => t + 1);
+      if (pending !== null) {
+        use(pending);
+      }
+      return <Text text="Ready" />;
+    }
+
+    function ConsumerB() {
+      const value = useContext(Context);
+      return <Text text={'B:' + value} />;
+    }
+
+    const MemoB = React.memo(function MemoB() {
+      return <ConsumerB />;
+    });
+
+    function ConsumerA() {
+      const value = useContext(Context);
+      return (
+        <>
+          <Text text={'A:' + value} />
+          <MemoB />
+        </>
+      );
+    }
+
+    const MemoA = React.memo(function MemoA() {
+      return <ConsumerA />;
+    });
+
+    const OuterMemo = React.memo(function OuterMemo() {
+      return (
+        <Suspense fallback={<Text text="Loading" />}>
+          <Suspender />
+          <MemoA />
+        </Suspense>
+      );
+    });
+
+    function App() {
+      const [value, _setValue] = useState('A');
+      setContext = _setValue;
+      return (
+        <Context.Provider value={value}>
+          <OuterMemo />
+        </Context.Provider>
+      );
+    }
+
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Ready', 'A:A', 'B:A']);
+    expect(root).toMatchRenderedOutput('ReadyA:AB:A');
+
+    pending = new Promise(resolve => {
+      resolvePending = resolve;
+    });
+    await act(() => {
+      triggerSuspend();
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    await act(() => {
+      setContext('B');
+    });
+    assertLog(['A:B', 'B:B']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    await act(async () => {
+      const resolve = resolvePending;
+      pending = null;
+      resolve();
+    });
+    assertLog(['Ready', 'A:B', 'B:B']);
+    expect(root).toMatchRenderedOutput('ReadyA:BB:B');
+  });
+
+  it('context change propagates to both Suspense fallback consumer and hidden primary memo-wrapped consumer', async () => {
+    const root = ReactNoop.createRoot();
+    const Context = React.createContext('A');
+
+    let pending = null;
+    let resolvePending = null;
+    let triggerSuspend;
+    let setContext;
+
+    function Suspender() {
+      const [, setTick] = useState(0);
+      triggerSuspend = () => setTick(t => t + 1);
+      if (pending !== null) {
+        use(pending);
+      }
+      return <Text text="Ready" />;
+    }
+
+    function FallbackConsumer() {
+      const value = useContext(Context);
+      return <Text text={'Fallback:' + value} />;
+    }
+
+    function PrimaryConsumer() {
+      const value = useContext(Context);
+      return <Text text={'Primary:' + value} />;
+    }
+
+    const MemoPrimary = React.memo(function MemoPrimary() {
+      return <PrimaryConsumer />;
+    });
+
+    function App() {
+      const [value, _setValue] = useState('A');
+      setContext = _setValue;
+      return (
+        <Context.Provider value={value}>
+          <Suspense fallback={<FallbackConsumer />}>
+            <Suspender />
+            <MemoPrimary />
+          </Suspense>
+        </Context.Provider>
+      );
+    }
+
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Ready', 'Primary:A']);
+    expect(root).toMatchRenderedOutput('ReadyPrimary:A');
+
+    pending = new Promise(resolve => {
+      resolvePending = resolve;
+    });
+    await act(() => {
+      triggerSuspend();
+    });
+    assertLog(['Fallback:A']);
+    expect(root).toMatchRenderedOutput('Fallback:A');
+
+    await act(() => {
+      setContext('B');
+    });
+    assertLog(['Fallback:B', 'Primary:B']);
+    expect(root).toMatchRenderedOutput('Fallback:B');
+
+    await act(async () => {
+      const resolve = resolvePending;
+      pending = null;
+      resolve();
+    });
+    assertLog(['Ready', 'Primary:B']);
+    expect(root).toMatchRenderedOutput('ReadyPrimary:B');
   });
 });

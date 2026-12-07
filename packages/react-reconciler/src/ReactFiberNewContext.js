@@ -326,24 +326,22 @@ function propagateContextChanges<T>(
         renderLanes,
         workInProgress,
       );
-      // The primary children's fibers may not exist in the tree (they
-      // were discarded on initial mount if they suspended). However, the
-      // fallback children ARE in the committed tree and visible to the
-      // user. We need to continue propagating into the fallback subtree
-      // so that its context consumers are marked for re-render.
+      // The primary children's fibers may not exist in the tree (if they
+      // suspended on initial mount and were discarded), OR they may be
+      // preserved and hidden (if the boundary suspended on an update).
+      // Meanwhile, the fallback children are committed and visible.
       //
       // The fiber structure is:
       //   SuspenseComponent
       //     → child: OffscreenComponent (primary, hidden)
       //       → sibling: FallbackFragment
       //
-      // Skip the primary (hidden) subtree and jump to the fallback.
-      const primaryChildFragment = fiber.child;
-      if (primaryChildFragment !== null) {
-        nextFiber = primaryChildFragment.sibling;
-      } else {
-        nextFiber = null;
-      }
+      // Traverse into `fiber.child` so both preserved hidden primary
+      // consumers and fallback consumers are propagated. When primary
+      // fibers were discarded on initial mount, `primaryChildFragment.child`
+      // is null, so traversal advances straight to its sibling (the
+      // fallback) in O(1).
+      nextFiber = fiber.child;
     } else {
       // Traverse down.
       nextFiber = fiber.child;
@@ -418,7 +416,12 @@ function propagateParentContextChanges(
   // number, we use an Array instead of Set.
   let contexts = null;
   let parent: null | Fiber = workInProgress;
-  let isInsidePropagationBailout = false;
+  // When propagating to a deferred subtree (`forcePropagateEntireTree`),
+  // we cannot stop at an ancestor's `DidPropagateContext` flag: an earlier
+  // shallow lazy propagation on that ancestor stopped at the outermost
+  // matching consumer and may not have reached nested consumers inside the
+  // deferred tree.
+  let isInsidePropagationBailout = forcePropagateEntireTree;
   while (parent !== null) {
     if (!isInsidePropagationBailout) {
       if ((parent.flags & NeedsPropagation) !== NoFlags) {
