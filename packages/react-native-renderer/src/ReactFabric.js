@@ -31,6 +31,7 @@ import {
   defaultOnCaughtError,
   defaultOnRecoverableError,
 } from 'react-reconciler/src/ReactFiberReconciler';
+import {setRootSuspenseThrottle} from 'react-reconciler/src/ReactFiberRoot';
 
 import {createPortal as createPortalImpl} from 'react-reconciler/src/ReactPortal';
 import {setBatchingImplementation} from './ReactGenericBatching';
@@ -53,7 +54,10 @@ import {
   createPublicRootInstance,
   type PublicRootInstance,
 } from 'react-native/react-private-interface';
-import {enableDefaultTransitionIndicator} from 'shared/ReactFeatureFlags';
+import {
+  enableDefaultTransitionIndicator,
+  enableSuspenseThrottleConfig,
+} from 'shared/ReactFeatureFlags';
 
 if (typeof ReactFiberErrorDialog.showErrorDialog !== 'function') {
   throw new Error(
@@ -168,6 +172,9 @@ function render(
       onDefaultTransitionIndicator,
       null,
     );
+    if (enableSuspenseThrottleConfig && options) {
+      setRootSuspenseThrottle(root, options.suspenseThrottle);
+    }
 
     roots.set(containerTag, root);
   }

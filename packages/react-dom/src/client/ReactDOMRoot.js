@@ -19,6 +19,7 @@ import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 import {
   disableCommentsAsDOMContainers,
   enableDefaultTransitionIndicator,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
 
 export type RootType = {
@@ -47,6 +48,7 @@ export type CreateRootOptions = {
     errorInfo: {+componentStack?: ?string},
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
+  suspenseThrottle?: number,
 };
 
 export type HydrateRootOptions = {
@@ -73,6 +75,7 @@ export type HydrateRootOptions = {
     errorInfo: {+componentStack?: ?string},
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
+  suspenseThrottle?: number,
   formState?: ReactFormState<any, any> | null,
 };
 
@@ -95,6 +98,7 @@ import {
   defaultOnCaughtError,
   defaultOnRecoverableError,
 } from 'react-reconciler/src/ReactFiberReconciler';
+import {setRootSuspenseThrottle} from 'react-reconciler/src/ReactFiberRoot';
 import {defaultOnDefaultTransitionIndicator} from './ReactDOMDefaultTransitionIndicator';
 import {ConcurrentRoot} from 'react-reconciler/src/ReactRootTags';
 
@@ -249,6 +253,9 @@ export function createRoot(
     onDefaultTransitionIndicator,
     transitionCallbacks,
   );
+  if (enableSuspenseThrottleConfig && options != null) {
+    setRootSuspenseThrottle(root, options.suspenseThrottle);
+  }
   markContainerAsRoot(root.current, container);
 
   const rootContainerElement: Document | Element | DocumentFragment =
@@ -352,6 +359,9 @@ export function hydrateRoot(
     transitionCallbacks,
     formState,
   );
+  if (enableSuspenseThrottleConfig && options != null) {
+    setRootSuspenseThrottle(root, options.suspenseThrottle);
+  }
   markContainerAsRoot(root.current, container);
   // This can't be a comment node since hydration doesn't work on comment nodes anyway.
   listenToAllSupportedEvents(container);

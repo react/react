@@ -134,6 +134,7 @@ export type RenderRootOptions = {
     errorInfo: {readonly componentStack?: ?string},
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
+  suspenseThrottle?: number,
 };
 
 export opaque type Node = unknown;

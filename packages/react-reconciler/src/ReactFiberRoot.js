@@ -34,7 +34,12 @@ import {
   enableViewTransition,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
+import {
+  DEFAULT_SUSPENSE_THROTTLE_MS,
+  resolveSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 import {initializeUpdateQueue} from './ReactFiberClassUpdateQueue';
 import {ConcurrentRoot} from './ReactRootTags';
 import {createCache, retainCache} from './ReactFiberCacheComponent';
@@ -108,6 +113,10 @@ function FiberRootNode(
 
   if (enableViewTransition) {
     this.transitionTypes = null;
+  }
+
+  if (enableSuspenseThrottleConfig) {
+    this.suspenseThrottle = DEFAULT_SUSPENSE_THROTTLE_MS;
   }
 
   if (enableGestureTransition) {
@@ -217,4 +226,20 @@ export function createFiberRoot(
   initializeUpdateQueue(uninitializedFiber);
 
   return root;
+}
+
+// enableSuspenseThrottleConfig only. Sets the root's Suspense throttle. Call it
+// right after creating the root, before rendering anything.
+export function setRootSuspenseThrottle(
+  root: FiberRoot,
+  suspenseThrottle: mixed,
+): void {
+  if (enableSuspenseThrottleConfig) {
+    const throttle = resolveSuspenseThrottle(
+      suspenseThrottle,
+      'The `suspenseThrottle` root option',
+    );
+    root.suspenseThrottle =
+      throttle !== null ? throttle : DEFAULT_SUSPENSE_THROTTLE_MS;
+  }
 }

@@ -40,6 +40,8 @@ import type {
 import * as Scheduler from 'scheduler/unstable_mock';
 import {REACT_FRAGMENT_TYPE, REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 import isArray from 'shared/isArray';
+import {resolveSuspenseThrottle} from 'shared/ReactSuspenseThrottle';
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 import {checkPropStringCoercion} from 'shared/CheckStringCoercion';
 import {
   NoEventPriority,
@@ -78,6 +80,7 @@ type CreateRootOptions = {
     },
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
+  suspenseThrottle?: number,
   ...
 };
 type InstanceMeasurement = null;
@@ -1277,6 +1280,21 @@ function createReactNoop(
           ? options.unstable_transitionCallbacks
           : null,
       );
+      if (
+        enableSuspenseThrottleConfig &&
+        options &&
+        options.suspenseThrottle !== undefined
+      ) {
+        // The noop renderer uses its own copy of the reconciler, so set the
+        // throttle on the root directly.
+        const throttle = resolveSuspenseThrottle(
+          options.suspenseThrottle,
+          'The `suspenseThrottle` root option',
+        );
+        if (throttle !== null) {
+          fiberRoot.suspenseThrottle = throttle;
+        }
+      }
       return {
         _Scheduler: Scheduler,
         render(children: ReactNodeList) {

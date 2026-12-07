@@ -118,6 +118,10 @@ export const enableHydrationChangeEvent = __EXPERIMENTAL__;
 
 export const enableDefaultTransitionIndicator = __EXPERIMENTAL__;
 
+// Allows configuring the Suspense fallback throttle with the `suspenseThrottle`
+// root and server rendering option.
+export const enableSuspenseThrottleConfig = __EXPERIMENTAL__;
+
 export const enableOptimisticKey = __EXPERIMENTAL__;
 
 /**

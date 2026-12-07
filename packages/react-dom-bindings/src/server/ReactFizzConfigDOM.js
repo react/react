@@ -37,7 +37,12 @@ import {
   enableFizzBlockingRender,
   enableViewTransition,
   enableViewTransitionParentEnterExit,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
+import {
+  DEFAULT_SUSPENSE_THROTTLE_MS,
+  resolveSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 
 import type {
   Destination,
@@ -275,6 +280,10 @@ export type ResumableState = {
 
   // state for script streaming format, unused if using external runtime / data
   instructions: InstructionState,
+
+  // enableSuspenseThrottleConfig only. The reveal throttle (in ms) for Suspense
+  // boundaries, when it's not the default.
+  suspenseThrottle?: number,
 
   // postamble state
   hasBody: boolean,
@@ -731,6 +740,23 @@ export function createResumableState(
     moduleUnknownResources: {},
     moduleScriptResources: {},
   };
+}
+
+// enableSuspenseThrottleConfig only. Sets the reveal throttle for Suspense
+// boundaries. Call it right after creating the resumable state.
+export function setResumableStateSuspenseThrottle(
+  resumableState: ResumableState,
+  suspenseThrottle: mixed,
+): void {
+  if (enableSuspenseThrottleConfig) {
+    const throttle = resolveSuspenseThrottle(
+      suspenseThrottle,
+      'The `suspenseThrottle` option',
+    );
+    if (throttle !== null && throttle !== DEFAULT_SUSPENSE_THROTTLE_MS) {
+      resumableState.suspenseThrottle = throttle;
+    }
+  }
 }
 
 export function resetResumableState(

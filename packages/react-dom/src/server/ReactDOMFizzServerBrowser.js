@@ -27,8 +27,10 @@ import {
   attachAbortSignal,
 } from 'react-server/src/ReactFizzServer';
 
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 import {
   createResumableState,
+  setResumableStateSuspenseThrottle,
   createRenderState,
   resumeRenderState,
   createRootFormatContext,
@@ -60,6 +62,7 @@ type Options = {
   formState?: ReactFormState<any, any> | null,
   onHeaders?: (headers: Headers) => void,
   maxHeadersLength?: number,
+  suspenseThrottle?: number,
 };
 
 type ResumeOptions = {
@@ -130,6 +133,12 @@ function renderToReadableStream(
       options ? options.bootstrapScripts : undefined,
       options ? options.bootstrapModules : undefined,
     );
+    if (enableSuspenseThrottleConfig && options) {
+      setResumableStateSuspenseThrottle(
+        resumableState,
+        options.suspenseThrottle,
+      );
+    }
     const request = createRequest(
       children,
       resumableState,

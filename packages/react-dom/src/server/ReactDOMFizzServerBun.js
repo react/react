@@ -26,8 +26,10 @@ import {
   attachAbortSignal,
 } from 'react-server/src/ReactFizzServer';
 
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 import {
   createResumableState,
+  setResumableStateSuspenseThrottle,
   createRenderState,
   createRootFormatContext,
 } from 'react-dom-bindings/src/server/ReactFizzConfigDOM';
@@ -56,6 +58,7 @@ type Options = {
   formState?: ReactFormState<any, any> | null,
   onHeaders?: (headers: Headers) => void,
   maxHeadersLength?: number,
+  suspenseThrottle?: number,
 };
 
 // TODO: Move to sub-classing ReadableStream.
@@ -119,6 +122,12 @@ function renderToReadableStream(
       options ? options.bootstrapScripts : undefined,
       options ? options.bootstrapModules : undefined,
     );
+    if (enableSuspenseThrottleConfig && options) {
+      setResumableStateSuspenseThrottle(
+        resumableState,
+        options.suspenseThrottle,
+      );
+    }
     const request = createRequest(
       children,
       resumableState,

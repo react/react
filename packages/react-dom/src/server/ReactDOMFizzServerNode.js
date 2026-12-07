@@ -34,8 +34,10 @@ import {
   prepareForStartFlowingIfBeforeAllReady,
 } from 'react-server/src/ReactFizzServer';
 
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 import {
   createResumableState,
+  setResumableStateSuspenseThrottle,
   createRenderState,
   resumeRenderState,
   createRootFormatContext,
@@ -83,6 +85,7 @@ type Options = {
   formState?: ReactFormState<any, any> | null,
   onHeaders?: (headers: HeadersDescriptor) => void,
   maxHeadersLength?: number,
+  suspenseThrottle?: number,
 };
 
 type ResumeOptions = {
@@ -109,6 +112,9 @@ function createRequestImpl(children: ReactNodeList, options: void | Options) {
     options ? options.bootstrapScripts : undefined,
     options ? options.bootstrapModules : undefined,
   );
+  if (enableSuspenseThrottleConfig && options) {
+    setResumableStateSuspenseThrottle(resumableState, options.suspenseThrottle);
+  }
   return createRequest(
     children,
     resumableState,
@@ -268,6 +274,12 @@ function renderToReadableStream(
       options ? options.bootstrapScripts : undefined,
       options ? options.bootstrapModules : undefined,
     );
+    if (enableSuspenseThrottleConfig && options) {
+      setResumableStateSuspenseThrottle(
+        resumableState,
+        options.suspenseThrottle,
+      );
+    }
     const request = createRequest(
       children,
       resumableState,
