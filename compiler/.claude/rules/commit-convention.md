@@ -1,6 +1,6 @@
 ---
 description: Compiler commit message convention
-globs:
+paths:
   - compiler/**/*.js
   - compiler/**/*.jsx
   - compiler/**/*.ts

@@ -1,6 +1,6 @@
 ---
 description: Read pass documentation before modifying compiler passes
-globs:
+paths:
   - compiler/packages/babel-plugin-react-compiler/src/**/*.ts
 ---
 

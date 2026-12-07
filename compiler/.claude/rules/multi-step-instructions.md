@@ -1,6 +1,6 @@
 ---
 description: Ensure all steps in multi-step user instructions are completed
-globs:
+paths:
   - compiler/**/*
 ---
 
