@@ -283,8 +283,8 @@ export type ResumableState = {
   // state for script streaming format, unused if using external runtime / data
   instructions: InstructionState,
 
-  // enableSuspenseThrottleConfig only. The reveal throttle (in ms) for Suspense
-  // boundaries, when it's not the default.
+  // enableSuspenseThrottleConfig only. The default reveal throttle (in ms) for
+  // boundaries that don't specify their own.
   suspenseThrottle?: number,
 
   // postamble state
@@ -744,8 +744,9 @@ export function createResumableState(
   };
 }
 
-// enableSuspenseThrottleConfig only. Sets the reveal throttle for Suspense
-// boundaries. Call it right after creating the resumable state.
+// enableSuspenseThrottleConfig only. Sets the default reveal throttle for
+// boundaries that don't specify their own. Call it right after creating the
+// resumable state.
 export function setResumableStateSuspenseThrottle(
   resumableState: ResumableState,
   suspenseThrottle: mixed,

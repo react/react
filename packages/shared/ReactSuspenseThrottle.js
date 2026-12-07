@@ -9,8 +9,8 @@
 
 // The default amount of time a Suspense boundary waits after its fallback
 // appears or disappears before it's allowed to change again. This can be
-// configured with the `unstable_suspenseThrottle` option when
-// `enableSuspenseThrottleConfig` is on.
+// configured with the `unstable_suspenseThrottle` root option or per boundary with
+// `<Suspense throttle={ms}>` when `enableSuspenseThrottleConfig` is on.
 export const DEFAULT_SUSPENSE_THROTTLE_MS: number = 300;
 
 const didWarnAboutInvalidThrottle: Set<string> = __DEV__
@@ -19,7 +19,7 @@ const didWarnAboutInvalidThrottle: Set<string> = __DEV__
 
 // Returns the throttle if it's a valid value (a finite number >= 0), otherwise
 // null.
-function getValidSuspenseThrottle(value: mixed): number | null {
+export function getValidSuspenseThrottle(value: mixed): number | null {
   if (typeof value === 'number' && value >= 0 && value !== Infinity) {
     // NaN fails the `>= 0` check.
     return value;
@@ -28,7 +28,7 @@ function getValidSuspenseThrottle(value: mixed): number | null {
 }
 
 // In DEV, warns once per `source` about values that are set but invalid.
-function validateSuspenseThrottle(value: mixed, source: string): void {
+export function validateSuspenseThrottle(value: mixed, source: string): void {
   if (__DEV__) {
     if (
       value !== undefined &&
