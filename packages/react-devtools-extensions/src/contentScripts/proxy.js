@@ -15,6 +15,7 @@ import {
   EXTENSION_BRIDGE_CONNECTION_READY,
   getExtensionBridgeConnectionType,
 } from '../constants';
+import {createMessageChunks} from '../messageChunking';
 
 function injectProxy() {
   isTransportActive = true;
@@ -79,6 +80,7 @@ let backendInitialized: boolean = false;
 let isBridgeConnected: boolean = false;
 let isListeningToMessagesFromBackend: boolean = false;
 const pendingMessages: Array<mixed> = [];
+let nextMessageChunkId: number = 0;
 let backendManagerHelloIntervalID: IntervalID | null = null;
 
 function stopPollingForBackendManager() {
@@ -103,13 +105,11 @@ function flushPendingMessages(): boolean {
 
   let sentCount = 0;
   while (sentCount < pendingMessages.length) {
-    try {
-      currentPort.postMessage(pendingMessages[sentCount]);
-      sentCount++;
-    } catch (error) {
+    if (!postMessageToPort(currentPort, pendingMessages[sentCount])) {
       isBridgeConnected = false;
       break;
     }
+    sentCount++;
   }
 
   if (sentCount > 0) {
@@ -117,6 +117,39 @@ function flushPendingMessages(): boolean {
   }
 
   return isBridgeConnected && pendingMessages.length === 0;
+}
+
+// Returns false if the port is disconnected and the message should stay queued.
+function postMessageToPort(
+  currentPort: ExtensionRuntimePort,
+  message: mixed,
+): boolean {
+  try {
+    currentPort.postMessage(message);
+    return true;
+  } catch (error) {
+    // Chrome throws both for a disconnected port and for a message over its
+    // 64 MiB limit, so retry as chunks before treating this as a disconnect.
+  }
+
+  let serializedMessage;
+  try {
+    serializedMessage = JSON.stringify(message);
+  } catch (error) {
+    console.error('React DevTools failed to serialize a message.', error);
+    return true;
+  }
+  if (serializedMessage === undefined) {
+    return true;
+  }
+
+  const chunks = createMessageChunks(serializedMessage, nextMessageChunkId++);
+  try {
+    chunks.forEach(chunk => currentPort.postMessage(chunk));
+  } catch (error) {
+    return false;
+  }
+  return true;
 }
 
 function sayHelloToBackendManager() {
