@@ -54,6 +54,65 @@ const scenarios = [
     ],
     expected: {A: 1000, B: 2000},
   },
+  {
+    name: 'prop-0-with-unconfigured',
+    description:
+      'A has throttle={0} and resolves at 100, so it reveals right away. B has no prop and resolves at 200. It uses the global clock, which A restarted at 100, so it reveals at 400.',
+    rootOptions: {},
+    boundaries: [
+      {id: 'A', throttle: 0, resolveAt: 100},
+      {id: 'B', resolveAt: 200},
+    ],
+    expected: {A: 100, B: 400},
+  },
+  {
+    name: 'own-throttles',
+    description:
+      'A has throttle={500}, B has throttle={1000}. Both resolve at 100. Each reveals when its own throttle expires.',
+    rootOptions: {},
+    boundaries: [
+      {id: 'A', throttle: 500, resolveAt: 100},
+      {id: 'B', throttle: 1000, resolveAt: 100},
+    ],
+    expected: {A: 500, B: 1000},
+  },
+  {
+    name: 'matching-throttles',
+    description:
+      'A and B both have throttle={500}. A resolves at 100, B at 300. They reveal together at 500.',
+    rootOptions: {},
+    boundaries: [
+      {id: 'A', throttle: 500, resolveAt: 100},
+      {id: 'B', throttle: 500, resolveAt: 300},
+    ],
+    expected: {A: 500, B: 500},
+  },
+  {
+    name: 'nested',
+    description:
+      'Outer has throttle={0} and resolves at 100. Inner, inside it, has throttle={500} and resolves at 200. Inner’s fallback appears at 100, so it reveals at 600.',
+    rootOptions: {},
+    boundaries: [
+      {
+        id: 'Outer',
+        throttle: 0,
+        resolveAt: 100,
+        children: [{id: 'Inner', throttle: 500, resolveAt: 200}],
+      },
+    ],
+    expected: {Outer: 100, Inner: 600},
+  },
+  {
+    name: 'prop-overrides-root',
+    description:
+      'Root option suspenseThrottle: 1000. A has throttle={0}, B has no prop. Both resolve at 100. A reveals at 100. B uses the root throttle from A’s reveal, so it reveals at 1100.',
+    rootOptions: {suspenseThrottle: 1000},
+    boundaries: [
+      {id: 'A', throttle: 0, resolveAt: 100},
+      {id: 'B', resolveAt: 100},
+    ],
+    expected: {A: 100, B: 1100},
+  },
 ];
 
 let startTime = 0;
@@ -74,6 +133,7 @@ function flatten(boundaries, parent = '', out = []) {
     out.push({
       id: b.id,
       parent,
+      throttle: b.throttle === undefined ? '' : String(b.throttle),
       resolveAt: String(b.resolveAt),
     });
     if (b.children) {
@@ -164,7 +224,11 @@ function Content({boundary, promises}) {
 function Boundaries({boundaries, promises}) {
   return boundaries.map(boundary => (
     <Profiler key={boundary.id} id={boundary.id} onRender={onRender}>
-      <Suspense fallback={<Fallback id={boundary.id} />}>
+      <Suspense
+        fallback={<Fallback id={boundary.id} />}
+        {...(boundary.throttle !== undefined
+          ? {throttle: boundary.throttle}
+          : null)}>
         <Content boundary={boundary} promises={promises} />
       </Suspense>
     </Profiler>
@@ -225,9 +289,9 @@ function checkResults(config) {
   });
 }
 
-// Runs a config: {name, rootThrottle, boundaries: [{id, parent, resolveAt}],
-// expected?}. Strings are fine for the numbers; an empty rootThrottle means no
-// root option.
+// Runs a config: {name, rootThrottle, boundaries: [{id, parent, throttle,
+// resolveAt}], expected?}. Strings are fine for the numbers; an empty throttle
+// means no `throttle` prop, and an empty rootThrottle means no root option.
 // `runMode` defaults to the mode selected in the settings panel.
 function runConfig(config, runMode = mode) {
   if (!modes[runMode]) {
@@ -269,9 +333,12 @@ function runConfig(config, runMode = mode) {
     );
   }
   // Wait until every reveal could have happened, plus some slack.
+  const throttles = config.boundaries
+    .map(b => Number(b.throttle) || 0)
+    .concat(Number(rootThrottle) || 300);
   const waitMs =
     config.boundaries.reduce((sum, b) => sum + (Number(b.resolveAt) || 0), 0) +
-    (Number(rootThrottle) || 300) * config.boundaries.length +
+    throttles.reduce((sum, t) => sum + t, 0) +
     500;
   const maxExpected = config.expected
     ? Math.max(...Object.values(config.expected)) + 500
@@ -332,9 +399,9 @@ function describeConfig(report) {
   const boundaries = report.boundaries
     .map(
       b =>
-        `${b.id}${b.parent ? ` (in ${b.parent})` : ''}: suspends ${
-          b.resolveAt
-        }ms`
+        `${b.id}${b.parent ? ` (in ${b.parent})` : ''}: ${
+          b.throttle === '' ? 'no prop' : `throttle=${b.throttle}`
+        }, suspends ${b.resolveAt}ms`
     )
     .join('; ');
   return `${root}. ${boundaries}.`;
@@ -478,7 +545,7 @@ function renderSettings() {
 
   const table = document.createElement('table');
   table.innerHTML =
-    '<tr><th>Boundary</th><th>Nested in</th><th>Suspends for (ms)</th><th></th></tr>';
+    '<tr><th>Boundary</th><th>Nested in</th><th>throttle prop (ms)</th><th>Suspends for (ms)</th><th></th></tr>';
   config.boundaries.forEach((b, i) => {
     const tr = document.createElement('tr');
     const cell = child => {
@@ -512,6 +579,9 @@ function renderSettings() {
     parent.value = b.parent;
     parent.onchange = () => edit(c => (c.boundaries[i].parent = parent.value));
     cell(parent);
+    cell(
+      input(b.throttle, v => edit(c => (c.boundaries[i].throttle = v)), 'none')
+    );
     cell(input(b.resolveAt, v => edit(c => (c.boundaries[i].resolveAt = v))));
     const remove = document.createElement('button');
     remove.textContent = 'Remove';
@@ -538,7 +608,7 @@ function renderSettings() {
       do {
         id = String.fromCharCode(65 + (n++ % 26)) + (n > 26 ? n : '');
       } while (c.boundaries.some(b => b.id === id));
-      c.boundaries.push({id, parent: '', resolveAt: '100'});
+      c.boundaries.push({id, parent: '', throttle: '', resolveAt: '100'});
     });
   const addRow = document.createElement('p');
   addRow.appendChild(add);

@@ -1,9 +1,9 @@
 # Suspense throttle fixture
 
-Exercises the configurable Suspense throttle: the `suspenseThrottle` root and
-server rendering option. Each scenario renders some boundaries, resolves their
-data on timers, and compares when each boundary reveals with when the throttle
-should let it.
+Exercises the configurable Suspense throttle: the `suspenseThrottle` option
+and the `<Suspense throttle={ms}>` prop. Each scenario renders some
+boundaries, resolves their data on timers, and compares when each boundary
+reveals with when its throttle should let it.
 
 Scenarios render in one of three modes:
 
@@ -43,16 +43,17 @@ Restart it after rebuilding, so the server picks up the new build.
 ## Using it
 
 Pick a preset and a mode under **Render with**, then click **Run**, or **Run
-all presets**. Presets report PASS or FAIL with the expected and actual reveal
-times, and list every fallback, reveal, data resolve and Profiler commit.
+all presets**. Presets report PASS
+or FAIL with the expected and actual reveal times, and list every fallback,
+reveal, data resolve and Profiler commit.
 
 The settings panel shows the selected preset's config, and you can edit it:
 
-- **Root suspenseThrottle**: the `suspenseThrottle` option, for `createRoot`
-  or the server render. Leave it empty to not pass the option.
-- For each boundary: how long it **suspends for** before its data resolves,
-  and which boundary it's **nested in**. **Add boundary** and **Remove**
-  change the list.
+- **Root suspenseThrottle**: the `suspenseThrottle` root option. Leave it
+  empty to not pass the option.
+- For each boundary: its **throttle prop** (empty for no prop), how long it
+  **suspends for** before its data resolves, and which boundary it's **nested
+  in**. **Add boundary** and **Remove** change the list.
 
 Once you edit a preset, it becomes a custom config. Runs then report the
 measured reveal times without expectations. Invalid values such as `-1` or
@@ -69,7 +70,7 @@ Performance panel while a scenario runs. Throttled commits show up as
 `GET /data/<id>` request in the **Fixture data** track group, from when the
 scenario starts to when the data resolves.
 
-From the console, `await runScenario('root-1000')`, `await runAll()` or
-`await runConfig({name, rootThrottle, boundaries: [{id, parent,
+From the console, `await runScenario('own-throttles')`, `await runAll()` or
+`await runConfig({name, rootThrottle, boundaries: [{id, parent, throttle,
 resolveAt}]})` return the same reports as data. Each takes an optional mode as
 its last argument: `'client'`, `'fizz'` or `'fizz-external'`.
