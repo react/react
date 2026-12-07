@@ -912,6 +912,7 @@ function createReactNoop(
     supportsPersistence: true,
 
     cloneInstance,
+    cloneTextInstance: null,
 
     createContainerChildSet(): Array<Instance | TextInstance> {
       return [];
