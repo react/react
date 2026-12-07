@@ -777,6 +777,12 @@ export function isHiddenUpdateInRender(lane: Lane): boolean {
   return isSubsetOfLanes(workInProgressRootEntangledRenderLanes, lane);
 }
 
+// The same question for a set of lanes: returns the ones in which an update
+// that was made to a hidden tree is not part of the render.
+export function getLanesOfHiddenUpdatesNotInRender(lanes: Lanes): Lanes {
+  return removeLanes(lanes, workInProgressRootEntangledRenderLanes);
+}
+
 export function hasPendingCommitEffects(): boolean {
   return (
     pendingEffectsStatus !== NO_PENDING_EFFECTS &&

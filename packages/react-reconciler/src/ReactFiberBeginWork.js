@@ -155,6 +155,8 @@ import {
   laneToLanes,
   removeLanes,
   mergeLanes,
+  intersectLanes,
+  getLanesWithHiddenUpdates,
   getBumpedLaneForHydration,
   pickArbitraryLane,
 } from './ReactFiberLane';
@@ -261,6 +263,7 @@ import {
   markSkippedUpdateLanes,
   markRenderDerivedCause,
   getWorkInProgressRoot,
+  getLanesOfHiddenUpdatesNotInRender,
   peekDeferredLane,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
@@ -621,6 +624,46 @@ function getPendingLanesOfHiddenChildren(current: Fiber): Lanes {
   return lanes;
 }
 
+function removeLanesExceptHiddenUpdates(
+  pendingLanes: Lanes,
+  lanes: Lanes,
+): Lanes {
+  // Removes lanes from the pending lanes of a subtree that is not going to be
+  // rendered now, because its work in those lanes is taken care of: either we
+  // just attempted them, or they are base lanes that will be included when the
+  // subtree is rendered later.
+  //
+  // That is not so for an update that was made while the subtree was hidden.
+  // It is not a base update, even if it shares a lane with one, so it is
+  // skipped unless its lane is also being rendered by the root. Keep those
+  // lanes so that we come back to the subtree when the root gets to them. The
+  // lanes that the root is rendering now are about to finish.
+  //
+  // Only keep the lanes that still have hidden updates on the root. Those
+  // lanes are still pending on the root. The root has already finished the
+  // others, so if we kept them, the root would render them again, the subtree
+  // would keep them again, and the root would never run out of work.
+  //
+  // The hidden updates are tracked per lane for the whole root, not per
+  // subtree. So a hidden update anywhere on the root makes every subtree that
+  // gets here keep its lane, even a subtree that has no update in that lane.
+  // That is on purpose. The cost is one extra visit that bails out when the
+  // root renders the lane.
+  let remainingLanes = removeLanes(pendingLanes, lanes);
+  const lanesNotRenderedByRoot = getLanesOfHiddenUpdatesNotInRender(lanes);
+  const root = getWorkInProgressRoot();
+  if (lanesNotRenderedByRoot !== NoLanes && root !== null) {
+    remainingLanes = mergeLanes(
+      remainingLanes,
+      getLanesWithHiddenUpdates(
+        root,
+        intersectLanes(pendingLanes, lanesNotRenderedByRoot),
+      ),
+    );
+  }
+  return remainingLanes;
+}
+
 function updateOffscreenComponent(
   current: Fiber | null,
   workInProgress: Fiber,
@@ -668,7 +711,7 @@ function updateOffscreenComponent(
         // The current render suspended, but there may be other lanes with
         // pending work.
         const lanesWeJustAttempted = nextBaseLanes;
-        remainingChildLanes = removeLanes(
+        remainingChildLanes = removeLanesExceptHiddenUpdates(
           getPendingLanesOfHiddenChildren(current),
           lanesWeJustAttempted,
         );
@@ -713,7 +756,7 @@ function updateOffscreenComponent(
         const lanesAlreadyDeferred = nextBaseLanes;
         remainingChildLanes = mergeLanes(
           remainingChildLanes,
-          removeLanes(
+          removeLanesExceptHiddenUpdates(
             getPendingLanesOfHiddenChildren(current),
             lanesAlreadyDeferred,
           ),
@@ -2296,7 +2339,9 @@ function getRemainingWorkInPrimaryTree(
   renderLanes: Lanes,
 ) {
   let remainingLanes =
-    current !== null ? removeLanes(current.childLanes, renderLanes) : NoLanes;
+    current !== null
+      ? removeLanesExceptHiddenUpdates(current.childLanes, renderLanes)
+      : NoLanes;
   if (primaryTreeDidDefer) {
     // A useDeferredValue hook spawned a deferred task inside the primary tree.
     // Ensure that we retry this component at the deferred priority.
