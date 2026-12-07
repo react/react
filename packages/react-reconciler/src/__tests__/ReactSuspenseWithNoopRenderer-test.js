@@ -4008,6 +4008,65 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     assertLog([]);
   });
 
+  it('update dispatched during a render is applied before a later update when the component bailed out', async () => {
+    let setBefore;
+    let setOther;
+    let setCount;
+    function Before() {
+      const [step, _setBefore] = React.useState(0);
+      setBefore = _setBefore;
+      React.useLayoutEffect(() => {
+        return () => {
+          // This runs when the next render commits.
+          setCount(0);
+        };
+      }, [step]);
+      return <Text text={'Before' + step} />;
+    }
+
+    function Counter() {
+      const [other, _setOther] = React.useState(0);
+      const [count, _setCount] = React.useState(0);
+      setOther = _setOther;
+      setCount = _setCount;
+      return <Text text={'Other' + other + ' Count' + count} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Before />
+          <Counter />
+        </>,
+      );
+    });
+    assertLog(['Before0', 'Other0 Count0']);
+
+    await act(async () => {
+      // The updates to the counter cancel out, so it bails out.
+      ReactNoop.idleUpdates(() => {
+        setBefore(1);
+        setOther(1);
+        setOther(0);
+      });
+      await waitFor(['Before1']);
+      // Another update is dispatched during the render, in the same lane. It
+      // is not in the queue yet when the counter renders.
+      ReactNoop.idleUpdates(() => setCount(c => c + 1));
+    });
+    Scheduler.unstable_clearLog();
+
+    // The update from the commit was dispatched after the update from the
+    // render, so it is applied after it.
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Before1" />
+        <span prop="Other0 Count0" />
+      </>,
+    );
+  });
+
   // @gate enableLegacyCache
   it('update is not lost when it is dispatched after a paused render bailed out with another update waiting', async () => {
     let setOuter;
