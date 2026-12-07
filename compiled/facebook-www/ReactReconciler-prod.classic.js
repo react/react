@@ -545,12 +545,14 @@ module.exports = function ($$$config) {
   function markRootFinished(
     root,
     finishedLanes,
+    finishedEntangledLanes,
     remainingLanes,
     spawnedLane,
     updatedLanes,
     suspendedRetryLanes
   ) {
-    var previouslyPendingLanes = root.pendingLanes;
+    var previouslyPendingLanes = root.pendingLanes,
+      noLongerPendingLanes = previouslyPendingLanes & ~remainingLanes;
     root.pendingLanes = remainingLanes;
     root.suspendedLanes = 0;
     root.pingedLanes = 0;
@@ -560,18 +562,18 @@ module.exports = function ($$$config) {
     root.entangledLanes &= remainingLanes;
     root.errorRecoveryDisabledLanes &= remainingLanes;
     root.shellSuspendCounter = 0;
-    var entanglements = root.entanglements,
-      expirationTimes = root.expirationTimes,
+    remainingLanes = root.entanglements;
+    var expirationTimes = root.expirationTimes,
       hiddenUpdates = root.hiddenUpdates;
     for (
-      remainingLanes = previouslyPendingLanes & ~remainingLanes;
-      0 < remainingLanes;
+      finishedEntangledLanes |= noLongerPendingLanes;
+      0 < finishedEntangledLanes;
 
     ) {
-      var index$5 = 31 - clz32(remainingLanes),
+      var index$5 = 31 - clz32(finishedEntangledLanes),
         lane = 1 << index$5;
-      entanglements[index$5] = 0;
-      expirationTimes[index$5] = -1;
+      0 !== (noLongerPendingLanes & lane) &&
+        ((remainingLanes[index$5] = 0), (expirationTimes[index$5] = -1));
       var hiddenUpdatesForLane = hiddenUpdates[index$5];
       if (null !== hiddenUpdatesForLane)
         for (
@@ -582,7 +584,7 @@ module.exports = function ($$$config) {
           var update = hiddenUpdatesForLane[index$5];
           null !== update && (update.lane &= -536870913);
         }
-      remainingLanes &= ~lane;
+      finishedEntangledLanes &= ~lane;
     }
     0 !== spawnedLane && markSpawnedDeferredLane(root, spawnedLane, 0);
     0 !== suspendedRetryLanes &&
@@ -660,11 +662,11 @@ module.exports = function ($$$config) {
   function getTransitionsForLanes(root, lanes) {
     if (!enableTransitionTracing) return null;
     for (var transitionsForLanes = []; 0 < lanes; ) {
-      var index$9 = 31 - clz32(lanes),
-        lane = 1 << index$9;
-      index$9 = root.transitionLanes[index$9];
-      null !== index$9 &&
-        index$9.forEach(function (transition) {
+      var index$10 = 31 - clz32(lanes),
+        lane = 1 << index$10;
+      index$10 = root.transitionLanes[index$10];
+      null !== index$10 &&
+        index$10.forEach(function (transition) {
           transitionsForLanes.push(transition);
         });
       lanes &= ~lane;
@@ -674,10 +676,10 @@ module.exports = function ($$$config) {
   function clearTransitionsForLanes(root, lanes) {
     if (enableTransitionTracing)
       for (; 0 < lanes; ) {
-        var index$10 = 31 - clz32(lanes),
-          lane = 1 << index$10;
-        null !== root.transitionLanes[index$10] &&
-          (root.transitionLanes[index$10] = null);
+        var index$11 = 31 - clz32(lanes),
+          lane = 1 << index$11;
+        null !== root.transitionLanes[index$11] &&
+          (root.transitionLanes[index$11] = null);
         lanes &= ~lane;
       }
   }
@@ -791,8 +793,8 @@ module.exports = function ($$$config) {
               } else {
                 try {
                   Fake.call();
-                } catch (x$11) {
-                  control = x$11;
+                } catch (x$12) {
+                  control = x$12;
                 }
                 Fake = !1;
                 try {
@@ -818,8 +820,8 @@ module.exports = function ($$$config) {
             } else {
               try {
                 throw Error();
-              } catch (x$12) {
-                control = x$12;
+              } catch (x$13) {
+                control = x$13;
               }
               (Fake = fn()) &&
                 "function" === typeof Fake.catch &&
@@ -1252,19 +1254,17 @@ module.exports = function ($$$config) {
         nextFiber = null;
       } else
         13 === fiber.tag &&
-        null !== fiber.memoizedState &&
-        null === fiber.memoizedState.dehydrated
-          ? ((fiber.lanes |= renderLanes),
-            (nextFiber = fiber.alternate),
-            null !== nextFiber && (nextFiber.lanes |= renderLanes),
-            scheduleContextWorkOnParentPath(
-              fiber.return,
-              renderLanes,
-              workInProgress
-            ),
-            (nextFiber = fiber.child),
-            (nextFiber = null !== nextFiber ? nextFiber.sibling : null))
-          : (nextFiber = fiber.child);
+          null !== fiber.memoizedState &&
+          null === fiber.memoizedState.dehydrated &&
+          ((fiber.lanes |= renderLanes),
+          (nextFiber = fiber.alternate),
+          null !== nextFiber && (nextFiber.lanes |= renderLanes),
+          scheduleContextWorkOnParentPath(
+            fiber.return,
+            renderLanes,
+            workInProgress
+          )),
+          (nextFiber = fiber.child);
       if (null !== nextFiber) nextFiber.return = fiber;
       else
         for (nextFiber = fiber; null !== nextFiber; ) {
@@ -1291,7 +1291,8 @@ module.exports = function ($$$config) {
   ) {
     current = null;
     for (
-      var parent = workInProgress, isInsidePropagationBailout = !1;
+      var parent = workInProgress,
+        isInsidePropagationBailout = forcePropagateEntireTree;
       null !== parent;
 
     ) {
@@ -2603,10 +2604,9 @@ module.exports = function ($$$config) {
       }
     };
   }
-  function finishQueueingConcurrentUpdates() {
+  function finishQueueingConcurrentUpdates(root) {
     for (
-      var endIndex = concurrentQueuesIndex,
-        i = (concurrentlyUpdatedLanes = concurrentQueuesIndex = 0);
+      var endIndex = concurrentQueuesIndex, i = (concurrentQueuesIndex = 0);
       i < endIndex;
 
     ) {
@@ -2618,33 +2618,46 @@ module.exports = function ($$$config) {
       concurrentQueues[i++] = null;
       var lane = concurrentQueues[i];
       concurrentQueues[i++] = null;
-      if (null !== queue && null !== update) {
-        var pending = queue.pending;
-        null === pending
-          ? (update.next = update)
-          : ((update.next = pending.next), (pending.next = update));
-        queue.pending = update;
-      }
-      0 !== lane && markUpdateLaneFromFiberToRoot(fiber, update, lane);
+      var updatedRoot = concurrentQueues[i];
+      concurrentQueues[i++] = null;
+      null !== updatedRoot && updatedRoot !== root
+        ? ((concurrentQueues[concurrentQueuesIndex++] = fiber),
+          (concurrentQueues[concurrentQueuesIndex++] = queue),
+          (concurrentQueues[concurrentQueuesIndex++] = update),
+          (concurrentQueues[concurrentQueuesIndex++] = lane),
+          (concurrentQueues[concurrentQueuesIndex++] = updatedRoot))
+        : (null !== queue &&
+            null !== update &&
+            ((updatedRoot = queue.pending),
+            null === updatedRoot
+              ? (update.next = update)
+              : ((update.next = updatedRoot.next), (updatedRoot.next = update)),
+            (queue.pending = update)),
+          0 !== lane && markUpdateLaneFromFiberToRoot(fiber, update, lane));
     }
+  }
+  function getConcurrentlyUpdatedLanesForRoot(root) {
+    for (var lanes = 0, i = 0; i < concurrentQueuesIndex; i += 5) {
+      var updatedRoot = concurrentQueues[i + 4];
+      if (null === updatedRoot || updatedRoot === root)
+        lanes |= concurrentQueues[i + 3];
+    }
+    return lanes;
   }
   function enqueueUpdate$1(fiber, queue, update, lane) {
     concurrentQueues[concurrentQueuesIndex++] = fiber;
     concurrentQueues[concurrentQueuesIndex++] = queue;
     concurrentQueues[concurrentQueuesIndex++] = update;
     concurrentQueues[concurrentQueuesIndex++] = lane;
-    concurrentlyUpdatedLanes |= lane;
+    concurrentQueues[concurrentQueuesIndex++] = null;
     fiber.lanes |= lane;
     fiber = fiber.alternate;
     null !== fiber && (fiber.lanes |= lane);
   }
-  function enqueueConcurrentHookUpdate(fiber, queue, update, lane) {
+  function enqueueUpdateAndGetRoot(fiber, queue, update, lane) {
     enqueueUpdate$1(fiber, queue, update, lane);
-    return getRootForUpdatedFiber(fiber);
-  }
-  function enqueueConcurrentRenderForLane(fiber, lane) {
-    enqueueUpdate$1(fiber, null, null, lane);
-    return getRootForUpdatedFiber(fiber);
+    fiber = getRootForUpdatedFiber(fiber);
+    return (concurrentQueues[concurrentQueuesIndex - 1] = fiber);
   }
   function markUpdateLaneFromFiberToRoot(sourceFiber, update, lane) {
     sourceFiber.lanes |= lane;
@@ -2718,8 +2731,7 @@ module.exports = function ($$$config) {
       markUpdateLaneFromFiberToRoot(fiber, null, lane);
       return update;
     }
-    enqueueUpdate$1(fiber, updateQueue, update, lane);
-    return getRootForUpdatedFiber(fiber);
+    return enqueueUpdateAndGetRoot(fiber, updateQueue, update, lane);
   }
   function entangleTransitions(root, fiber, lane) {
     fiber = fiber.updateQueue;
@@ -2822,7 +2834,8 @@ module.exports = function ($$$config) {
           isHiddenUpdate = updateLane !== pendingQueue.lane;
         if (
           isHiddenUpdate
-            ? (workInProgressRootRenderLanes & updateLane) === updateLane
+            ? (workInProgressRootEntangledRenderLanes & updateLane) ===
+              updateLane
             : (renderLanes & updateLane) === updateLane
         ) {
           0 !== updateLane &&
@@ -3038,6 +3051,7 @@ module.exports = function ($$$config) {
   ) {
     renderLanes = nextRenderLanes;
     currentlyRenderingFiber = workInProgress;
+    didSkipUpdateOrChangeState = !1;
     workInProgress.memoizedState = null;
     workInProgress.updateQueue = null;
     workInProgress.lanes = 0;
@@ -3117,7 +3131,15 @@ module.exports = function ($$$config) {
   function bailoutHooks(current, workInProgress, lanes) {
     workInProgress.updateQueue = current.updateQueue;
     workInProgress.flags &= -2053;
-    current.lanes &= ~lanes;
+    if (!didSkipUpdateOrChangeState) {
+      workInProgress = current.lanes;
+      var JSCompiler_inline_result = workInProgressRoot;
+      JSCompiler_inline_result =
+        null !== JSCompiler_inline_result
+          ? getConcurrentlyUpdatedLanesForRoot(JSCompiler_inline_result)
+          : 0;
+      current.lanes = workInProgress & ~(lanes & ~JSCompiler_inline_result);
+    }
   }
   function resetHooksOnUnwind(workInProgress) {
     if (didScheduleRenderPhaseUpdate) {
@@ -3272,19 +3294,24 @@ module.exports = function ($$$config) {
       current.baseQueue = baseQueue = pendingQueue;
       queue.pending = null;
     }
-    pendingQueue = hook.baseState;
-    if (null === baseQueue) hook.memoizedState = pendingQueue;
+    baseFirst = hook.baseState;
+    if (null === baseQueue) hook.memoizedState = baseFirst;
     else {
-      current = baseQueue.next;
-      var newBaseQueueFirst = (baseFirst = null),
+      pendingQueue = baseQueue.next;
+      var newBaseState = null,
+        newBaseQueueFirst = null,
         newBaseQueueLast = null,
-        update = current,
-        didReadFromEntangledAsyncAction$57 = !1;
+        update = pendingQueue,
+        didReadFromEntangledAsyncAction$58 = !1,
+        updateCount = 0,
+        noOpUpdateCount = 0;
       do {
+        updateCount++;
         var updateLane = update.lane & -536870913;
         if (
           updateLane !== update.lane
-            ? (workInProgressRootRenderLanes & updateLane) === updateLane
+            ? (workInProgressRootEntangledRenderLanes & updateLane) ===
+              updateLane
             : (renderLanes & updateLane) === updateLane
         ) {
           var revertLane = update.revertLane;
@@ -3301,11 +3328,11 @@ module.exports = function ($$$config) {
                   next: null
                 }),
               updateLane === currentEntangledLane &&
-                (didReadFromEntangledAsyncAction$57 = !0);
+                (didReadFromEntangledAsyncAction$58 = !0);
           else if ((renderLanes & revertLane) === revertLane) {
             update = update.next;
             revertLane === currentEntangledLane &&
-              (didReadFromEntangledAsyncAction$57 = !0);
+              (didReadFromEntangledAsyncAction$58 = !0);
             continue;
           } else
             (updateLane = {
@@ -3319,16 +3346,20 @@ module.exports = function ($$$config) {
             }),
               null === newBaseQueueLast
                 ? ((newBaseQueueFirst = newBaseQueueLast = updateLane),
-                  (baseFirst = pendingQueue))
+                  (newBaseState = baseFirst))
                 : (newBaseQueueLast = newBaseQueueLast.next = updateLane),
               (currentlyRenderingFiber.lanes |= revertLane),
               (workInProgressRootSkippedLanes |= revertLane);
           updateLane = update.action;
-          shouldDoubleInvokeUserFnsInHooksDEV &&
-            reducer(pendingQueue, updateLane);
-          pendingQueue = update.hasEagerState
+          shouldDoubleInvokeUserFnsInHooksDEV && reducer(baseFirst, updateLane);
+          var prevState = baseFirst;
+          baseFirst = update.hasEagerState
             ? update.eagerState
-            : reducer(pendingQueue, updateLane);
+            : reducer(baseFirst, updateLane);
+          0 === revertLane &&
+            reducer === basicStateReducer &&
+            objectIs(prevState, baseFirst) &&
+            noOpUpdateCount++;
         } else
           (revertLane = {
             lane: updateLane,
@@ -3341,26 +3372,29 @@ module.exports = function ($$$config) {
           }),
             null === newBaseQueueLast
               ? ((newBaseQueueFirst = newBaseQueueLast = revertLane),
-                (baseFirst = pendingQueue))
+                (newBaseState = baseFirst))
               : (newBaseQueueLast = newBaseQueueLast.next = revertLane),
             (currentlyRenderingFiber.lanes |= updateLane),
             (workInProgressRootSkippedLanes |= updateLane);
         update = update.next;
-      } while (null !== update && update !== current);
+      } while (null !== update && update !== pendingQueue);
       null === newBaseQueueLast
-        ? (baseFirst = pendingQueue)
+        ? (newBaseState = baseFirst)
         : (newBaseQueueLast.next = newBaseQueueFirst);
+      noOpUpdateCount === updateCount
+        ? (current.baseQueue = null)
+        : (didSkipUpdateOrChangeState = !0);
       if (
-        !objectIs(pendingQueue, hook.memoizedState) &&
+        !objectIs(baseFirst, hook.memoizedState) &&
         ((didReceiveUpdate = !0),
-        didReadFromEntangledAsyncAction$57 &&
-          ((reducer = currentEntangledActionThenable), null !== reducer))
+        didReadFromEntangledAsyncAction$58 &&
+          ((current = currentEntangledActionThenable), null !== current))
       )
-        throw reducer;
-      hook.memoizedState = pendingQueue;
-      hook.baseState = baseFirst;
+        throw current;
+      hook.memoizedState = baseFirst;
+      hook.baseState = newBaseState;
       hook.baseQueue = newBaseQueueLast;
-      queue.lastRenderedState = pendingQueue;
+      queue.lastRenderedState = baseFirst;
     }
     null === baseQueue && (queue.lanes = 0);
     return [hook.memoizedState, queue.dispatch];
@@ -3464,7 +3498,7 @@ module.exports = function ($$$config) {
     }
   }
   function forceStoreRerender(fiber) {
-    var root = enqueueConcurrentRenderForLane(fiber, 2);
+    var root = enqueueUpdateAndGetRoot(fiber, null, null, 2);
     null !== root && scheduleUpdateOnFiber(root, fiber, 2);
   }
   function mountStateImpl(initialState) {
@@ -3565,8 +3599,8 @@ module.exports = function ($$$config) {
       try {
         (prevTransition = action(prevState, payload)),
           handleActionReturnValue(actionQueue, node, prevTransition);
-      } catch (error$61) {
-        onActionError(actionQueue, node, error$61);
+      } catch (error$62) {
+        onActionError(actionQueue, node, error$62);
       }
   }
   function handleActionReturnValue(actionQueue, node, returnValue) {
@@ -4068,7 +4102,7 @@ module.exports = function ($$$config) {
     };
     isRenderPhaseUpdate(fiber)
       ? enqueueRenderPhaseUpdate(queue, action)
-      : ((action = enqueueConcurrentHookUpdate(fiber, queue, action, lane)),
+      : ((action = enqueueUpdateAndGetRoot(fiber, queue, action, lane)),
         null !== action &&
           (scheduleUpdateOnFiber(action, fiber, lane),
           entangleTransitionUpdate(action, queue, lane)));
@@ -4100,16 +4134,22 @@ module.exports = function ($$$config) {
             eagerState = alternate(currentState, action);
           update.hasEagerState = !0;
           update.eagerState = eagerState;
-          if (objectIs(eagerState, currentState))
-            return (
-              enqueueUpdate$1(fiber, queue, update, 0),
-              null === workInProgressRoot && finishQueueingConcurrentUpdates(),
-              !1
-            );
+          if (objectIs(eagerState, currentState)) {
+            if (null !== workInProgressRoot)
+              enqueueUpdate$1(fiber, queue, update, 0);
+            else {
+              var pending = queue.pending;
+              null === pending
+                ? (update.next = update)
+                : ((update.next = pending.next), (pending.next = update));
+              queue.pending = update;
+            }
+            return !1;
+          }
         } catch (error) {
         } finally {
         }
-      action = enqueueConcurrentHookUpdate(fiber, queue, update, lane);
+      action = enqueueUpdateAndGetRoot(fiber, queue, update, lane);
       if (null !== action)
         return (
           scheduleUpdateOnFiber(action, fiber, lane),
@@ -4137,12 +4177,7 @@ module.exports = function ($$$config) {
     if (isRenderPhaseUpdate(fiber)) {
       if (throwIfDuringRender) throw Error(formatProdErrorMessage(479));
     } else
-      (throwIfDuringRender = enqueueConcurrentHookUpdate(
-        fiber,
-        queue,
-        action,
-        2
-      )),
+      (throwIfDuringRender = enqueueUpdateAndGetRoot(fiber, queue, action, 2)),
         null !== throwIfDuringRender &&
           scheduleUpdateOnFiber(throwIfDuringRender, fiber, 2);
   }
@@ -4226,9 +4261,9 @@ module.exports = function ($$$config) {
     }
     if ((Component = Component.defaultProps)) {
       newProps === baseProps && (newProps = assign({}, newProps));
-      for (var propName$65 in Component)
-        void 0 === newProps[propName$65] &&
-          (newProps[propName$65] = Component[propName$65]);
+      for (var propName$66 in Component)
+        void 0 === newProps[propName$66] &&
+          (newProps[propName$66] = Component[propName$66]);
     }
     return newProps;
   }
@@ -4308,14 +4343,6 @@ module.exports = function ($$$config) {
       "object" === typeof value &&
       "function" === typeof value.then
     ) {
-      returnFiber = sourceFiber.alternate;
-      null !== returnFiber &&
-        propagateParentContextChanges(
-          returnFiber,
-          sourceFiber,
-          rootRenderLanes,
-          !0
-        );
       sourceFiber = suspenseHandlerStackCursor.current;
       if (null !== sourceFiber) {
         switch (sourceFiber.tag) {
@@ -4743,6 +4770,23 @@ module.exports = function ($$$config) {
         (current = current.sibling);
     return lanes;
   }
+  function removeLanesExceptHiddenUpdates(pendingLanes, lanes) {
+    var remainingLanes = pendingLanes & ~lanes,
+      lanesNotRenderedByRoot = lanes & ~workInProgressRootEntangledRenderLanes;
+    lanes = workInProgressRoot;
+    if (0 !== lanesNotRenderedByRoot && null !== lanes) {
+      pendingLanes &= lanesNotRenderedByRoot;
+      lanes = lanes.hiddenUpdates;
+      for (lanesNotRenderedByRoot = 0; 0 < pendingLanes; ) {
+        var index$8 = 31 - clz32(pendingLanes),
+          lane = 1 << index$8;
+        null !== lanes[index$8] && (lanesNotRenderedByRoot |= lane);
+        pendingLanes &= ~lane;
+      }
+      remainingLanes |= lanesNotRenderedByRoot;
+    }
+    return remainingLanes;
+  }
   function updateOffscreenComponent(
     current,
     workInProgress,
@@ -4771,8 +4815,10 @@ module.exports = function ($$$config) {
               : renderLanes),
           null !== current
             ? ((workInProgress.child = current.child),
-              (prevState =
-                getPendingLanesOfHiddenChildren(current) & ~nextChildren))
+              (prevState = removeLanesExceptHiddenUpdates(
+                getPendingLanesOfHiddenChildren(current),
+                nextChildren
+              )))
             : ((prevState = 0), (workInProgress.child = null)),
           deferHiddenOffscreenComponent(
             current,
@@ -4783,7 +4829,11 @@ module.exports = function ($$$config) {
           )
         );
       if (0 !== (renderLanes & 536870912))
-        (workInProgress.memoizedState = { baseLanes: 0, cachePool: null }),
+        (workInProgress.memoizedState = {
+          baseLanes: 0,
+          cachePool: null,
+          deferredAction: null
+        }),
           null !== current &&
             pushTransition(
               workInProgress,
@@ -4803,8 +4853,10 @@ module.exports = function ($$$config) {
               : renderLanes),
           (prevState = 536870912),
           null !== current &&
-            ((nextProps =
-              getPendingLanesOfHiddenChildren(current) & ~nextChildren),
+            ((nextProps = removeLanesExceptHiddenUpdates(
+              getPendingLanesOfHiddenChildren(current),
+              nextChildren
+            )),
             (prevState |= nextProps)),
           deferHiddenOffscreenComponent(
             current,
@@ -4824,7 +4876,16 @@ module.exports = function ($$$config) {
           (transitions = Array.from(instance._transitions));
       }
       pushTransition(workInProgress, nextProps, transitions);
-      pushHiddenContext(workInProgress, prevState);
+      nextProps = prevState;
+      transitions = prevState.deferredAction;
+      null !== transitions &&
+        transitions === currentEntangledActionThenable &&
+        (nextProps = {
+          baseLanes: prevState.baseLanes & ~currentEntangledLane,
+          cachePool: prevState.cachePool,
+          deferredAction: null
+        });
+      pushHiddenContext(workInProgress, nextProps);
       reuseSuspenseHandlerOnStack();
       workInProgress.memoizedState = null;
     } else
@@ -4845,6 +4906,19 @@ module.exports = function ($$$config) {
       });
     return workInProgress.sibling;
   }
+  function getDeferredAction(prevState, renderLanes) {
+    var action = currentEntangledActionThenable;
+    if (null === action) return null;
+    if (null !== prevState) {
+      if (prevState.deferredAction === action) return action;
+      if (0 !== (prevState.baseLanes & currentEntangledLane)) return null;
+    }
+    return null !== currentTreeHiddenStackCursor.current
+      ? null
+      : 0 !== (renderLanes & currentEntangledLane)
+        ? action
+        : null;
+  }
   function deferHiddenOffscreenComponent(
     current,
     workInProgress,
@@ -4862,10 +4936,15 @@ module.exports = function ($$$config) {
               : CacheContext._currentValue2,
             pool: JSCompiler_inline_result
           };
-    workInProgress.memoizedState = {
+    nextBaseLanes = {
       baseLanes: nextBaseLanes,
-      cachePool: JSCompiler_inline_result
+      cachePool: JSCompiler_inline_result,
+      deferredAction: getDeferredAction(
+        null !== current ? current.memoizedState : null,
+        renderLanes
+      )
     };
+    workInProgress.memoizedState = nextBaseLanes;
     null !== current && pushTransition(workInProgress, null, null);
     reuseHiddenContextOnStack();
     pushOffscreenSuspenseHandler(workInProgress);
@@ -4909,7 +4988,11 @@ module.exports = function ($$$config) {
           return (
             (current = mountActivityChildren(workInProgress, nextProps)),
             (workInProgress.lanes = 536870912),
-            (current.memoizedState = { baseLanes: 0, cachePool: null }),
+            (current.memoizedState = {
+              baseLanes: 0,
+              cachePool: null,
+              deferredAction: null
+            }),
             bailoutOffscreenComponent(null, current)
           );
         pushDehydratedActivitySuspenseHandler(workInProgress);
@@ -4977,7 +5060,7 @@ module.exports = function ($$$config) {
           )
             throw (
               ((prevState.retryLane = dehydrated),
-              enqueueConcurrentRenderForLane(current, dehydrated),
+              enqueueUpdateAndGetRoot(current, null, null, dehydrated),
               scheduleUpdateOnFiber(nextProps, current, dehydrated),
               SelectiveHydrationException)
             );
@@ -5506,14 +5589,21 @@ module.exports = function ($$$config) {
     throw Error(formatProdErrorMessage(306, workInProgress, ""));
   }
   function mountSuspenseOffscreenState(renderLanes) {
-    return { baseLanes: renderLanes, cachePool: getSuspendedCache() };
+    return {
+      baseLanes: renderLanes,
+      cachePool: getSuspendedCache(),
+      deferredAction: getDeferredAction(null, renderLanes)
+    };
   }
   function getRemainingWorkInPrimaryTree(
     current,
     primaryTreeDidDefer,
     renderLanes
   ) {
-    current = null !== current ? current.childLanes & ~renderLanes : 0;
+    current =
+      null !== current
+        ? removeLanesExceptHiddenUpdates(current.childLanes, renderLanes)
+        : 0;
     primaryTreeDidDefer && (current |= workInProgressDeferredLane);
     return current;
   }
@@ -5625,101 +5715,104 @@ module.exports = function ($$$config) {
     }
     nextFallbackChildren = current.memoizedState;
     if (null !== nextFallbackChildren) {
-      var dehydrated$82 = nextFallbackChildren.dehydrated;
-      if (null !== dehydrated$82)
+      var dehydrated$83 = nextFallbackChildren.dehydrated;
+      if (null !== dehydrated$83)
         return updateDehydratedSuspenseComponent(
           current,
           workInProgress,
           didSuspend,
           JSCompiler_temp,
           nextProps,
-          dehydrated$82,
+          dehydrated$83,
           nextFallbackChildren,
           renderLanes
         );
     }
-    if (showFallback)
-      return (
-        reuseSuspenseHandlerOnStack(),
-        (showFallback = nextProps.fallback),
-        (didSuspend = workInProgress.mode),
-        (nextFallbackChildren = current.child),
-        (dehydrated$82 = nextFallbackChildren.sibling),
-        (nextProps = createWorkInProgress(nextFallbackChildren, {
-          mode: "hidden",
-          children: nextProps.children
-        })),
-        (nextProps.subtreeFlags =
-          nextFallbackChildren.subtreeFlags & 1206910976),
-        null !== dehydrated$82
-          ? (showFallback = createWorkInProgress(dehydrated$82, showFallback))
-          : ((showFallback = createFiberFromFragment(
-              showFallback,
-              didSuspend,
-              renderLanes,
-              null
-            )),
-            (showFallback.flags |= 2)),
-        (showFallback.return = workInProgress),
-        (nextProps.return = workInProgress),
-        (nextProps.sibling = showFallback),
-        (workInProgress.child = nextProps),
-        bailoutOffscreenComponent(null, nextProps),
-        (nextProps = workInProgress.child),
-        (showFallback = current.child.memoizedState),
-        null === showFallback
-          ? (showFallback = mountSuspenseOffscreenState(renderLanes))
-          : ((didSuspend = showFallback.cachePool),
-            null !== didSuspend
-              ? ((nextFallbackChildren = isPrimaryRenderer
-                  ? CacheContext._currentValue
-                  : CacheContext._currentValue2),
-                (didSuspend =
-                  didSuspend.parent !== nextFallbackChildren
-                    ? {
-                        parent: nextFallbackChildren,
-                        pool: nextFallbackChildren
-                      }
-                    : didSuspend))
-              : (didSuspend = getSuspendedCache()),
-            (showFallback = {
-              baseLanes: showFallback.baseLanes | renderLanes,
-              cachePool: didSuspend
-            })),
-        (nextProps.memoizedState = showFallback),
+    if (showFallback) {
+      reuseSuspenseHandlerOnStack();
+      showFallback = nextProps.fallback;
+      didSuspend = workInProgress.mode;
+      nextFallbackChildren = current.child;
+      dehydrated$83 = nextFallbackChildren.sibling;
+      nextProps = createWorkInProgress(nextFallbackChildren, {
+        mode: "hidden",
+        children: nextProps.children
+      });
+      nextProps.subtreeFlags = nextFallbackChildren.subtreeFlags & 1206910976;
+      null !== dehydrated$83
+        ? (showFallback = createWorkInProgress(dehydrated$83, showFallback))
+        : ((showFallback = createFiberFromFragment(
+            showFallback,
+            didSuspend,
+            renderLanes,
+            null
+          )),
+          (showFallback.flags |= 2));
+      showFallback.return = workInProgress;
+      nextProps.return = workInProgress;
+      nextProps.sibling = showFallback;
+      workInProgress.child = nextProps;
+      bailoutOffscreenComponent(null, nextProps);
+      nextProps = workInProgress.child;
+      showFallback = current.child;
+      didSuspend = showFallback.memoizedState;
+      null === didSuspend
+        ? (didSuspend = mountSuspenseOffscreenState(renderLanes))
+        : ((nextFallbackChildren = didSuspend.cachePool),
+          null !== nextFallbackChildren
+            ? ((dehydrated$83 = isPrimaryRenderer
+                ? CacheContext._currentValue
+                : CacheContext._currentValue2),
+              (nextFallbackChildren =
+                nextFallbackChildren.parent !== dehydrated$83
+                  ? { parent: dehydrated$83, pool: dehydrated$83 }
+                  : nextFallbackChildren))
+            : (nextFallbackChildren = getSuspendedCache()),
+          (didSuspend = {
+            baseLanes: didSuspend.baseLanes | renderLanes,
+            cachePool: nextFallbackChildren,
+            deferredAction: getDeferredAction(didSuspend, renderLanes)
+          }));
+      nextProps.memoizedState = didSuspend;
+      if (
         enableTransitionTracing &&
-          ((showFallback = enableTransitionTracing
-            ? transitionStack.current
-            : null),
-          null !== showFallback &&
-            ((didSuspend = enableTransitionTracing
-              ? markerInstanceStack.current
-              : null),
-            (nextFallbackChildren = nextProps.updateQueue),
-            (dehydrated$82 = current.updateQueue),
-            null === nextFallbackChildren
-              ? (nextProps.updateQueue = {
-                  transitions: showFallback,
-                  markerInstances: didSuspend,
-                  retryQueue: null
-                })
-              : nextFallbackChildren === dehydrated$82
-                ? (nextProps.updateQueue = {
-                    transitions: showFallback,
-                    markerInstances: didSuspend,
-                    retryQueue:
-                      null !== dehydrated$82 ? dehydrated$82.retryQueue : null
-                  })
-                : ((nextFallbackChildren.transitions = showFallback),
-                  (nextFallbackChildren.markerInstances = didSuspend)))),
-        (nextProps.childLanes = getRemainingWorkInPrimaryTree(
-          current,
-          JSCompiler_temp,
-          renderLanes
-        )),
-        (workInProgress.memoizedState = SUSPENDED_MARKER),
-        bailoutOffscreenComponent(current.child, nextProps)
+        ((didSuspend = enableTransitionTracing
+          ? transitionStack.current
+          : null),
+        null !== didSuspend)
+      ) {
+        nextFallbackChildren = enableTransitionTracing
+          ? markerInstanceStack.current
+          : null;
+        dehydrated$83 = nextProps.updateQueue;
+        var currentOffscreenQueue = current.updateQueue;
+        null === dehydrated$83
+          ? (nextProps.updateQueue = {
+              transitions: didSuspend,
+              markerInstances: nextFallbackChildren,
+              retryQueue: null
+            })
+          : dehydrated$83 === currentOffscreenQueue
+            ? (nextProps.updateQueue = {
+                transitions: didSuspend,
+                markerInstances: nextFallbackChildren,
+                retryQueue:
+                  null !== currentOffscreenQueue
+                    ? currentOffscreenQueue.retryQueue
+                    : null
+              })
+            : ((dehydrated$83.transitions = didSuspend),
+              (dehydrated$83.markerInstances = nextFallbackChildren));
+      }
+      propagateParentContextChanges(showFallback, nextProps, renderLanes, !0);
+      nextProps.childLanes = getRemainingWorkInPrimaryTree(
+        current,
+        JSCompiler_temp,
+        renderLanes
       );
+      workInProgress.memoizedState = SUSPENDED_MARKER;
+      return bailoutOffscreenComponent(current.child, nextProps);
+    }
     pushPrimaryTreeSuspenseHandler(workInProgress);
     renderLanes = current.child;
     current = renderLanes.sibling;
@@ -5882,7 +5975,7 @@ module.exports = function ($$$config) {
       )
         throw (
           ((suspenseState.retryLane = nextProps),
-          enqueueConcurrentRenderForLane(current, nextProps),
+          enqueueUpdateAndGetRoot(current, null, null, nextProps),
           scheduleUpdateOnFiber(didPrimaryChildrenDefer, current, nextProps),
           SelectiveHydrationException)
         );
@@ -6167,22 +6260,22 @@ module.exports = function ($$$config) {
           );
         break;
       case 13:
-        var state$98 = workInProgress.memoizedState;
-        if (null !== state$98) {
-          if (null !== state$98.dehydrated)
+        var state$99 = workInProgress.memoizedState;
+        if (null !== state$99) {
+          if (null !== state$99.dehydrated)
             return (
               pushPrimaryTreeSuspenseHandler(workInProgress),
               (workInProgress.flags |= 128),
               null
             );
-          state$98 = propagateParentContextChanges(
+          state$99 = propagateParentContextChanges(
             current,
             workInProgress,
             renderLanes,
             !1
           );
           var primaryChildLanes = workInProgress.child.childLanes;
-          if (state$98 || 0 !== (renderLanes & primaryChildLanes))
+          if (state$99 || 0 !== (renderLanes & primaryChildLanes))
             return updateSuspenseComponent(
               current,
               workInProgress,
@@ -6206,17 +6299,17 @@ module.exports = function ($$$config) {
             renderLanes
           );
         primaryChildLanes = 0 !== (current.flags & 128);
-        state$98 = 0 !== (renderLanes & workInProgress.childLanes);
-        state$98 ||
+        state$99 = 0 !== (renderLanes & workInProgress.childLanes);
+        state$99 ||
           (propagateParentContextChanges(
             current,
             workInProgress,
             renderLanes,
             !1
           ),
-          (state$98 = 0 !== (renderLanes & workInProgress.childLanes)));
+          (state$99 = 0 !== (renderLanes & workInProgress.childLanes)));
         if (primaryChildLanes) {
-          if (state$98)
+          if (state$99)
             return updateSuspenseListComponent(
               current,
               workInProgress,
@@ -6230,7 +6323,7 @@ module.exports = function ($$$config) {
           (primaryChildLanes.tail = null),
           (primaryChildLanes.lastEffect = null));
         pushSuspenseListContext(workInProgress, suspenseStackCursor.current);
-        if (state$98) break;
+        if (state$99) break;
         else return null;
       case 22:
         return (
@@ -6247,8 +6340,8 @@ module.exports = function ($$$config) {
         break;
       case 25:
         if (enableTransitionTracing) {
-          state$98 = workInProgress.stateNode;
-          null !== state$98 && pushMarkerInstance(workInProgress, state$98);
+          state$99 = workInProgress.stateNode;
+          null !== state$99 && pushMarkerInstance(workInProgress, state$99);
           break;
         }
       case 23:
@@ -6308,15 +6401,15 @@ module.exports = function ($$$config) {
           renderLanes
         );
       case 1:
-        var Component$100 = workInProgress.type,
+        var Component$101 = workInProgress.type,
           resolvedProps = resolveClassComponentProps(
-            Component$100,
+            Component$101,
             workInProgress.pendingProps
           );
         return updateClassComponent(
           current,
           workInProgress,
-          Component$100,
+          Component$101,
           resolvedProps,
           renderLanes
         );
@@ -6326,7 +6419,7 @@ module.exports = function ($$$config) {
           if (null === current) throw Error(formatProdErrorMessage(387));
           var nextProps = workInProgress.pendingProps;
           resolvedProps = workInProgress.memoizedState;
-          Component$100 = resolvedProps.element;
+          Component$101 = resolvedProps.element;
           cloneUpdateQueue(current, workInProgress);
           processUpdateQueue(workInProgress, nextProps, null, renderLanes);
           var nextState = workInProgress.memoizedState;
@@ -6362,12 +6455,12 @@ module.exports = function ($$$config) {
                 renderLanes
               );
               break a;
-            } else if (nextProps !== Component$100) {
-              Component$100 = createCapturedValueAtFiber(
+            } else if (nextProps !== Component$101) {
+              Component$101 = createCapturedValueAtFiber(
                 Error(formatProdErrorMessage(424)),
                 workInProgress
               );
-              queueHydrationError(Component$100);
+              queueHydrationError(Component$101);
               workInProgress = mountHostRootWithoutHydrating(
                 current,
                 workInProgress,
@@ -6400,7 +6493,7 @@ module.exports = function ($$$config) {
                   (current = current.sibling);
           else {
             resetHydrationState();
-            if (nextProps === Component$100) {
+            if (nextProps === Component$101) {
               workInProgress = bailoutOnAlreadyFinishedWork(
                 current,
                 workInProgress,
@@ -6447,7 +6540,7 @@ module.exports = function ($$$config) {
             null === current &&
               supportsSingletons &&
               isHydrating &&
-              ((Component$100 = workInProgress.stateNode =
+              ((Component$101 = workInProgress.stateNode =
                 resolveSingletonInstance(
                   workInProgress.type,
                   workInProgress.pendingProps,
@@ -6459,7 +6552,7 @@ module.exports = function ($$$config) {
               (rootOrSingletonContext = !0),
               (nextHydratableInstance = getFirstHydratableChildWithinSingleton(
                 workInProgress.type,
-                Component$100,
+                Component$101,
                 nextHydratableInstance
               ))),
             reconcileChildren(
@@ -6479,18 +6572,18 @@ module.exports = function ($$$config) {
             workInProgress.pendingProps,
             contextStackCursor.current
           );
-          if ((resolvedProps = Component$100 = nextHydratableInstance))
-            (Component$100 = canHydrateInstance(
-              Component$100,
+          if ((resolvedProps = Component$101 = nextHydratableInstance))
+            (Component$101 = canHydrateInstance(
+              Component$101,
               workInProgress.type,
               workInProgress.pendingProps,
               rootOrSingletonContext
             )),
-              null !== Component$100
-                ? ((workInProgress.stateNode = Component$100),
+              null !== Component$101
+                ? ((workInProgress.stateNode = Component$101),
                   (hydrationParentFiber = workInProgress),
                   (nextHydratableInstance =
-                    getFirstHydratableChild(Component$100)),
+                    getFirstHydratableChild(Component$101)),
                   (rootOrSingletonContext = !1),
                   (resolvedProps = !0))
                 : (resolvedProps = !1);
@@ -6500,9 +6593,9 @@ module.exports = function ($$$config) {
         resolvedProps = workInProgress.type;
         nextProps = workInProgress.pendingProps;
         nextState = null !== current ? current.memoizedProps : null;
-        Component$100 = nextProps.children;
+        Component$101 = nextProps.children;
         shouldSetTextContent(resolvedProps, nextProps)
-          ? (Component$100 = null)
+          ? (Component$101 = null)
           : null !== nextState &&
             shouldSetTextContent(resolvedProps, nextState) &&
             (workInProgress.flags |= 32);
@@ -6519,7 +6612,7 @@ module.exports = function ($$$config) {
             ? (HostTransitionContext._currentValue = resolvedProps)
             : (HostTransitionContext._currentValue2 = resolvedProps));
         markRef(current, workInProgress);
-        reconcileChildren(current, workInProgress, Component$100, renderLanes);
+        reconcileChildren(current, workInProgress, Component$101, renderLanes);
         return workInProgress.child;
       case 6:
         if (null === current && isHydrating) {
@@ -6550,18 +6643,18 @@ module.exports = function ($$$config) {
             workInProgress,
             workInProgress.stateNode.containerInfo
           ),
-          (Component$100 = workInProgress.pendingProps),
+          (Component$101 = workInProgress.pendingProps),
           null === current
             ? (workInProgress.child = reconcileChildFibers(
                 workInProgress,
                 null,
-                Component$100,
+                Component$101,
                 renderLanes
               ))
             : reconcileChildren(
                 current,
                 workInProgress,
-                Component$100,
+                Component$101,
                 renderLanes
               ),
           workInProgress.child
@@ -6576,12 +6669,12 @@ module.exports = function ($$$config) {
         );
       case 7:
         return (
-          (Component$100 = workInProgress.pendingProps),
+          (Component$101 = workInProgress.pendingProps),
           markRef(current, workInProgress),
           reconcileChildren(
             current,
             workInProgress,
-            Component$100,
+            Component$101,
             renderLanes
           ),
           workInProgress.child
@@ -6611,15 +6704,15 @@ module.exports = function ($$$config) {
       case 9:
         return (
           (resolvedProps = workInProgress.type._context),
-          (Component$100 = workInProgress.pendingProps.children),
+          (Component$101 = workInProgress.pendingProps.children),
           prepareToReadContext(workInProgress),
           (resolvedProps = readContext(resolvedProps)),
-          (Component$100 = Component$100(resolvedProps)),
+          (Component$101 = Component$101(resolvedProps)),
           (workInProgress.flags |= 1),
           reconcileChildren(
             current,
             workInProgress,
-            Component$100,
+            Component$101,
             renderLanes
           ),
           workInProgress.child
@@ -6648,12 +6741,12 @@ module.exports = function ($$$config) {
         );
       case 21:
         return (
-          (Component$100 = workInProgress.pendingProps.children),
+          (Component$101 = workInProgress.pendingProps.children),
           markRef(current, workInProgress),
           reconcileChildren(
             current,
             workInProgress,
-            Component$100,
+            Component$101,
             renderLanes
           ),
           workInProgress.child
@@ -6677,7 +6770,7 @@ module.exports = function ($$$config) {
       case 24:
         return (
           prepareToReadContext(workInProgress),
-          (Component$100 = readContext(CacheContext)),
+          (Component$101 = readContext(CacheContext)),
           null === current
             ? ((resolvedProps = peekCacheFromPool()),
               null === resolvedProps &&
@@ -6689,7 +6782,7 @@ module.exports = function ($$$config) {
                   (resolvedProps.pooledCacheLanes |= renderLanes),
                 (resolvedProps = nextProps)),
               (workInProgress.memoizedState = {
-                parent: Component$100,
+                parent: Component$101,
                 cache: resolvedProps
               }),
               initializeUpdateQueue(workInProgress),
@@ -6700,20 +6793,20 @@ module.exports = function ($$$config) {
                 suspendIfUpdateReadFromEntangledAsyncAction()),
               (resolvedProps = current.memoizedState),
               (nextProps = workInProgress.memoizedState),
-              resolvedProps.parent !== Component$100
+              resolvedProps.parent !== Component$101
                 ? ((resolvedProps = {
-                    parent: Component$100,
-                    cache: Component$100
+                    parent: Component$101,
+                    cache: Component$101
                   }),
                   (workInProgress.memoizedState = resolvedProps),
                   0 === workInProgress.lanes &&
                     (workInProgress.memoizedState =
                       workInProgress.updateQueue.baseState =
                         resolvedProps),
-                  pushProvider(workInProgress, CacheContext, Component$100))
-                : ((Component$100 = nextProps.cache),
-                  pushProvider(workInProgress, CacheContext, Component$100),
-                  Component$100 !== resolvedProps.cache &&
+                  pushProvider(workInProgress, CacheContext, Component$101))
+                : ((Component$101 = nextProps.cache),
+                  pushProvider(workInProgress, CacheContext, Component$101),
+                  Component$101 !== resolvedProps.cache &&
                     propagateContextChanges(
                       workInProgress,
                       [CacheContext],
@@ -6732,7 +6825,7 @@ module.exports = function ($$$config) {
         if (enableTransitionTracing)
           return (
             enableTransitionTracing
-              ? ((Component$100 = workInProgress.pendingProps),
+              ? ((Component$101 = workInProgress.pendingProps),
                 null === current &&
                   ((resolvedProps = enableTransitionTracing
                     ? transitionStack.current
@@ -6742,7 +6835,7 @@ module.exports = function ($$$config) {
                       tag: 1,
                       transitions: new Set(resolvedProps),
                       pendingBoundaries: null,
-                      name: Component$100.name,
+                      name: Component$101.name,
                       aborts: null
                     }),
                     (workInProgress.stateNode = resolvedProps),
@@ -6753,7 +6846,7 @@ module.exports = function ($$$config) {
                 reconcileChildren(
                   current,
                   workInProgress,
-                  Component$100.children,
+                  Component$101.children,
                   renderLanes
                 ),
                 (workInProgress = workInProgress.child))
@@ -6771,18 +6864,18 @@ module.exports = function ($$$config) {
                 clones: null,
                 ref: null
               }),
-            (Component$100 = workInProgress.pendingProps),
-            null != Component$100.name && "auto" !== Component$100.name
+            (Component$101 = workInProgress.pendingProps),
+            null != Component$101.name && "auto" !== Component$101.name
               ? (workInProgress.flags |= null === current ? 18882560 : 18874368)
               : isHydrating && pushMaterializedTreeId(workInProgress),
             null !== current &&
-            current.memoizedProps.name !== Component$100.name
+            current.memoizedProps.name !== Component$101.name
               ? (workInProgress.flags |= 4194816)
               : markRef(current, workInProgress),
             reconcileChildren(
               current,
               workInProgress,
-              Component$100.children,
+              Component$101.children,
               renderLanes
             ),
             workInProgress.child
@@ -6952,44 +7045,44 @@ module.exports = function ($$$config) {
         needsVisibilityToggle = needsVisibilityToggle.sibling;
       }
     else if (supportsPersistence)
-      for (var node$101 = workInProgress.child; null !== node$101; ) {
-        if (5 === node$101.tag) {
-          var instance = node$101.stateNode;
+      for (var node$102 = workInProgress.child; null !== node$102; ) {
+        if (5 === node$102.tag) {
+          var instance = node$102.stateNode;
           needsVisibilityToggle &&
             isHidden &&
             (instance = cloneHiddenInstance(
               instance,
-              node$101.type,
-              node$101.memoizedProps
+              node$102.type,
+              node$102.memoizedProps
             ));
           appendInitialChild(parent, instance);
-        } else if (6 === node$101.tag)
-          (instance = node$101.stateNode),
+        } else if (6 === node$102.tag)
+          (instance = node$102.stateNode),
             needsVisibilityToggle &&
               isHidden &&
               (instance = cloneHiddenTextInstance(
                 instance,
-                node$101.memoizedProps
+                node$102.memoizedProps
               )),
             appendInitialChild(parent, instance);
-        else if (4 !== node$101.tag)
-          if (22 === node$101.tag && null !== node$101.memoizedState)
-            (instance = node$101.child),
-              null !== instance && (instance.return = node$101),
-              appendAllChildren(parent, node$101, !0, !0);
-          else if (null !== node$101.child) {
-            node$101.child.return = node$101;
-            node$101 = node$101.child;
+        else if (4 !== node$102.tag)
+          if (22 === node$102.tag && null !== node$102.memoizedState)
+            (instance = node$102.child),
+              null !== instance && (instance.return = node$102),
+              appendAllChildren(parent, node$102, !0, !0);
+          else if (null !== node$102.child) {
+            node$102.child.return = node$102;
+            node$102 = node$102.child;
             continue;
           }
-        if (node$101 === workInProgress) break;
-        for (; null === node$101.sibling; ) {
-          if (null === node$101.return || node$101.return === workInProgress)
+        if (node$102 === workInProgress) break;
+        for (; null === node$102.sibling; ) {
+          if (null === node$102.return || node$102.return === workInProgress)
             return;
-          node$101 = node$101.return;
+          node$102 = node$102.return;
         }
-        node$101.sibling.return = node$101.return;
-        node$101 = node$101.sibling;
+        node$102.sibling.return = node$102.return;
+        node$102 = node$102.sibling;
       }
   }
   function appendAllChildrenToContainer(
@@ -7059,31 +7152,31 @@ module.exports = function ($$$config) {
       current.memoizedProps !== newProps && markUpdate(workInProgress);
     else if (supportsPersistence) {
       var currentInstance = current.stateNode,
-        oldProps$104 = current.memoizedProps;
+        oldProps$105 = current.memoizedProps;
       if (
         (current = doesRequireClone(current, workInProgress)) ||
-        oldProps$104 !== newProps
+        oldProps$105 !== newProps
       ) {
         var currentHostContext = contextStackCursor.current;
-        oldProps$104 = cloneInstance(
+        oldProps$105 = cloneInstance(
           currentInstance,
           type,
-          oldProps$104,
+          oldProps$105,
           newProps,
           !current,
           null
         );
-        oldProps$104 === currentInstance
+        oldProps$105 === currentInstance
           ? (workInProgress.stateNode = currentInstance)
           : (markCloned(workInProgress),
             finalizeInitialChildren(
-              oldProps$104,
+              oldProps$105,
               type,
               newProps,
               currentHostContext
             ) && markUpdate(workInProgress),
-            (workInProgress.stateNode = oldProps$104),
-            current && appendAllChildren(oldProps$104, workInProgress, !1, !1));
+            (workInProgress.stateNode = oldProps$105),
+            current && appendAllChildren(oldProps$105, workInProgress, !1, !1));
       } else workInProgress.stateNode = currentInstance;
     }
   }
@@ -7171,19 +7264,19 @@ module.exports = function ($$$config) {
       newChildLanes = 0,
       subtreeFlags = 0;
     if (didBailout)
-      for (var child$107 = completedWork.child; null !== child$107; )
-        (newChildLanes |= child$107.lanes | child$107.childLanes),
-          (subtreeFlags |= child$107.subtreeFlags & 1206910976),
-          (subtreeFlags |= child$107.flags & 1206910976),
-          (child$107.return = completedWork),
-          (child$107 = child$107.sibling);
+      for (var child$108 = completedWork.child; null !== child$108; )
+        (newChildLanes |= child$108.lanes | child$108.childLanes),
+          (subtreeFlags |= child$108.subtreeFlags & 1206910976),
+          (subtreeFlags |= child$108.flags & 1206910976),
+          (child$108.return = completedWork),
+          (child$108 = child$108.sibling);
     else
-      for (child$107 = completedWork.child; null !== child$107; )
-        (newChildLanes |= child$107.lanes | child$107.childLanes),
-          (subtreeFlags |= child$107.subtreeFlags),
-          (subtreeFlags |= child$107.flags),
-          (child$107.return = completedWork),
-          (child$107 = child$107.sibling);
+      for (child$108 = completedWork.child; null !== child$108; )
+        (newChildLanes |= child$108.lanes | child$108.childLanes),
+          (subtreeFlags |= child$108.subtreeFlags),
+          (subtreeFlags |= child$108.flags),
+          (child$108.return = completedWork),
+          (child$108 = child$108.sibling);
     completedWork.subtreeFlags |= subtreeFlags;
     completedWork.childLanes = newChildLanes;
     return didBailout;
@@ -7350,7 +7443,7 @@ module.exports = function ($$$config) {
                 nextResource
               ) && (workInProgress.flags |= 64);
           else {
-            var instance$117 = createInstance(
+            var instance$118 = createInstance(
               type,
               newProps,
               rootInstanceStackCursor.current,
@@ -7358,10 +7451,10 @@ module.exports = function ($$$config) {
               workInProgress
             );
             markCloned(workInProgress);
-            appendAllChildren(instance$117, workInProgress, !1, !1);
-            workInProgress.stateNode = instance$117;
+            appendAllChildren(instance$118, workInProgress, !1, !1);
+            workInProgress.stateNode = instance$118;
             finalizeInitialChildren(
-              instance$117,
+              instance$118,
               type,
               newProps,
               nextResource
@@ -7546,7 +7639,13 @@ module.exports = function ($$$config) {
       case 19:
         popSuspenseListContext(workInProgress);
         newProps = workInProgress.memoizedState;
-        if (null === newProps) return bubbleProperties(workInProgress), null;
+        if (
+          null === newProps ||
+          (null !== current &&
+            null !== workInProgress.child &&
+            workInProgress.child === current.child)
+        )
+          return bubbleProperties(workInProgress), null;
         type = 0 !== (workInProgress.flags & 128);
         nextResource = newProps.rendering;
         if (null === nextResource)
@@ -8081,8 +8180,8 @@ module.exports = function ($$$config) {
       else if ("function" === typeof ref)
         try {
           ref(null);
-        } catch (error$144) {
-          captureCommitPhaseError(current, nearestMountedAncestor, error$144);
+        } catch (error$145) {
+          captureCommitPhaseError(current, nearestMountedAncestor, error$145);
         }
       else ref.current = null;
   }
@@ -8422,18 +8521,18 @@ module.exports = function ($$$config) {
     }
     for (instance = !1; null !== child; ) {
       if (5 === child.tag) {
-        var instance$149 = child.stateNode;
+        var instance$150 = child.stateNode;
         if (null !== collectMeasurements) {
-          var measurement = measureInstance(instance$149);
+          var measurement = measureInstance(instance$150);
           collectMeasurements.push(measurement);
           wasInstanceInViewport(measurement) && (instance = !0);
         } else
           instance ||
-            (wasInstanceInViewport(measureInstance(instance$149)) &&
+            (wasInstanceInViewport(measureInstance(instance$150)) &&
               (instance = !0));
         shouldStartViewTransition = !0;
         applyViewTransitionName(
-          instance$149,
+          instance$150,
           0 === viewTransitionHostInstanceIdx
             ? name
             : name + "_" + viewTransitionHostInstanceIdx,
@@ -8818,14 +8917,14 @@ module.exports = function ($$$config) {
     }
     for (instance = !1; null !== child; ) {
       if (5 === child.tag) {
-        var instance$150 = child.stateNode;
+        var instance$151 = child.stateNode;
         if (
           null !== previousMeasurements &&
           viewTransitionHostInstanceIdx < previousMeasurements.length
         ) {
           var previousMeasurement =
               previousMeasurements[viewTransitionHostInstanceIdx],
-            nextMeasurement = measureInstance(instance$150);
+            nextMeasurement = measureInstance(instance$151);
           if (
             wasInstanceInViewport(previousMeasurement) ||
             wasInstanceInViewport(nextMeasurement)
@@ -8839,7 +8938,7 @@ module.exports = function ($$$config) {
         } else parentViewTransition.flags |= 32;
         0 !== (parentViewTransition.flags & 4) &&
           applyViewTransitionName(
-            instance$150,
+            instance$151,
             0 === viewTransitionHostInstanceIdx
               ? newName
               : newName + "_" + viewTransitionHostInstanceIdx,
@@ -8849,7 +8948,7 @@ module.exports = function ($$$config) {
           (null === viewTransitionCancelableChildren &&
             (viewTransitionCancelableChildren = []),
           viewTransitionCancelableChildren.push(
-            instance$150,
+            instance$151,
             0 === viewTransitionHostInstanceIdx
               ? oldName
               : oldName + "_" + viewTransitionHostInstanceIdx,
@@ -9092,11 +9191,11 @@ module.exports = function ($$$config) {
                 current,
                 finishedRoot.__reactInternalSnapshotBeforeUpdate
               );
-            } catch (error$142) {
+            } catch (error$143) {
               captureCommitPhaseError(
                 finishedWork,
                 finishedWork.return,
-                error$142
+                error$143
               );
             }
           }
@@ -10133,15 +10232,15 @@ module.exports = function ($$$config) {
         _eventPayloads$ii = null !== current && null !== current.memoizedState;
         var prevOffscreenSubtreeIsHidden = offscreenSubtreeIsHidden,
           prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden,
-          prevOffscreenDirectParentIsHidden$163 = offscreenDirectParentIsHidden;
+          prevOffscreenDirectParentIsHidden$164 = offscreenDirectParentIsHidden;
         offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden || ii;
         offscreenDirectParentIsHidden =
-          prevOffscreenDirectParentIsHidden$163 || ii;
+          prevOffscreenDirectParentIsHidden$164 || ii;
         offscreenSubtreeWasHidden =
           prevOffscreenSubtreeWasHidden || _eventPayloads$ii;
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
         offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
-        offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden$163;
+        offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden$164;
         offscreenSubtreeIsHidden = prevOffscreenSubtreeIsHidden;
         commitReconciliationEffects(finishedWork);
         flags & 8192 &&
@@ -10277,25 +10376,25 @@ module.exports = function ($$$config) {
                 break;
               }
             case 5:
-              var parent$145 = hostParentFiber.stateNode;
+              var parent$146 = hostParentFiber.stateNode;
               hostParentFiber.flags & 32 &&
-                (resetTextContent(parent$145), (hostParentFiber.flags &= -33));
-              var before$146 = getHostSibling(finishedWork);
+                (resetTextContent(parent$146), (hostParentFiber.flags &= -33));
+              var before$147 = getHostSibling(finishedWork);
               insertOrAppendPlacementNode(
                 finishedWork,
-                before$146,
-                parent$145,
+                before$147,
+                parent$146,
                 JSCompiler_inline_result
               );
               break;
             case 3:
             case 4:
-              var parent$147 = hostParentFiber.stateNode.containerInfo,
-                before$148 = getHostSibling(finishedWork);
+              var parent$148 = hostParentFiber.stateNode.containerInfo,
+                before$149 = getHostSibling(finishedWork);
               insertOrAppendPlacementNodeIntoContainer(
                 finishedWork,
-                before$148,
-                parent$147,
+                before$149,
+                parent$148,
                 JSCompiler_inline_result
               );
               break;
@@ -10926,14 +11025,14 @@ module.exports = function ($$$config) {
           );
         break;
       case 22:
-        var instance$169 = finishedWork.stateNode,
-          current$170 = finishedWork.alternate;
+        var instance$170 = finishedWork.stateNode,
+          current$171 = finishedWork.alternate;
         null !== finishedWork.memoizedState
           ? (isViewTransitionEligible &&
-              null !== current$170 &&
-              null === current$170.memoizedState &&
-              restoreEnterOrExitViewTransitions(current$170),
-            instance$169._visibility & 2
+              null !== current$171 &&
+              null === current$171.memoizedState &&
+              restoreEnterOrExitViewTransitions(current$171),
+            instance$170._visibility & 2
               ? recursivelyTraversePassiveMountEffects(
                   finishedRoot,
                   finishedWork,
@@ -10945,17 +11044,17 @@ module.exports = function ($$$config) {
                   finishedWork
                 ))
           : (isViewTransitionEligible &&
-              null !== current$170 &&
-              null !== current$170.memoizedState &&
+              null !== current$171 &&
+              null !== current$171.memoizedState &&
               restoreEnterOrExitViewTransitions(finishedWork),
-            instance$169._visibility & 2
+            instance$170._visibility & 2
               ? recursivelyTraversePassiveMountEffects(
                   finishedRoot,
                   finishedWork,
                   committedLanes,
                   committedTransitions
                 )
-              : ((instance$169._visibility |= 2),
+              : ((instance$170._visibility |= 2),
                 recursivelyTraverseReconnectPassiveEffects(
                   finishedRoot,
                   finishedWork,
@@ -10965,9 +11064,9 @@ module.exports = function ($$$config) {
                 )));
         flags & 2048 &&
           commitOffscreenPassiveMountEffects(
-            current$170,
+            current$171,
             finishedWork,
-            instance$169
+            instance$170
           );
         break;
       case 24:
@@ -11063,9 +11162,9 @@ module.exports = function ($$$config) {
             );
           break;
         case 22:
-          var instance$173 = finishedWork.stateNode;
+          var instance$174 = finishedWork.stateNode;
           null !== finishedWork.memoizedState
-            ? instance$173._visibility & 2
+            ? instance$174._visibility & 2
               ? recursivelyTraverseReconnectPassiveEffects(
                   finishedRoot,
                   finishedWork,
@@ -11077,7 +11176,7 @@ module.exports = function ($$$config) {
                   finishedRoot,
                   finishedWork
                 )
-            : ((instance$173._visibility |= 2),
+            : ((instance$174._visibility |= 2),
               recursivelyTraverseReconnectPassiveEffects(
                 finishedRoot,
                 finishedWork,
@@ -11090,7 +11189,7 @@ module.exports = function ($$$config) {
             commitOffscreenPassiveMountEffects(
               finishedWork.alternate,
               finishedWork,
-              instance$173
+              instance$174
             );
           break;
         case 24:
@@ -11338,19 +11437,29 @@ module.exports = function ($$$config) {
         instance._visibility & 2 &&
         (null === finishedWork.return || 13 !== finishedWork.return.tag)
           ? ((instance._visibility &= -3),
-            recursivelyTraverseDisconnectPassiveEffects(finishedWork))
+            recursivelyTraverseDisconnectPassiveEffects(finishedWork, !0))
           : recursivelyTraversePassiveUnmountEffects(finishedWork);
         break;
       default:
         recursivelyTraversePassiveUnmountEffects(finishedWork);
     }
   }
-  function recursivelyTraverseDisconnectPassiveEffects(parentFiber) {
-    var deletions = parentFiber.deletions;
-    if (0 !== (parentFiber.flags & 16)) {
+  function recursivelyTraverseDisconnectPassiveEffects(
+    parentFiber,
+    includeWorkInProgressEffects
+  ) {
+    var childShouldIncludeWorkInProgressEffects =
+        includeWorkInProgressEffects &&
+        0 !== (parentFiber.subtreeFlags & 10256),
+      deletions = parentFiber.deletions;
+    if (includeWorkInProgressEffects && 0 !== (parentFiber.flags & 16)) {
       if (null !== deletions)
-        for (var i = 0; i < deletions.length; i++) {
-          var childToDelete = deletions[i];
+        for (
+          includeWorkInProgressEffects = 0;
+          includeWorkInProgressEffects < deletions.length;
+          includeWorkInProgressEffects++
+        ) {
+          var childToDelete = deletions[includeWorkInProgressEffects];
           nextEffect = childToDelete;
           commitPassiveUnmountEffectsInsideOfDeletedTree_begin(
             childToDelete,
@@ -11366,16 +11475,25 @@ module.exports = function ($$$config) {
         case 11:
         case 15:
           commitHookEffectListUnmount(8, deletions, deletions.return);
-          recursivelyTraverseDisconnectPassiveEffects(deletions);
+          recursivelyTraverseDisconnectPassiveEffects(
+            deletions,
+            childShouldIncludeWorkInProgressEffects
+          );
           break;
         case 22:
-          i = deletions.stateNode;
-          i._visibility & 2 &&
-            ((i._visibility &= -3),
-            recursivelyTraverseDisconnectPassiveEffects(deletions));
+          includeWorkInProgressEffects = deletions.stateNode;
+          includeWorkInProgressEffects._visibility & 2 &&
+            ((includeWorkInProgressEffects._visibility &= -3),
+            recursivelyTraverseDisconnectPassiveEffects(
+              deletions,
+              childShouldIncludeWorkInProgressEffects
+            ));
           break;
         default:
-          recursivelyTraverseDisconnectPassiveEffects(deletions);
+          recursivelyTraverseDisconnectPassiveEffects(
+            deletions,
+            childShouldIncludeWorkInProgressEffects
+          );
       }
       parentFiber = parentFiber.sibling;
     }
@@ -11751,11 +11869,11 @@ module.exports = function ($$$config) {
           enableTransitionTracing))
       ) {
         var transitionLanesMap = root.transitionLanes,
-          index$8 = 31 - clz32(lane),
-          transitions = transitionLanesMap[index$8];
+          index$9 = 31 - clz32(lane),
+          transitions = transitionLanesMap[index$9];
         null === transitions && (transitions = new Set());
         transitions.add(fiber);
-        transitionLanesMap[index$8] = transitions;
+        transitionLanesMap[index$9] = transitions;
       }
       root === workInProgressRoot &&
         (0 === (executionContext & 2) &&
@@ -11903,8 +12021,12 @@ module.exports = function ($$$config) {
               workInProgressDeferredLane,
               !workInProgressRootDidSkipSuspendedSiblings
             );
-            if (0 !== getNextLanes(shouldTimeSlice, 0, !0)) break a;
+            if (0 !== getNextLanes(shouldTimeSlice, 0, !0)) {
+              markRootPinged(shouldTimeSlice, lanes);
+              break a;
+            }
             pendingEffectsLanes = lanes;
+            shouldTimeSlice.suspendedCommitLanes = lanes;
             shouldTimeSlice.timeoutHandle = scheduleTimeout(
               completeRootWhenReady.bind(
                 null,
@@ -11914,6 +12036,7 @@ module.exports = function ($$$config) {
                 workInProgressTransitions,
                 workInProgressRootDidIncludeRecursiveRenderUpdate,
                 lanes,
+                workInProgressRootEntangledRenderLanes,
                 workInProgressDeferredLane,
                 workInProgressRootInterleavedUpdatedLanes,
                 workInProgressSuspendedRetryLanes,
@@ -11934,6 +12057,7 @@ module.exports = function ($$$config) {
             workInProgressTransitions,
             workInProgressRootDidIncludeRecursiveRenderUpdate,
             lanes,
+            workInProgressRootEntangledRenderLanes,
             workInProgressDeferredLane,
             workInProgressRootInterleavedUpdatedLanes,
             workInProgressSuspendedRetryLanes,
@@ -11956,6 +12080,7 @@ module.exports = function ($$$config) {
     transitions,
     didIncludeRenderPhaseUpdate,
     lanes,
+    entangledLanes,
     spawnedLane,
     updatedLanes,
     suspendedRetryLanes,
@@ -12001,12 +12126,14 @@ module.exports = function ($$$config) {
         null !== subtreeFlags)
       ) {
         pendingEffectsLanes = lanes;
+        root.suspendedCommitLanes = lanes;
         root.cancelPendingCommit = subtreeFlags(
           completeRoot.bind(
             null,
             root,
             finishedWork,
             lanes,
+            entangledLanes,
             recoverableErrors,
             transitions,
             didIncludeRenderPhaseUpdate,
@@ -12028,6 +12155,7 @@ module.exports = function ($$$config) {
       root,
       finishedWork,
       lanes,
+      entangledLanes,
       recoverableErrors,
       transitions,
       didIncludeRenderPhaseUpdate,
@@ -12150,10 +12278,12 @@ module.exports = function ($$$config) {
     timeoutHandle !== noTimeout &&
       ((root.timeoutHandle = noTimeout),
       cancelTimeout(timeoutHandle),
-      markRootPinged(root, pendingEffectsLanes));
+      markRootPinged(root, root.suspendedCommitLanes));
     timeoutHandle = root.cancelPendingCommit;
     null !== timeoutHandle &&
-      ((root.cancelPendingCommit = null), timeoutHandle());
+      ((root.cancelPendingCommit = null),
+      timeoutHandle(),
+      markRootPinged(root, root.suspendedCommitLanes));
     pendingEffectsLanes = 0;
     resetWorkInProgressStack();
     workInProgressRoot = root;
@@ -12174,8 +12304,9 @@ module.exports = function ($$$config) {
     workInProgressRootRecoverableErrors = workInProgressRootConcurrentErrors =
       null;
     workInProgressRootDidIncludeRecursiveRenderUpdate = !1;
-    entangledRenderLanes = getEntangledLanes(root, lanes);
-    finishQueueingConcurrentUpdates();
+    entangledRenderLanes = workInProgressRootEntangledRenderLanes =
+      getEntangledLanes(root, lanes);
+    finishQueueingConcurrentUpdates(root);
     return timeoutHandle;
   }
   function handleThrow(root, thrownValue) {
@@ -12292,8 +12423,8 @@ module.exports = function ($$$config) {
         workLoopSync();
         exitStatus = workInProgressRootExitStatus;
         break;
-      } catch (thrownValue$190) {
-        handleThrow(root, thrownValue$190);
+      } catch (thrownValue$191) {
+        handleThrow(root, thrownValue$191);
       }
     while (1);
     lanes && root.shellSuspendCounter++;
@@ -12302,9 +12433,7 @@ module.exports = function ($$$config) {
     ReactSharedInternals.H = prevDispatcher;
     ReactSharedInternals.A = prevAsyncDispatcher;
     null === workInProgress &&
-      ((workInProgressRoot = null),
-      (workInProgressRootRenderLanes = 0),
-      finishQueueingConcurrentUpdates());
+      ((workInProgressRoot = null), (workInProgressRootRenderLanes = 0));
     return exitStatus;
   }
   function workLoopSync() {
@@ -12414,8 +12543,8 @@ module.exports = function ($$$config) {
         }
         workLoopConcurrentByScheduler();
         break;
-      } catch (thrownValue$192) {
-        handleThrow(root, thrownValue$192);
+      } catch (thrownValue$193) {
+        handleThrow(root, thrownValue$193);
       }
     while (1);
     lastContextDependency = currentlyRenderingFiber$1 = null;
@@ -12425,7 +12554,6 @@ module.exports = function ($$$config) {
     if (null !== workInProgress) return 0;
     workInProgressRoot = null;
     workInProgressRootRenderLanes = 0;
-    finishQueueingConcurrentUpdates();
     return workInProgressRootExitStatus;
   }
   function workLoopConcurrentByScheduler() {
@@ -12609,6 +12737,7 @@ module.exports = function ($$$config) {
     root,
     finishedWork,
     lanes,
+    entangledLanes,
     recoverableErrors,
     transitions,
     didIncludeRenderPhaseUpdate,
@@ -12628,7 +12757,9 @@ module.exports = function ($$$config) {
         throw Error(formatProdErrorMessage(177));
       root === workInProgressRoot &&
         ((workInProgress = workInProgressRoot = null),
-        (workInProgressRootRenderLanes = 0));
+        (workInProgressRootEntangledRenderLanes =
+          workInProgressRootRenderLanes =
+            0));
       pendingFinishedWork = finishedWork;
       pendingEffectsRoot = root;
       pendingEffectsLanes = lanes;
@@ -12639,6 +12770,7 @@ module.exports = function ($$$config) {
         root,
         finishedWork,
         lanes,
+        entangledLanes,
         spawnedLane,
         updatedLanes,
         suspendedRetryLanes,
@@ -12650,6 +12782,7 @@ module.exports = function ($$$config) {
     root,
     finishedWork,
     lanes,
+    entangledLanes,
     spawnedLane,
     updatedLanes,
     suspendedRetryLanes,
@@ -12657,11 +12790,12 @@ module.exports = function ($$$config) {
   ) {
     var remainingLanes = finishedWork.lanes | finishedWork.childLanes;
     pendingEffectsRemainingLanes = remainingLanes;
-    remainingLanes |= concurrentlyUpdatedLanes;
+    var concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanesForRoot(root);
     markRootFinished(
       root,
       lanes,
-      remainingLanes,
+      entangledLanes,
+      remainingLanes | concurrentlyUpdatedLanes,
       spawnedLane,
       updatedLanes,
       suspendedRetryLanes
@@ -12671,11 +12805,11 @@ module.exports = function ($$$config) {
       ? ((pendingViewTransitionEvents = null),
         (lanes & 335544064) === lanes
           ? ((pendingTransitionTypes = claimQueuedTransitionTypes(root)),
-            (spawnedLane = 10262))
-          : ((pendingTransitionTypes = null), (spawnedLane = 10256)))
-      : (spawnedLane = 10256);
-    0 !== (finishedWork.subtreeFlags & spawnedLane) ||
-    0 !== (finishedWork.flags & spawnedLane)
+            (entangledLanes = 10262))
+          : ((pendingTransitionTypes = null), (entangledLanes = 10256)))
+      : (entangledLanes = 10256);
+    0 !== (finishedWork.subtreeFlags & entangledLanes) ||
+    0 !== (finishedWork.flags & entangledLanes)
       ? ((root.callbackNode = null),
         (root.callbackPriority = 0),
         scheduleCallback(NormalPriority$1, function () {
@@ -12684,20 +12818,20 @@ module.exports = function ($$$config) {
         }))
       : ((root.callbackNode = null), (root.callbackPriority = 0));
     shouldStartViewTransition = !1;
-    spawnedLane = 0 !== (finishedWork.flags & 13878);
-    if (0 !== (finishedWork.subtreeFlags & 13878) || spawnedLane) {
-      spawnedLane = ReactSharedInternals.T;
+    entangledLanes = 0 !== (finishedWork.flags & 13878);
+    if (0 !== (finishedWork.subtreeFlags & 13878) || entangledLanes) {
+      entangledLanes = ReactSharedInternals.T;
       ReactSharedInternals.T = null;
-      updatedLanes = getCurrentUpdatePriority();
+      spawnedLane = getCurrentUpdatePriority();
       setCurrentUpdatePriority(2);
-      suspendedRetryLanes = executionContext;
+      updatedLanes = executionContext;
       executionContext |= 4;
       try {
         commitBeforeMutationEffects(root, finishedWork, lanes);
       } finally {
-        (executionContext = suspendedRetryLanes),
-          setCurrentUpdatePriority(updatedLanes),
-          (ReactSharedInternals.T = spawnedLane);
+        (executionContext = updatedLanes),
+          setCurrentUpdatePriority(spawnedLane),
+          (ReactSharedInternals.T = entangledLanes);
       }
     }
     pendingEffectsStatus = 1;
@@ -12760,6 +12894,7 @@ module.exports = function ($$$config) {
       }
       root.current = finishedWork;
       pendingEffectsStatus = 2;
+      finishQueueingConcurrentUpdates(root);
     }
   }
   function flushLayoutEffects() {
@@ -13085,7 +13220,12 @@ module.exports = function ($$$config) {
   }
   function retryTimedOutBoundary(boundaryFiber, retryLane) {
     0 === retryLane && (retryLane = claimNextRetryLane());
-    boundaryFiber = enqueueConcurrentRenderForLane(boundaryFiber, retryLane);
+    boundaryFiber = enqueueUpdateAndGetRoot(
+      boundaryFiber,
+      null,
+      null,
+      retryLane
+    );
     null !== boundaryFiber &&
       (markRootUpdated(boundaryFiber, retryLane),
       ensureRootIsScheduled(boundaryFiber));
@@ -13486,12 +13626,9 @@ module.exports = function ($$$config) {
     this.containerInfo = containerInfo;
     this.pingCache = this.current = this.pendingChildren = null;
     this.timeoutHandle = noTimeout;
-    this.callbackNode =
-      this.next =
-      this.pendingContext =
-      this.context =
-      this.cancelPendingCommit =
-        null;
+    this.cancelPendingCommit = null;
+    this.suspendedCommitLanes = 0;
+    this.callbackNode = this.next = this.pendingContext = this.context = null;
     this.callbackPriority = 0;
     this.expirationTimes = createLaneMap(-1);
     this.entangledLanes =
@@ -14015,15 +14152,15 @@ module.exports = function ($$$config) {
             (root = root.next);
       root = transition.types;
       if (null !== root) {
-        for (var root$22 = firstScheduledRoot; null !== root$22; )
-          queueTransitionTypes(root$22, root), (root$22 = root$22.next);
+        for (var root$23 = firstScheduledRoot; null !== root$23; )
+          queueTransitionTypes(root$23, root), (root$23 = root$23.next);
         if (0 !== currentEntangledLane && enableViewTransition) {
-          root$22 = entangledTransitionTypes;
-          null === root$22 && (root$22 = entangledTransitionTypes = []);
+          root$23 = entangledTransitionTypes;
+          null === root$23 && (root$23 = entangledTransitionTypes = []);
           for (var i = 0; i < root.length; i++) {
             var transitionType = root[i];
-            -1 === root$22.indexOf(transitionType) &&
-              root$22.push(transitionType);
+            -1 === root$23.indexOf(transitionType) &&
+              root$23.push(transitionType);
           }
         }
       }
@@ -14044,7 +14181,6 @@ module.exports = function ($$$config) {
     mountChildFibers = createChildReconciler(!1),
     concurrentQueues = [],
     concurrentQueuesIndex = 0,
-    concurrentlyUpdatedLanes = 0,
     hasForceUpdate = !1,
     didReadFromEntangledAsyncAction = !1,
     currentTreeHiddenStackCursor = createCursor(null),
@@ -14057,6 +14193,7 @@ module.exports = function ($$$config) {
     currentHook = null,
     workInProgressHook = null,
     didScheduleRenderPhaseUpdate = !1,
+    didSkipUpdateOrChangeState = !1,
     didScheduleRenderPhaseUpdateDuringThisPass = !1,
     shouldDoubleInvokeUserFnsInHooksDEV = !1,
     localIdCounter = 0,
@@ -14518,6 +14655,7 @@ module.exports = function ($$$config) {
     workInProgressRootIsPrerendering = !1,
     workInProgressRootDidAttachPingListener = !1,
     entangledRenderLanes = 0,
+    workInProgressRootEntangledRenderLanes = 0,
     workInProgressRootExitStatus = 0,
     workInProgressRootSkippedLanes = 0,
     workInProgressRootInterleavedUpdatedLanes = 0,
@@ -14554,7 +14692,7 @@ module.exports = function ($$$config) {
       : createFiberImplClass;
   exports.attemptContinuousHydration = function (fiber) {
     if (13 === fiber.tag || 31 === fiber.tag) {
-      var root = enqueueConcurrentRenderForLane(fiber, 67108864);
+      var root = enqueueUpdateAndGetRoot(fiber, null, null, 67108864);
       null !== root && scheduleUpdateOnFiber(root, fiber, 67108864);
       markRetryLaneIfNotHydrated(fiber, 67108864);
     }
@@ -14563,7 +14701,7 @@ module.exports = function ($$$config) {
     if (13 === fiber.tag || 31 === fiber.tag) {
       var lane = requestUpdateLane();
       lane = getBumpedLaneForHydrationByLane(lane);
-      var root = enqueueConcurrentRenderForLane(fiber, lane);
+      var root = enqueueUpdateAndGetRoot(fiber, null, null, lane);
       null !== root && scheduleUpdateOnFiber(root, fiber, lane);
       markRetryLaneIfNotHydrated(fiber, lane);
     }
@@ -14590,7 +14728,7 @@ module.exports = function ($$$config) {
         break;
       case 31:
       case 13:
-        (lanes = enqueueConcurrentRenderForLane(fiber, 2)),
+        (lanes = enqueueUpdateAndGetRoot(fiber, null, null, 2)),
           null !== lanes && scheduleUpdateOnFiber(lanes, fiber, 2),
           flushSyncWork(),
           markRetryLaneIfNotHydrated(fiber, 2);
@@ -14910,7 +15048,7 @@ module.exports = function ($$$config) {
       version: rendererVersion,
       rendererPackageName: rendererPackageName,
       currentDispatcherRef: ReactSharedInternals,
-      reconcilerVersion: "19.3.0-www-classic-ce9bb343-20261207"
+      reconcilerVersion: "19.3.0-www-classic-106789f4-20261208"
     };
     null !== extraDevToolsConfig &&
       (internals.rendererConfig = extraDevToolsConfig);
