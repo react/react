@@ -112,12 +112,14 @@ import {
   enableProfilerCommitHooks,
   enableProfilerTimer,
   enableScopeAPI,
+  enableSuspenseThrottleConfig,
   enableSchedulingProfiler,
   enableTransitionTracing,
   enableLegacyHidden,
   enableCPUSuspense,
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
+import {validateSuspenseThrottle} from 'shared/ReactSuspenseThrottle';
 import shallowEqual from 'shared/shallowEqual';
 import getComponentNameFromFiber from 'react-reconciler/src/getComponentNameFromFiber';
 import getComponentNameFromType from 'shared/getComponentNameFromType';
@@ -270,6 +272,7 @@ import {
   getWorkInProgressRoot,
   getLanesOfHiddenUpdatesNotInRender,
   peekDeferredLane,
+  shouldThrottleSuspenseReveal,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
 import {pushCacheProvider, CacheContext} from './ReactFiberCacheComponent';
@@ -689,6 +692,9 @@ function updateOffscreenComponent(
       _retryCache: null,
       _transitions: null,
     };
+    if (enableSuspenseThrottleConfig) {
+      primaryChildInstance._mostRecentFallbackTime = -1;
+    }
     workInProgress.stateNode = primaryChildInstance;
   }
 
@@ -891,6 +897,9 @@ function bailoutOffscreenComponent(
       _retryCache: null,
       _transitions: null,
     };
+    if (enableSuspenseThrottleConfig) {
+      primaryChildInstance._mostRecentFallbackTime = -1;
+    }
     workInProgress.stateNode = primaryChildInstance;
   }
 
@@ -2443,6 +2452,12 @@ function updateSuspenseComponent(
     if (shouldSuspend(workInProgress)) {
       workInProgress.flags |= DidCapture;
     }
+    if (enableSuspenseThrottleConfig) {
+      validateSuspenseThrottle(
+        nextProps.throttle,
+        'The `throttle` prop on <Suspense>',
+      );
+    }
   }
 
   let showFallback = false;
@@ -2600,6 +2615,18 @@ function updateSuspenseComponent(
           renderLanes,
         );
       }
+    }
+
+    if (
+      enableSuspenseThrottleConfig &&
+      !showFallback &&
+      prevState !== null &&
+      shouldThrottleSuspenseReveal(current, workInProgress, renderLanes)
+    ) {
+      // This boundary's fallback appeared too recently to reveal its content
+      // yet. Stay on the fallback without attempting the primary children.
+      // A timed retry has been scheduled for when the throttle expires.
+      showFallback = true;
     }
 
     if (showFallback) {

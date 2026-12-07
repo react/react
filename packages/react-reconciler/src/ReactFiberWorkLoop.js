@@ -26,7 +26,11 @@ import type {
   TransitionAbort,
 } from './ReactFiberTracingMarkerComponent';
 import type {OffscreenInstance} from './ReactFiberOffscreenComponent';
-import {DEFAULT_SUSPENSE_THROTTLE_MS} from 'shared/ReactSuspenseThrottle';
+import type {SuspenseProps} from 'shared/ReactTypes';
+import {
+  DEFAULT_SUSPENSE_THROTTLE_MS,
+  getValidSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 import type {
   Resource,
   ViewTransitionInstance,
@@ -521,6 +525,24 @@ let globalMostRecentFallbackTime: number = 0;
 let globalMostRecentTransitionTime: number = 0;
 
 const FALLBACK_THROTTLE_MS: number = DEFAULT_SUSPENSE_THROTTLE_MS;
+
+// enableSuspenseThrottleConfig only. The earliest and latest times at which the
+// Suspense boundaries with a `throttle` prop that reveal in this render are
+// allowed to reveal, measured from when each one's own fallback appeared.
+let workInProgressRootEarliestRevealTime: number = Infinity;
+let workInProgressRootLatestRevealTime: number = -Infinity;
+// enableSuspenseThrottleConfig only. Whether a Suspense boundary without a
+// `throttle` prop reveals in this render. Those use the global throttle.
+let workInProgressRootDidRevealUnconfiguredBoundary: boolean = false;
+// enableSuspenseThrottleConfig only. When the boundaries revealed in a retry
+// have different reveal times, we re-render the retry so that only the ones
+// that are ready reveal, and the rest stay on their fallbacks. This is the
+// root that's currently being re-rendered that way.
+let rootWithSelectiveRevealThrottle: FiberRoot | null = null;
+// enableSuspenseThrottleConfig only. In that re-render, when boundaries without
+// a `throttle` prop may reveal according to the global throttle, or null if
+// they aren't throttled.
+let selectiveRevealGlobalTime: number | null = null;
 
 // The absolute time for when we should start giving up on rendering
 // more and prefer CPU suspense heuristics instead.
@@ -1485,16 +1507,33 @@ function finishConcurrentRender(
   } else {
     if (
       includesOnlyRetries(lanes) &&
-      (alwaysThrottleRetries || exitStatus === RootSuspended)
+      (alwaysThrottleRetries ||
+        exitStatus === RootSuspended ||
+        (enableSuspenseThrottleConfig &&
+          workInProgressRootLatestRevealTime !== -Infinity))
     ) {
       // This render only included retries, no updates. Throttle committing
       // retries so that we don't show too many loading states too quickly.
-      const msUntilTimeout =
-        globalMostRecentFallbackTime +
-        (enableSuspenseThrottleConfig
-          ? root.suspenseThrottle
-          : FALLBACK_THROTTLE_MS) -
-        now();
+      if (enableSuspenseThrottleConfig) {
+        includeGlobalRevealTime(root, exitStatus);
+      }
+      const msUntilTimeout = enableSuspenseThrottleConfig
+        ? workInProgressRootLatestRevealTime - now()
+        : globalMostRecentFallbackTime + FALLBACK_THROTTLE_MS - now();
+
+      if (
+        enableSuspenseThrottleConfig &&
+        msUntilTimeout > 10 &&
+        workInProgressRootLatestRevealTime -
+          workInProgressRootEarliestRevealTime >
+          10
+      ) {
+        // The revealed boundaries are ready at different times. This doesn't
+        // happen again in the re-render, since it only reveals boundaries that
+        // are ready.
+        revealSelectivelyWhenReady(root, lanes, exitStatus, renderEndTime);
+        return;
+      }
 
       // Don't bother with a very short suspense time.
       if (msUntilTimeout > 10) {
@@ -1569,6 +1608,106 @@ function finishConcurrentRender(
       renderEndTime,
     );
   }
+}
+
+// enableSuspenseThrottleConfig only. Adds the time at which boundaries without
+// a `throttle` prop may reveal to the range of reveal times for this render.
+// They use the global throttle: from the last time any fallback appeared or
+// disappeared, under the same rules as without the flag.
+function includeGlobalRevealTime(
+  root: FiberRoot,
+  exitStatus: RootExitStatus,
+): void {
+  if (
+    workInProgressRootLatestRevealTime !== -Infinity &&
+    !workInProgressRootDidRevealUnconfiguredBoundary
+  ) {
+    // Only boundaries with a `throttle` prop reveal.
+    return;
+  }
+  const globalRevealTime =
+    alwaysThrottleRetries || exitStatus === RootSuspended
+      ? globalMostRecentFallbackTime + root.suspenseThrottle
+      : now();
+  if (globalRevealTime < workInProgressRootEarliestRevealTime) {
+    workInProgressRootEarliestRevealTime = globalRevealTime;
+  }
+  if (globalRevealTime > workInProgressRootLatestRevealTime) {
+    workInProgressRootLatestRevealTime = globalRevealTime;
+  }
+}
+
+// enableSuspenseThrottleConfig only. Called when the boundaries revealed by a
+// retry are ready at different times. Once the first one is ready, re-renders
+// the retry so that only the boundaries that are ready reveal. The rest stay
+// on their fallbacks and are retried when their throttles expire.
+//
+// The wait works like a throttled commit: the lanes are marked suspended and
+// the wait is a timeout on root.timeoutHandle. If another render starts first,
+// prepareFreshStack cancels it and pings pendingEffectsLanes, so the retry
+// renders again. The difference is that when the wait is over, we re-render
+// instead of committing.
+function revealSelectivelyWhenReady(
+  root: FiberRoot,
+  lanes: Lanes,
+  exitStatus: RootExitStatus,
+  completedRenderEndTime: number, // Profiling-only
+): void {
+  const completedRenderStartTime = renderStartTime; // Profiling-only
+  const updateTask = workInProgressUpdateTask; // Profiling-only
+  const didAttemptEntireTree = !workInProgressRootDidSkipSuspendedSiblings;
+  markRootSuspended(
+    root,
+    lanes,
+    workInProgressDeferredLane,
+    didAttemptEntireTree,
+  );
+  const earliestRevealTime = workInProgressRootEarliestRevealTime;
+  const throttlesGlobally =
+    alwaysThrottleRetries || exitStatus === RootSuspended;
+  const revealSelectively = () => {
+    root.timeoutHandle = noTimeout;
+    const msUntilFirstReveal = earliestRevealTime - now();
+    if (msUntilFirstReveal > 10) {
+      // Timers can fire early relative to the clock. Wait until at least one
+      // boundary is ready, so the re-render reveals something.
+      // If another render cancels the timeout, prepareFreshStack pings these
+      // lanes so the retry renders again, the same as a throttled commit.
+      pendingEffectsLanes = lanes;
+      root.timeoutHandle = scheduleTimeout(
+        revealSelectively,
+        msUntilFirstReveal,
+      );
+      return;
+    }
+    pendingEffectsLanes = NoLanes;
+    if (enableProfilerTimer && enableComponentPerformanceTrack) {
+      // The render won't commit. Log it with the time it was throttled, the
+      // same as a throttled commit.
+      const throttledEndTime = now();
+      setCurrentTrackFromLanes(lanes);
+      logRenderPhase(
+        completedRenderStartTime,
+        completedRenderEndTime,
+        lanes,
+        updateTask,
+      );
+      logSuspendedCommitPhase(
+        completedRenderEndTime,
+        throttledEndTime,
+        'Throttled',
+        updateTask,
+      );
+      finalizeRender(lanes, throttledEndTime);
+    }
+    rootWithSelectiveRevealThrottle = root;
+    selectiveRevealGlobalTime = throttlesGlobally
+      ? globalMostRecentFallbackTime + root.suspenseThrottle
+      : null;
+    markRootPinged(root, lanes);
+    ensureRootIsScheduled(root);
+  };
+  revealSelectively();
 }
 
 function completeRootWhenReady(
@@ -2251,6 +2390,11 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   workInProgressSuspendedReason = NotSuspended;
   workInProgressThrownValue = null;
   workInProgressRootDidSkipSuspendedSiblings = false;
+  if (enableSuspenseThrottleConfig) {
+    workInProgressRootEarliestRevealTime = Infinity;
+    workInProgressRootLatestRevealTime = -Infinity;
+    workInProgressRootDidRevealUnconfiguredBoundary = false;
+  }
   workInProgressRootIsPrerendering = checkIfRootIsPrerendering(root, lanes);
   workInProgressRootDidAttachPingListener = false;
   workInProgressRootExitStatus = RootInProgress;
@@ -2527,6 +2671,14 @@ export function markTransitionStarted() {
 
 export function markCommitTimeOfFallback() {
   globalMostRecentFallbackTime = now();
+}
+
+// enableSuspenseThrottleConfig only. Called when a Suspense boundary's fallback
+// appears or disappears.
+export function markCommitTimeOfBoundaryFallback(
+  offscreenInstance: OffscreenInstance,
+) {
+  offscreenInstance._mostRecentFallbackTime = now();
 }
 
 export function markSkippedUpdateLanes(lane: Lane | Lanes): void {
@@ -3732,6 +3884,13 @@ function commitRoot(
   suspendedCommitReason: SuspendedCommitReason, // Profiling-only
   completedRenderEndTime: number, // Profiling-only
 ) {
+  if (
+    enableSuspenseThrottleConfig &&
+    rootWithSelectiveRevealThrottle === root
+  ) {
+    rootWithSelectiveRevealThrottle = null;
+  }
+
   // Check which lanes no longer have any work scheduled on them, and mark
   // those as finished.
   let remainingLanes = mergeLanes(finishedWork.lanes, finishedWork.childLanes);
@@ -5575,6 +5734,111 @@ function scheduleCallback(priorityLevel: any, callback) {
     // In production, always call Scheduler. This function will be stripped out.
     return Scheduler_scheduleCallback(priorityLevel, callback);
   }
+}
+
+// Returns the throttle set by a Suspense boundary's `throttle` prop, or null if
+// it doesn't have one.
+function getConfiguredSuspenseThrottle(boundary: Fiber): number | null {
+  const props: SuspenseProps = boundary.pendingProps;
+  // Invalid values are warned about in beginWork.
+  return getValidSuspenseThrottle(props.throttle);
+}
+
+// Returns the earliest time at which a Suspense boundary with a `throttle` prop
+// may reveal its content, measured from when its own fallback appeared.
+function getConfiguredSuspenseRevealTime(
+  current: Fiber,
+  throttle: number,
+): number | null {
+  const primaryChildFragment = current.child;
+  if (primaryChildFragment === null) {
+    // A dehydrated boundary that finished hydrating. The server rendered its
+    // fallback, so we don't know when it appeared.
+    return null;
+  }
+  const instance: OffscreenInstance = primaryChildFragment.stateNode;
+  const fallbackTime = instance._mostRecentFallbackTime;
+  if (fallbackTime === undefined || fallbackTime < 0) {
+    // Its fallback hasn't appeared or disappeared yet.
+    return null;
+  }
+  return fallbackTime + throttle;
+}
+
+// Called when a Suspense boundary that was showing its fallback reveals its
+// content in this render. Tracks when the revealed boundaries are allowed to
+// reveal so the commit can be throttled.
+export function trackSuspenseBoundaryReveal(
+  current: Fiber,
+  boundary: Fiber,
+): void {
+  if (!enableSuspenseThrottleConfig) {
+    return;
+  }
+  const throttle = getConfiguredSuspenseThrottle(boundary);
+  if (throttle === null) {
+    workInProgressRootDidRevealUnconfiguredBoundary = true;
+    return;
+  }
+  let revealTime = getConfiguredSuspenseRevealTime(current, throttle);
+  if (revealTime === null) {
+    // We don't know when its fallback appeared, e.g. because the server
+    // rendered it, so it's ready now.
+    revealTime = now();
+  }
+  if (revealTime < workInProgressRootEarliestRevealTime) {
+    workInProgressRootEarliestRevealTime = revealTime;
+  }
+  if (revealTime > workInProgressRootLatestRevealTime) {
+    workInProgressRootLatestRevealTime = revealTime;
+  }
+}
+
+// Called when a Suspense boundary that's currently showing its fallback is
+// about to reveal its content. Only applies when re-rendering a retry whose
+// boundaries are ready to reveal at different times. Returns true if this
+// boundary isn't ready yet, in which case it should remain on its fallback. A
+// timed retry is scheduled for when its throttle expires.
+export function shouldThrottleSuspenseReveal(
+  current: Fiber,
+  boundary: Fiber,
+  renderLanes: Lanes,
+): boolean {
+  if (!enableSuspenseThrottleConfig) {
+    return false;
+  }
+  const root = workInProgressRoot;
+  if (
+    root === null ||
+    root !== rootWithSelectiveRevealThrottle ||
+    !includesOnlyRetries(renderLanes) ||
+    workInProgressRootIsPrerendering ||
+    shouldForceFlushFallbacksInDEV()
+  ) {
+    return false;
+  }
+  const throttle = getConfiguredSuspenseThrottle(boundary);
+  let revealTime;
+  if (throttle !== null) {
+    revealTime = getConfiguredSuspenseRevealTime(current, throttle);
+  } else {
+    // Boundaries without a `throttle` prop use the global throttle.
+    revealTime = selectiveRevealGlobalTime;
+  }
+  if (revealTime === null) {
+    return false;
+  }
+  const msUntilReveal = revealTime - now();
+  // Don't bother with a very short throttle.
+  if (msUntilReveal <= 10) {
+    return false;
+  }
+  // Retry when its throttle expires.
+  scheduleTimeout(
+    retryTimedOutBoundary.bind(null, current, NoLane),
+    msUntilReveal,
+  );
+  return true;
 }
 
 function shouldForceFlushFallbacksInDEV() {

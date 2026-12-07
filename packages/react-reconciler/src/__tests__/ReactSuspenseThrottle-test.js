@@ -201,4 +201,236 @@ describe('ReactSuspenseThrottle', () => {
     ]);
     expect(root).toMatchRenderedOutput('ALoading B...');
   });
+
+  // A has an explicit `throttle` and B doesn't. A is throttled from when its
+  // own fallback appeared. B uses the global throttle, the same as without
+  // enableSuspenseThrottleConfig: the root's `suspenseThrottle`, or 300ms,
+  // measured from the last time any fallback appeared or disappeared.
+  function Siblings({throttleA}) {
+    return (
+      <>
+        <Suspense throttle={throttleA} fallback={<Text text="Loading A..." />}>
+          <AsyncText text="A" />
+        </Suspense>
+        <Suspense fallback={<Text text="Loading B..." />}>
+          <AsyncText text="B" />
+        </Suspense>
+      </>
+    );
+  }
+
+  async function renderFallbacks(root, throttleA) {
+    root.render(<Siblings throttleA={throttleA} />);
+    await waitForAll([
+      'Suspend! [A]',
+      'Loading A...',
+      'Suspend! [B]',
+      'Loading B...',
+      // pre-warming
+      'Suspend! [A]',
+      'Suspend! [B]',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...');
+  }
+
+  // When the throttles match the default, this is the same as the behavior
+  // without enableSuspenseThrottleConfig, as long as reveals are throttled.
+  // @gate alwaysThrottleRetries || enableSuspenseThrottleConfig
+  it('reveals a configured and an unconfigured sibling together when their throttles match', async () => {
+    // No root option, so B uses the 300ms default, the same as A.
+    const root = ReactNoop.createRoot();
+    await renderFallbacks(root, 300);
+
+    // Both resolve 100ms after their fallbacks appeared. Both are throttled
+    // until 300ms.
+    advanceTimers(100);
+    resolveText('A');
+    resolveText('B');
+    await waitForAll(['A', 'B']);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...');
+
+    advanceTimers(150);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...');
+
+    // They're ready at the same time, so they reveal in a single commit,
+    // without rendering again.
+    advanceTimers(50);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('AB');
+  });
+
+  // @gate enableSuspenseThrottleConfig && alwaysThrottleRetries
+  it('reveals an unconfigured sibling according to the root throttle', async () => {
+    // B uses the root's 1000ms throttle. A has its own 300ms throttle.
+    const root = ReactNoop.createRoot({suspenseThrottle: 1000});
+    await renderFallbacks(root, 300);
+
+    advanceTimers(100);
+    resolveText('A');
+    resolveText('B');
+    await waitForAll(['A', 'B']);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...');
+
+    // A's throttle expires. React renders again so that only A reveals. B
+    // stays on its fallback without rendering its content.
+    advanceTimers(200);
+    await waitForAll(['A']);
+    expect(root).toMatchRenderedOutput('ALoading B...');
+
+    // B's global throttle would have expired now, so React renders it again.
+    // But A revealing restarted the global throttle, so B waits for 1000ms
+    // after A revealed.
+    advanceTimers(700);
+    await waitForAll(['B']);
+    expect(root).toMatchRenderedOutput('ALoading B...');
+
+    advanceTimers(250);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('ALoading B...');
+
+    advanceTimers(50);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('AB');
+  });
+
+  // @gate enableSuspenseThrottleConfig && alwaysThrottleRetries
+  it('reveals a sibling with throttle={0} without waiting for an unconfigured sibling', async () => {
+    const root = ReactNoop.createRoot();
+    await renderFallbacks(root, 0);
+
+    advanceTimers(100);
+    resolveText('A');
+    resolveText('B');
+    // Both render, but only A is ready. React renders again right away so that
+    // only A reveals.
+    await waitForAll(['A', 'B', 'A']);
+    expect(root).toMatchRenderedOutput('ALoading B...');
+
+    // B uses the global 300ms throttle, which A revealing restarted.
+    advanceTimers(200);
+    await waitForAll(['B']);
+    expect(root).toMatchRenderedOutput('ALoading B...');
+
+    advanceTimers(100);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('AB');
+  });
+
+  // @gate enableSuspenseThrottleConfig
+  it('reveals boundaries with different throttles after an unrelated transition interrupts them and suspends again', async () => {
+    let setOtherText;
+    function Other() {
+      const [text, setText] = React.useState('O1');
+      setOtherText = setText;
+      return (
+        <>
+          <AsyncText text={text} />
+          {text === 'O2' ? <AsyncText text="O2 (more)" /> : null}
+        </>
+      );
+    }
+    resolveText('O1');
+    const root = ReactNoop.createRoot();
+    root.render(
+      <>
+        <Suspense throttle={500} fallback={<Text text="Loading A..." />}>
+          <AsyncText text="A" />
+        </Suspense>
+        <Suspense throttle={1000} fallback={<Text text="Loading B..." />}>
+          <AsyncText text="B" />
+        </Suspense>
+        <Suspense fallback={<Text text="Loading other..." />}>
+          <Other />
+        </Suspense>
+      </>,
+    );
+    await waitForAll([
+      'Suspend! [A]',
+      'Loading A...',
+      'Suspend! [B]',
+      'Loading B...',
+      'O1',
+      'Suspend! [A]',
+      'Suspend! [B]',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...O1');
+
+    // A transition that suspends, so it doesn't commit.
+    React.startTransition(() => setOtherText('O2'));
+    await waitForAll([
+      'Suspend! [O2]',
+      'Suspend! [O2 (more)]',
+      'Loading other...',
+      'Suspend! [A]',
+      'Suspend! [B]',
+    ]);
+
+    // A and B are ready to reveal at different times, so React waits for A's
+    // throttle and then renders again so that only A reveals.
+    advanceTimers(100);
+    resolveText('A');
+    resolveText('B');
+    await waitForAll([
+      'Suspend! [O2]',
+      'Suspend! [O2 (more)]',
+      'Loading other...',
+      'A',
+      'B',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...O1');
+
+    // Before A's throttle expires, the transition's first piece of data
+    // resolves. Rendering it cancels the wait for A's throttle, then suspends
+    // on more data and doesn't commit. A and B still need to render again,
+    // even though nothing will ping them, since their data already resolved.
+    advanceTimers(100);
+    resolveText('O2');
+    await waitForAll([
+      'O2',
+      'Suspend! [O2 (more)]',
+      'Loading other...',
+      'A',
+      'B',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...O1');
+
+    advanceTimers(300);
+    await waitForAll(['A', 'O2', 'Suspend! [O2 (more)]', 'Loading other...']);
+    expect(root).toMatchRenderedOutput('ALoading B...O1');
+
+    advanceTimers(500);
+    await waitForAll([
+      'O2',
+      'Suspend! [O2 (more)]',
+      'Loading other...',
+      'B',
+      'O2',
+      'Suspend! [O2 (more)]',
+      'Loading other...',
+    ]);
+    expect(root).toMatchRenderedOutput('ABO1');
+
+    resolveText('O2 (more)');
+    await waitForAll(['O2', 'O2 (more)']);
+    expect(root).toMatchRenderedOutput('ABO2O2 (more)');
+  });
+
+  // @gate enableSuspenseThrottleConfig
+  it('warns about an invalid throttle prop when the boundary renders', async () => {
+    const root = ReactNoop.createRoot();
+    root.render(
+      <Suspense throttle={-1} fallback={<Text text="Loading..." />}>
+        <Text text="A" />
+      </Suspense>,
+    );
+    await waitForAll(['A']);
+    assertConsoleErrorDev([
+      'The `throttle` prop on <Suspense> must be a finite number greater than ' +
+        'or equal to 0, but received `-1`. The default throttle will be used ' +
+        'instead.\n' +
+        '    in Suspense (at **)',
+    ]);
+    expect(root).toMatchRenderedOutput('A');
+  });
 });

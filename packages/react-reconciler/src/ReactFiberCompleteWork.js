@@ -41,6 +41,7 @@ import {
   enableViewTransition,
   enableViewTransitionParentEnterExit,
   enableSuspenseyImages,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
 
 import {now} from './Scheduler';
@@ -163,6 +164,7 @@ import {
   getWorkInProgressTransitions,
   shouldRemainOnPreviousScreen,
   markSpawnedRetryLane,
+  trackSuspenseBoundaryReveal,
 } from './ReactFiberWorkLoop';
 import {
   OffscreenLane,
@@ -1627,6 +1629,10 @@ function completeWork(
         if (nextDidTimeout) {
           const offscreenFiber: Fiber = workInProgress.child as any;
           offscreenFiber.flags |= Visibility;
+        } else if (enableSuspenseThrottleConfig && current !== null) {
+          // The boundary is revealing its content. Track when its throttle
+          // allows it to, so the commit can be throttled.
+          trackSuspenseBoundaryReveal(current, workInProgress);
         }
       }
 

@@ -46,6 +46,7 @@ import type {ViewTransitionState} from './ReactFiberViewTransitionComponent';
 
 import {
   alwaysThrottleRetries,
+  enableSuspenseThrottleConfig,
   enableCreateEventHandleAPI,
   enableProfilerTimer,
   enableProfilerCommitHooks,
@@ -185,6 +186,7 @@ import {
   resolveRetryWakeable,
   attachContextPreservingListener,
   markCommitTimeOfFallback,
+  markCommitTimeOfBoundaryFallback,
   restorePendingUpdaters,
   addTransitionStartCallbackToPendingTransition,
   addTransitionProgressCallbackToPendingTransition,
@@ -2453,6 +2455,14 @@ function commitMutationEffectsOnFiber(
         const wasShowingFallback =
           current !== null &&
           (current.memoizedState as SuspenseState | null) !== null;
+
+        if (enableSuspenseThrottleConfig) {
+          if (isShowingFallback !== wasShowingFallback) {
+            // Boundaries with a `throttle` prop are throttled from when their
+            // fallback last appeared or disappeared.
+            markCommitTimeOfBoundaryFallback(offscreenFiber.stateNode);
+          }
+        }
 
         if (alwaysThrottleRetries) {
           if (isShowingFallback !== wasShowingFallback) {
