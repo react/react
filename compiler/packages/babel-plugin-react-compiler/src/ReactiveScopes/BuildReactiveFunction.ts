@@ -314,8 +314,8 @@ class Driver {
           !this.cx.isScheduled(terminal.fallthrough)
             ? terminal.fallthrough
             : null;
-        if (fallthroughId !== null) {
-          const scheduleId = this.cx.schedule(fallthroughId, 'switch');
+        if (!this.cx.isScheduled(terminal.fallthrough)) {
+          const scheduleId = this.cx.schedule(terminal.fallthrough, 'switch');
           scheduleIds.push(scheduleId);
         }
 
@@ -1384,17 +1384,18 @@ class Context {
     block: BlockId;
     type: ReactiveTerminalTargetKind;
   } {
-    let hasPrecedingLoop = false;
+    let hasInterveningBreakable = false;
     for (let i = this.#controlFlowStack.length - 1; i >= 0; i--) {
       const target = this.#controlFlowStack[i]!;
       if (target.block === block) {
         let type: ReactiveTerminalTargetKind;
         if (target.type === 'loop') {
           /*
-           * breaking out of a loop requires an explicit break,
-           * but only requires a label if breaking past the innermost loop.
+           * breaking out of a loop requires an explicit break, and requires a
+           * label if a loop or switch sits between the break and this loop,
+           * since an unlabeled break would only exit the innermost one.
            */
-          type = hasPrecedingLoop ? 'labeled' : 'unlabeled';
+          type = hasInterveningBreakable ? 'labeled' : 'unlabeled';
         } else if (i === this.#controlFlowStack.length - 1) {
           /*
            * breaking to the last break point, which is where control will transfer
@@ -1410,7 +1411,8 @@ class Context {
           type,
         };
       }
-      hasPrecedingLoop ||= target.type === 'loop';
+      hasInterveningBreakable ||=
+        target.type === 'loop' || target.type === 'switch';
     }
 
     CompilerError.invariant(false, {
