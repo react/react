@@ -586,4 +586,52 @@ describe('ReactPerformanceTracks', () => {
       ],
     ]);
   });
+
+  // @gate __DEV__ && enableComponentPerformanceTrack
+  it('does not log a ping as the start of a later update if the pinged render already committed', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Content() {
+      Scheduler.unstable_advanceTime(5);
+      return React.use(promise);
+    }
+    function Unrelated() {
+      Scheduler.unstable_advanceTime(5);
+      return 'unrelated';
+    }
+
+    Scheduler.unstable_advanceTime(10);
+    await act(() => {
+      ReactNoop.render(
+        <React.Suspense fallback="loading">
+          <Content />
+        </React.Suspense>,
+      );
+    });
+    expect(ReactNoop).toMatchRenderedOutput('loading');
+
+    // The blocking render already committed the fallback, so its ping listener
+    // fires for a lane that has no work left.
+    Scheduler.unstable_advanceTime(100);
+    await act(() => resolve('done'));
+    expect(ReactNoop).toMatchRenderedOutput('done');
+    getConsoleTimestampEntries();
+    performanceMeasureCalls.length = 0;
+
+    Scheduler.unstable_advanceTime(1000);
+    await act(() => {
+      ReactNoop.render(<Unrelated />);
+    });
+    expect(ReactNoop).toMatchRenderedOutput('unrelated');
+
+    expect(
+      performanceMeasureCalls.filter(
+        ([, options]) => options.detail.devtools.track === 'Blocking',
+      ),
+    ).toEqual([]);
+    expect(getConsoleTimestampEntries()).toEqual([
+      ['Render', 1125, 1130, 'Blocking', 'Scheduler ⚛', 'primary-dark'],
+      ['Unrelated', 1125, 1130, 'Components ⚛', undefined, 'primary'],
+    ]);
+  });
 });
