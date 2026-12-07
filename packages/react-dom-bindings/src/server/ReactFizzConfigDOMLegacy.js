@@ -163,6 +163,7 @@ export {
   writeCompletedSegmentInstruction,
   writeCompletedBoundaryInstruction,
   writeSuspenseThrottleInstruction,
+  markSuspenseBoundaryThrottled,
   writeClientRenderBoundaryInstruction,
   writeStartPendingSuspenseBoundary,
   writeEndPendingSuspenseBoundary,

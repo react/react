@@ -70,6 +70,9 @@ function installFizzInstrObserver(target: Node) {
   });
 }
 
+// enableSuspenseThrottleConfig only.
+let didInstallSuspenseThrottle = false;
+
 function handleNode(node_: Node) {
   // $FlowFixMe[incompatible-type]
   if (node_.nodeType !== 1 || !(node_ as HTMLElement).dataset) {
@@ -98,9 +101,19 @@ function handleNode(node_: Node) {
     window['$RS'](dataset['sid'], dataset['pid']);
     node.remove();
   } else if (enableSuspenseThrottleConfig && dataset['rti'] != null) {
-    // Upgrade the runtime to use the server's `unstable_suspenseThrottle`.
-    window['$RG'] = +dataset['thg'];
-    installSuspenseThrottle();
+    // The server configures Suspense throttles. The first instruction upgrades
+    // the runtime to support them, with the server's default throttle.
+    if (!didInstallSuspenseThrottle) {
+      didInstallSuspenseThrottle = true;
+      if (dataset['thg'] != null) {
+        window['$RG'] = +dataset['thg'];
+      }
+      installSuspenseThrottle();
+    }
+    if (dataset['thr'] != null) {
+      // The boundary with this ID has its own throttle.
+      window['$RH'][dataset['bid']] = +dataset['thr'];
+    }
     node.remove();
   }
 }

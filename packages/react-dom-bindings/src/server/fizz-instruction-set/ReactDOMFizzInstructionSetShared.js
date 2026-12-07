@@ -664,18 +664,123 @@ export function listenToFormSubmissionsForReplaying() {
   });
 }
 
-// The rest of this section is used only when a page sets the
-// `unstable_suspenseThrottle` render option. The server then sends
-// installSuspenseThrottle before revealing any boundaries, and the default
-// runtime above is unchanged.
+// The rest of this section is used only when a page configures Suspense
+// throttles, with a `throttle` prop on a boundary or a `unstable_suspenseThrottle` render
+// option. The server then sends installSuspenseThrottle before revealing any
+// boundaries, and the default runtime above is unchanged.
 
-// Upgrades $RC to throttle reveals by the server's `unstable_suspenseThrottle`,
-// which the server sets as $RG, instead of FALLBACK_THROTTLE_MS.
+// Upgrades $RC so that boundaries with a `throttle` prop are throttled by their
+// own clock: from when their own fallback became visible. Other boundaries are
+// throttled like completeBoundary does, by the global clock: from the last time
+// any boundary was revealed.
 export function installSuspenseThrottle() {
+  // Boundaries that completeBoundary already queued are revealed by the timer
+  // it scheduled. Start a new batch for the rest.
+  window['$RB'] = [];
+  // When each pending boundary's fallback became visible, keyed by its ID. The
+  // empty key is when the shell painted.
+  window['$RF'] = {'': window['$RT']};
+  // The throttles of boundaries with a `throttle` prop, keyed by ID. The server
+  // sets them before completing the boundary.
+  window['$RH'] = {};
+  window['$RV'] = revealCompletedBoundariesAndMarkFallbackTimes.bind(
+    null,
+    window['$RV'],
+  );
   window['$RC'] = completeBoundaryWithThrottle;
 }
 
-// The same as completeBoundary, but throttled by $RG.
+function revealCompletedBoundariesAndMarkFallbackTimes(
+  revealBoundaries,
+  batch,
+) {
+  const fallbackTimes = window['$RF'];
+  const currentTime = performance.now();
+  if (fallbackTimes[''] === undefined) {
+    // This is the first reveal, so the last paint was the shell.
+    fallbackTimes[''] =
+      typeof window['$RT'] === 'number' ? window['$RT'] : currentTime;
+  }
+  // The fallbacks of any pending boundaries inside the revealed content become
+  // visible now.
+  for (let i = 1; i < batch.length; i += 2) {
+    const pendingBoundaries = batch[i].querySelectorAll('template[id]');
+    for (let j = 0; j < pendingBoundaries.length; j++) {
+      fallbackTimes[pendingBoundaries[j].id] = currentTime;
+    }
+  }
+  revealBoundaries(batch);
+}
+
+// Returns when a boundary may reveal, given when its throttle started.
+function getRevealTime(throttleStartTime, throttle) {
+  const currentTime = performance.now();
+  // If the throttle would make us miss the target metric, then shorten the throttle.
+  // performance.now()'s zero value is assumed to be the start time of the metric.
+  return currentTime < TARGET_VANITY_METRIC &&
+    currentTime > TARGET_VANITY_METRIC - throttle
+    ? TARGET_VANITY_METRIC
+    : throttleStartTime + throttle;
+}
+
+// Returns when boundaries without a `throttle` prop may reveal: the server's
+// `suspenseThrottle` after the last reveal.
+function getGlobalRevealTime() {
+  return getRevealTime(
+    window['$RT'],
+    typeof window['$RG'] === 'number' ? window['$RG'] : FALLBACK_THROTTLE_MS,
+  );
+}
+
+// Reveals the queued boundaries that are ready by revealTime, and leaves the
+// rest queued. Each queued boundary has its own timer that calls this with the
+// time it's allowed to reveal at, since timers can fire a bit early relative
+// to the clock. When a boundary throttled by the global clock is ready, all of
+// them reveal, the same as with completeBoundary. For those, lastRevealTime is
+// the last reveal ($RT) when the timer was scheduled.
+function revealReadyBoundaries(revealTime, isGlobal, lastRevealTime) {
+  const currentTime = performance.now();
+  // Reveal boundaries that are ready within the next 10ms together.
+  const readyTime = (revealTime > currentTime ? revealTime : currentTime) + 10;
+  if (isGlobal && window['$RT'] !== lastRevealTime) {
+    // A boundary with a `throttle` prop revealed since this timer was
+    // scheduled. That restarts the global throttle, so wait until it expires
+    // again.
+    const globalRevealTime = getGlobalRevealTime();
+    if (globalRevealTime > readyTime) {
+      isGlobal = false;
+      setTimeout(
+        revealReadyBoundaries.bind(null, globalRevealTime, true, window['$RT']),
+        globalRevealTime - currentTime,
+      );
+    }
+  }
+  const batch = window['$RB'];
+  window['$RB'] = [];
+  const ready = [];
+  const notReady = [];
+  for (let i = 0; i < batch.length; i += 2) {
+    const node = batch[i];
+    if (
+      node['_reactUsesGlobalThrottle']
+        ? isGlobal
+        : node['_reactRevealTime'] <= readyTime
+    ) {
+      ready.push(node, batch[i + 1]);
+    } else {
+      notReady.push(node, batch[i + 1]);
+    }
+  }
+  if (ready.length > 0) {
+    window['$RV'](ready);
+  }
+  // Revealing may have started a new batch, e.g. for a View Transition.
+  const nextBatch = window['$RB'];
+  for (let i = 0; i < notReady.length; i++) {
+    nextBatch.push(notReady[i]);
+  }
+}
+
 function completeBoundaryWithThrottle(suspenseBoundaryID, contentID) {
   const contentNode = document.getElementById(contentID);
   if (!contentNode) {
@@ -691,29 +796,43 @@ function completeBoundaryWithThrottle(suspenseBoundaryID, contentID) {
   // Mark this Suspense boundary as queued so we know not to client render it
   // at the end of document load.
   suspenseIdNode.previousSibling.data = SUSPENSE_QUEUED_START_DATA;
-  // Queue this boundary for the next batch
   window['$RB'].push(suspenseIdNode, contentNode);
-  if (window['$RB'].length !== 2) {
-    // The batch's reveal is already scheduled.
-    return;
-  }
+
   if (typeof window['$RT'] !== 'number') {
-    // If we haven't had our rAF callback yet, schedule everything for the first paint.
-    requestAnimationFrame(window['$RV'].bind(null, window['$RB']));
+    // If we haven't had our rAF callback yet, reveal on the first paint,
+    // without a throttle.
+    suspenseIdNode['_reactUsesGlobalThrottle'] = false;
+    suspenseIdNode['_reactRevealTime'] = 0;
+    requestAnimationFrame(revealReadyBoundaries.bind(null, 0, false));
     return;
   }
-  const throttle = window['$RG'];
-  const currentTime = performance.now();
-  const msUntilTimeout =
-    // If the throttle would make us miss the target metric, then shorten the throttle.
-    // performance.now()'s zero value is assumed to be the start time of the metric.
-    currentTime < TARGET_VANITY_METRIC &&
-    currentTime > TARGET_VANITY_METRIC - throttle
-      ? TARGET_VANITY_METRIC - currentTime
-      : // Otherwise it's throttled starting from last commit time.
-        window['$RT'] + throttle - currentTime;
-  // We always schedule the flush in a timer even if it's very low or negative to allow
+  const throttle = window['$RH'][suspenseBoundaryID];
+  const isGlobal = typeof throttle !== 'number';
+  suspenseIdNode['_reactUsesGlobalThrottle'] = isGlobal;
+  let revealTime;
+  if (isGlobal) {
+    // Throttled from the last reveal, by the server's `suspenseThrottle`. If
+    // another boundary reveals before then, the timer waits longer.
+    revealTime = getGlobalRevealTime();
+  } else {
+    // Throttled from when this boundary's own fallback became visible: when
+    // the shell painted, or when the boundary around it was revealed.
+    const fallbackTimes = window['$RF'];
+    let fallbackTime = fallbackTimes[suspenseBoundaryID];
+    if (fallbackTime === undefined) {
+      fallbackTime = fallbackTimes[''];
+      if (fallbackTime === undefined) {
+        fallbackTime = window['$RT'];
+      }
+    }
+    revealTime = getRevealTime(fallbackTime, throttle);
+    suspenseIdNode['_reactRevealTime'] = revealTime;
+  }
+  // We always schedule the reveal in a timer even if it's very low or negative to allow
   // for multiple completeBoundary calls that are already queued to have a chance to
   // make the batch.
-  setTimeout(window['$RV'].bind(null, window['$RB']), msUntilTimeout);
+  setTimeout(
+    revealReadyBoundaries.bind(null, revealTime, isGlobal, window['$RT']),
+    revealTime - performance.now(),
+  );
 }

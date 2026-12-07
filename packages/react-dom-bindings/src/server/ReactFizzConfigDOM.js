@@ -141,7 +141,8 @@ const SentCompletedShellId /*             */ = 0b000100000;
 const SentMarkShellTime /*                */ = 0b001000000;
 const NeedUpgradeToViewTransitions /*     */ = 0b010000000;
 const SentUpgradeToViewTransitions /*     */ = 0b100000000;
-const SentUpgradeToThrottle /*            */ = 0b1000000000;
+const NeedUpgradeToThrottle /*            */ = 0b1000000000;
+const SentUpgradeToThrottle /*            */ = 0b10000000000;
 
 type NonceOption =
   | string
@@ -5174,27 +5175,59 @@ const suspenseThrottleScriptGlobal: PrecomputedChunk =
     : (null as any);
 const suspenseThrottleScriptStatementEnd: PrecomputedChunk =
   enableSuspenseThrottleConfig ? stringToPrecomputedChunk(';') : (null as any);
+const suspenseThrottleScriptBoundaryStart: PrecomputedChunk =
+  enableSuspenseThrottleConfig
+    ? stringToPrecomputedChunk(';$RH["')
+    : (null as any);
+const suspenseThrottleScriptBoundaryMiddle: PrecomputedChunk =
+  enableSuspenseThrottleConfig
+    ? stringToPrecomputedChunk('"]=')
+    : (null as any);
 const suspenseThrottleScriptEnd: PrecomputedChunk = enableSuspenseThrottleConfig
   ? stringToPrecomputedChunk('</script>')
   : (null as any);
 const suspenseThrottleData1: PrecomputedChunk = enableSuspenseThrottleConfig
-  ? stringToPrecomputedChunk('<template data-rti="" data-thg="')
+  ? stringToPrecomputedChunk('<template data-rti="" data-bid="')
   : (null as any);
+const suspenseThrottleDataGlobal: PrecomputedChunk =
+  enableSuspenseThrottleConfig
+    ? stringToPrecomputedChunk('" data-thg="')
+    : (null as any);
+const suspenseThrottleDataBoundary: PrecomputedChunk =
+  enableSuspenseThrottleConfig
+    ? stringToPrecomputedChunk('" data-thr="')
+    : (null as any);
+
+// enableSuspenseThrottleConfig only. Called when a Suspense boundary with a
+// `throttle` prop renders. It's throttled from when its own fallback became
+// visible, so the runtime needs to support that before revealing any boundary
+// that might contain it.
+export function markSuspenseBoundaryThrottled(
+  resumableState: ResumableState,
+): void {
+  resumableState.instructions |= NeedUpgradeToThrottle;
+}
 
 // enableSuspenseThrottleConfig only. Written before the instruction that
-// completes a boundary. When the `unstable_suspenseThrottle` option is set,
-// upgrades the runtime to throttle reveals by it instead of 300ms, before the
-// first boundary is revealed.
+// completes a boundary. When Suspense throttles are configured, upgrades the
+// runtime to support them, and passes the boundary's own throttle if it has
+// one.
 export function writeSuspenseThrottleInstruction(
   destination: Destination,
   resumableState: ResumableState,
   renderState: RenderState,
+  id: number,
+  boundaryThrottle: ?number,
 ): void {
   const globalThrottle = resumableState.suspenseThrottle;
-  if (
-    globalThrottle === undefined ||
-    (resumableState.instructions & SentUpgradeToThrottle) !== NothingSent
-  ) {
+  // The `suspenseThrottle` option is checked here instead of setting
+  // NeedUpgradeToThrottle, since resetResumableState clears the instructions
+  // and only rendering sets the flag again.
+  const needsUpgrade =
+    (resumableState.instructions & SentUpgradeToThrottle) === NothingSent &&
+    (globalThrottle !== undefined ||
+      (resumableState.instructions & NeedUpgradeToThrottle) !== NothingSent);
+  if (!needsUpgrade && boundaryThrottle == null) {
     return;
   }
   resumableState.instructions |= SentUpgradeToThrottle;
@@ -5204,22 +5237,42 @@ export function writeSuspenseThrottleInstruction(
   ) {
     writeChunk(destination, renderState.startInlineScript);
     writeChunk(destination, endOfStartTag);
-    // The upgrade replaces $RC, so it has to come after it.
-    if (
-      (resumableState.instructions & SentCompleteBoundaryFunction) ===
-      NothingSent
-    ) {
-      resumableState.instructions |= SentCompleteBoundaryFunction;
-      writeChunk(destination, completeBoundaryScriptFunctionOnly);
+    if (needsUpgrade) {
+      // The upgrade replaces $RC, so it has to come after it.
+      if (
+        (resumableState.instructions & SentCompleteBoundaryFunction) ===
+        NothingSent
+      ) {
+        resumableState.instructions |= SentCompleteBoundaryFunction;
+        writeChunk(destination, completeBoundaryScriptFunctionOnly);
+      }
+      if (globalThrottle !== undefined) {
+        writeChunk(destination, suspenseThrottleScriptGlobal);
+        writeChunk(destination, stringToChunk(globalThrottle.toString()));
+        writeChunk(destination, suspenseThrottleScriptStatementEnd);
+      }
+      writeChunk(destination, completeBoundaryUpgradeToThrottleInstruction);
     }
-    writeChunk(destination, suspenseThrottleScriptGlobal);
-    writeChunk(destination, stringToChunk(globalThrottle.toString()));
-    writeChunk(destination, suspenseThrottleScriptStatementEnd);
-    writeChunk(destination, completeBoundaryUpgradeToThrottleInstruction);
+    if (boundaryThrottle != null) {
+      writeChunk(destination, suspenseThrottleScriptBoundaryStart);
+      writeChunk(destination, renderState.boundaryPrefix);
+      writeChunk(destination, stringToChunk(id.toString(16)));
+      writeChunk(destination, suspenseThrottleScriptBoundaryMiddle);
+      writeChunk(destination, stringToChunk(boundaryThrottle.toString()));
+    }
     writeChunk(destination, suspenseThrottleScriptEnd);
   } else {
     writeChunk(destination, suspenseThrottleData1);
-    writeChunk(destination, stringToChunk(globalThrottle.toString()));
+    writeChunk(destination, renderState.boundaryPrefix);
+    writeChunk(destination, stringToChunk(id.toString(16)));
+    if (needsUpgrade && globalThrottle !== undefined) {
+      writeChunk(destination, suspenseThrottleDataGlobal);
+      writeChunk(destination, stringToChunk(globalThrottle.toString()));
+    }
+    if (boundaryThrottle != null) {
+      writeChunk(destination, suspenseThrottleDataBoundary);
+      writeChunk(destination, stringToChunk(boundaryThrottle.toString()));
+    }
     writeChunk(destination, dataElementQuotedEnd);
   }
 }

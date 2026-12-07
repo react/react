@@ -247,6 +247,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
       pipe(writable);
     });
     const html = await serverAct(() => A.resolve());
+    expect(html).not.toContain('$RF');
     expect(html).not.toContain('$RG');
     expect(html).toMatch(/\$RC\("B:\d+","S:\d+"\)/);
 
@@ -284,6 +285,194 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
       expect(html).toContain('$RG=1000;');
     } else {
       expect(html).not.toContain('$RG');
+    }
+    expect(html).toMatch(/\$RC\("B:\d+","S:\d+"\)/);
+  });
+
+  // @gate enableSuspenseThrottleConfig
+  it('reveals sibling boundaries by their own throttles', async () => {
+    const A = createAsyncText('A');
+    const B = createAsyncText('B');
+
+    function App() {
+      return (
+        <div>
+          <Suspense throttle={500} fallback={<span>Loading A</span>}>
+            <span>
+              <A />
+            </span>
+          </Suspense>
+          <Suspense fallback={<span>Loading B</span>}>
+            <span>
+              <B />
+            </span>
+          </Suspense>
+        </div>
+      );
+    }
+
+    await serverAct(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
+        suspenseThrottle: 1000,
+      });
+      pipe(writable);
+    });
+    // The shell paints.
+    advancePageTimeTo(10000);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Loading A</span>
+        <span>Loading B</span>
+      </div>,
+    );
+
+    pageTime = 10100;
+    const html = await serverAct(() => {
+      A.resolve();
+      B.resolve();
+    });
+    // A passes its own throttle. B uses the global throttle, which is the
+    // server's `suspenseThrottle`.
+    expect(html).toContain('$RG=1000;');
+    expect(html.match(/\$RH\["B:\d+"\]=\d+/g)).toEqual([
+      expect.stringMatching(/=500$/),
+    ]);
+
+    // A reveals 500ms after its fallback appeared, without waiting for B.
+    advancePageTimeTo(10480);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Loading A</span>
+        <span>Loading B</span>
+      </div>,
+    );
+    advancePageTimeTo(10500);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>A</span>
+        <span>Loading B</span>
+      </div>,
+    );
+
+    // B uses the global clock. It would reveal 1000ms after the shell painted,
+    // but A's reveal restarted the global throttle, like it does on the
+    // client. So B reveals 1000ms after A.
+    advancePageTimeTo(11000);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>A</span>
+        <span>Loading B</span>
+      </div>,
+    );
+    advancePageTimeTo(11480);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>A</span>
+        <span>Loading B</span>
+      </div>,
+    );
+    advancePageTimeTo(11500);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>A</span>
+        <span>B</span>
+      </div>,
+    );
+  });
+
+  // Without enableSuspenseThrottleConfig, the global clock gives the same
+  // result here, since the outer boundary's reveal was the last one. With it,
+  // this checks that the runtime records when the inner fallback appeared,
+  // even though the outer boundary isn't configured, instead of measuring
+  // from when the shell painted.
+  it('throttles a nested boundary from when its fallback became visible', async () => {
+    const Outer = createAsyncText('Outer');
+    const Inner = createAsyncText('Inner');
+
+    function App() {
+      return (
+        <div>
+          <Suspense fallback={<span>Loading Outer</span>}>
+            <span>
+              <Outer />
+            </span>
+            <Suspense throttle={300} fallback={<span>Loading Inner</span>}>
+              <span>
+                <Inner />
+              </span>
+            </Suspense>
+          </Suspense>
+        </div>
+      );
+    }
+
+    await serverAct(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+    advancePageTimeTo(10000);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Loading Outer</span>
+      </div>,
+    );
+
+    // The outer boundary reveals 300ms after the shell painted, which shows
+    // the inner fallback.
+    pageTime = 10100;
+    await serverAct(() => Outer.resolve());
+    advancePageTimeTo(10300);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Outer</span>
+        <span>Loading Inner</span>
+      </div>,
+    );
+
+    // The inner boundary is throttled from when its fallback appeared, not
+    // from when the shell painted.
+    pageTime = 10350;
+    await serverAct(() => Inner.resolve());
+    advancePageTimeTo(10580);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Outer</span>
+        <span>Loading Inner</span>
+      </div>,
+    );
+    advancePageTimeTo(10600);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Outer</span>
+        <span>Inner</span>
+      </div>,
+    );
+  });
+
+  it('does not pass a throttle to the runtime without enableSuspenseThrottleConfig', async () => {
+    const A = createAsyncText('A');
+
+    function App() {
+      return (
+        <div>
+          <Suspense throttle={500} fallback={<span>Loading A</span>}>
+            <span>
+              <A />
+            </span>
+          </Suspense>
+        </div>
+      );
+    }
+
+    await serverAct(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+    const html = await serverAct(() => A.resolve());
+    if (gate(flags => flags.enableSuspenseThrottleConfig)) {
+      expect(html).toMatch(/\$RH\["B:\d+"\]=500/);
+    } else {
+      expect(html).not.toContain('$RH');
     }
     expect(html).toMatch(/\$RC\("B:\d+","S:\d+"\)/);
   });
