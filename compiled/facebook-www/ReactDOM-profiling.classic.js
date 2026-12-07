@@ -23120,14 +23120,14 @@ function getCrossOriginStringAs(as, input) {
 }
 var isomorphicReactPackageVersion$jscomp$inline_2428 = React.version;
 if (
-  "19.3.0-www-classic-106789f4-20261208" !==
+  "19.3.0-www-classic-ec57b8ff-20261207" !==
   isomorphicReactPackageVersion$jscomp$inline_2428
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2428,
-      "19.3.0-www-classic-106789f4-20261208"
+      "19.3.0-www-classic-ec57b8ff-20261207"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -23145,10 +23145,10 @@ Internals.Events = [
 ];
 var internals$jscomp$inline_2430 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-106789f4-20261208",
+  version: "19.3.0-www-classic-ec57b8ff-20261207",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-106789f4-20261208"
+  reconcilerVersion: "19.3.0-www-classic-ec57b8ff-20261207"
 };
 enableSchedulingProfiler &&
   ((internals$jscomp$inline_2430.getLaneLabelMap = getLaneLabelMap),
@@ -23591,7 +23591,7 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-classic-106789f4-20261208";
+exports.version = "19.3.0-www-classic-ec57b8ff-20261207";
 "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
   "function" ===
     typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

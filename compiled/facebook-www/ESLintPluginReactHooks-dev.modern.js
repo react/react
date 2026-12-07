@@ -27,7 +27,7 @@ var BabelParser = require('@babel/parser');
 var v4 = require('zod/v4');
 var v4$1 = require('zod-validation-error/v4');
 var crypto = require('crypto');
-var HermesParser = require('hermes-parser');
+var FlowParser = require('flow-parser');
 var util = require('util');
 
 const SETTINGS_KEY = 'react-hooks';
@@ -52329,7 +52329,7 @@ function runReactCompilerImpl({ sourceCode, filename, userOpts, }) {
     }
     else {
         try {
-            babelAST = HermesParser.parse(sourceCode.text, {
+            babelAST = FlowParser.parse(sourceCode.text, {
                 babel: true,
                 enableExperimentalComponentSyntax: true,
                 sourceFilename: filename,

@@ -11698,10 +11698,10 @@ var slice = Array.prototype.slice,
   })(React.Component);
 var internals$jscomp$inline_1586 = {
   bundleType: 0,
-  version: "19.3.0-www-modern-106789f4-20261208",
+  version: "19.3.0-www-modern-ec57b8ff-20261207",
   rendererPackageName: "react-art",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-modern-106789f4-20261208"
+  reconcilerVersion: "19.3.0-www-modern-ec57b8ff-20261207"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_1587 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -11727,4 +11727,4 @@ exports.RadialGradient = RadialGradient;
 exports.Shape = TYPES.SHAPE;
 exports.Surface = Surface;
 exports.Text = Text;
-exports.version = "19.3.0-www-modern-106789f4-20261208";
+exports.version = "19.3.0-www-modern-ec57b8ff-20261207";
