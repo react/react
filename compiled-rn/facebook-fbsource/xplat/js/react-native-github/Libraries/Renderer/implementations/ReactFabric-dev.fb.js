@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<0a4164bad715db4ac2a923cd30968015>>
+ * @generated SignedSource<<f2ba4b1e9a70975d1e42ddab19f98d3e>>
  */
 
 "use strict";
@@ -1031,8 +1031,8 @@ __DEV__ &&
                 } else {
                   try {
                     Fake.call();
-                  } catch (x$1) {
-                    control = x$1;
+                  } catch (x$2) {
+                    control = x$2;
                   }
                   Fake = !1;
                   try {
@@ -1062,8 +1062,8 @@ __DEV__ &&
               } else {
                 try {
                   throw Error();
-                } catch (x$2) {
-                  control = x$2;
+                } catch (x$3) {
+                  control = x$3;
                 }
                 (Fake = fn()) &&
                   "function" === typeof Fake.catch &&
@@ -1424,6 +1424,12 @@ __DEV__ &&
       nextReactTag += 2;
       return tag;
     }
+    function enableStableFabricTextIdentity() {
+      var flag =
+        reactPrivateInterface.ReactNativeFeatureFlags
+          .enableStableFabricTextIdentity;
+      return null != flag && flag();
+    }
     function createTextInstance(
       text,
       rootContainerInstance,
@@ -1435,15 +1441,16 @@ __DEV__ &&
           "Text strings must be rendered within a <Text> component."
         );
       hostContext = allocateTag();
-      return {
-        node: createNode(
-          hostContext,
-          "RCTRawText",
-          rootContainerInstance.containerTag,
-          { text: text },
-          internalInstanceHandle
-        )
-      };
+      text = createNode(
+        hostContext,
+        "RCTRawText",
+        rootContainerInstance.containerTag,
+        { text: text },
+        internalInstanceHandle
+      );
+      return enableStableFabricTextIdentity()
+        ? { node: text, canonical: {} }
+        : { node: text };
     }
     function getPublicInstance(instance) {
       if (null != instance.canonical) {
@@ -1512,6 +1519,30 @@ __DEV__ &&
       var event = global.event;
       return event && event !== schedulerEvent ? event.timeStamp : -1.1;
     }
+    function cloneTextInstance(
+      instance,
+      text,
+      rootContainer,
+      hostContext,
+      internalInstanceHandle
+    ) {
+      if (!enableStableFabricTextIdentity())
+        return createTextInstance(
+          text,
+          rootContainer,
+          hostContext,
+          internalInstanceHandle
+        );
+      rootContainer = instance.canonical;
+      if (void 0 === rootContainer)
+        throw Error(
+          "Expected to have an instance by this point. This error is likely caused by a bug in React. Please file an issue."
+        );
+      return {
+        node: cloneNodeWithNewProps(instance.node, { text: text }),
+        canonical: rootContainer
+      };
+    }
     function cloneHiddenInstance(instance) {
       var node = instance.node,
         updatePayload = reactPrivateInterface.createAttributePayload(
@@ -1559,7 +1590,10 @@ __DEV__ &&
       instance.reactFragments.add(fragmentInstance);
     }
     function commitNewChildToFragmentInstance(childInstance, fragmentInstance) {
-      if (null != childInstance.canonical) {
+      if (
+        null != childInstance.canonical &&
+        "viewConfig" in childInstance.canonical
+      ) {
         var publicInstance = getPublicInstance(childInstance);
         if (null !== fragmentInstance._observers) {
           if (null == publicInstance)
@@ -6495,8 +6529,8 @@ __DEV__ &&
         try {
           (currentTransition = action(prevState, payload)),
             handleActionReturnValue(actionQueue, node, currentTransition);
-        } catch (error$3) {
-          onActionError(actionQueue, node, error$3);
+        } catch (error$4) {
+          onActionError(actionQueue, node, error$4);
         }
     }
     function handleActionReturnValue(actionQueue, node, returnValue) {
@@ -10372,15 +10406,28 @@ __DEV__ &&
         case 6:
           if (current && null != workInProgress.stateNode)
             current.memoizedProps !== newProps
-              ? ((current = requiredContext(rootInstanceStackCursor.current)),
-                (renderLanes = requiredContext(contextStackCursor.current)),
+              ? ((renderLanes = requiredContext(
+                  rootInstanceStackCursor.current
+                )),
+                (hasOffscreenComponentChild = requiredContext(
+                  contextStackCursor.current
+                )),
                 markCloned(workInProgress),
-                (workInProgress.stateNode = createTextInstance(
-                  newProps,
-                  current,
-                  renderLanes,
-                  workInProgress
-                )))
+                (workInProgress.stateNode =
+                  null != cloneTextInstance
+                    ? cloneTextInstance(
+                        current.stateNode,
+                        newProps,
+                        renderLanes,
+                        hasOffscreenComponentChild,
+                        workInProgress
+                      )
+                    : createTextInstance(
+                        newProps,
+                        renderLanes,
+                        hasOffscreenComponentChild,
+                        workInProgress
+                      )))
               : (workInProgress.stateNode = current.stateNode);
           else {
             if (
@@ -11302,8 +11349,8 @@ __DEV__ &&
                 recordEffectDuration(current);
               }
             else runWithFiberInDEV(current, ref, null);
-          } catch (error$4) {
-            captureCommitPhaseError(current, nearestMountedAncestor, error$4);
+          } catch (error$5) {
+            captureCommitPhaseError(current, nearestMountedAncestor, error$5);
           }
         else ref.current = null;
     }
@@ -11369,6 +11416,7 @@ __DEV__ &&
           var childInstance = fiber.stateNode,
             fragmentInstance = parent.stateNode;
           null != childInstance.canonical &&
+            "viewConfig" in childInstance.canonical &&
             ((childInstance = getPublicInstance(childInstance)),
             null != childInstance.reactFragments &&
               childInstance.reactFragments.delete(fragmentInstance));
@@ -15290,8 +15338,8 @@ __DEV__ &&
           workLoopSync();
           memoizedUpdaters = workInProgressRootExitStatus;
           break;
-        } catch (thrownValue$5) {
-          handleThrow(root, thrownValue$5);
+        } catch (thrownValue$6) {
+          handleThrow(root, thrownValue$6);
         }
       while (1);
       lanes && root.shellSuspendCounter++;
@@ -15454,8 +15502,8 @@ __DEV__ &&
             ? workLoopSync()
             : workLoopConcurrentByScheduler();
           break;
-        } catch (thrownValue$6) {
-          handleThrow(root, thrownValue$6);
+        } catch (thrownValue$7) {
+          handleThrow(root, thrownValue$7);
         }
       while (1);
       resetContextDependencies();
@@ -17285,7 +17333,7 @@ __DEV__ &&
         try {
           testStringCoercion(key);
           var JSCompiler_inline_result = !1;
-        } catch (e$7) {
+        } catch (e$8) {
           JSCompiler_inline_result = !0;
         }
         JSCompiler_inline_result &&
@@ -19883,10 +19931,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-native-fb-1b7f0e29-20261204",
+        version: "19.3.0-native-fb-2b2d8c5b-20261207",
         rendererPackageName: "react-native-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-native-fb-1b7f0e29-20261204"
+        reconcilerVersion: "19.3.0-native-fb-2b2d8c5b-20261207"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);
@@ -19942,6 +19990,7 @@ __DEV__ &&
       return null == componentOrHandle
         ? null
         : componentOrHandle.canonical &&
+            null != componentOrHandle.canonical.nativeTag &&
             componentOrHandle.canonical.publicInstance
           ? componentOrHandle.canonical.publicInstance
           : findHostInstanceWithWarning(
@@ -20009,16 +20058,21 @@ __DEV__ &&
       internalInstanceHandle
     ) {
       var instance = internalInstanceHandle.stateNode;
-      return null == instance
-        ? null
-        : 6 === internalInstanceHandle.tag
-          ? (null == instance.publicInstance &&
-              (instance.publicInstance =
-                reactPrivateInterface.createPublicTextInstance(
-                  internalInstanceHandle
-                )),
-            instance.publicInstance)
-          : getPublicInstance(internalInstanceHandle.stateNode);
+      if (null == instance) return null;
+      if (6 === internalInstanceHandle.tag) {
+        var $jscomp$inline_102,
+          canonical =
+            null != ($jscomp$inline_102 = instance.canonical)
+              ? $jscomp$inline_102
+              : instance;
+        null == canonical.publicInstance &&
+          (canonical.publicInstance =
+            reactPrivateInterface.createPublicTextInstance(
+              internalInstanceHandle
+            ));
+        return canonical.publicInstance;
+      }
+      return getPublicInstance(internalInstanceHandle.stateNode);
     };
     exports.getPublicInstanceFromRootTag = function (rootTag) {
       return (rootTag = roots.get(rootTag))
