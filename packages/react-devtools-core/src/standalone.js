@@ -110,7 +110,9 @@ function reload() {
   node.innerHTML = '';
 
   setTimeout(() => {
-    root = createRoot(node);
+    root = createRoot(node, {
+      onDefaultTransitionIndicator: () => {},
+    });
     root.render(
       createElement(DevTools, {
         bridge: bridge as any as FrontendBridge,
