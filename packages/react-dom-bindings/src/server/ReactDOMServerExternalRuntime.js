@@ -8,6 +8,8 @@
 // Imports are resolved statically by the closure compiler in release bundles
 // and by rollup in jest unit tests
 import './fizz-instruction-set/ReactDOMFizzInstructionSetExternalRuntime';
+import {installSuspenseThrottle} from './fizz-instruction-set/ReactDOMFizzInstructionSetShared';
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 
 if (document.body != null) {
   if (document.readyState === 'loading') {
@@ -94,6 +96,11 @@ function handleNode(node_: Node) {
     node.remove();
   } else if (dataset['rsi'] != null) {
     window['$RS'](dataset['sid'], dataset['pid']);
+    node.remove();
+  } else if (enableSuspenseThrottleConfig && dataset['rti'] != null) {
+    // The server sets `suspenseThrottle`. Upgrade the runtime to use it.
+    window['$RG'] = +dataset['thg'];
+    installSuspenseThrottle();
     node.remove();
   }
 }

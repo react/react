@@ -663,3 +663,56 @@ export function listenToFormSubmissionsForReplaying() {
     );
   });
 }
+
+// The rest of this section is used only when a page sets the `suspenseThrottle`
+// render option. The server then sends installSuspenseThrottle before revealing
+// any boundaries, and the default runtime above is unchanged.
+
+// Upgrades $RC to throttle reveals by the server's `suspenseThrottle`, which
+// the server sets as $RG, instead of FALLBACK_THROTTLE_MS.
+export function installSuspenseThrottle() {
+  window['$RC'] = completeBoundaryWithThrottle;
+}
+
+// The same as completeBoundary, but throttled by $RG.
+function completeBoundaryWithThrottle(suspenseBoundaryID, contentID) {
+  const contentNode = document.getElementById(contentID);
+  if (!contentNode) {
+    // See completeBoundary.
+    return;
+  }
+  const suspenseIdNode = document.getElementById(suspenseBoundaryID);
+  if (!suspenseIdNode) {
+    // See completeBoundary.
+    contentNode.parentNode.removeChild(contentNode);
+    return;
+  }
+  // Mark this Suspense boundary as queued so we know not to client render it
+  // at the end of document load.
+  suspenseIdNode.previousSibling.data = SUSPENSE_QUEUED_START_DATA;
+  // Queue this boundary for the next batch
+  window['$RB'].push(suspenseIdNode, contentNode);
+  if (window['$RB'].length !== 2) {
+    // The batch's reveal is already scheduled.
+    return;
+  }
+  if (typeof window['$RT'] !== 'number') {
+    // If we haven't had our rAF callback yet, schedule everything for the first paint.
+    requestAnimationFrame(window['$RV'].bind(null, window['$RB']));
+    return;
+  }
+  const throttle = window['$RG'];
+  const currentTime = performance.now();
+  const msUntilTimeout =
+    // If the throttle would make us miss the target metric, then shorten the throttle.
+    // performance.now()'s zero value is assumed to be the start time of the metric.
+    currentTime < TARGET_VANITY_METRIC &&
+    currentTime > TARGET_VANITY_METRIC - throttle
+      ? TARGET_VANITY_METRIC - currentTime
+      : // Otherwise it's throttled starting from last commit time.
+        window['$RT'] + throttle - currentTime;
+  // We always schedule the flush in a timer even if it's very low or negative to allow
+  // for multiple completeBoundary calls that are already queued to have a chance to
+  // make the batch.
+  setTimeout(window['$RV'].bind(null, window['$RB']), msUntilTimeout);
+}
