@@ -472,6 +472,12 @@ let workInProgressRootDidAttachPingListener: boolean = false;
 // Most things in begin/complete phases should deal with entangledRenderLanes.
 export let entangledRenderLanes: Lanes = NoLanes;
 
+// The lanes that we started working on at the root, and the lanes that they
+// are entangled with. This is what entangledRenderLanes is at the root. It does
+// not change when we enter a hidden subtree, so it does not include the base
+// lanes of that subtree.
+let workInProgressRootEntangledRenderLanes: Lanes = NoLanes;
+
 // Whether to root completed, errored, suspended, etc.
 let workInProgressRootExitStatus: RootExitStatus = RootInProgress;
 // The work left over by components that were visited during this render. Only
@@ -762,6 +768,13 @@ export function getCommittingRoot(): FiberRoot | null {
 
 export function getWorkInProgressRootRenderLanes(): Lanes {
   return workInProgressRootRenderLanes;
+}
+
+// An update that was made to a hidden tree is not a base update: the base
+// lanes of the tree do not make it part of the render. It is part of the
+// render only if the root is rendering its lane.
+export function isHiddenUpdateInRender(lane: Lane): boolean {
+  return isSubsetOfLanes(workInProgressRootEntangledRenderLanes, lane);
 }
 
 export function hasPendingCommitEffects(): boolean {
@@ -2229,7 +2242,8 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   // which is currently suspended. We should be able to render the Transition
   // and Sync lane in the same batch, but at Transition priority, because the
   // Sync lane already suspended.
-  entangledRenderLanes = getEntangledLanes(root, lanes);
+  entangledRenderLanes = workInProgressRootEntangledRenderLanes =
+    getEntangledLanes(root, lanes);
 
   finishQueueingConcurrentUpdates();
 
@@ -3574,6 +3588,7 @@ function completeRoot(
     workInProgressRoot = null;
     workInProgress = null;
     workInProgressRootRenderLanes = NoLanes;
+    workInProgressRootEntangledRenderLanes = NoLanes;
   } else {
     // This indicates that the last root we worked on is not the same one that
     // we're committing now. This most commonly happens when a suspended root
