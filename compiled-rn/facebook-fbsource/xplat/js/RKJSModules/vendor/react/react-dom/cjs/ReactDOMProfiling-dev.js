@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<fd98e7c0042958373ca9739a771d11ce>>
+ * @generated SignedSource<<52615715fc5551ce1bae6f102a8be92a>>
  */
 
 /*
@@ -32228,11 +32228,11 @@ __DEV__ &&
     };
     (function () {
       var isomorphicReactPackageVersion = React.version;
-      if ("19.3.0-native-fb-2b2d8c5b-20261207" !== isomorphicReactPackageVersion)
+      if ("19.3.0-native-fb-ce9bb343-20261207" !== isomorphicReactPackageVersion)
         throw Error(
           'Incompatible React versions: The "react" and "react-dom" packages must have the exact same version. Instead got:\n  - react:      ' +
             (isomorphicReactPackageVersion +
-              "\n  - react-dom:  19.3.0-native-fb-2b2d8c5b-20261207\nLearn more: https://react.dev/warnings/version-mismatch")
+              "\n  - react-dom:  19.3.0-native-fb-ce9bb343-20261207\nLearn more: https://react.dev/warnings/version-mismatch")
         );
     })();
     ("function" === typeof Map &&
@@ -32269,10 +32269,10 @@ __DEV__ &&
       !(function () {
         var internals = {
           bundleType: 1,
-          version: "19.3.0-native-fb-2b2d8c5b-20261207",
+          version: "19.3.0-native-fb-ce9bb343-20261207",
           rendererPackageName: "react-dom",
           currentDispatcherRef: ReactSharedInternals,
-          reconcilerVersion: "19.3.0-native-fb-2b2d8c5b-20261207"
+          reconcilerVersion: "19.3.0-native-fb-ce9bb343-20261207"
         };
         internals.overrideHookState = overrideHookState;
         internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -32762,7 +32762,7 @@ __DEV__ &&
     exports.useFormStatus = function () {
       return resolveDispatcher().useHostTransitionStatus();
     };
-    exports.version = "19.3.0-native-fb-2b2d8c5b-20261207";
+    exports.version = "19.3.0-native-fb-ce9bb343-20261207";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

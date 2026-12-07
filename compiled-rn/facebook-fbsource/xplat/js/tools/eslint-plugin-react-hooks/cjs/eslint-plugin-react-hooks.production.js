@@ -6,7 +6,7 @@
  *
  * This source code is licensed under the MIT license found in the
  * LICENSE file in the root directory of this source tree.
- * @generated SignedSource<<6e0e6da72dbb7fe181240f0483ac1d40>>
+ * @generated SignedSource<<20382b577925334fa8b23cf8f29fa05a>>
  */
 
 'use strict';
@@ -31552,7 +31552,7 @@ function defaultModuleTypeProvider(moduleName) {
     return null;
 }
 
-var _Environment_instances, _Environment_globals, _Environment_shapes, _Environment_moduleTypes, _Environment_nextIdentifer, _Environment_nextBlock, _Environment_nextScope, _Environment_scope, _Environment_outlinedFunctions, _Environment_contextIdentifiers, _Environment_hoistedIdentifiers, _Environment_flowTypeEnvironment, _Environment_errors, _Environment_resolveModuleType, _Environment_isKnownReactModule, _Environment_getCustomHookType;
+var _Environment_instances, _Environment_globals, _Environment_shapes, _Environment_moduleTypes, _Environment_nextIdentifer, _Environment_nextBlock, _Environment_nextScope, _Environment_scope, _Environment_outlinedFunctions, _Environment_contextIdentifiers, _Environment_hoistedIdentifiers, _Environment_shadowedGlobals, _Environment_flowTypeEnvironment, _Environment_errors, _Environment_resolveModuleType, _Environment_isKnownReactModule, _Environment_getCustomHookType;
 const ExternalFunctionSchema = v4.z.object({
     source: v4.z.string(),
     importSpecifierName: v4.z.string(),
@@ -31628,6 +31628,7 @@ class Environment {
         _Environment_outlinedFunctions.set(this, []);
         _Environment_contextIdentifiers.set(this, void 0);
         _Environment_hoistedIdentifiers.set(this, void 0);
+        _Environment_shadowedGlobals.set(this, new Map());
         _Environment_flowTypeEnvironment.set(this, void 0);
         _Environment_errors.set(this, new CompilerError());
         __classPrivateFieldSet(this, _Environment_scope, scope, "f");
@@ -31782,6 +31783,23 @@ class Environment {
     isContextIdentifier(node) {
         return __classPrivateFieldGet(this, _Environment_contextIdentifiers, "f").has(node);
     }
+    isGlobalShadowed(name) {
+        const cached = __classPrivateFieldGet(this, _Environment_shadowedGlobals, "f").get(name);
+        if (cached !== undefined) {
+            return cached;
+        }
+        let isShadowed = false;
+        if (this.programContext.scope.hasReference(name)) {
+            isShadowed = this.parentFunction.scope.getBinding(name) != null;
+            this.parentFunction.traverse({
+                Scopable(path) {
+                    isShadowed || (isShadowed = path.scope.hasOwnBinding(name));
+                },
+            });
+        }
+        __classPrivateFieldGet(this, _Environment_shadowedGlobals, "f").set(name, isShadowed);
+        return isShadowed;
+    }
     isHoistedIdentifier(node) {
         return __classPrivateFieldGet(this, _Environment_hoistedIdentifiers, "f").has(node);
     }
@@ -31925,7 +31943,7 @@ class Environment {
         __classPrivateFieldGet(this, _Environment_hoistedIdentifiers, "f").add(node);
     }
 }
-_Environment_globals = new WeakMap(), _Environment_shapes = new WeakMap(), _Environment_moduleTypes = new WeakMap(), _Environment_nextIdentifer = new WeakMap(), _Environment_nextBlock = new WeakMap(), _Environment_nextScope = new WeakMap(), _Environment_scope = new WeakMap(), _Environment_outlinedFunctions = new WeakMap(), _Environment_contextIdentifiers = new WeakMap(), _Environment_hoistedIdentifiers = new WeakMap(), _Environment_flowTypeEnvironment = new WeakMap(), _Environment_errors = new WeakMap(), _Environment_instances = new WeakSet(), _Environment_resolveModuleType = function _Environment_resolveModuleType(moduleName, loc) {
+_Environment_globals = new WeakMap(), _Environment_shapes = new WeakMap(), _Environment_moduleTypes = new WeakMap(), _Environment_nextIdentifer = new WeakMap(), _Environment_nextBlock = new WeakMap(), _Environment_nextScope = new WeakMap(), _Environment_scope = new WeakMap(), _Environment_outlinedFunctions = new WeakMap(), _Environment_contextIdentifiers = new WeakMap(), _Environment_hoistedIdentifiers = new WeakMap(), _Environment_shadowedGlobals = new WeakMap(), _Environment_flowTypeEnvironment = new WeakMap(), _Environment_errors = new WeakMap(), _Environment_instances = new WeakSet(), _Environment_resolveModuleType = function _Environment_resolveModuleType(moduleName, loc) {
     var _a;
     let moduleType = __classPrivateFieldGet(this, _Environment_moduleTypes, "f").get(moduleName);
     if (moduleType === undefined) {
@@ -35959,7 +35977,7 @@ function codegenFunction(fn, { uniqueIdentifiers, fbtOperands, }) {
                 libExports$1.forStatement(libExports$1.variableDeclaration('let', [
                     libExports$1.variableDeclarator(libExports$1.identifier(index), libExports$1.numericLiteral(0)),
                 ]), libExports$1.binaryExpression('<', libExports$1.identifier(index), libExports$1.numericLiteral(cacheCount)), libExports$1.assignmentExpression('+=', libExports$1.identifier(index), libExports$1.numericLiteral(1)), libExports$1.blockStatement([
-                    libExports$1.expressionStatement(libExports$1.assignmentExpression('=', libExports$1.memberExpression(libExports$1.identifier(cx.synthesizeName('$')), libExports$1.identifier(index), true), libExports$1.callExpression(libExports$1.memberExpression(libExports$1.identifier('Symbol'), libExports$1.identifier('for')), [libExports$1.stringLiteral(MEMO_CACHE_SENTINEL)]))),
+                    libExports$1.expressionStatement(libExports$1.assignmentExpression('=', libExports$1.memberExpression(libExports$1.identifier(cx.synthesizeName('$')), libExports$1.identifier(index), true), createSymbolFor(fn.env, MEMO_CACHE_SENTINEL))),
                 ])),
                 libExports$1.expressionStatement(libExports$1.assignmentExpression('=', libExports$1.memberExpression(libExports$1.identifier(cx.synthesizeName('$')), libExports$1.numericLiteral(fastRefreshState.cacheIndex), true), libExports$1.stringLiteral(fastRefreshState.hash))),
             ])));
@@ -36234,7 +36252,7 @@ function codegenReactiveScope(cx, statements, scope, block) {
             description: `Scope '@${scope.id}' has no declarations`,
             loc: GeneratedSource,
         });
-        testCondition = libExports$1.binaryExpression('===', libExports$1.memberExpression(libExports$1.identifier(cx.synthesizeName('$')), libExports$1.numericLiteral(firstOutputIndex), true), libExports$1.callExpression(libExports$1.memberExpression(libExports$1.identifier('Symbol'), libExports$1.identifier('for')), [libExports$1.stringLiteral(MEMO_CACHE_SENTINEL)]));
+        testCondition = libExports$1.binaryExpression('===', libExports$1.memberExpression(libExports$1.identifier(cx.synthesizeName('$')), libExports$1.numericLiteral(firstOutputIndex), true), createSymbolFor(cx.env, MEMO_CACHE_SENTINEL));
     }
     let computationBlock = codegenBlock(cx, block);
     let memoStatement;
@@ -36253,8 +36271,16 @@ function codegenReactiveScope(cx, statements, scope, block) {
             loc: earlyReturnValue.loc,
         });
         const name = earlyReturnValue.value.name.value;
-        statements.push(libExports$1.ifStatement(libExports$1.binaryExpression('!==', libExports$1.identifier(name), libExports$1.callExpression(libExports$1.memberExpression(libExports$1.identifier('Symbol'), libExports$1.identifier('for')), [libExports$1.stringLiteral(EARLY_RETURN_SENTINEL)])), libExports$1.blockStatement([libExports$1.returnStatement(libExports$1.identifier(name))])));
+        statements.push(libExports$1.ifStatement(libExports$1.binaryExpression('!==', libExports$1.identifier(name), createSymbolFor(cx.env, EARLY_RETURN_SENTINEL)), libExports$1.blockStatement([libExports$1.returnStatement(libExports$1.identifier(name))])));
     }
+}
+function createSymbolFor(env, name) {
+    const symbol = env.isGlobalShadowed('Symbol')
+        ? libExports$1.memberExpression(libExports$1.identifier('globalThis'), libExports$1.identifier('Symbol'))
+        : libExports$1.identifier('Symbol');
+    return libExports$1.callExpression(libExports$1.memberExpression(symbol, libExports$1.identifier('for')), [
+        libExports$1.stringLiteral(name),
+    ]);
 }
 function codegenTerminal(cx, terminal) {
     switch (terminal.kind) {
@@ -38176,18 +38202,22 @@ let Transform$3 = class Transform extends ReactiveFunctionTransform {
                 const symbolTemp = createTemporaryPlace(this.env, loc);
                 const forTemp = createTemporaryPlace(this.env, loc);
                 const argTemp = createTemporaryPlace(this.env, loc);
+                const isSymbolShadowed = this.env.isGlobalShadowed('Symbol');
+                const globalTemp = isSymbolShadowed
+                    ? createTemporaryPlace(this.env, loc)
+                    : symbolTemp;
                 scopeBlock.instructions = [
                     {
                         kind: 'instruction',
                         instruction: {
                             id: makeInstructionId(0),
                             loc,
-                            lvalue: Object.assign({}, symbolTemp),
+                            lvalue: Object.assign({}, globalTemp),
                             value: {
                                 kind: 'LoadGlobal',
                                 binding: {
                                     kind: 'Global',
-                                    name: 'Symbol',
+                                    name: isSymbolShadowed ? 'globalThis' : 'Symbol',
                                 },
                                 loc,
                             },
@@ -38273,6 +38303,22 @@ let Transform$3 = class Transform extends ReactiveFunctionTransform {
                         },
                     },
                 ];
+                if (isSymbolShadowed) {
+                    scopeBlock.instructions.splice(1, 0, {
+                        kind: 'instruction',
+                        instruction: {
+                            id: makeInstructionId(0),
+                            loc,
+                            lvalue: Object.assign({}, symbolTemp),
+                            value: {
+                                kind: 'PropertyLoad',
+                                object: Object.assign({}, globalTemp),
+                                property: makePropertyLiteral('Symbol'),
+                                loc,
+                            },
+                        },
+                    });
+                }
             }
             else {
                 parentState.earlyReturnValue = earlyReturnValue;

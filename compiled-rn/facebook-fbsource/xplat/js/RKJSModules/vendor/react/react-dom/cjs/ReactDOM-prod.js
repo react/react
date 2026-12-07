@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<21888de5f4b0fc70fde4ca0365d3a4ff>>
+ * @generated SignedSource<<356810de4394b2f99ff0a3af14147c31>>
  */
 
 "use strict";
@@ -228,4 +228,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-native-fb-2b2d8c5b-20261207";
+exports.version = "19.3.0-native-fb-ce9bb343-20261207";
