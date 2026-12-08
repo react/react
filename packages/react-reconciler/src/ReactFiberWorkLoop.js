@@ -191,6 +191,7 @@ import {
   includesExpiredLane,
   getNextLanes,
   getEntangledLanes,
+  getSuspendedUrgentLanes,
   DeferredLane,
   getLanesToRetrySynchronouslyOnError,
   upgradePendingLanesToSync,
@@ -2321,8 +2322,10 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   // which is currently suspended. We should be able to render the Transition
   // and Sync lane in the same batch, but at Transition priority, because the
   // Sync lane already suspended.
-  entangledRenderLanes = workInProgressRootEntangledRenderLanes =
-    getEntangledLanes(root, lanes);
+  entangledRenderLanes = workInProgressRootEntangledRenderLanes = mergeLanes(
+    getEntangledLanes(root, lanes),
+    getSuspendedUrgentLanes(root, lanes),
+  );
 
   finishQueueingConcurrentUpdates(root);
 

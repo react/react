@@ -468,6 +468,23 @@ export function getEntangledLanes(root: FiberRoot, renderLanes: Lanes): Lanes {
   return entangledLanes;
 }
 
+export function getSuspendedUrgentLanes(
+  root: FiberRoot,
+  renderLanes: Lanes,
+): Lanes {
+  // An urgent update is suspended if it suspended outside of a Suspense
+  // boundary: there is nothing to show in its place, so it waits for its
+  // data. A transition does not render ahead of it. If it did, it would
+  // skip the urgent update, and the result is a state that leaves out an
+  // earlier update. It could also wait for data that the two updates
+  // together do not need, and then nothing would render them together.
+  // So a transition renders the suspended urgent updates too.
+  if ((renderLanes & TransitionLanes) === NoLanes) {
+    return NoLanes;
+  }
+  return root.pendingLanes & root.suspendedLanes & SyncUpdateLanes;
+}
+
 function computeExpirationTime(lane: Lane, currentTime: number) {
   switch (lane) {
     case SyncHydrationLane:
@@ -851,6 +868,12 @@ export function markRootSuspended(
 ) {
   // TODO: Split this into separate functions for marking the root at the end of
   // a render attempt versus suspending while the root is still in progress.
+  if ((suspendedLanes & SyncUpdateLanes & ~root.suspendedLanes) !== NoLanes) {
+    // An urgent update is now suspended. The transitions that are suspended
+    // rendered without it. They render again, this time with it. See
+    // getSuspendedUrgentLanes.
+    root.suspendedLanes &= ~TransitionLanes;
+  }
   root.suspendedLanes |= suspendedLanes;
   root.pingedLanes &= ~suspendedLanes;
 
