@@ -2221,12 +2221,12 @@ describe('ReactAsyncActions', () => {
         await getText('Wait');
       });
     });
-    assertLog(['Suspend! [B]', 'Suspend! [B]', 'Count: 0']);
+    assertLog(['Suspend! [B]', 'Suspend! [B]']);
 
     // The data arrives before the action has finished. The content is shown
     // without the update from the action.
     await act(() => resolveText('B'));
-    assertLog(['B', 'Count: 0', 'Loading']);
+    assertLog(['B', 'B', 'Count: 0', 'Loading']);
     expect(root).toMatchRenderedOutput('BCount: 0');
 
     await act(() => resolveText('Wait'));
@@ -2318,28 +2318,20 @@ describe('ReactAsyncActions', () => {
         });
       });
 
-      let didShowFallback = false;
       // Reveal the tab before the action has finished.
       await act(async () => {
         resolveData();
         await data;
         ReactNoop.flushSync(() => setMode('visible'));
         // The update to the tab was committed with the update to the content
-        // around it, so the tab is never shown without it. If the action has
-        // the same lane as the update, React can't tell that the update is
-        // not part of the action, and waits for the action.
-        expect([
+        // around it, so the tab is shown with it. It does not wait for the
+        // action, even if the action has the same lane as the update.
+        expect(root).toMatchRenderedOutput(
           <>
             <span>Outer: 1</span>
             <span>Tab: 1</span>
           </>,
-          <>
-            <span hidden={true}>Outer: 1</span>
-            <span hidden={true}>Tab: 0</span>
-            Loading
-          </>,
-        ]).toContainEqual(root.getChildrenAsJSX());
-        didShowFallback = root.getChildrenAsJSX().props.children.length === 3;
+        );
       });
 
       await act(() => finishAction());
@@ -2349,19 +2341,306 @@ describe('ReactAsyncActions', () => {
           <span>Tab: 1</span>
         </>,
       );
-      return didShowFallback;
     }
 
     // Transition lanes are reused. Repeat this with a different number of
     // transitions in between, so that one of the actions gets the lane of the
     // transition that updated the hidden tab.
-    let fallbackCount = 0;
     for (let i = 0; i < 12; i++) {
-      if (await revealDuringAction(i)) {
-        fallbackCount++;
-      }
+      await revealDuringAction(i);
     }
-    // That happened once. Every other time, the tab was revealed right away.
-    expect(fallbackCount).toBe(1);
+  });
+
+  it('urgent reveal of an Activity does not show a fallback inside it for an action that has not finished', async () => {
+    let setCount;
+    function Tab() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <Text text={'Count: ' + count} />;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Activity mode={mode}>
+          <React.Suspense fallback={<Text text="Loading" />}>
+            <Tab />
+          </React.Suspense>
+        </React.Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Count: 0']);
+
+    // An action updates the tab. The update waits for the action to finish.
+    await act(() => {
+      React.startTransition(async () => {
+        setCount(1);
+        await getText('Wait');
+      });
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    // Hide the tab.
+    await act(() => setMode('hidden'));
+    assertLog([]);
+
+    // Reveal the tab before the action has finished. It shows what it showed
+    // before, not the fallback of the boundary inside it.
+    await act(() => {
+      ReactNoop.flushSync(() => setMode('visible'));
+      assertLog(['Count: 0']);
+      expect(root).toMatchRenderedOutput('Count: 0');
+    });
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Count: 1']);
+    expect(root).toMatchRenderedOutput('Count: 1');
+  });
+
+  it('an update in an action is not shown before the action has finished if it did not change the state at first', async () => {
+    let setCount;
+    function App() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <Text text={'Count: ' + count} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Count: 0']);
+
+    await act(() => {
+      // An update that renders later.
+      ReactNoop.idleUpdates(() => setCount(n => n + 1));
+      // An update in an action. It changes the count only after the update
+      // above has been applied.
+      React.startTransition(async () => {
+        setCount(n => (n === 1 ? 10 : n));
+        await getText('Wait');
+      });
+    });
+    // The action has not finished, so its update is not shown. The first
+    // update is idle, so it waits behind the transition.
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    await act(() => resolveText('Wait'));
+    assertLog(['Count: 10']);
+    expect(root).toMatchRenderedOutput('Count: 10');
+  });
+
+  it('urgent reveal of an Activity keeps an optimistic update of an action that has not finished', async () => {
+    async function revealDuringAction(transitionCount) {
+      let setOuter;
+      function Outer() {
+        const [step, _setOuter] = useState(0);
+        setOuter = _setOuter;
+        return <span>{'Outer: ' + step}</span>;
+      }
+
+      let setOptimisticText;
+      function Tab() {
+        const [text, _setOptimisticText] = useOptimistic('Saved');
+        setOptimisticText = _setOptimisticText;
+        return <span>{'Tab: ' + text}</span>;
+      }
+
+      let setOther;
+      function Other() {
+        const [, _setOther] = useState(0);
+        setOther = _setOther;
+        return null;
+      }
+
+      let resolveData;
+      const data = new Promise(resolve => (resolveData = resolve));
+      function Blocker({isBlocked}) {
+        if (isBlocked) {
+          React.use(data);
+        }
+        return null;
+      }
+
+      let setMode;
+      let setIsBlocked;
+      function App() {
+        const [mode, _setMode] = useState('hidden');
+        const [isBlocked, _setIsBlocked] = useState(false);
+        setMode = _setMode;
+        setIsBlocked = _setIsBlocked;
+        return (
+          <React.Suspense fallback="Loading">
+            <Outer />
+            <Other />
+            <React.Activity mode={mode}>
+              <Tab />
+              <Blocker isBlocked={isBlocked} />
+            </React.Activity>
+          </React.Suspense>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+
+      // A transition commits around the hidden tab. The hidden tab can't be
+      // prerendered, so it still has to render the lane of the transition
+      // when it is revealed.
+      await act(() => {
+        React.startTransition(() => {
+          setOuter(1);
+          setIsBlocked(true);
+        });
+      });
+
+      for (let j = 0; j < transitionCount; j++) {
+        await act(() => React.startTransition(() => setOther(j + 1)));
+      }
+
+      // An action makes an optimistic update to the hidden tab.
+      let finishAction;
+      await act(() => {
+        React.startTransition(async () => {
+          setOptimisticText('Saving');
+          await new Promise(resolve => (finishAction = resolve));
+        });
+      });
+
+      // Reveal the tab before the action has finished. The optimistic update
+      // is shown, even if the action has the same lane as the transition
+      // that the tab has to catch up with.
+      await act(async () => {
+        resolveData();
+        await data;
+        ReactNoop.flushSync(() => setMode('visible'));
+        expect(root).toMatchRenderedOutput(
+          <>
+            <span>Outer: 1</span>
+            <span>Tab: Saving</span>
+          </>,
+        );
+      });
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer: 1</span>
+          <span>Tab: Saving</span>
+        </>,
+      );
+
+      await act(() => finishAction());
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>Outer: 1</span>
+          <span>Tab: Saved</span>
+        </>,
+      );
+    }
+
+    // Transition lanes are reused. Repeat this with a different number of
+    // transitions in between, so that one of the actions gets the lane of the
+    // transition that committed around the hidden tab.
+    for (let i = 0; i < 12; i++) {
+      await revealDuringAction(i);
+    }
+  });
+
+  it('urgent reveal of an Activity reverts an optimistic update of an action that has finished', async () => {
+    async function revealDuringAction(transitionCount) {
+      let setOptimisticText;
+      function Tab() {
+        const [text, _setOptimisticText] = useOptimistic('Saved');
+        setOptimisticText = _setOptimisticText;
+        return <span>{'Tab: ' + text}</span>;
+      }
+
+      let setOther;
+      function Other() {
+        const [, _setOther] = useState(0);
+        setOther = _setOther;
+        return null;
+      }
+
+      let resolveData;
+      const data = new Promise(resolve => (resolveData = resolve));
+      function Blocker({isBlocked}) {
+        if (isBlocked) {
+          React.use(data);
+        }
+        return null;
+      }
+
+      let setMode;
+      let setIsBlocked;
+      function App() {
+        const [mode, _setMode] = useState('hidden');
+        const [isBlocked, _setIsBlocked] = useState(false);
+        setMode = _setMode;
+        setIsBlocked = _setIsBlocked;
+        return (
+          <React.Suspense fallback="Loading">
+            <Other />
+            <React.Activity mode={mode}>
+              <Tab />
+              <Blocker isBlocked={isBlocked} />
+            </React.Activity>
+          </React.Suspense>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+      await act(() => setIsBlocked(true));
+
+      // An action makes an optimistic update to the hidden tab, and
+      // finishes. The hidden tab can't be prerendered, so the update is
+      // still in its queue.
+      let finishFirstAction;
+      await act(() => {
+        React.startTransition(async () => {
+          setOptimisticText('Saving');
+          setOther(-1);
+          await new Promise(resolve => (finishFirstAction = resolve));
+        });
+      });
+      await act(() => finishFirstAction());
+
+      for (let j = 0; j < transitionCount; j++) {
+        await act(() => React.startTransition(() => setOther(j + 1)));
+      }
+
+      // Another action starts. It has nothing to do with the tab.
+      let finishAction;
+      await act(() => {
+        React.startTransition(async () => {
+          setOther(100);
+          await new Promise(resolve => (finishAction = resolve));
+        });
+      });
+
+      // Reveal the tab before the second action has finished. The optimistic
+      // update of the first action is gone, even if the second action has
+      // the same lane as the first.
+      await act(async () => {
+        resolveData();
+        await data;
+        ReactNoop.flushSync(() => setMode('visible'));
+        expect(root).toMatchRenderedOutput(<span>Tab: Saved</span>);
+      });
+
+      await act(() => finishAction());
+      expect(root).toMatchRenderedOutput(<span>Tab: Saved</span>);
+    }
+
+    for (let i = 0; i < 12; i++) {
+      await revealDuringAction(i);
+    }
   });
 });
