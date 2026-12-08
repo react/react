@@ -527,12 +527,14 @@ let globalMostRecentTransitionTime: number = 0;
 const FALLBACK_THROTTLE_MS: number = DEFAULT_SUSPENSE_THROTTLE_MS;
 
 // enableSuspenseThrottleConfig only. The earliest and latest times at which the
-// Suspense boundaries with a `throttle` prop that reveal in this render are
-// allowed to reveal, measured from when each one's own fallback appeared.
+// Suspense boundaries with an `unstable_throttle` prop that reveal in this
+// render are allowed to reveal, measured from when each one's own fallback
+// appeared.
 let workInProgressRootEarliestRevealTime: number = Infinity;
 let workInProgressRootLatestRevealTime: number = -Infinity;
 // enableSuspenseThrottleConfig only. Whether a Suspense boundary without a
-// `throttle` prop reveals in this render. Those use the global throttle.
+// `unstable_throttle` prop reveals in this render. Those use the global
+// throttle.
 let workInProgressRootDidRevealUnconfiguredBoundary: boolean = false;
 // enableSuspenseThrottleConfig only. When the boundaries revealed in a retry
 // have different reveal times, we re-render the retry so that only the ones
@@ -540,8 +542,8 @@ let workInProgressRootDidRevealUnconfiguredBoundary: boolean = false;
 // root that's currently being re-rendered that way.
 let rootWithSelectiveRevealThrottle: FiberRoot | null = null;
 // enableSuspenseThrottleConfig only. In that re-render, when boundaries without
-// a `throttle` prop may reveal according to the global throttle, or null if
-// they aren't throttled.
+// an `unstable_throttle` prop may reveal according to the global throttle, or
+// null if they aren't throttled.
 let selectiveRevealGlobalTime: number | null = null;
 
 // The absolute time for when we should start giving up on rendering
@@ -1611,9 +1613,9 @@ function finishConcurrentRender(
 }
 
 // enableSuspenseThrottleConfig only. Adds the time at which boundaries without
-// a `throttle` prop may reveal to the range of reveal times for this render.
-// They use the global throttle: from the last time any fallback appeared or
-// disappeared, under the same rules as without the flag.
+// an `unstable_throttle` prop may reveal to the range of reveal times for this
+// render. They use the global throttle: from the last time any fallback
+// appeared or disappeared, under the same rules as without the flag.
 function includeGlobalRevealTime(
   root: FiberRoot,
   exitStatus: RootExitStatus,
@@ -1622,7 +1624,7 @@ function includeGlobalRevealTime(
     workInProgressRootLatestRevealTime !== -Infinity &&
     !workInProgressRootDidRevealUnconfiguredBoundary
   ) {
-    // Only boundaries with a `throttle` prop reveal.
+    // Only boundaries with an `unstable_throttle` prop reveal.
     return;
   }
   const globalRevealTime =
@@ -5736,16 +5738,17 @@ function scheduleCallback(priorityLevel: any, callback) {
   }
 }
 
-// Returns the throttle set by a Suspense boundary's `throttle` prop, or null if
-// it doesn't have one.
+// Returns the throttle set by a Suspense boundary's `unstable_throttle` prop,
+// or null if it doesn't have one.
 function getConfiguredSuspenseThrottle(boundary: Fiber): number | null {
   const props: SuspenseProps = boundary.pendingProps;
   // Invalid values are warned about in beginWork.
-  return getValidSuspenseThrottle(props.throttle);
+  return getValidSuspenseThrottle(props.unstable_throttle);
 }
 
-// Returns the earliest time at which a Suspense boundary with a `throttle` prop
-// may reveal its content, measured from when its own fallback appeared.
+// Returns the earliest time at which a Suspense boundary with an
+// `unstable_throttle` prop may reveal its content, measured from when its own
+// fallback appeared.
 function getConfiguredSuspenseRevealTime(
   current: Fiber,
   throttle: number,
@@ -5822,7 +5825,7 @@ export function shouldThrottleSuspenseReveal(
   if (throttle !== null) {
     revealTime = getConfiguredSuspenseRevealTime(current, throttle);
   } else {
-    // Boundaries without a `throttle` prop use the global throttle.
+    // Boundaries without an `unstable_throttle` prop use the global throttle.
     revealTime = selectiveRevealGlobalTime;
   }
   if (revealTime === null) {

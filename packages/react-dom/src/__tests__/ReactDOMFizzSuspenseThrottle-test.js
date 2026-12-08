@@ -297,7 +297,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     function App() {
       return (
         <div>
-          <Suspense throttle={500} fallback={<span>Loading A</span>}>
+          <Suspense unstable_throttle={500} fallback={<span>Loading A</span>}>
             <span>
               <A />
             </span>
@@ -313,7 +313,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
 
     await serverAct(() => {
       const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
-        suspenseThrottle: 1000,
+        unstable_suspenseThrottle: 1000,
       });
       pipe(writable);
     });
@@ -332,7 +332,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
       B.resolve();
     });
     // A passes its own throttle. B uses the global throttle, which is the
-    // server's `suspenseThrottle`.
+    // server's `unstable_suspenseThrottle`.
     expect(html).toContain('$RG=1000;');
     expect(html.match(/\$RH\["B:\d+"\]=\d+/g)).toEqual([
       expect.stringMatching(/=500$/),
@@ -396,7 +396,9 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
             <span>
               <Outer />
             </span>
-            <Suspense throttle={300} fallback={<span>Loading Inner</span>}>
+            <Suspense
+              unstable_throttle={300}
+              fallback={<span>Loading Inner</span>}>
               <span>
                 <Inner />
               </span>
@@ -455,7 +457,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     function App() {
       return (
         <div>
-          <Suspense throttle={500} fallback={<span>Loading A</span>}>
+          <Suspense unstable_throttle={500} fallback={<span>Loading A</span>}>
             <span>
               <A />
             </span>

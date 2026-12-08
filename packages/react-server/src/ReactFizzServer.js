@@ -1501,8 +1501,9 @@ function fatalError(
   }
 }
 
-// enableSuspenseThrottleConfig only. Stores the `throttle` prop of a Suspense
-// boundary, which is throttled from when its own fallback became visible.
+// enableSuspenseThrottleConfig only. Stores the `unstable_throttle` prop of a
+// Suspense boundary, which is throttled from when its own fallback became
+// visible.
 function setSuspenseBoundaryThrottle(
   request: Request,
   boundary: SuspenseBoundary,
@@ -1510,7 +1511,7 @@ function setSuspenseBoundaryThrottle(
 ): void {
   const throttle = resolveSuspenseThrottle(
     value,
-    'The `throttle` prop on <Suspense>',
+    'The `unstable_throttle` prop on <Suspense>',
   );
   boundary.throttle = throttle;
   if (throttle !== null) {
@@ -1575,7 +1576,7 @@ function renderSuspenseBoundary(
     defer,
   );
   if (enableSuspenseThrottleConfig) {
-    setSuspenseBoundaryThrottle(request, newBoundary, props.throttle);
+    setSuspenseBoundaryThrottle(request, newBoundary, props.unstable_throttle);
   }
 
   const insertionIndex = parentSegment.chunks.length;
@@ -1876,7 +1877,11 @@ function replaySuspenseBoundary(
     defer,
   );
   if (enableSuspenseThrottleConfig) {
-    setSuspenseBoundaryThrottle(request, resumedBoundary, props.throttle);
+    setSuspenseBoundaryThrottle(
+      request,
+      resumedBoundary,
+      props.unstable_throttle,
+    );
   }
   resumedBoundary.parentFlushed = true;
   // We restore the same id of this boundary as was used during prerender.

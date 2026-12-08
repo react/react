@@ -57,7 +57,7 @@ const scenarios = [
   {
     name: 'prop-0-with-unconfigured',
     description:
-      'A has throttle={0} and resolves at 100, so it reveals right away. B has no prop and resolves at 200. It uses the global clock, which A restarted at 100, so it reveals at 400.',
+      'A has unstable_throttle={0} and resolves at 100, so it reveals right away. B has no prop and resolves at 200. It uses the global clock, which A restarted at 100, so it reveals at 400.',
     rootOptions: {},
     boundaries: [
       {id: 'A', throttle: 0, resolveAt: 100},
@@ -68,7 +68,7 @@ const scenarios = [
   {
     name: 'own-throttles',
     description:
-      'A has throttle={500}, B has throttle={1000}. Both resolve at 100. Each reveals when its own throttle expires.',
+      'A has unstable_throttle={500}, B has unstable_throttle={1000}. Both resolve at 100. Each reveals when its own throttle expires.',
     rootOptions: {},
     boundaries: [
       {id: 'A', throttle: 500, resolveAt: 100},
@@ -79,7 +79,7 @@ const scenarios = [
   {
     name: 'matching-throttles',
     description:
-      'A and B both have throttle={500}. A resolves at 100, B at 300. They reveal together at 500.',
+      'A and B both have unstable_throttle={500}. A resolves at 100, B at 300. They reveal together at 500.',
     rootOptions: {},
     boundaries: [
       {id: 'A', throttle: 500, resolveAt: 100},
@@ -90,7 +90,7 @@ const scenarios = [
   {
     name: 'nested',
     description:
-      'Outer has throttle={0} and resolves at 100. Inner, inside it, has throttle={500} and resolves at 200. Inner’s fallback appears at 100, so it reveals at 600.',
+      'Outer has unstable_throttle={0} and resolves at 100. Inner, inside it, has unstable_throttle={500} and resolves at 200. Inner’s fallback appears at 100, so it reveals at 600.',
     rootOptions: {},
     boundaries: [
       {
@@ -105,8 +105,8 @@ const scenarios = [
   {
     name: 'prop-overrides-root',
     description:
-      'Root option suspenseThrottle: 1000. A has throttle={0}, B has no prop. Both resolve at 100. A reveals at 100. B uses the root throttle from A’s reveal, so it reveals at 1100.',
-    rootOptions: {suspenseThrottle: 1000},
+      'Root option unstable_suspenseThrottle: 1000. A has unstable_throttle={0}, B has no prop. Both resolve at 100. A reveals at 100. B uses the root throttle from A’s reveal, so it reveals at 1100.',
+    rootOptions: {unstable_suspenseThrottle: 1000},
     boundaries: [
       {id: 'A', throttle: 0, resolveAt: 100},
       {id: 'B', resolveAt: 100},
@@ -227,7 +227,7 @@ function Boundaries({boundaries, promises}) {
       <Suspense
         fallback={<Fallback id={boundary.id} />}
         {...(boundary.throttle !== undefined
-          ? {throttle: boundary.throttle}
+          ? {unstable_throttle: boundary.throttle}
           : null)}>
         <Content boundary={boundary} promises={promises} />
       </Suspense>
@@ -291,7 +291,7 @@ function checkResults(config) {
 
 // Runs a config: {name, rootThrottle, boundaries: [{id, parent, throttle,
 // resolveAt}], expected?}. Strings are fine for the numbers; an empty throttle
-// means no `throttle` prop, and an empty rootThrottle means no root option.
+// means no `unstable_throttle` prop, and an empty rootThrottle means no root option.
 // `runMode` defaults to the mode selected in the settings panel.
 function runConfig(config, runMode = mode) {
   if (!modes[runMode]) {
@@ -400,7 +400,7 @@ function describeConfig(report) {
     .map(
       b =>
         `${b.id}${b.parent ? ` (in ${b.parent})` : ''}: ${
-          b.throttle === '' ? 'no prop' : `throttle=${b.throttle}`
+          b.throttle === '' ? 'no prop' : `unstable_throttle=${b.throttle}`
         }, suspends ${b.resolveAt}ms`
     )
     .join('; ');
@@ -545,7 +545,7 @@ function renderSettings() {
 
   const table = document.createElement('table');
   table.innerHTML =
-    '<tr><th>Boundary</th><th>Nested in</th><th>throttle prop (ms)</th><th>Suspends for (ms)</th><th></th></tr>';
+    '<tr><th>Boundary</th><th>Nested in</th><th>unstable_throttle prop (ms)</th><th>Suspends for (ms)</th><th></th></tr>';
   config.boundaries.forEach((b, i) => {
     const tr = document.createElement('tr');
     const cell = child => {

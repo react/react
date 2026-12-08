@@ -2458,8 +2458,8 @@ function commitMutationEffectsOnFiber(
 
         if (enableSuspenseThrottleConfig) {
           if (isShowingFallback !== wasShowingFallback) {
-            // Boundaries with a `throttle` prop are throttled from when their
-            // fallback last appeared or disappeared.
+            // Boundaries with an `unstable_throttle` prop are throttled from
+            // when their fallback last appeared or disappeared.
             markCommitTimeOfBoundaryFallback(offscreenFiber.stateNode);
           }
         }

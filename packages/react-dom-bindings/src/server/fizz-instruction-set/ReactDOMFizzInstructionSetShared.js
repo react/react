@@ -665,14 +665,15 @@ export function listenToFormSubmissionsForReplaying() {
 }
 
 // The rest of this section is used only when a page configures Suspense
-// throttles, with a `throttle` prop on a boundary or a `unstable_suspenseThrottle` render
-// option. The server then sends installSuspenseThrottle before revealing any
-// boundaries, and the default runtime above is unchanged.
+// throttles, with an `unstable_throttle` prop on a boundary or an
+// `unstable_suspenseThrottle` render option. The server then sends
+// installSuspenseThrottle before revealing any boundaries, and the default
+// runtime above is unchanged.
 
-// Upgrades $RC so that boundaries with a `throttle` prop are throttled by their
-// own clock: from when their own fallback became visible. Other boundaries are
-// throttled like completeBoundary does, by the global clock: from the last time
-// any boundary was revealed.
+// Upgrades $RC so that boundaries with an `unstable_throttle` prop are
+// throttled by their own clock: from when their own fallback became visible.
+// Other boundaries are throttled like completeBoundary does, by the global
+// clock: from the last time any boundary was revealed.
 export function installSuspenseThrottle() {
   // Boundaries that completeBoundary already queued are revealed by the timer
   // it scheduled. Start a new batch for the rest.
@@ -680,8 +681,8 @@ export function installSuspenseThrottle() {
   // When each pending boundary's fallback became visible, keyed by its ID. The
   // empty key is when the shell painted.
   window['$RF'] = {'': window['$RT']};
-  // The throttles of boundaries with a `throttle` prop, keyed by ID. The server
-  // sets them before completing the boundary.
+  // The throttles of boundaries with an `unstable_throttle` prop, keyed by ID.
+  // The server sets them before completing the boundary.
   window['$RH'] = {};
   window['$RV'] = revealCompletedBoundariesAndMarkFallbackTimes.bind(
     null,
@@ -723,8 +724,8 @@ function getRevealTime(throttleStartTime, throttle) {
     : throttleStartTime + throttle;
 }
 
-// Returns when boundaries without a `throttle` prop may reveal: the server's
-// `suspenseThrottle` after the last reveal.
+// Returns when boundaries without an `unstable_throttle` prop may reveal: the
+// server's `unstable_suspenseThrottle` after the last reveal.
 function getGlobalRevealTime() {
   return getRevealTime(
     window['$RT'],
@@ -743,7 +744,7 @@ function revealReadyBoundaries(revealTime, isGlobal, lastRevealTime) {
   // Reveal boundaries that are ready within the next 10ms together.
   const readyTime = (revealTime > currentTime ? revealTime : currentTime) + 10;
   if (isGlobal && window['$RT'] !== lastRevealTime) {
-    // A boundary with a `throttle` prop revealed since this timer was
+    // A boundary with an `unstable_throttle` prop revealed since this timer was
     // scheduled. That restarts the global throttle, so wait until it expires
     // again.
     const globalRevealTime = getGlobalRevealTime();
@@ -811,8 +812,9 @@ function completeBoundaryWithThrottle(suspenseBoundaryID, contentID) {
   suspenseIdNode['_reactUsesGlobalThrottle'] = isGlobal;
   let revealTime;
   if (isGlobal) {
-    // Throttled from the last reveal, by the server's `suspenseThrottle`. If
-    // another boundary reveals before then, the timer waits longer.
+    // Throttled from the last reveal, by the server's
+    // `unstable_suspenseThrottle`. If another boundary reveals before then, the
+    // timer waits longer.
     revealTime = getGlobalRevealTime();
   } else {
     // Throttled from when this boundary's own fallback became visible: when

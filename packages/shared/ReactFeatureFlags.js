@@ -119,7 +119,8 @@ export const enableHydrationChangeEvent = __EXPERIMENTAL__;
 export const enableDefaultTransitionIndicator = __EXPERIMENTAL__;
 
 // Allows configuring the Suspense fallback throttle with a root option
-// (`unstable_suspenseThrottle`) and per boundary with `<Suspense throttle={ms}>`.
+// (`unstable_suspenseThrottle`) and per boundary with `<Suspense
+// unstable_throttle={ms}>`.
 export const enableSuspenseThrottleConfig = __EXPERIMENTAL__;
 
 export const enableOptimisticKey = __EXPERIMENTAL__;

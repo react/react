@@ -410,7 +410,7 @@ export type SuspenseProps = {
   unstable_avoidThisFallback?: boolean,
   defer?: boolean,
   name?: string,
-  throttle?: number,
+  unstable_throttle?: number,
 };
 
 export type SuspenseListRevealOrder =

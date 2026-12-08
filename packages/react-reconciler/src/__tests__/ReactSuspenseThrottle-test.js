@@ -202,14 +202,17 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('ALoading B...');
   });
 
-  // A has an explicit `throttle` and B doesn't. A is throttled from when its
-  // own fallback appeared. B uses the global throttle, the same as without
-  // enableSuspenseThrottleConfig: the root's `suspenseThrottle`, or 300ms,
-  // measured from the last time any fallback appeared or disappeared.
+  // A has an explicit `unstable_throttle` and B doesn't. A is throttled from
+  // when its own fallback appeared. B uses the global throttle, the same as
+  // without enableSuspenseThrottleConfig: the root's
+  // `unstable_suspenseThrottle`, or 300ms, measured from the last time any
+  // fallback appeared or disappeared.
   function Siblings({throttleA}) {
     return (
       <>
-        <Suspense throttle={throttleA} fallback={<Text text="Loading A..." />}>
+        <Suspense
+          unstable_throttle={throttleA}
+          fallback={<Text text="Loading A..." />}>
           <AsyncText text="A" />
         </Suspense>
         <Suspense fallback={<Text text="Loading B..." />}>
@@ -263,7 +266,7 @@ describe('ReactSuspenseThrottle', () => {
   // @gate enableSuspenseThrottleConfig && alwaysThrottleRetries
   it('reveals an unconfigured sibling according to the root throttle', async () => {
     // B uses the root's 1000ms throttle. A has its own 300ms throttle.
-    const root = ReactNoop.createRoot({suspenseThrottle: 1000});
+    const root = ReactNoop.createRoot({unstable_suspenseThrottle: 1000});
     await renderFallbacks(root, 300);
 
     advanceTimers(100);
@@ -295,7 +298,7 @@ describe('ReactSuspenseThrottle', () => {
   });
 
   // @gate enableSuspenseThrottleConfig && alwaysThrottleRetries
-  it('reveals a sibling with throttle={0} without waiting for an unconfigured sibling', async () => {
+  it('reveals a sibling with unstable_throttle={0} without waiting for an unconfigured sibling', async () => {
     const root = ReactNoop.createRoot();
     await renderFallbacks(root, 0);
 
@@ -334,10 +337,14 @@ describe('ReactSuspenseThrottle', () => {
     const root = ReactNoop.createRoot();
     root.render(
       <>
-        <Suspense throttle={500} fallback={<Text text="Loading A..." />}>
+        <Suspense
+          unstable_throttle={500}
+          fallback={<Text text="Loading A..." />}>
           <AsyncText text="A" />
         </Suspense>
-        <Suspense throttle={1000} fallback={<Text text="Loading B..." />}>
+        <Suspense
+          unstable_throttle={1000}
+          fallback={<Text text="Loading B..." />}>
           <AsyncText text="B" />
         </Suspense>
         <Suspense fallback={<Text text="Loading other..." />}>
@@ -420,13 +427,13 @@ describe('ReactSuspenseThrottle', () => {
   it('warns about an invalid throttle prop when the boundary renders', async () => {
     const root = ReactNoop.createRoot();
     root.render(
-      <Suspense throttle={-1} fallback={<Text text="Loading..." />}>
+      <Suspense unstable_throttle={-1} fallback={<Text text="Loading..." />}>
         <Text text="A" />
       </Suspense>,
     );
     await waitForAll(['A']);
     assertConsoleErrorDev([
-      'The `throttle` prop on <Suspense> must be a finite number greater than ' +
+      'The `unstable_throttle` prop on <Suspense> must be a finite number greater than ' +
         'or equal to 0, but received `-1`. The default throttle will be used ' +
         'instead.\n' +
         '    in Suspense (at **)',

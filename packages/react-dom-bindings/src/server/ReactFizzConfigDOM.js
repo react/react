@@ -5199,9 +5199,9 @@ const suspenseThrottleDataBoundary: PrecomputedChunk =
     : (null as any);
 
 // enableSuspenseThrottleConfig only. Called when a Suspense boundary with a
-// `throttle` prop renders. It's throttled from when its own fallback became
-// visible, so the runtime needs to support that before revealing any boundary
-// that might contain it.
+// `unstable_throttle` prop renders. It's throttled from when its own fallback
+// became visible, so the runtime needs to support that before revealing any
+// boundary that might contain it.
 export function markSuspenseBoundaryThrottled(
   resumableState: ResumableState,
 ): void {
@@ -5220,7 +5220,7 @@ export function writeSuspenseThrottleInstruction(
   boundaryThrottle: ?number,
 ): void {
   const globalThrottle = resumableState.suspenseThrottle;
-  // The `suspenseThrottle` option is checked here instead of setting
+  // The `unstable_suspenseThrottle` option is checked here instead of setting
   // NeedUpgradeToThrottle, since resetResumableState clears the instructions
   // and only rendering sets the flag again.
   const needsUpgrade =

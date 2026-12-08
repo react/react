@@ -2454,8 +2454,8 @@ function updateSuspenseComponent(
     }
     if (enableSuspenseThrottleConfig) {
       validateSuspenseThrottle(
-        nextProps.throttle,
-        'The `throttle` prop on <Suspense>',
+        nextProps.unstable_throttle,
+        'The `unstable_throttle` prop on <Suspense>',
       );
     }
   }

@@ -229,8 +229,8 @@ export function createFiberRoot(
 }
 
 // enableSuspenseThrottleConfig only. Sets the root's default Suspense throttle,
-// which boundaries without a `throttle` prop use. Call it right after creating
-// the root, before rendering anything.
+// which boundaries without an `unstable_throttle` prop use. Call it right after
+// creating the root, before rendering anything.
 export function setRootSuspenseThrottle(
   root: FiberRoot,
   suspenseThrottle: mixed,

@@ -9,8 +9,9 @@
 
 // The default amount of time a Suspense boundary waits after its fallback
 // appears or disappears before it's allowed to change again. This can be
-// configured with the `unstable_suspenseThrottle` root option or per boundary with
-// `<Suspense throttle={ms}>` when `enableSuspenseThrottleConfig` is on.
+// configured with the `unstable_suspenseThrottle` root option or per boundary
+// with `<Suspense unstable_throttle={ms}>` when `enableSuspenseThrottleConfig`
+// is on.
 export const DEFAULT_SUSPENSE_THROTTLE_MS: number = 300;
 
 const didWarnAboutInvalidThrottle: Set<string> = __DEV__

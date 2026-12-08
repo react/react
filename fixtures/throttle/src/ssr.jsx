@@ -73,7 +73,7 @@ function Boundaries({boundaries, data}) {
       key={boundary.id}
       fallback={<Fallback id={boundary.id} />}
       {...(boundary.throttle !== undefined
-        ? {throttle: boundary.throttle}
+        ? {unstable_throttle: boundary.throttle}
         : null)}>
       <Content boundary={boundary} data={data} />
     </Suspense>
