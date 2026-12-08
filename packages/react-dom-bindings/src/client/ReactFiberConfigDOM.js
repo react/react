@@ -1494,7 +1494,7 @@ function warnForBlockInsideInline(instance: HTMLElement) {
   }
 }
 
-function countClientRects(rects: Array<ClientRect>): number {
+function countClientRects(rects: DOMRectList): number {
   if (rects.length === 1) {
     return 1;
   }
@@ -1509,55 +1509,56 @@ function countClientRects(rects: Array<ClientRect>): number {
   return count;
 }
 
-export function applyViewTransitionName(
+
+export function applyViewTransitionNameWithoutStyleCheck(
   instance: Instance,
   name: string,
   className: ?string,
 ): void {
   instance = instance as any as HTMLElement;
-  // If the name isn't valid CSS identifier, base64 encode the name instead.
-  // This doesn't let you select it in custom CSS selectors but it does work in current
-  // browsers.
+
   const escapedName =
     CSS.escape(name) !== name ? 'r-' + btoa(name).replace(/=/g, '') : name;
+
   // $FlowFixMe[prop-missing]
   instance.style.viewTransitionName = escapedName;
+
   if (className != null) {
     // $FlowFixMe[prop-missing]
     instance.style.viewTransitionClass = className;
   }
+}
+
+export function applyViewTransitionNameStyleCheck(
+  instance: Instance,
+): void {
+  instance = instance as any as HTMLElement;
+
   const computedStyle = getComputedStyle(instance);
   if (computedStyle.display === 'inline') {
-    // WebKit has a bug where assigning a name to display: inline elements errors
-    // if they have display: block children. We try to work around this bug in the
-    // simple case by converting it automatically to display: inline-block.
-    // https://bugs.webkit.org/show_bug.cgi?id=290923
+    // WebKit bug: https://bugs.webkit.org/show_bug.cgi?id=290923
     const rects = instance.getClientRects();
-    if (
-      // $FlowFixMe[incompatible-type]
-      countClientRects(rects) === 1
-    ) {
-      // If the instance has a single client rect, that means that it can be
-      // expressed as a display: inline-block or block.
-      // This will cause layout thrash but we live with it since inline view transitions
-      // are unusual.
+
+    if (countClientRects(rects) === 1) {
       const style = instance.style;
-      // If there's literally only one rect, then it's likely on a single line like an
-      // inline-block. If it's multiple rects but all but one of them are empty it's
-      // likely because it's a single block that caused a line break.
       style.display = rects.length === 1 ? 'inline-block' : 'block';
-      // Margin doesn't apply to inline so should be zero. However, padding top/bottom
-      // applies to inline-block positioning which we can offset by setting the margin
-      // to the negative padding to get it back into original position.
       style.marginTop = '-' + computedStyle.paddingTop;
       style.marginBottom = '-' + computedStyle.paddingBottom;
     } else {
-      // This case cannot be easily fixed if it has blocks but it's also fine if
-      // it doesn't have blocks. So we only warn in DEV about this being an issue.
       warnForBlockInsideInline(instance);
     }
   }
 }
+
+export function applyViewTransitionName(
+  instance: Instance,
+  name: string,
+  className: ?string,
+): void {
+  applyViewTransitionNameWithoutStyleCheck(instance, name, className);
+  applyViewTransitionNameStyleCheck(instance);
+}
+
 
 export function restoreViewTransitionName(
   instance: Instance,
