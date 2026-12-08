@@ -329,6 +329,48 @@ describe('ReactDOMFiber', () => {
     ]);
   });
 
+  it('should preserve falsy numeric portal children on updates', async () => {
+    const portalContainer = document.createElement('div');
+
+    function App({value}) {
+      return <div>{ReactDOM.createPortal(value, portalContainer)}</div>;
+    }
+
+    await act(() => {
+      root.render(<App value={5} />);
+    });
+    expect(portalContainer.textContent).toBe('5');
+
+    await act(() => {
+      root.render(<App value={0} />);
+    });
+    expect(portalContainer.textContent).toBe('0');
+
+    await act(() => {
+      root.render(<App value={0n} />);
+    });
+    expect(portalContainer.textContent).toBe('0');
+
+    await act(() => {
+      root.render(<App value={NaN} />);
+    });
+    expect(portalContainer.textContent).toBe('NaN');
+  });
+
+  it('should preserve falsy numeric children when the portal is the only child', async () => {
+    const portalContainer = document.createElement('div');
+
+    await act(() => {
+      root.render(ReactDOM.createPortal(5, portalContainer));
+    });
+    expect(portalContainer.textContent).toBe('5');
+
+    await act(() => {
+      root.render(ReactDOM.createPortal(0, portalContainer));
+    });
+    expect(portalContainer.textContent).toBe('0');
+  });
+
   it('should render nested portals', async () => {
     const portalContainer1 = document.createElement('div');
     const portalContainer2 = document.createElement('div');
