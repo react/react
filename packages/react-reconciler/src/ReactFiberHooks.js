@@ -152,7 +152,10 @@ import {
   peekEntangledActionThenable,
   chainThenableValue,
 } from './ReactFiberAsyncAction';
-import {requestTransitionLane} from './ReactFiberRootScheduler';
+import {
+  requestTransitionLane,
+  peekTransitionLaneClaim,
+} from './ReactFiberRootScheduler';
 import {isCurrentTreeHidden} from './ReactFiberHiddenContext';
 import {requestCurrentTransition} from './ReactFiberTransition';
 
@@ -163,6 +166,9 @@ import {scheduleGesture} from './ReactFiberGestureScheduler';
 export type Update<S, A> = {
   lane: Lane,
   revertLane: Lane,
+  // For an optimistic update, which claim of revertLane it belongs to. Lanes
+  // are reused, so the lane alone does not say which transition this is.
+  revertLaneClaim: number,
   action: A,
   hasEagerState: boolean,
   eagerState: S | null,
@@ -1471,6 +1477,7 @@ function updateReducerImpl<S, A>(
         const clone: Update<S, A> = {
           lane: updateLane,
           revertLane: update.revertLane,
+          revertLaneClaim: update.revertLaneClaim,
           gesture: update.gesture,
           action: update.action,
           hasEagerState: update.hasEagerState,
@@ -1507,6 +1514,7 @@ function updateReducerImpl<S, A>(
               // this will never be skipped by the check above.
               lane: NoLane,
               revertLane: NoLane,
+              revertLaneClaim: 0,
               gesture: null,
               action: update.action,
               hasEagerState: update.hasEagerState,
@@ -1519,7 +1527,15 @@ function updateReducerImpl<S, A>(
           // Check if this update is part of a pending async action. If so,
           // we'll need to suspend until the action has finished, so that it's
           // batched together with future updates in the same action.
-          if (updateLane === peekEntangledActionLane()) {
+          //
+          // The root has to be rendering the lane. If we only have the lane
+          // as a base lane of a hidden tree, the update is from an earlier
+          // transition that had the same lane and has committed. We apply it
+          // without waiting, like any other base update.
+          if (
+            updateLane === peekEntangledActionLane() &&
+            isHiddenUpdateInRender(updateLane)
+          ) {
             didReadFromEntangledAsyncAction = true;
           }
         } else {
@@ -1527,7 +1543,20 @@ function updateReducerImpl<S, A>(
           // sufficient, don't apply the update. Otherwise, apply the update,
           // but leave it in the queue so it can be either reverted or
           // rebased in a subsequent render.
-          if (isSubsetOfLanes(renderLanes, revertLane)) {
+          const isRevertLaneOfPendingAction =
+            revertLane === peekEntangledActionLane();
+          if (
+            isSubsetOfLanes(renderLanes, revertLane) &&
+            // The lane may be here only as a base lane of a hidden tree, for
+            // an earlier transition that had the same lane and has committed.
+            // That does not revert an update of the action that has the lane
+            // now. It reverts an update of the earlier transition.
+            !(
+              isRevertLaneOfPendingAction &&
+              !isHiddenUpdateInRender(revertLane) &&
+              update.revertLaneClaim === peekTransitionLaneClaim()
+            )
+          ) {
             // The transition that this optimistic update is associated with
             // has finished. Pretend the update doesn't exist by skipping
             // over it.
@@ -1538,7 +1567,10 @@ function updateReducerImpl<S, A>(
             // We do this even if reverting would not change the state now:
             // the update has to stay in the queue, because the passthrough
             // may change before the action has finished.
-            if (revertLane === peekEntangledActionLane()) {
+            if (
+              isRevertLaneOfPendingAction &&
+              isHiddenUpdateInRender(revertLane)
+            ) {
               const entangledActionThenable = peekEntangledActionThenable();
               if (entangledActionThenable !== null) {
                 throw entangledActionThenable;
@@ -1556,6 +1588,7 @@ function updateReducerImpl<S, A>(
               // Reuse the same revertLane so we know when the transition
               // has finished.
               revertLane: update.revertLane,
+              revertLaneClaim: update.revertLaneClaim,
               gesture: null, // If it commits, it's no longer a gesture update.
               action: update.action,
               hasEagerState: update.hasEagerState,
@@ -3738,6 +3771,7 @@ function dispatchReducerAction<S, A>(
   const update: Update<S, A> = {
     lane,
     revertLane: NoLane,
+    revertLaneClaim: 0,
     gesture: null,
     action,
     hasEagerState: false,
@@ -3798,6 +3832,7 @@ function dispatchSetStateInternal<S, A>(
   const update: Update<S, A> = {
     lane,
     revertLane: NoLane,
+    revertLaneClaim: 0,
     gesture: null,
     action,
     hasEagerState: false,
@@ -3919,11 +3954,13 @@ function dispatchOptimisticSetState<S, A>(
     enableGestureTransition && transition !== null && transition.gesture
       ? GestureLane
       : SyncLane;
+  const revertLane = requestTransitionLane(transition);
   const update: Update<S, A> = {
     lane: lane,
     // After committing, the optimistic update is "reverted" using the same
     // lane as the transition it's associated with.
-    revertLane: requestTransitionLane(transition),
+    revertLane,
+    revertLaneClaim: peekTransitionLaneClaim(),
     gesture: null,
     action,
     hasEagerState: false,
@@ -3960,7 +3997,6 @@ function dispatchOptimisticSetState<S, A>(
         // the fiber and the root now, like for any other update. The render
         // that applies the update marks the fiber as well, but that render
         // may be thrown away.
-        const revertLane = update.revertLane;
         enqueueConcurrentRenderForLane(fiber, revertLane);
         scheduleUpdateOnFiber(root, fiber, revertLane);
       }

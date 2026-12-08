@@ -383,6 +383,10 @@ import {
   hasPotentialUseWarnings,
   clearUseWarnings,
 } from './ReactFiberThenable';
+import {
+  peekEntangledActionLane,
+  peekEntangledActionThenable,
+} from './ReactFiberAsyncAction';
 import {schedulePostPaintCallback} from './ReactPostPaintCallback';
 import {
   getSuspenseHandler,
@@ -773,6 +777,12 @@ export function getWorkInProgressRootRenderLanes(): Lanes {
 // An update that was made to a hidden tree is not a base update: the base
 // lanes of the tree do not make it part of the render. It is part of the
 // render only if the root is rendering its lane.
+//
+// The same question is asked about the lane of an async action that is still
+// running. That lane cannot commit (see finishConcurrentRender). So if the
+// render includes it but the root is not rendering it, it is a base lane of
+// a hidden tree, and it stands for an earlier transition that committed
+// around that tree before the action got the lane.
 export function isHiddenUpdateInRender(lane: Lane): boolean {
   return isSubsetOfLanes(workInProgressRootEntangledRenderLanes, lane);
 }
@@ -1465,6 +1475,45 @@ function finishConcurrentRender(
     default: {
       throw new Error('Unknown root exit status.');
     }
+  }
+
+  const entangledActionThenable = peekEntangledActionThenable();
+  if (
+    entangledActionThenable !== null &&
+    includesSomeLane(
+      workInProgressRootEntangledRenderLanes,
+      peekEntangledActionLane(),
+    )
+  ) {
+    // This render includes the lane of an async action that is still running.
+    // The updates of an action are shown together when it has finished, so
+    // this lane does not commit before that. A component that reads one of
+    // those updates suspends on the action, but a render can get here without
+    // that: the updates may be in a hidden tree that this render skipped, or
+    // they may not have changed any state. If this committed, the lane would
+    // be finished on the root while the action can still add updates to it,
+    // and a hidden tree would later treat the lane as one that is already on
+    // the screen. Wait for the action instead, and render again then.
+    attachPingListener(root, entangledActionThenable, lanes);
+    if (enableProfilerTimer && enableComponentPerformanceTrack) {
+      setCurrentTrackFromLanes(lanes);
+      logSuspendedRenderPhase(
+        renderStartTime,
+        renderEndTime,
+        lanes,
+        workInProgressUpdateTask,
+      );
+      finalizeRender(lanes, renderEndTime);
+      trackSuspendedTime(lanes, renderEndTime);
+    }
+    const didAttemptEntireTree = !workInProgressRootDidSkipSuspendedSiblings;
+    markRootSuspended(
+      root,
+      lanes,
+      workInProgressDeferredLane,
+      didAttemptEntireTree,
+    );
+    return;
   }
 
   if (shouldForceFlushFallbacksInDEV()) {
