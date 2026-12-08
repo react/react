@@ -62,6 +62,7 @@ function lintWithBackend(
   useRust: boolean,
 ): DiagnosticSummary[] {
   const linter = new Linter();
+  linter.defineParser('hermes-eslint', require('hermes-eslint'));
 
   // Register all rules from the plugin
   for (const [name, {rule}] of Object.entries(allRules)) {
