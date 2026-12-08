@@ -65,7 +65,7 @@ type Options = {
   importMap?: ImportMap,
   onHeaders?: (headers: HeadersDescriptor) => void,
   maxHeadersLength?: number,
-  suspenseThrottle?: number,
+  unstable_suspenseThrottle?: number,
 };
 
 type StaticResult = {
@@ -149,7 +149,7 @@ function prerenderToNodeStream(
     if (enableSuspenseThrottleConfig && options) {
       setResumableStateSuspenseThrottle(
         resumableState,
-        options.suspenseThrottle,
+        options.unstable_suspenseThrottle,
       );
     }
     const request = createPrerenderRequest(
@@ -235,7 +235,10 @@ function prerender(
       options ? options.bootstrapModules : undefined,
     );
     if (enableSuspenseThrottleConfig && options) {
-      setResumableStateSuspenseThrottle(resources, options.suspenseThrottle);
+      setResumableStateSuspenseThrottle(
+        resources,
+        options.unstable_suspenseThrottle,
+      );
     }
     const request = createPrerenderRequest(
       children,

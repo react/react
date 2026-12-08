@@ -24,8 +24,8 @@ const scenarios = [
   {
     name: 'root-1000',
     description:
-      'Root option suspenseThrottle: 1000. A resolves at 100, B at 200. Both reveal together at 1000.',
-    rootOptions: {suspenseThrottle: 1000},
+      'Root option unstable_suspenseThrottle: 1000. A resolves at 100, B at 200. Both reveal together at 1000.',
+    rootOptions: {unstable_suspenseThrottle: 1000},
     boundaries: [
       {id: 'A', resolveAt: 100},
       {id: 'B', resolveAt: 200},
@@ -35,8 +35,8 @@ const scenarios = [
   {
     name: 'root-0',
     description:
-      'Root option suspenseThrottle: 0. A resolves at 100, B at 200. Each reveals as soon as it resolves.',
-    rootOptions: {suspenseThrottle: 0},
+      'Root option unstable_suspenseThrottle: 0. A resolves at 100, B at 200. Each reveals as soon as it resolves.',
+    rootOptions: {unstable_suspenseThrottle: 0},
     boundaries: [
       {id: 'A', resolveAt: 100},
       {id: 'B', resolveAt: 200},
@@ -46,8 +46,8 @@ const scenarios = [
   {
     name: 'root-1000-staggered',
     description:
-      'Root option suspenseThrottle: 1000. A resolves at 100 and reveals at 1000. B resolves at 1200. A’s reveal restarted the throttle, so B reveals at 2000.',
-    rootOptions: {suspenseThrottle: 1000},
+      'Root option unstable_suspenseThrottle: 1000. A resolves at 100 and reveals at 1000. B resolves at 1200. A’s reveal restarted the throttle, so B reveals at 2000.',
+    rootOptions: {unstable_suspenseThrottle: 1000},
     boundaries: [
       {id: 'A', resolveAt: 100},
       {id: 'B', resolveAt: 1200},
@@ -88,9 +88,9 @@ function presetConfig(scenario) {
     name: scenario.name,
     description: scenario.description,
     rootThrottle:
-      scenario.rootOptions.suspenseThrottle === undefined
+      scenario.rootOptions.unstable_suspenseThrottle === undefined
         ? ''
-        : String(scenario.rootOptions.suspenseThrottle),
+        : String(scenario.rootOptions.unstable_suspenseThrottle),
     boundaries: flatten(scenario.boundaries),
     expected: scenario.expected,
   };
@@ -244,7 +244,7 @@ function runConfig(config, runMode = mode) {
   const rootOptions = {};
   const rootThrottle = parseMs(config.rootThrottle);
   if (rootThrottle !== undefined) {
-    rootOptions.suspenseThrottle = rootThrottle;
+    rootOptions.unstable_suspenseThrottle = rootThrottle;
   }
   performance.mark('scenario:' + config.name);
   startTime = performance.now();
@@ -326,9 +326,9 @@ function escape(text) {
 
 function describeConfig(report) {
   const root =
-    report.rootOptions.suspenseThrottle === undefined
+    report.rootOptions.unstable_suspenseThrottle === undefined
       ? 'no root option'
-      : `suspenseThrottle: ${report.rootOptions.suspenseThrottle}`;
+      : `unstable_suspenseThrottle: ${report.rootOptions.unstable_suspenseThrottle}`;
   const boundaries = report.boundaries
     .map(
       b =>
@@ -470,7 +470,7 @@ function renderSettings() {
 
   const rootRow = document.createElement('p');
   rootRow.append(
-    'Root suspenseThrottle (ms, the server option for Fizz): ',
+    'Root unstable_suspenseThrottle (ms, the server option for Fizz): ',
     input(config.rootThrottle, v => edit(c => (c.rootThrottle = v)), 'not set'),
     ' Leave empty to not pass the option.'
   );

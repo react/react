@@ -5774,8 +5774,8 @@ export function attach(
   }
 
   // The throttle that applies to a Suspense boundary. Newer versions of React
-  // let you configure it for the whole root with the `suspenseThrottle` root
-  // option.
+  // let you configure it for the whole root with the
+  // `unstable_suspenseThrottle` root option.
   function getSuspenseThrottle(suspenseNode: SuspenseNode): number {
     let rootNode = suspenseNode;
     while (rootNode.parent !== null) {

@@ -48,7 +48,7 @@ export type CreateRootOptions = {
     errorInfo: {+componentStack?: ?string},
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
-  suspenseThrottle?: number,
+  unstable_suspenseThrottle?: number,
 };
 
 export type HydrateRootOptions = {
@@ -75,7 +75,7 @@ export type HydrateRootOptions = {
     errorInfo: {+componentStack?: ?string},
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
-  suspenseThrottle?: number,
+  unstable_suspenseThrottle?: number,
   formState?: ReactFormState<any, any> | null,
 };
 
@@ -254,7 +254,7 @@ export function createRoot(
     transitionCallbacks,
   );
   if (enableSuspenseThrottleConfig && options != null) {
-    setRootSuspenseThrottle(root, options.suspenseThrottle);
+    setRootSuspenseThrottle(root, options.unstable_suspenseThrottle);
   }
   markContainerAsRoot(root.current, container);
 
@@ -360,7 +360,7 @@ export function hydrateRoot(
     formState,
   );
   if (enableSuspenseThrottleConfig && options != null) {
-    setRootSuspenseThrottle(root, options.suspenseThrottle);
+    setRootSuspenseThrottle(root, options.unstable_suspenseThrottle);
   }
   markContainerAsRoot(root.current, container);
   // This can't be a comment node since hydration doesn't work on comment nodes anyway.

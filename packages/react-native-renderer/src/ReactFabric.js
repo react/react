@@ -173,7 +173,7 @@ function render(
       null,
     );
     if (enableSuspenseThrottleConfig && options) {
-      setRootSuspenseThrottle(root, options.suspenseThrottle);
+      setRootSuspenseThrottle(root, options.unstable_suspenseThrottle);
     }
 
     roots.set(containerTag, root);

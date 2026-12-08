@@ -664,12 +664,13 @@ export function listenToFormSubmissionsForReplaying() {
   });
 }
 
-// The rest of this section is used only when a page sets the `suspenseThrottle`
-// render option. The server then sends installSuspenseThrottle before revealing
-// any boundaries, and the default runtime above is unchanged.
+// The rest of this section is used only when a page sets the
+// `unstable_suspenseThrottle` render option. The server then sends
+// installSuspenseThrottle before revealing any boundaries, and the default
+// runtime above is unchanged.
 
-// Upgrades $RC to throttle reveals by the server's `suspenseThrottle`, which
-// the server sets as $RG, instead of FALLBACK_THROTTLE_MS.
+// Upgrades $RC to throttle reveals by the server's `unstable_suspenseThrottle`,
+// which the server sets as $RG, instead of FALLBACK_THROTTLE_MS.
 export function installSuspenseThrottle() {
   window['$RC'] = completeBoundaryWithThrottle;
 }

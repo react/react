@@ -753,7 +753,7 @@ export function setResumableStateSuspenseThrottle(
   if (enableSuspenseThrottleConfig) {
     const throttle = resolveSuspenseThrottle(
       suspenseThrottle,
-      'The `suspenseThrottle` option',
+      'The `unstable_suspenseThrottle` option',
     );
     if (throttle !== null && throttle !== DEFAULT_SUSPENSE_THROTTLE_MS) {
       resumableState.suspenseThrottle = throttle;
@@ -5181,9 +5181,9 @@ const suspenseThrottleData1: PrecomputedChunk = enableSuspenseThrottleConfig
   : (null as any);
 
 // enableSuspenseThrottleConfig only. Written before the instruction that
-// completes a boundary. When the `suspenseThrottle` option is set, upgrades
-// the runtime to throttle reveals by it instead of 300ms, before the first
-// boundary is revealed.
+// completes a boundary. When the `unstable_suspenseThrottle` option is set,
+// upgrades the runtime to throttle reveals by it instead of 300ms, before the
+// first boundary is revealed.
 export function writeSuspenseThrottleInstruction(
   destination: Destination,
   resumableState: ResumableState,

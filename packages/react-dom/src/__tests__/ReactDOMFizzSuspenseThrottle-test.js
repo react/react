@@ -121,7 +121,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
   }
 
   // @gate enableSuspenseThrottleConfig
-  it('throttles reveals by the suspenseThrottle option', async () => {
+  it('throttles reveals by the unstable_suspenseThrottle option', async () => {
     const A = createAsyncText('A');
     const B = createAsyncText('B');
 
@@ -144,7 +144,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
 
     await serverAct(() => {
       const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
-        suspenseThrottle: 1000,
+        unstable_suspenseThrottle: 1000,
       });
       pipe(writable);
     });
@@ -182,7 +182,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
   });
 
   // @gate enableSuspenseThrottleConfig
-  it('keeps the suspenseThrottle option when resuming a prerender', async () => {
+  it('keeps the unstable_suspenseThrottle option when resuming a prerender', async () => {
     const ReactDOMFizzStatic = require('react-dom/static');
     const A = createAsyncText('A');
 
@@ -203,7 +203,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     await serverAct(() => {
       pendingResult = ReactDOMFizzStatic.prerenderToNodeStream(<App />, {
         signal: controller.signal,
-        suspenseThrottle: 1000,
+        unstable_suspenseThrottle: 1000,
         onError() {},
       });
     });
@@ -242,7 +242,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     await serverAct(() => {
       const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
         // The same as the default.
-        suspenseThrottle: 300,
+        unstable_suspenseThrottle: 300,
       });
       pipe(writable);
     });
@@ -258,7 +258,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     );
   });
 
-  it('does not pass the suspenseThrottle option to the runtime without enableSuspenseThrottleConfig', async () => {
+  it('does not pass the unstable_suspenseThrottle option to the runtime without enableSuspenseThrottleConfig', async () => {
     const A = createAsyncText('A');
 
     function App() {
@@ -275,7 +275,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
 
     await serverAct(() => {
       const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
-        suspenseThrottle: 1000,
+        unstable_suspenseThrottle: 1000,
       });
       pipe(writable);
     });

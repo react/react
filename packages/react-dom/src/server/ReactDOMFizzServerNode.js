@@ -85,7 +85,7 @@ type Options = {
   formState?: ReactFormState<any, any> | null,
   onHeaders?: (headers: HeadersDescriptor) => void,
   maxHeadersLength?: number,
-  suspenseThrottle?: number,
+  unstable_suspenseThrottle?: number,
 };
 
 type ResumeOptions = {
@@ -113,7 +113,10 @@ function createRequestImpl(children: ReactNodeList, options: void | Options) {
     options ? options.bootstrapModules : undefined,
   );
   if (enableSuspenseThrottleConfig && options) {
-    setResumableStateSuspenseThrottle(resumableState, options.suspenseThrottle);
+    setResumableStateSuspenseThrottle(
+      resumableState,
+      options.unstable_suspenseThrottle,
+    );
   }
   return createRequest(
     children,
@@ -277,7 +280,7 @@ function renderToReadableStream(
     if (enableSuspenseThrottleConfig && options) {
       setResumableStateSuspenseThrottle(
         resumableState,
-        options.suspenseThrottle,
+        options.unstable_suspenseThrottle,
       );
     }
     const request = createRequest(

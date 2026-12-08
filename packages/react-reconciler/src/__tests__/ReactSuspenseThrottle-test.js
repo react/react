@@ -112,8 +112,8 @@ describe('ReactSuspenseThrottle', () => {
   }
 
   // @gate enableSuspenseThrottleConfig
-  it('throttles reveals by the suspenseThrottle root option', async () => {
-    const root = ReactNoop.createRoot({suspenseThrottle: 1000});
+  it('throttles reveals by the unstable_suspenseThrottle root option', async () => {
+    const root = ReactNoop.createRoot({unstable_suspenseThrottle: 1000});
     await renderFallback(root);
 
     await resolveA();
@@ -137,8 +137,8 @@ describe('ReactSuspenseThrottle', () => {
   });
 
   // @gate enableSuspenseThrottleConfig
-  it('does not throttle reveals when suspenseThrottle is 0', async () => {
-    const root = ReactNoop.createRoot({suspenseThrottle: 0});
+  it('does not throttle reveals when unstable_suspenseThrottle is 0', async () => {
+    const root = ReactNoop.createRoot({unstable_suspenseThrottle: 0});
     await renderFallback(root);
 
     // A reveals as soon as it's ready.
@@ -155,11 +155,11 @@ describe('ReactSuspenseThrottle', () => {
   });
 
   // @gate enableSuspenseThrottleConfig
-  it('warns about an invalid suspenseThrottle root option and uses the default', async () => {
-    const root = ReactNoop.createRoot({suspenseThrottle: -1});
+  it('warns about an invalid unstable_suspenseThrottle root option and uses the default', async () => {
+    const root = ReactNoop.createRoot({unstable_suspenseThrottle: -1});
     assertConsoleErrorDev(
       [
-        'The `suspenseThrottle` root option must be a finite number greater ' +
+        'The `unstable_suspenseThrottle` root option must be a finite number greater ' +
           'than or equal to 0, but received `-1`. The default throttle will ' +
           'be used instead.',
       ],
@@ -183,8 +183,8 @@ describe('ReactSuspenseThrottle', () => {
   });
 
   // @gate !enableSuspenseThrottleConfig
-  it('ignores the suspenseThrottle root option without enableSuspenseThrottleConfig', async () => {
-    const root = ReactNoop.createRoot({suspenseThrottle: 1000});
+  it('ignores the unstable_suspenseThrottle root option without enableSuspenseThrottleConfig', async () => {
+    const root = ReactNoop.createRoot({unstable_suspenseThrottle: 1000});
     await renderFallback(root);
 
     await resolveA();

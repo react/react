@@ -80,7 +80,7 @@ type CreateRootOptions = {
     },
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
-  suspenseThrottle?: number,
+  unstable_suspenseThrottle?: number,
   ...
 };
 type InstanceMeasurement = null;
@@ -1283,13 +1283,13 @@ function createReactNoop(
       if (
         enableSuspenseThrottleConfig &&
         options &&
-        options.suspenseThrottle !== undefined
+        options.unstable_suspenseThrottle !== undefined
       ) {
         // The noop renderer uses its own copy of the reconciler, so set the
         // throttle on the root directly.
         const throttle = resolveSuspenseThrottle(
-          options.suspenseThrottle,
-          'The `suspenseThrottle` root option',
+          options.unstable_suspenseThrottle,
+          'The `unstable_suspenseThrottle` root option',
         );
         if (throttle !== null) {
           fiberRoot.suspenseThrottle = throttle;

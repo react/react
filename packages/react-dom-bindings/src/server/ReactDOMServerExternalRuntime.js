@@ -98,7 +98,7 @@ function handleNode(node_: Node) {
     window['$RS'](dataset['sid'], dataset['pid']);
     node.remove();
   } else if (enableSuspenseThrottleConfig && dataset['rti'] != null) {
-    // The server sets `suspenseThrottle`. Upgrade the runtime to use it.
+    // Upgrade the runtime to use the server's `unstable_suspenseThrottle`.
     window['$RG'] = +dataset['thg'];
     installSuspenseThrottle();
     node.remove();

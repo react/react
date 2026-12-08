@@ -237,7 +237,7 @@ export function setRootSuspenseThrottle(
   if (enableSuspenseThrottleConfig) {
     const throttle = resolveSuspenseThrottle(
       suspenseThrottle,
-      'The `suspenseThrottle` root option',
+      'The `unstable_suspenseThrottle` root option',
     );
     root.suspenseThrottle =
       throttle !== null ? throttle : DEFAULT_SUSPENSE_THROTTLE_MS;

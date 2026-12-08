@@ -62,7 +62,7 @@ type Options = {
   formState?: ReactFormState<any, any> | null,
   onHeaders?: (headers: Headers) => void,
   maxHeadersLength?: number,
-  suspenseThrottle?: number,
+  unstable_suspenseThrottle?: number,
 };
 
 type ResumeOptions = {
@@ -136,7 +136,7 @@ function renderToReadableStream(
     if (enableSuspenseThrottleConfig && options) {
       setResumableStateSuspenseThrottle(
         resumableState,
-        options.suspenseThrottle,
+        options.unstable_suspenseThrottle,
       );
     }
     const request = createRequest(

@@ -123,7 +123,7 @@ export function render(config, {externalRuntime}, res) {
   };
   const rootThrottle = parseMs(config.rootThrottle);
   if (rootThrottle !== undefined) {
-    options.suspenseThrottle = rootThrottle;
+    options.unstable_suspenseThrottle = rootThrottle;
   }
   if (externalRuntime) {
     options.unstable_externalRuntimeSrc = '/fizz-external-runtime.js';
