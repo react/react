@@ -1,7 +1,7 @@
 ---
 description: Ensure all steps in multi-step user instructions are completed
-globs:
-  - compiler/**/*
+paths:
+  - "**/*"
 ---
 
 When the user gives multi-step instructions (e.g., "implement X, then /review, then /compiler-commit"):

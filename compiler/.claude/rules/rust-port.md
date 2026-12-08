@@ -1,8 +1,8 @@
 ---
 description: Conventions for Rust port code in compiler/crates
-globs:
-  - compiler/crates/**/*.rs
-  - compiler/crates/**/Cargo.toml
+paths:
+  - crates/**/*.rs
+  - crates/**/Cargo.toml
 ---
 
 When working on Rust code in `compiler/crates/`:
