@@ -110,6 +110,8 @@ let mightHavePendingSyncWork: boolean = false;
 let isFlushingWork: boolean = false;
 
 let currentEventTransitionLane: Lane = NoLane;
+// How many times a fresh transition lane has been claimed.
+let transitionLaneClaimCount: number = 0;
 
 export function ensureRootIsScheduled(root: FiberRoot): void {
   // This function is called whenever a root receives an update. It does two
@@ -680,16 +682,26 @@ export function requestTransitionLane(
   if (currentEventTransitionLane === NoLane) {
     // All transitions within the same event are assigned the same lane.
     const actionScopeLane = peekEntangledActionLane();
-    currentEventTransitionLane =
-      actionScopeLane !== NoLane
-        ? // We're inside an async action scope. Reuse the same lane.
-          actionScopeLane
-        : // We may or may not be inside an async action scope. If we are, this
-          // is the first update in that scope. Either way, we need to get a
-          // fresh transition lane.
-          claimNextTransitionUpdateLane();
+    if (actionScopeLane !== NoLane) {
+      // We're inside an async action scope. Reuse the same lane.
+      currentEventTransitionLane = actionScopeLane;
+    } else {
+      // We may or may not be inside an async action scope. If we are, this
+      // is the first update in that scope. Either way, we need to get a
+      // fresh transition lane.
+      currentEventTransitionLane = claimNextTransitionUpdateLane();
+      transitionLaneClaimCount++;
+    }
   }
   return currentEventTransitionLane;
+}
+
+// There are only a few transition lanes, so a lane is claimed again after a
+// while. This number tells two claims of the same lane apart. It does not
+// change while an async action is running, because every transition during
+// an action reuses the lane of the action.
+export function peekTransitionLaneClaim(): number {
+  return transitionLaneClaimCount;
 }
 
 export function didCurrentEventScheduleTransition(): boolean {
