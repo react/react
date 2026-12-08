@@ -2445,8 +2445,8 @@ function commitMutationEffectsOnFiber(
       //
       // Also, all this logic could/should move to the passive phase so it
       // doesn't block paint.
-      const offscreenFiber: Fiber = finishedWork.child as any;
-      if (offscreenFiber.flags & Visibility) {
+      const offscreenFiber: Fiber | null = finishedWork.child as any;
+      if (offscreenFiber !== null && (offscreenFiber.flags & Visibility)) {
         // Throttle the appearance and disappearance of Suspense fallbacks.
         const isShowingFallback =
           (finishedWork.memoizedState as SuspenseState | null) !== null;
