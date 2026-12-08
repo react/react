@@ -3163,6 +3163,22 @@ function updateDehydratedSuspenseComponent(
       // but the normal suspense pass doesn't.
       workInProgress.flags |= DidCapture;
       return null;
+    } else if (
+      isSuspenseInstanceFallback(suspenseInstance) &&
+      !didPrimaryChildrenDefer
+    ) {
+      // The boundary was already showing a server-rendered fallback (for
+      // example after use(browser()) during SSR) and suspended again on the
+      // client during hydration retry. Preserve the existing dehydrated
+      // fallback instead of deleting and remounting an identical fallback.
+      pushFallbackTreeSuspenseHandler(workInProgress);
+
+      workInProgress.memoizedState = suspenseState;
+      workInProgress.child = current.child;
+      workInProgress.deletions = null;
+      workInProgress.flags &= ~ChildDeletion;
+      workInProgress.flags |= DidCapture;
+      return null;
     } else {
       // Suspended but we should no longer be in dehydrated mode.
       // Therefore we now have to render the fallback.
