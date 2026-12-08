@@ -3869,6 +3869,72 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
+  // Same as above but for a server error instead of browser().
+  // The server fallback is kept and the error is reported once at hydration.
+  it('keeps the server fallback when server errors and hydration suspends', async () => {
+    let isClient = false;
+    function Child() {
+      if (isClient) {
+        const text = readText('Yay!');
+        Scheduler.log(text);
+        return text;
+      }
+      throw Error('Oops.');
+    }
+    function App() {
+      return (
+        <div>
+          <Suspense fallback={<p>Loading...</p>}>
+            <span>
+              <Child />
+            </span>
+          </Suspense>
+        </div>
+      );
+    }
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App />, {
+        onError(error) {
+          Scheduler.log('[s!] ' + error.message);
+        },
+      });
+      pipe(writable);
+    });
+    assertLog(['[s!] Oops.']);
+    const serverFallback = container.getElementsByTagName('p')[0];
+    expect(serverFallback.innerHTML).toBe('Loading...');
+
+    isClient = true;
+    ReactDOMClient.hydrateRoot(container, <App />, {
+      onRecoverableError(error) {
+        Scheduler.log('onRecoverableError: ' + error.message);
+      },
+    });
+    // Error is reported at hydration time, even though we keep the fallback.
+    await waitForAll([
+      __DEV__
+        ? 'onRecoverableError: Switched to client rendering because the ' +
+          'server rendering errored:\n\nOops.'
+        : 'onRecoverableError: The server could not finish this Suspense ' +
+          'boundary, likely due to an error during server rendering. ' +
+          'Switched to client rendering.',
+    ]);
+    const clientFallback = container.getElementsByTagName('p')[0];
+    expect(clientFallback).toBe(serverFallback);
+
+    await act(() => {
+      resolveText('Yay!');
+    });
+    // Error is not reported again on resolve.
+    await waitForAll(['Yay!']);
+    jest.runAllTimers();
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Yay!</span>
+      </div>,
+    );
+  });
+
   it(
     'errors during hydration force a client render at the nearest Suspense ' +
       'boundary, and during the client render it recovers, then a deeper ' +
