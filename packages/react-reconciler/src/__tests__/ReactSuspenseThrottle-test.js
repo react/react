@@ -423,7 +423,7 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('ABO2O2 (more)');
   });
 
-  // @gate enableSuspenseThrottleConfig
+  // @gate enableSuspenseThrottleConfig || !__DEV__
   it('warns about an invalid throttle prop when the boundary renders', async () => {
     const root = ReactNoop.createRoot();
     root.render(

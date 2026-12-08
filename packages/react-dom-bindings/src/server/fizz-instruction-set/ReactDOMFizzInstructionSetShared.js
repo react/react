@@ -679,8 +679,13 @@ export function installSuspenseThrottle() {
   // it scheduled. Start a new batch for the rest.
   window['$RB'] = [];
   // When each pending boundary's fallback became visible, keyed by its ID. The
-  // empty key is when the shell painted.
-  window['$RF'] = {'': window['$RT']};
+  // empty key is when the shell painted. If it hasn't painted yet, the first
+  // reveal sets it.
+  const fallbackTimes = {};
+  if (typeof window['$RT'] === 'number') {
+    fallbackTimes[''] = window['$RT'];
+  }
+  window['$RF'] = fallbackTimes;
   // The throttles of boundaries with an `unstable_throttle` prop, keyed by ID.
   // The server sets them before completing the boundary.
   window['$RH'] = {};

@@ -1,18 +1,19 @@
 # Suspense throttle fixture
 
-Exercises the configurable Suspense throttle: the `suspenseThrottle` option
-and the `<Suspense throttle={ms}>` prop. Each scenario renders some
-boundaries, resolves their data on timers, and compares when each boundary
-reveals with when its throttle should let it.
+Exercises the configurable Suspense throttle: the `unstable_suspenseThrottle`
+option and the `<Suspense unstable_throttle={ms}>` prop. Each scenario renders
+some boundaries, resolves their data on timers, and compares when each
+boundary reveals with when its throttle should let it.
 
 Scenarios render in one of three modes:
 
 - **Client**: a new `createRoot`. `<Profiler>` callbacks are recorded with the
   reveals.
 - **Fizz (inline runtime)**: the dev server renders the page with
-  `renderToPipeableStream` (`src/ssr.jsx`), passing `suspenseThrottle` as the
-  server option, and the inline `<script>` instructions reveal the
-  boundaries. The page renders in an iframe and isn't hydrated.
+  `renderToPipeableStream` (`src/ssr.jsx`), passing
+  `unstable_suspenseThrottle` as the server option, and the inline `<script>`
+  instructions reveal the boundaries. The page renders in an iframe and isn't
+  hydrated.
 - **Fizz (external runtime)**: the same, with `unstable_externalRuntimeSrc`.
 
 ## Setup
@@ -49,11 +50,11 @@ reveal, data resolve and Profiler commit.
 
 The settings panel shows the selected preset's config, and you can edit it:
 
-- **Root suspenseThrottle**: the `suspenseThrottle` root option. Leave it
-  empty to not pass the option.
-- For each boundary: its **throttle prop** (empty for no prop), how long it
-  **suspends for** before its data resolves, and which boundary it's **nested
-  in**. **Add boundary** and **Remove** change the list.
+- **Root unstable_suspenseThrottle**: the root option. Leave it empty to not
+  pass the option.
+- For each boundary: its **unstable_throttle prop** (empty for no prop), how
+  long it **suspends for** before its data resolves, and which boundary it's
+  **nested in**. **Add boundary** and **Remove** change the list.
 
 Once you edit a preset, it becomes a custom config. Runs then report the
 measured reveal times without expectations. Invalid values such as `-1` or
