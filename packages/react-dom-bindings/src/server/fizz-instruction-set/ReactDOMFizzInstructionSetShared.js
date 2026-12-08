@@ -761,6 +761,16 @@ function revealReadyBoundaries(revealTime, isGlobal, lastRevealTime) {
       );
     }
   }
+  if (
+    !isGlobal &&
+    typeof window['$RT'] === 'number' &&
+    getGlobalRevealTime() <= readyTime
+  ) {
+    // Boundaries on the global clock are due too. Reveal them in this batch,
+    // since this reveal restarts the global throttle and would otherwise push
+    // them back.
+    isGlobal = true;
+  }
   const batch = window['$RB'];
   window['$RB'] = [];
   const ready = [];

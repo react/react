@@ -400,6 +400,72 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     );
   });
 
+  // A has its own throttle and B uses the global one, both 300ms from when
+  // the shell painted. Whichever resolves first, they reveal together.
+  async function revealSiblingsWithEqualThrottles(resolveAFirst) {
+    const A = createAsyncText('A');
+    const B = createAsyncText('B');
+
+    function App() {
+      return (
+        <div>
+          <Suspense unstable_throttle={300} fallback={<span>Loading A</span>}>
+            <span>
+              <A />
+            </span>
+          </Suspense>
+          <Suspense fallback={<span>Loading B</span>}>
+            <span>
+              <B />
+            </span>
+          </Suspense>
+        </div>
+      );
+    }
+
+    await serverAct(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+    // The shell paints.
+    advancePageTimeTo(10000);
+
+    advancePageTimeTo(10100);
+    let html = await serverAct(() =>
+      resolveAFirst ? A.resolve() : B.resolve(),
+    );
+    advancePageTimeTo(10150);
+    html += await serverAct(() => (resolveAFirst ? B.resolve() : A.resolve()));
+    expect(html.match(/\$RH\["B:\d+"\]=\d+/g)).toEqual([
+      expect.stringMatching(/=300$/),
+    ]);
+
+    advancePageTimeTo(10280);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Loading A</span>
+        <span>Loading B</span>
+      </div>,
+    );
+    advancePageTimeTo(10300);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>A</span>
+        <span>B</span>
+      </div>,
+    );
+  }
+
+  // @gate enableSuspenseThrottleConfig
+  it('reveals a sibling on the global clock with one that has its own throttle when the own throttle resolves first', async () => {
+    await revealSiblingsWithEqualThrottles(true);
+  });
+
+  // @gate enableSuspenseThrottleConfig
+  it('reveals a sibling on the global clock with one that has its own throttle when the global one resolves first', async () => {
+    await revealSiblingsWithEqualThrottles(false);
+  });
+
   // Without enableSuspenseThrottleConfig, the global clock gives the same
   // result here, since the outer boundary's reveal was the last one. With it,
   // this checks that the runtime records when the inner fallback appeared,
