@@ -2282,6 +2282,56 @@ describe('ReactFlightDOM', () => {
     }
   });
 
+  it('should not overflow the call stack when a circular object contains an unserializable field', async () => {
+    const reportedErrors = [];
+
+    const circObj = {fn: () => {}};
+    circObj.self = circObj;
+
+    const {writable} = getTestStream();
+    const {pipe} = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(circObj, webpackMap, {
+        onError(x) {
+          reportedErrors.push(x);
+        },
+      }),
+    );
+    pipe(writable);
+
+    expect(reportedErrors.length).toBe(1);
+    expect(reportedErrors[0].message).toEqual(
+      'Functions cannot be passed directly to Client Components unless you explicitly expose it by marking it with "use server". ' +
+        'Or maybe you meant to call this function rather than return it.\n' +
+        '  {fn: function fn, self: ...}\n' +
+        '       ^^^^^^^^^^^',
+    );
+  });
+
+  it('should not overflow the call stack when a circular array contains an unserializable field', async () => {
+    const reportedErrors = [];
+
+    const circArr = [() => {}];
+    circArr.push(circArr);
+
+    const {writable} = getTestStream();
+    const {pipe} = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(circArr, webpackMap, {
+        onError(x) {
+          reportedErrors.push(x);
+        },
+      }),
+    );
+    pipe(writable);
+
+    expect(reportedErrors.length).toBe(1);
+    expect(reportedErrors[0].message).toEqual(
+      'Functions cannot be passed directly to Client Components unless you explicitly expose it by marking it with "use server". ' +
+        'Or maybe you meant to call this function rather than return it.\n' +
+        '  [function, ...]\n' +
+        '   ^^^^^^^^',
+    );
+  });
+
   it('should be able to render a client reference as return value', async () => {
     const ClientModule = clientExports({
       text: 'Hello World',
