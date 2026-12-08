@@ -2165,6 +2165,29 @@ fn build_typed_globals(
     typed_globals.push(("Math".to_string(), math_global.clone()));
     globals.insert("Math".to_string(), math_global);
 
+    // crypto.randomUUID is impure
+    let crypto_random_uuid = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            rest_param: Some(Effect::Read),
+            return_type: Type::Poly,
+            return_value_kind: ValueKind::Mutable,
+            impure: true,
+            canonical_name: Some("crypto.randomUUID".to_string()),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let crypto_global = add_object(
+        shapes,
+        Some("crypto"),
+        vec![("randomUUID".to_string(), crypto_random_uuid)],
+    );
+    typed_globals.push(("crypto".to_string(), crypto_global.clone()));
+    globals.insert("crypto".to_string(), crypto_global);
+
     // performance
     let perf_now = add_function(
         shapes,

@@ -343,6 +343,74 @@ const testCases: ComparisonTestCase[] = [
 
   // ---- ImpureFunctionCallsRule-test.ts ----
   {
+    name: '[ImpureFunctionCalls] Random UUID during render is impure',
+    code: normalizeIndent`
+      function Component() {
+        return <div>{crypto.randomUUID()}</div>;
+      }
+    `,
+    rule: 'recommended',
+    expectedErrorCount: 1,
+  },
+  {
+    name: '[ImpureFunctionCalls] Random UUID in useMemo is impure',
+    code: normalizeIndent`
+      import {useMemo} from 'react';
+      function Component() {
+        const id = useMemo(() => crypto.randomUUID(), []);
+        return <div id={id} />;
+      }
+    `,
+    rule: 'recommended',
+    expectedErrorCount: 1,
+  },
+  {
+    name: '[ImpureFunctionCalls] Random UUID in an event handler is not flagged',
+    code: normalizeIndent`
+      function Component() {
+        return <button onClick={() => console.log(crypto.randomUUID())}>Create</button>;
+      }
+    `,
+    rule: 'recommended',
+    expectedErrorCount: 0,
+  },
+  {
+    name: '[ImpureFunctionCalls] Random UUID in an effect is not flagged',
+    code: normalizeIndent`
+      import {useEffect} from 'react';
+      function Component() {
+        useEffect(() => {
+          console.log(crypto.randomUUID());
+        }, []);
+        return <div />;
+      }
+    `,
+    rule: 'recommended',
+    expectedErrorCount: 0,
+  },
+  {
+    name: '[ImpureFunctionCalls] Random UUID in a lazy state initializer is not flagged',
+    code: normalizeIndent`
+      import {useState} from 'react';
+      function Component() {
+        const [id] = useState(() => crypto.randomUUID());
+        return <div id={id} />;
+      }
+    `,
+    rule: 'recommended',
+    expectedErrorCount: 0,
+  },
+  {
+    name: '[ImpureFunctionCalls] A local crypto binding is not treated as the global',
+    code: normalizeIndent`
+      function Component({crypto}) {
+        return <div>{crypto.randomUUID()}</div>;
+      }
+    `,
+    rule: 'recommended',
+    expectedErrorCount: 0,
+  },
+  {
     name: '[ImpureFunctionCalls] Known impure function calls are caught',
     code: normalizeIndent`
       function Component() {
