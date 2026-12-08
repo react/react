@@ -3813,6 +3813,62 @@ describe('ReactDOMFizzServer', () => {
     },
   );
 
+  // Regression for https://github.com/react/react/issues/37620
+  // browser() leaves the boundary in fallback on the server. If the client
+  // re-suspends on a client-only promise during hydration we should keep
+  // the server fallback instead of remounting an identical one.
+  it('keeps the server fallback when browser() bails out and hydration suspends', async () => {
+    function Child() {
+      use(ReactDOM.browser());
+      const text = readText('Yay!');
+      Scheduler.log(text);
+      return text;
+    }
+
+    function App() {
+      return (
+        <div>
+          <Suspense fallback={<p>Loading...</p>}>
+            <span>
+              <Child />
+            </span>
+          </Suspense>
+        </div>
+      );
+    }
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    const serverFallback = container.getElementsByTagName('p')[0];
+    expect(serverFallback.innerHTML).toBe('Loading...');
+
+    ReactDOMClient.hydrateRoot(container, <App />);
+    await waitForAll([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>Loading...</p>
+      </div>,
+    );
+
+    // Same fallback node, not a remount — animations keep running.
+    const clientFallback = container.getElementsByTagName('p')[0];
+    expect(clientFallback).toBe(serverFallback);
+
+    await act(() => {
+      resolveText('Yay!');
+    });
+    await waitForAll(['Yay!']);
+    jest.runAllTimers();
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Yay!</span>
+      </div>,
+    );
+  });
+
   it(
     'errors during hydration force a client render at the nearest Suspense ' +
       'boundary, and during the client render it recovers, then a deeper ' +
