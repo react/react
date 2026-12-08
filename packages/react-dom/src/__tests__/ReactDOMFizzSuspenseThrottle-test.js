@@ -26,6 +26,7 @@ let buffer = '';
 let hasErrored = false;
 let fatalError = undefined;
 let pageTime;
+let pageErrors;
 
 describe('ReactDOMFizzSuspenseThrottle', () => {
   beforeEach(() => {
@@ -45,6 +46,13 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     document = jsdom.window.document;
     container = document.getElementById('container');
     global.window = jsdom.window;
+
+    // Fail on errors thrown by the page's scripts. Otherwise they're only
+    // logged, and the console checks ignore logged errors in DEV.
+    pageErrors = [];
+    jsdom.window.addEventListener('error', event => {
+      pageErrors.push(event.error);
+    });
 
     // Control the page's clock and timers, so we can check exactly when the
     // runtime reveals each boundary. Start well after the runtime's target
@@ -74,6 +82,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
 
   afterEach(() => {
     jest.restoreAllMocks();
+    expect(pageErrors).toEqual([]);
   });
 
   // Like the serverAct helper in other Fizz tests, but doesn't run the page's
@@ -209,6 +218,17 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     });
     await serverAct(() => controller.abort());
     const prerendered = await pendingResult;
+    // Show the prerendered shell, like a page would before resuming.
+    const prelude = await new Promise(resolve => {
+      let content = '';
+      prerendered.prelude.on('data', chunk => {
+        content += Buffer.from(chunk).toString('utf8');
+      });
+      prerendered.prelude.on('end', () => resolve(content));
+    });
+    const temp = document.createElement('body');
+    temp.innerHTML = prelude;
+    await insertNodesAndExecuteScripts(temp, container, null);
     expect(prerendered.postponed).not.toBe(null);
     const postponedState = JSON.parse(JSON.stringify(prerendered.postponed));
 
