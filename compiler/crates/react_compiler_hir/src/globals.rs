@@ -2223,6 +2223,43 @@ fn build_typed_globals(
     typed_globals.push(("Date".to_string(), date_global.clone()));
     globals.insert("Date".to_string(), date_global);
 
+    // Temporal.Now.* reads the current clock / time zone
+    let temporal_now_props: Vec<(String, Type)> = [
+        "instant",
+        "zonedDateTimeISO",
+        "plainDateTimeISO",
+        "plainDateISO",
+        "plainTimeISO",
+        "timeZoneId",
+    ]
+    .iter()
+    .map(|method| {
+        let fn_type = add_function(
+            shapes,
+            Vec::new(),
+            FunctionSignatureBuilder {
+                rest_param: Some(Effect::Read),
+                return_type: Type::Poly,
+                return_value_kind: ValueKind::Mutable,
+                impure: true,
+                canonical_name: Some(format!("Temporal.Now.{method}")),
+                ..Default::default()
+            },
+            None,
+            false,
+        );
+        (method.to_string(), fn_type)
+    })
+    .collect();
+    let temporal_now = add_object(shapes, Some("Temporal.Now"), temporal_now_props);
+    let temporal_global = add_object(
+        shapes,
+        Some("Temporal"),
+        vec![("Now".to_string(), temporal_now)],
+    );
+    typed_globals.push(("Temporal".to_string(), temporal_global.clone()));
+    globals.insert("Temporal".to_string(), temporal_global);
+
     // console
     let console_methods: Vec<(String, Type)> = ["error", "info", "log", "table", "trace", "warn"]
         .iter()
