@@ -41,7 +41,7 @@
   "dependencies": {
     "@babel/core": "^7.24.4",
     "@babel/parser": "^7.24.4",
-    "hermes-parser": "^0.25.1",
+    "flow-parser": "^0.346.0",
     "zod": "^3.25.0 || ^4.0.0",
     "zod-validation-error": "^3.5.0 || ^4.0.0"
   },
@@ -62,6 +62,7 @@
     "eslint-v7": "npm:eslint@^7.7.0",
     "eslint-v8": "npm:eslint@^8.57.1",
     "eslint-v9": "npm:eslint@^9.0.0",
+    "flow-eslint": "^0.346.0",
     "jest": "^30.4.1",
     "typescript": "^5.4.3"
   }

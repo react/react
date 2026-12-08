@@ -102,19 +102,18 @@ export type InspectorData = Readonly<{
   componentStack: string,
 }>;
 
-export type TouchedViewDataAtPoint = Readonly<
-  {
-    pointerY: number,
-    touchedViewTag?: number,
-    frame: Readonly<{
-      top: number,
-      left: number,
-      width: number,
-      height: number,
-    }>,
-    closestPublicInstance?: PublicInstance,
-  } & InspectorData,
->;
+export type TouchedViewDataAtPoint = Readonly<{
+  ...InspectorData,
+  pointerY: number,
+  touchedViewTag?: number,
+  frame: Readonly<{
+    top: number,
+    left: number,
+    width: number,
+    height: number,
+  }>,
+  closestPublicInstance?: PublicInstance,
+}>;
 
 export type RenderRootOptions = {
   onUncaughtError?: (
@@ -162,6 +161,7 @@ export type ReactFabricType = {
     options: ?RenderRootOptions,
   ): ?React.ElementRef<React.ElementType>,
   unmountComponentAtNode(containerTag: number): void,
+  readonly flushSync: (<R>(fn: () => R) => R) & ((fn: void) => void),
   getNodeFromInternalInstanceHandle(
     internalInstanceHandle: InternalInstanceHandle,
   ): ?Node,
