@@ -154,7 +154,7 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('ALoading B...');
   });
 
-  // @gate enableSuspenseThrottleConfig
+  // @gate enableSuspenseThrottleConfig || !__DEV__
   it('warns about an invalid unstable_suspenseThrottle root option and uses the default', async () => {
     const root = ReactNoop.createRoot({unstable_suspenseThrottle: -1});
     assertConsoleErrorDev(

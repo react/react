@@ -7,19 +7,20 @@
  * @flow
  */
 
+import {enableSuspenseThrottleConfig} from './ReactFeatureFlags';
+
 // The default amount of time a Suspense boundary waits after its fallback
 // appears or disappears before it's allowed to change again. This can be
 // configured with the `unstable_suspenseThrottle` option when
 // `enableSuspenseThrottleConfig` is on.
 export const DEFAULT_SUSPENSE_THROTTLE_MS: number = 300;
 
-const didWarnAboutInvalidThrottle: Set<string> = __DEV__
-  ? new Set()
-  : (null as any);
+const didWarnAboutInvalidThrottle: Set<string> =
+  __DEV__ && enableSuspenseThrottleConfig ? new Set() : (null as any);
 
 // Returns the throttle if it's a valid value (a finite number >= 0), otherwise
 // null.
-function getValidSuspenseThrottle(value: mixed): number | null {
+export function getValidSuspenseThrottle(value: mixed): number | null {
   if (typeof value === 'number' && value >= 0 && value !== Infinity) {
     // NaN fails the `>= 0` check.
     return value;
@@ -28,7 +29,7 @@ function getValidSuspenseThrottle(value: mixed): number | null {
 }
 
 // In DEV, warns once per `source` about values that are set but invalid.
-function validateSuspenseThrottle(value: mixed, source: string): void {
+export function validateSuspenseThrottle(value: mixed, source: string): void {
   if (__DEV__) {
     if (
       value !== undefined &&
@@ -45,13 +46,4 @@ function validateSuspenseThrottle(value: mixed, source: string): void {
       );
     }
   }
-}
-
-// Validates the throttle and returns it if it's valid, otherwise null.
-export function resolveSuspenseThrottle(
-  value: mixed,
-  source: string,
-): number | null {
-  validateSuspenseThrottle(value, source);
-  return getValidSuspenseThrottle(value);
 }

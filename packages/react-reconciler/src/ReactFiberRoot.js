@@ -38,7 +38,8 @@ import {
 } from 'shared/ReactFeatureFlags';
 import {
   DEFAULT_SUSPENSE_THROTTLE_MS,
-  resolveSuspenseThrottle,
+  getValidSuspenseThrottle,
+  validateSuspenseThrottle,
 } from 'shared/ReactSuspenseThrottle';
 import {initializeUpdateQueue} from './ReactFiberClassUpdateQueue';
 import {ConcurrentRoot} from './ReactRootTags';
@@ -235,10 +236,13 @@ export function setRootSuspenseThrottle(
   suspenseThrottle: mixed,
 ): void {
   if (enableSuspenseThrottleConfig) {
-    const throttle = resolveSuspenseThrottle(
-      suspenseThrottle,
-      'The `unstable_suspenseThrottle` root option',
-    );
+    if (__DEV__) {
+      validateSuspenseThrottle(
+        suspenseThrottle,
+        'The `unstable_suspenseThrottle` root option',
+      );
+    }
+    const throttle = getValidSuspenseThrottle(suspenseThrottle);
     root.suspenseThrottle =
       throttle !== null ? throttle : DEFAULT_SUSPENSE_THROTTLE_MS;
   }

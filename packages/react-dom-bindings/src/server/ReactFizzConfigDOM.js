@@ -41,7 +41,8 @@ import {
 } from 'shared/ReactFeatureFlags';
 import {
   DEFAULT_SUSPENSE_THROTTLE_MS,
-  resolveSuspenseThrottle,
+  getValidSuspenseThrottle,
+  validateSuspenseThrottle,
 } from 'shared/ReactSuspenseThrottle';
 
 import type {
@@ -751,10 +752,13 @@ export function setResumableStateSuspenseThrottle(
   suspenseThrottle: mixed,
 ): void {
   if (enableSuspenseThrottleConfig) {
-    const throttle = resolveSuspenseThrottle(
-      suspenseThrottle,
-      'The `unstable_suspenseThrottle` option',
-    );
+    if (__DEV__) {
+      validateSuspenseThrottle(
+        suspenseThrottle,
+        'The `unstable_suspenseThrottle` option',
+      );
+    }
+    const throttle = getValidSuspenseThrottle(suspenseThrottle);
     if (throttle !== null && throttle !== DEFAULT_SUSPENSE_THROTTLE_MS) {
       resumableState.suspenseThrottle = throttle;
     }
