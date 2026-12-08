@@ -12,6 +12,9 @@ let React;
 let ReactNoop;
 let Scheduler;
 let act;
+let waitFor;
+let waitForAll;
+let assertLog;
 let useEffect;
 
 describe('ReactPerformanceTracks', () => {
@@ -38,7 +41,11 @@ describe('ReactPerformanceTracks', () => {
     React = require('react');
     ReactNoop = require('react-noop-renderer');
     Scheduler = require('scheduler');
-    act = require('internal-test-utils').act;
+    const InternalTestUtils = require('internal-test-utils');
+    act = InternalTestUtils.act;
+    waitFor = InternalTestUtils.waitFor;
+    waitForAll = InternalTestUtils.waitForAll;
+    assertLog = InternalTestUtils.assertLog;
     useEffect = React.useEffect;
   });
 
@@ -632,6 +639,166 @@ describe('ReactPerformanceTracks', () => {
     expect(getConsoleTimestampEntries()).toEqual([
       ['Render', 1125, 1130, 'Blocking', 'Scheduler ⚛', 'primary-dark'],
       ['Unrelated', 1125, 1130, 'Components ⚛', undefined, 'primary'],
+    ]);
+  });
+
+  function getMeasureNames(track) {
+    return performanceMeasureCalls
+      .filter(([, options]) => options.detail.devtools.track === track)
+      .map(([name]) => name);
+  }
+
+  // @gate __DEV__ && enableComponentPerformanceTrack
+  it('does not log a ping as the start of a later transition if it arrived while the render was in progress', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Content() {
+      Scheduler.unstable_advanceTime(5);
+      return React.use(promise);
+    }
+    function Sibling({text}) {
+      Scheduler.unstable_advanceTime(5);
+      Scheduler.log(text);
+      return text;
+    }
+    function Unrelated() {
+      Scheduler.unstable_advanceTime(5);
+      return 'unrelated';
+    }
+
+    Scheduler.unstable_advanceTime(10);
+    // Transitions are time sliced, so the promise can resolve while the
+    // render is still in progress.
+    React.startTransition(() => {
+      ReactNoop.render(
+        <>
+          <React.Suspense fallback="loading">
+            <Content />
+          </React.Suspense>
+          <Sibling text="A" />
+          <Sibling text="B" />
+        </>,
+      );
+    });
+    // Content has suspended and the render moved on to its siblings.
+    await waitFor(['A']);
+
+    // The promise resolves before the render finishes. Depending on the flags,
+    // the render either commits the fallback and the retry reveals the
+    // content, or the ping restarts it. Either way, nothing on the transition
+    // lane is waiting for the ping afterwards.
+    resolve('done');
+    await act(async () => {});
+    // What re-renders also depends on the flags.
+    Scheduler.unstable_clearLog();
+    expect(ReactNoop).toMatchRenderedOutput('doneAB');
+    getConsoleTimestampEntries();
+    performanceMeasureCalls.length = 0;
+
+    Scheduler.unstable_advanceTime(1000);
+    await act(() => {
+      React.startTransition(() => {
+        ReactNoop.render(<Unrelated />);
+      });
+    });
+    expect(ReactNoop).toMatchRenderedOutput('unrelated');
+    expect(getMeasureNames('Transition')).not.toContain('Promise Resolved');
+  });
+
+  // @gate __DEV__ && enableComponentPerformanceTrack
+  it('logs a ping as the start of the render that it unblocks', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Content() {
+      Scheduler.unstable_advanceTime(5);
+      return React.use(promise);
+    }
+
+    Scheduler.unstable_advanceTime(10);
+    // Nothing catches the suspension, so the render can't commit. The lane
+    // stays suspended until the promise resolves.
+    ReactNoop.render(<Content />);
+    await waitForAll([]);
+    expect(ReactNoop).toMatchRenderedOutput(null);
+    getConsoleTimestampEntries();
+    performanceMeasureCalls.length = 0;
+
+    Scheduler.unstable_advanceTime(100);
+    resolve('done');
+    await act(async () => {
+      await promise;
+      Scheduler.unstable_advanceTime(20);
+    });
+    expect(ReactNoop).toMatchRenderedOutput('done');
+    expect(getMeasureNames('Blocking')).toEqual(['Promise Resolved']);
+  });
+
+  // @gate __DEV__ && enableComponentPerformanceTrack
+  it('logs a transition restarted by a ping as a prewarm followed by the render', async () => {
+    let resolved = false;
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = () => {
+        resolved = true;
+        r();
+      };
+    });
+    function Thrower() {
+      Scheduler.unstable_advanceTime(5);
+      if (!resolved) {
+        Scheduler.log('Suspend');
+        throw promise;
+      }
+      Scheduler.log('Content');
+      return 'content';
+    }
+    function Sibling({text}) {
+      Scheduler.unstable_advanceTime(5);
+      Scheduler.log(text);
+      return text;
+    }
+
+    await act(() => {
+      ReactNoop.render(
+        <React.Suspense fallback="loading">
+          <Sibling text="old" />
+        </React.Suspense>,
+      );
+    });
+    assertLog(['old']);
+    getConsoleTimestampEntries();
+    performanceMeasureCalls.length = 0;
+
+    Scheduler.unstable_advanceTime(100);
+    React.startTransition(() => {
+      ReactNoop.render(
+        <React.Suspense fallback="loading">
+          <Thrower />
+          <Sibling text="A" />
+          <Sibling text="B" />
+        </React.Suspense>,
+      );
+    });
+    // The transition suspends and keeps rendering the siblings to prewarm them.
+    await waitFor(['Suspend', 'A']);
+
+    // The ping restarts the render.
+    Scheduler.unstable_advanceTime(50);
+    resolve();
+    await promise;
+    Scheduler.unstable_advanceTime(20);
+    await act(async () => {});
+    assertLog(['Content', 'A', 'B']);
+    expect(ReactNoop).toMatchRenderedOutput('contentAB');
+
+    expect(getMeasureNames('Transition')).toEqual([]);
+    expect(
+      getConsoleTimestampEntries()
+        .filter(([, , , track]) => track === 'Transition')
+        .map(([name, start, end]) => [name, start, end]),
+    ).toEqual([
+      ['Prewarm', 105, 185],
+      ['Render', 185, 200],
     ]);
   });
 });
