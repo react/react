@@ -63,6 +63,7 @@ function FiberRootNode(
   this.pingCache = null;
   this.timeoutHandle = noTimeout;
   this.cancelPendingCommit = null;
+  this.suspendedCommitLanes = NoLanes;
   this.context = null;
   this.pendingContext = null;
   this.next = null;
