@@ -431,6 +431,9 @@ const cachedWalkPath: Array<Fiber> = [];
 let didWarnAboutParentContextCacheMismatch = false;
 
 export function resetParentContextChangesCache(): void {
+  if (!enableCachedParentContextWalk) {
+    return;
+  }
   outsideParentContextChangesCache.clear();
   insideParentContextChangesCache.clear();
   if (__DEV__) {
