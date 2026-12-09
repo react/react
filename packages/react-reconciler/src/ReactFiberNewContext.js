@@ -309,13 +309,11 @@ function propagateContextChanges<T>(
     ) {
       // This is a client-rendered Suspense boundary that is currently
       // showing its fallback. The primary children may include context
-      // consumers, but their fibers may not exist in the tree — during
-      // initial mount, if the primary children suspended, their fibers
-      // were discarded since there was no current tree to preserve them.
-      // We can't walk into the primary tree to find consumers, so
-      // conservatively mark the Suspense boundary itself for retry.
-      // When it re-renders, it will re-mount the primary children,
-      // which will read the updated context value.
+      // consumers. If they suspended during the initial mount, their fibers
+      // were discarded, since there was no current tree to preserve them.
+      // Mark the Suspense boundary itself for retry. When it re-renders, it
+      // will re-mount the primary children, which will read the updated
+      // context value.
       fiber.lanes = mergeLanes(fiber.lanes, renderLanes);
       const alternate = fiber.alternate;
       if (alternate !== null) {
@@ -326,24 +324,11 @@ function propagateContextChanges<T>(
         renderLanes,
         workInProgress,
       );
-      // The primary children's fibers may not exist in the tree (they
-      // were discarded on initial mount if they suspended). However, the
-      // fallback children ARE in the committed tree and visible to the
-      // user. We need to continue propagating into the fallback subtree
-      // so that its context consumers are marked for re-render.
-      //
-      // The fiber structure is:
-      //   SuspenseComponent
-      //     → child: OffscreenComponent (primary, hidden)
-      //       → sibling: FallbackFragment
-      //
-      // Skip the primary (hidden) subtree and jump to the fallback.
-      const primaryChildFragment = fiber.child;
-      if (primaryChildFragment !== null) {
-        nextFiber = primaryChildFragment.sibling;
-      } else {
-        nextFiber = null;
-      }
+      // If the primary children were already mounted when they suspended,
+      // their fibers are still in the tree, hidden, and they are not
+      // re-mounted when the boundary re-renders. Traverse down into them,
+      // and then into the fallback children, which are visible to the user.
+      nextFiber = fiber.child;
     } else {
       // Traverse down.
       nextFiber = fiber.child;
@@ -418,7 +403,10 @@ function propagateParentContextChanges(
   // number, we use an Array instead of Set.
   let contexts = null;
   let parent: null | Fiber = workInProgress;
-  let isInsidePropagationBailout = false;
+  // A parent that already propagated may have done it lazily: it stopped at
+  // the first consumer on each path, because this render will visit the rest.
+  // That's not enough for a deferred tree, so in that case, keep going.
+  let isInsidePropagationBailout = forcePropagateEntireTree;
   while (parent !== null) {
     if (!isInsidePropagationBailout) {
       if ((parent.flags & NeedsPropagation) !== NoFlags) {
