@@ -23,6 +23,7 @@ export const {
   enableObjectFiber,
   passChildrenWhenCloningPersistedNodes,
   enableConditionalUseWarning,
+  enableStore,
 } = dynamicFlags;
 
 // The rest of the flags are static for better dead code elimination.

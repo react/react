@@ -76,6 +76,7 @@ export const enableDefaultTransitionIndicator: boolean = true;
 export const enableSuspenseThrottleConfig: boolean = false;
 
 export const ownerStackLimit = 1e4;
+export const enableStore: boolean = false;
 
 export const enableInternalInstanceMap: boolean = false;
 
