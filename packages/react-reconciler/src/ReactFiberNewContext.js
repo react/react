@@ -398,22 +398,41 @@ export function propagateParentContextChangesToDeferredTree(
 // whose value changed. When many siblings or cousins bail out in the same
 // render, they repeatedly walk the same shared ancestors, which is quadratic in
 // tree depth for wide trees. This cache memoizes, per ancestor fiber, the list
-// of changed contexts from that fiber up to (but not including) the nearest
-// ancestor that already propagated. Ancestors are always visited by the begin
-// phase before their descendants, so their DidPropagateContext/NeedsPropagation
-// flags and their pending/memoized values are fixed by the time an entry is
-// read. The cache is cleared at the start and end of every render.
-const parentContextChangesCache: Map<
+// of changed contexts the walk collects from that fiber (inclusive) upward.
+//
+// The walk has two states, so there is one map for each:
+// - Outside: stop at the first ancestor that already propagated
+//   (DidPropagateContext).
+// - Inside: the walk has passed a fiber with NeedsPropagation (any fiber that
+//   read context in this render), so it ignores DidPropagateContext and goes
+//   all the way to the root.
+// An entry is the same whichever descendant computes it, as long as the
+// ancestors give the same result every time they're begun in this render:
+// their flags and their pending/memoized values. Ancestors are begun before
+// their descendants, so these are fixed by the time an entry is read. That
+// also holds when a fiber's children are begun again in the same render (the
+// SuspenseList second pass), because their ancestors are unchanged. The cache
+// is cleared at the start and end of every render, and whenever the work loop
+// unwinds.
+const outsideParentContextChangesCache: Map<
+  Fiber,
+  $ReadOnlyArray<ReactContext<any>>,
+> = new Map();
+const insideParentContextChangesCache: Map<
   Fiber,
   $ReadOnlyArray<ReactContext<any>>,
 > = new Map();
 const noParentContextChanges: $ReadOnlyArray<ReactContext<any>> = [];
+// Reused between walks to avoid allocating. Emptied after every walk so that it
+// doesn't retain fibers.
+const cachedWalkPath: Array<Fiber> = [];
 
-// DEV only: warn about a cache mismatch at most once per render.
+// DEV only: warn about a cache mismatch at most once per render attempt.
 let didWarnAboutParentContextCacheMismatch = false;
 
 export function resetParentContextChangesCache(): void {
-  parentContextChangesCache.clear();
+  outsideParentContextChangesCache.clear();
+  insideParentContextChangesCache.clear();
   if (__DEV__) {
     didWarnAboutParentContextCacheMismatch = false;
   }
@@ -478,25 +497,34 @@ function getChangedContextOfParent(parent: Fiber): ReactContext<any> | null {
 }
 
 // Returns the changed parent contexts of workInProgress, using and filling the
-// cache. Returns null if the walk reaches a tree whose propagation was deferred
-// (NeedsPropagation); the caller then falls back to the uncached walk, which
-// must continue all the way to the root.
+// cache. Follows the same rules as walkParentContextChanges, starting outside.
 function getCachedParentContextChanges(
   workInProgress: Fiber,
-): $ReadOnlyArray<ReactContext<any>> | null {
-  const path: Array<Fiber> = [];
+): $ReadOnlyArray<ReactContext<any>> {
+  const path = cachedWalkPath;
+  // Index in `path` of the first fiber reached inside. The walk only ever moves
+  // from outside to inside, so fibers before it are outside and the rest are
+  // inside.
+  let firstInsideIndex = -1;
   let changes = noParentContextChanges;
   let parent: null | Fiber = workInProgress;
   while (parent !== null) {
-    // Check the flags before the cache: a fiber that already propagated must
-    // stop the walk even if an entry for it was cached before it propagated.
-    if ((parent.flags & NeedsPropagation) !== NoFlags) {
-      return null;
+    let cache;
+    if (firstInsideIndex === -1) {
+      // Check the flags before the cache: they decide which state this fiber
+      // is in, and whether the walk stops here.
+      if ((parent.flags & NeedsPropagation) !== NoFlags) {
+        firstInsideIndex = path.length;
+        cache = insideParentContextChangesCache;
+      } else if ((parent.flags & DidPropagateContext) !== NoFlags) {
+        break;
+      } else {
+        cache = outsideParentContextChangesCache;
+      }
+    } else {
+      cache = insideParentContextChangesCache;
     }
-    if ((parent.flags & DidPropagateContext) !== NoFlags) {
-      break;
-    }
-    const cached = parentContextChangesCache.get(parent);
+    const cached = cache.get(parent);
     if (cached !== undefined) {
       changes = cached;
       break;
@@ -513,8 +541,13 @@ function getCachedParentContextChanges(
     if (context !== null) {
       changes = [context].concat(changes);
     }
-    parentContextChangesCache.set(fiber, changes);
+    if (firstInsideIndex !== -1 && i >= firstInsideIndex) {
+      insideParentContextChangesCache.set(fiber, changes);
+    } else {
+      outsideParentContextChangesCache.set(fiber, changes);
+    }
   }
+  path.length = 0;
   return changes;
 }
 
@@ -562,44 +595,39 @@ function propagateParentContextChanges(
   // number, we use an Array instead of Set.
   let contexts: $ReadOnlyArray<ReactContext<any>> | null = null;
 
-  // The cache only covers the common lazy case. A deferred tree must walk past
-  // ancestors that already propagated, and the host transition provider
-  // depends on which host component is currently on the stack.
-  let didUseCache = false;
-  if (
+  // A deferred tree (forcePropagateEntireTree) starts the walk inside, which
+  // the cache doesn't model, and the host transition provider depends on which
+  // host component is currently on the stack. Both are rare.
+  const useCache =
     enableCachedParentContextWalk &&
     !forcePropagateEntireTree &&
-    getHostTransitionProvider() === null
-  ) {
+    getHostTransitionProvider() === null;
+  if (useCache) {
     const cached = getCachedParentContextChanges(workInProgress);
-    if (cached !== null) {
-      didUseCache = true;
-      if (cached.length > 0) {
-        contexts = cached;
-      }
-      if (__DEV__) {
-        // Check every cache hit against the uncached walk. If they disagree,
-        // the cache has a bug: warn, and use the uncached result so that no
-        // consumer misses an update.
-        const expected = walkParentContextChanges(
-          workInProgress,
-          forcePropagateEntireTree,
-        );
-        if (!areSameContexts(cached, expected || noParentContextChanges)) {
-          if (!didWarnAboutParentContextCacheMismatch) {
-            didWarnAboutParentContextCacheMismatch = true;
-            console.error(
-              'The cached parent context walk returned a different result ' +
-                'than the full walk. This is a bug in React.',
-            );
-          }
-          contexts = expected;
+    if (cached.length > 0) {
+      contexts = cached;
+    }
+    if (__DEV__) {
+      // Check every cached walk, hit or miss, against the uncached walk. This
+      // roughly doubles the cost of the walk in DEV. If they disagree, the
+      // cache has a bug: warn, and use the uncached result so that a consumer
+      // doesn't miss an update. The warning fails React's own tests.
+      const expected = walkParentContextChanges(
+        workInProgress,
+        forcePropagateEntireTree,
+      );
+      if (!areSameContexts(cached, expected || noParentContextChanges)) {
+        if (!didWarnAboutParentContextCacheMismatch) {
+          didWarnAboutParentContextCacheMismatch = true;
+          console.error(
+            'The cached parent context walk returned a different result ' +
+              'than the full walk. This is a bug in React.',
+          );
         }
+        contexts = expected;
       }
     }
-  }
-
-  if (!didUseCache) {
+  } else {
     contexts = walkParentContextChanges(
       workInProgress,
       forcePropagateEntireTree,
