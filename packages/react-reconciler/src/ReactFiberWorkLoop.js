@@ -2286,6 +2286,10 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
 function resetSuspendedWorkLoopOnUnwind(fiber: Fiber) {
   // Reset module-level state that was set during the render phase.
   resetContextDependencies();
+  // Unwinding resets the flags of fibers that may already be on a cached
+  // ancestor path, so drop the cache rather than reason about which entries
+  // are still valid. Unwinds are rare compared to bailouts.
+  resetParentContextChangesCache();
   resetHooksOnUnwind(fiber);
   resetChildReconcilerOnUnwind();
 }
