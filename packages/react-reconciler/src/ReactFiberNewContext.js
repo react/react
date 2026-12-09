@@ -213,7 +213,7 @@ export function propagateContextChange<T>(
 
 function propagateContextChanges<T>(
   workInProgress: Fiber,
-  contexts: Array<any>,
+  contexts: $ReadOnlyArray<any>,
   renderLanes: Lanes,
   forcePropagateEntireTree: boolean,
 ): void {
@@ -393,6 +393,109 @@ export function propagateParentContextChangesToDeferredTree(
   );
 }
 
+// Every fiber that bails out walks its ancestor chain looking for providers
+// whose value changed. When many siblings or cousins bail out in the same
+// render, they repeatedly walk the same shared ancestors, which is quadratic in
+// tree depth for wide trees. This cache memoizes, per ancestor fiber, the list
+// of changed contexts from that fiber up to (but not including) the nearest
+// ancestor that already propagated. Ancestors are always visited by the begin
+// phase before their descendants, so their DidPropagateContext/NeedsPropagation
+// flags and their pending/memoized values are fixed by the time an entry is
+// read. The cache is cleared at the start and end of every render.
+const parentContextChangesCache: Map<
+  Fiber,
+  $ReadOnlyArray<ReactContext<any>>,
+> = new Map();
+const noParentContextChanges: $ReadOnlyArray<ReactContext<any>> = [];
+
+export function resetParentContextChangesCache(): void {
+  parentContextChangesCache.clear();
+}
+
+function getChangedContextOfParent(parent: Fiber): ReactContext<any> | null {
+  if (parent.tag === ContextProvider) {
+    const currentParent = parent.alternate;
+
+    if (currentParent === null) {
+      throw new Error('Should have a current fiber. This is a bug in React.');
+    }
+
+    const oldProps = currentParent.memoizedProps;
+    if (oldProps !== null) {
+      const context: ReactContext<any> = parent.type;
+      const newProps = parent.pendingProps;
+      const newValue = newProps.value;
+
+      const oldValue = oldProps.value;
+
+      if (!is(newValue, oldValue)) {
+        return context;
+      }
+    }
+  } else if (parent === getHostTransitionProvider()) {
+    // During a host transition, a host component can act like a context
+    // provider. E.g. in React DOM, this would be a <form />.
+    const currentParent = parent.alternate;
+    if (currentParent === null) {
+      throw new Error('Should have a current fiber. This is a bug in React.');
+    }
+
+    const oldStateHook: Hook = currentParent.memoizedState;
+    const oldState: TransitionStatus = oldStateHook.memoizedState;
+
+    const newStateHook: Hook = parent.memoizedState;
+    const newState: TransitionStatus = newStateHook.memoizedState;
+
+    // This uses regular equality instead of Object.is because we assume that
+    // host transition state doesn't include NaN as a valid type.
+    if (oldState !== newState) {
+      return HostTransitionContext;
+    }
+  }
+  return null;
+}
+
+// Returns the changed parent contexts of workInProgress, using and filling the
+// cache. Returns null if the walk reaches a tree whose propagation was deferred
+// (NeedsPropagation); the caller then falls back to the uncached walk, which
+// must continue all the way to the root.
+function getCachedParentContextChanges(
+  workInProgress: Fiber,
+): $ReadOnlyArray<ReactContext<any>> | null {
+  const path: Array<Fiber> = [];
+  let changes = noParentContextChanges;
+  let parent: null | Fiber = workInProgress;
+  while (parent !== null) {
+    // Check the flags before the cache: a fiber that already propagated must
+    // stop the walk even if an entry for it was cached before it propagated.
+    if ((parent.flags & NeedsPropagation) !== NoFlags) {
+      return null;
+    }
+    if ((parent.flags & DidPropagateContext) !== NoFlags) {
+      break;
+    }
+    const cached = parentContextChangesCache.get(parent);
+    if (cached !== undefined) {
+      changes = cached;
+      break;
+    }
+    path.push(parent);
+    parent = parent.return;
+  }
+  // Fill the cache from the top down so that each entry includes the changes
+  // of every ancestor above it. Entries are immutable and shared when a fiber
+  // adds no change of its own.
+  for (let i = path.length - 1; i >= 0; i--) {
+    const fiber = path[i];
+    const context = getChangedContextOfParent(fiber);
+    if (context !== null) {
+      changes = [context].concat(changes);
+    }
+    parentContextChangesCache.set(fiber, changes);
+  }
+  return changes;
+}
+
 function propagateParentContextChanges(
   current: Fiber,
   workInProgress: Fiber,
@@ -401,69 +504,49 @@ function propagateParentContextChanges(
 ): boolean {
   // Collect all the parent providers that changed. Since this is usually small
   // number, we use an Array instead of Set.
-  let contexts = null;
-  let parent: null | Fiber = workInProgress;
-  // A parent that already propagated may have done it lazily: it stopped at
-  // the first consumer on each path, because this render will visit the rest.
-  // That's not enough for a deferred tree, so in that case, keep going.
-  let isInsidePropagationBailout = forcePropagateEntireTree;
-  while (parent !== null) {
-    if (!isInsidePropagationBailout) {
-      if ((parent.flags & NeedsPropagation) !== NoFlags) {
-        isInsidePropagationBailout = true;
-      } else if ((parent.flags & DidPropagateContext) !== NoFlags) {
-        break;
+  let contexts: $ReadOnlyArray<ReactContext<any>> | null = null;
+
+  // The cache only covers the common lazy case. A deferred tree must walk past
+  // ancestors that already propagated, and the host transition provider
+  // depends on which host component is currently on the stack.
+  let didUseCache = false;
+  if (!forcePropagateEntireTree && getHostTransitionProvider() === null) {
+    const cached = getCachedParentContextChanges(workInProgress);
+    if (cached !== null) {
+      didUseCache = true;
+      if (cached.length > 0) {
+        contexts = cached;
       }
     }
+  }
 
-    if (parent.tag === ContextProvider) {
-      const currentParent = parent.alternate;
-
-      if (currentParent === null) {
-        throw new Error('Should have a current fiber. This is a bug in React.');
-      }
-
-      const oldProps = currentParent.memoizedProps;
-      if (oldProps !== null) {
-        const context: ReactContext<any> = parent.type;
-        const newProps = parent.pendingProps;
-        const newValue = newProps.value;
-
-        const oldValue = oldProps.value;
-
-        if (!is(newValue, oldValue)) {
-          if (contexts !== null) {
-            contexts.push(context);
-          } else {
-            contexts = [context];
-          }
+  if (!didUseCache) {
+    let changedContexts: Array<ReactContext<any>> | null = null;
+    let parent: null | Fiber = workInProgress;
+    // A parent that already propagated may have done it lazily: it stopped at
+    // the first consumer on each path, because this render will visit the
+    // rest. That's not enough for a deferred tree, so in that case, keep going.
+    let isInsidePropagationBailout = forcePropagateEntireTree;
+    while (parent !== null) {
+      if (!isInsidePropagationBailout) {
+        if ((parent.flags & NeedsPropagation) !== NoFlags) {
+          isInsidePropagationBailout = true;
+        } else if ((parent.flags & DidPropagateContext) !== NoFlags) {
+          break;
         }
       }
-    } else if (parent === getHostTransitionProvider()) {
-      // During a host transition, a host component can act like a context
-      // provider. E.g. in React DOM, this would be a <form />.
-      const currentParent = parent.alternate;
-      if (currentParent === null) {
-        throw new Error('Should have a current fiber. This is a bug in React.');
-      }
 
-      const oldStateHook: Hook = currentParent.memoizedState;
-      const oldState: TransitionStatus = oldStateHook.memoizedState;
-
-      const newStateHook: Hook = parent.memoizedState;
-      const newState: TransitionStatus = newStateHook.memoizedState;
-
-      // This uses regular equality instead of Object.is because we assume that
-      // host transition state doesn't include NaN as a valid type.
-      if (oldState !== newState) {
-        if (contexts !== null) {
-          contexts.push(HostTransitionContext);
+      const context = getChangedContextOfParent(parent);
+      if (context !== null) {
+        if (changedContexts !== null) {
+          changedContexts.push(context);
         } else {
-          contexts = [HostTransitionContext];
+          changedContexts = [context];
         }
       }
+      parent = parent.return;
     }
-    parent = parent.return;
+    contexts = changedContexts;
   }
 
   if (contexts !== null) {

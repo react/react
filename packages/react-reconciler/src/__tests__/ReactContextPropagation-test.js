@@ -1412,4 +1412,126 @@ describe('ReactLazyContextPropagation', () => {
       </div>,
     );
   });
+
+  it('propagates the right contexts to many bailed-out siblings sharing ancestors', async () => {
+    // Every memoized sibling below bails out and walks the same ancestor chain
+    // to find changed providers. That walk is memoized per ancestor during a
+    // render, so this checks each sibling still sees exactly the providers
+    // that changed above it.
+    const ContextA = React.createContext('A0');
+    const ContextB = React.createContext('B0');
+
+    const Consumer = React.memo(({id, context}) => {
+      const value = useContext(context);
+      return <Text text={id + ':' + value} />;
+    });
+
+    const Indirection = React.memo(({children}) => children);
+
+    let setA;
+    let setB;
+    function App() {
+      const [a, _setA] = useState('A0');
+      const [b, _setB] = useState('B0');
+      setA = _setA;
+      setB = _setB;
+      return (
+        <ContextA.Provider value={a}>
+          <Indirection>
+            <ContextB.Provider value={b}>
+              <Indirection>
+                <Consumer id="1" context={ContextA} />
+                <Consumer id="2" context={ContextB} />
+                <Indirection>
+                  <Consumer id="3" context={ContextA} />
+                  <Consumer id="4" context={ContextB} />
+                </Indirection>
+              </Indirection>
+            </ContextB.Provider>
+          </Indirection>
+        </ContextA.Provider>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['1:A0', '2:B0', '3:A0', '4:B0']);
+
+    await act(() => {
+      setA('A1');
+    });
+    assertLog(['1:A1', '3:A1']);
+    expect(root).toMatchRenderedOutput('1:A12:B03:A14:B0');
+
+    await act(() => {
+      setB('B1');
+    });
+    assertLog(['2:B1', '4:B1']);
+    expect(root).toMatchRenderedOutput('1:A12:B13:A14:B1');
+
+    await act(() => {
+      setA('A2');
+      setB('B2');
+    });
+    assertLog(['1:A2', '2:B2', '3:A2', '4:B2']);
+    expect(root).toMatchRenderedOutput('1:A22:B23:A24:B2');
+  });
+
+  it('does not reuse parent context changes from a previous render', async () => {
+    // Fibers are reused across renders (current and alternate swap), so any
+    // memoized ancestor walk must not leak from one render into the next.
+    const Context = React.createContext(0);
+
+    function Consumer() {
+      const value = useContext(Context);
+      Scheduler.log('Consumer:' + value);
+      return value;
+    }
+
+    // Bails out on every render, so it walks its ancestors each time. The
+    // consumer is below it, so a stale walk result would re-render it.
+    const Wrapper = React.memo(() => <Consumer />);
+
+    const Counter = React.memo(({count}) => <Text text={'Count:' + count} />);
+
+    let setValue;
+    let setCount;
+    function App() {
+      const [value, _setValue] = useState(0);
+      const [count, _setCount] = useState(0);
+      setValue = _setValue;
+      setCount = _setCount;
+      return (
+        <Context.Provider value={value}>
+          <Wrapper />
+          <Counter count={count} />
+        </Context.Provider>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Consumer:0', 'Count:0']);
+
+    await act(() => {
+      setValue(1);
+    });
+    assertLog(['Consumer:1']);
+
+    // These renders don't change the context, so the consumer must bail out
+    // even though the fibers it walked through are reused.
+    await act(() => {
+      setCount(1);
+    });
+    assertLog(['Count:1']);
+    await act(() => {
+      setCount(2);
+    });
+    assertLog(['Count:2']);
+    expect(root).toMatchRenderedOutput('1Count:2');
+  });
 });

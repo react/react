@@ -258,7 +258,10 @@ import {
   startGestureAnimations,
 } from './ReactFiberApplyGesture';
 import {enqueueUpdate} from './ReactFiberClassUpdateQueue';
-import {resetContextDependencies} from './ReactFiberNewContext';
+import {
+  resetContextDependencies,
+  resetParentContextChangesCache,
+} from './ReactFiberNewContext';
 import {
   resetHooksAfterThrow,
   resetHooksOnUnwind,
@@ -2238,6 +2241,7 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   pendingEffectsLanes = NoLanes;
 
   resetWorkInProgressStack();
+  resetParentContextChangesCache();
   workInProgressRoot = root;
   const rootWorkInProgress = createWorkInProgress(root.current, null);
   workInProgress = rootWorkInProgress;
@@ -2746,6 +2750,7 @@ function renderRootSync(
     // Set this to null to indicate there's no in-progress render.
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
+    resetParentContextChangesCache();
 
     // Don't process the queue of concurrent updates yet. See the comment in
     // flushMutationEffects.
@@ -3030,6 +3035,7 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
     // Set this to null to indicate there's no in-progress render.
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
+    resetParentContextChangesCache();
 
     // Don't process the queue of concurrent updates yet. See the comment in
     // flushMutationEffects.
