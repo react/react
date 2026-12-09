@@ -912,6 +912,7 @@ function createReactNoop(
     supportsPersistence: true,
 
     cloneInstance,
+    cloneTextInstance: null,
 
     createContainerChildSet(): Array<Instance | TextInstance> {
       return [];
@@ -1338,12 +1339,9 @@ function createReactNoop(
               if (subscription.pendingCount === 0) {
                 const commit = subscription.commit;
                 subscription.commit = null;
-                if (commit === null) {
-                  throw new Error(
-                    'Expected commit to be a function. This is a bug in React.',
-                  );
+                if (commit !== null) {
+                  commit();
                 }
-                commit();
               }
             }
           }
