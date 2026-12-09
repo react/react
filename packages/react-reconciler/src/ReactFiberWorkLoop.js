@@ -272,7 +272,7 @@ import {
 import {
   enqueueConcurrentRenderForLane,
   finishQueueingConcurrentUpdates,
-  getConcurrentlyUpdatedLanes,
+  getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 
 import {
@@ -471,6 +471,12 @@ let workInProgressRootDidAttachPingListener: boolean = false;
 // Most things in the work loop should deal with workInProgressRootRenderLanes.
 // Most things in begin/complete phases should deal with entangledRenderLanes.
 export let entangledRenderLanes: Lanes = NoLanes;
+
+// The lanes that we started working on at the root, and the lanes that they
+// are entangled with. This is what entangledRenderLanes is at the root. It does
+// not change when we enter a hidden subtree, so it does not include the base
+// lanes of that subtree.
+let workInProgressRootEntangledRenderLanes: Lanes = NoLanes;
 
 // Whether to root completed, errored, suspended, etc.
 let workInProgressRootExitStatus: RootExitStatus = RootInProgress;
@@ -762,6 +768,19 @@ export function getCommittingRoot(): FiberRoot | null {
 
 export function getWorkInProgressRootRenderLanes(): Lanes {
   return workInProgressRootRenderLanes;
+}
+
+// An update that was made to a hidden tree is not a base update: the base
+// lanes of the tree do not make it part of the render. It is part of the
+// render only if the root is rendering its lane.
+export function isHiddenUpdateInRender(lane: Lane): boolean {
+  return isSubsetOfLanes(workInProgressRootEntangledRenderLanes, lane);
+}
+
+// The same question for a set of lanes: returns the ones in which an update
+// that was made to a hidden tree is not part of the render.
+export function getLanesOfHiddenUpdatesNotInRender(lanes: Lanes): Lanes {
+  return removeLanes(lanes, workInProgressRootEntangledRenderLanes);
 }
 
 export function hasPendingCommitEffects(): boolean {
@@ -1447,6 +1466,7 @@ function finishConcurrentRender(
       root,
       finishedWork,
       lanes,
+      workInProgressRootEntangledRenderLanes,
       workInProgressRootRecoverableErrors,
       workInProgressTransitions,
       workInProgressRootDidIncludeRecursiveRenderUpdate,
@@ -1485,6 +1505,12 @@ function finishConcurrentRender(
         if (nextLanes !== NoLanes) {
           // There's additional work we can do on this root. We might as well
           // attempt to work on that while we're suspended.
+          //
+          // We are not going to commit this tree, and there is no timeout to
+          // bring the retry back. Its data has already resolved, so nothing
+          // else will ping it. Ping it now so that it renders again after
+          // the other work.
+          markRootPinged(root, lanes);
           return;
         }
 
@@ -1494,6 +1520,7 @@ function finishConcurrentRender(
         // TODO: Combine retry throttling with Suspensey commits. Right now they
         // run one after the other.
         pendingEffectsLanes = lanes;
+        root.suspendedCommitLanes = lanes;
         root.timeoutHandle = scheduleTimeout(
           completeRootWhenReady.bind(
             null,
@@ -1503,6 +1530,7 @@ function finishConcurrentRender(
             workInProgressTransitions,
             workInProgressRootDidIncludeRecursiveRenderUpdate,
             lanes,
+            workInProgressRootEntangledRenderLanes,
             workInProgressDeferredLane,
             workInProgressRootInterleavedUpdatedLanes,
             workInProgressSuspendedRetryLanes,
@@ -1524,6 +1552,7 @@ function finishConcurrentRender(
       workInProgressTransitions,
       workInProgressRootDidIncludeRecursiveRenderUpdate,
       lanes,
+      workInProgressRootEntangledRenderLanes,
       workInProgressDeferredLane,
       workInProgressRootInterleavedUpdatedLanes,
       workInProgressSuspendedRetryLanes,
@@ -1543,6 +1572,7 @@ function completeRootWhenReady(
   transitions: Array<Transition> | null,
   didIncludeRenderPhaseUpdate: boolean,
   lanes: Lanes,
+  entangledLanes: Lanes,
   spawnedLane: Lane,
   updatedLanes: Lanes,
   suspendedRetryLanes: Lanes,
@@ -1613,12 +1643,14 @@ function completeRootWhenReady(
       // us that it's ready. This will be canceled if we start work on the
       // root again.
       pendingEffectsLanes = lanes;
+      root.suspendedCommitLanes = lanes;
       root.cancelPendingCommit = schedulePendingCommit(
         completeRoot.bind(
           null,
           root,
           finishedWork,
           lanes,
+          entangledLanes,
           recoverableErrors,
           transitions,
           didIncludeRenderPhaseUpdate,
@@ -1646,6 +1678,7 @@ function completeRootWhenReady(
     root,
     finishedWork,
     lanes,
+    entangledLanes,
     recoverableErrors,
     transitions,
     didIncludeRenderPhaseUpdate,
@@ -2191,12 +2224,15 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
     // The timeout was holding back a throttled retry, whose data has already
     // resolved, so nothing else will ping it. Ping it now so that it renders
     // again once this render finishes or suspends.
-    markRootPinged(root, pendingEffectsLanes);
+    markRootPinged(root, root.suspendedCommitLanes);
   }
   const cancelPendingCommit = root.cancelPendingCommit;
   if (cancelPendingCommit !== null) {
     root.cancelPendingCommit = null;
     cancelPendingCommit();
+    // The renderer was holding back a finished tree, and it will not notify
+    // us anymore. Nothing else will ping these lanes, so ping them now.
+    markRootPinged(root, root.suspendedCommitLanes);
   }
 
   pendingEffectsLanes = NoLanes;
@@ -2229,9 +2265,10 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   // which is currently suspended. We should be able to render the Transition
   // and Sync lane in the same batch, but at Transition priority, because the
   // Sync lane already suspended.
-  entangledRenderLanes = getEntangledLanes(root, lanes);
+  entangledRenderLanes = workInProgressRootEntangledRenderLanes =
+    getEntangledLanes(root, lanes);
 
-  finishQueueingConcurrentUpdates();
+  finishQueueingConcurrentUpdates(root);
 
   if (__DEV__) {
     resetOwnerStackLimit();
@@ -2710,8 +2747,8 @@ function renderRootSync(
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
 
-    // It's safe to process the queue now that the render phase is complete.
-    finishQueueingConcurrentUpdates();
+    // Don't process the queue of concurrent updates yet. See the comment in
+    // flushMutationEffects.
   }
 
   return exitStatus;
@@ -2994,8 +3031,8 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
 
-    // It's safe to process the queue now that the render phase is complete.
-    finishQueueingConcurrentUpdates();
+    // Don't process the queue of concurrent updates yet. See the comment in
+    // flushMutationEffects.
 
     // Return the final exit status.
     return workInProgressRootExitStatus;
@@ -3462,6 +3499,7 @@ function completeRoot(
   root: FiberRoot,
   finishedWork: null | Fiber,
   lanes: Lanes,
+  entangledLanes: Lanes,
   recoverableErrors: null | Array<CapturedValue<mixed>>,
   transitions: Array<Transition> | null,
   didIncludeRenderPhaseUpdate: boolean,
@@ -3574,6 +3612,7 @@ function completeRoot(
     workInProgressRoot = null;
     workInProgress = null;
     workInProgressRootRenderLanes = NoLanes;
+    workInProgressRootEntangledRenderLanes = NoLanes;
   } else {
     // This indicates that the last root we worked on is not the same one that
     // we're committing now. This most commonly happens when a suspended root
@@ -3633,6 +3672,7 @@ function completeRoot(
         pendingEffectsLanes = NoLanes;
       }
       // Schedule the root to be committed when the gesture completes.
+      root.suspendedCommitLanes = NoLanes;
       root.cancelPendingCommit = scheduleGestureCommit(
         committingGesture,
         completeRoot.bind(
@@ -3640,6 +3680,7 @@ function completeRoot(
           root,
           finishedWork,
           lanes,
+          entangledLanes,
           recoverableErrors,
           transitions,
           didIncludeRenderPhaseUpdate,
@@ -3663,6 +3704,7 @@ function completeRoot(
     root,
     finishedWork,
     lanes,
+    entangledLanes,
     spawnedLane,
     updatedLanes,
     suspendedRetryLanes,
@@ -3676,6 +3718,7 @@ function commitRoot(
   root: FiberRoot,
   finishedWork: Fiber,
   lanes: Lanes,
+  entangledLanes: Lanes,
   spawnedLane: Lane,
   updatedLanes: Lanes,
   suspendedRetryLanes: Lanes,
@@ -3691,7 +3734,7 @@ function commitRoot(
 
   // Make sure to account for lanes that were updated by a concurrent event
   // during the render phase; don't mark them as finished.
-  const concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanes();
+  const concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanesForRoot(root);
   remainingLanes = mergeLanes(remainingLanes, concurrentlyUpdatedLanes);
 
   if (enableGestureTransition && root.pendingGestures === null) {
@@ -3709,6 +3752,7 @@ function commitRoot(
   markRootFinished(
     root,
     lanes,
+    entangledLanes,
     remainingLanes,
     spawnedLane,
     updatedLanes,
@@ -4000,6 +4044,17 @@ function flushMutationEffects(): void {
   // work is current during componentDidMount/Update.
   root.current = finishedWork;
   pendingEffectsStatus = PENDING_LAYOUT_PHASE;
+
+  // It's safe to process the queue of concurrent updates now. These are the
+  // updates that were dispatched while this tree was rendering. When an update
+  // is added to its queue, we check whether it was made to a hidden tree, and
+  // this commit may have just hidden or revealed that tree. So we can't do it
+  // when the render phase is complete: we have to wait until the visibility
+  // is up to date, which is now.
+  //
+  // If the render does not commit, the updates stay in the queue until the
+  // next render starts.
+  finishQueueingConcurrentUpdates(root);
 }
 
 function flushLayoutEffects(): void {
@@ -5315,7 +5370,7 @@ function doubleInvokeEffectsOnFiber(root: FiberRoot, fiber: Fiber) {
   setIsStrictModeForDevtools(true);
   try {
     disappearLayoutEffectsForDEVValidation(fiber);
-    disconnectPassiveEffect(fiber);
+    disconnectPassiveEffect(fiber, false);
     reappearLayoutEffectsForDEVValidation(root, fiber.alternate, fiber);
     reconnectPassiveEffects(root, fiber, NoLanes, null, false, 0);
   } finally {

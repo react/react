@@ -1191,6 +1191,135 @@ describe('ReactFabric', () => {
     expect(publicInstanceAfterUnmount).toBe(null);
   });
 
+  it.each([false, true])(
+    'reuses the Fabric text family and public instance only when enabled (%s)',
+    async enabled => {
+      ReactNativePrivateInterface.ReactNativeFeatureFlags.enableStableFabricTextIdentity =
+        () => enabled;
+      jest.spyOn(ReactNativePrivateInterface, 'createPublicTextInstance');
+      const RCTText = createReactNativeComponentClass('RCTText', () => ({
+        validAttributes: {},
+        uiViewClassName: 'RCTText',
+      }));
+      const render = async (text, key = 'original') => {
+        await act(() => {
+          ReactFabric.render(
+            <RCTText key={key}>{text}</RCTText>,
+            1,
+            null,
+            true,
+          );
+        });
+        return fabricUIManager.completeRoot.mock.lastCall[1][0].children[0];
+      };
+      const initialNode = await render('initial');
+      const handle = fabricUIManager.createNode.mock.calls[0][4];
+      const first =
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle);
+      expect(await render('initial')).toBe(initialNode);
+      expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
+      let previousNode = initialNode;
+      const updates = ['second', 'third', 'fourth'];
+      for (let i = 0; i < updates.length; i++) {
+        const text = updates[i];
+        const node = await render(text);
+        expect(node).not.toBe(previousNode);
+        expect(node.props.text).toBe(text);
+        if (enabled) {
+          expect(node.reactTag).toBe(initialNode.reactTag);
+          expect(
+            fabricUIManager.cloneNodeWithNewProps,
+          ).toHaveBeenLastCalledWith(previousNode, {text});
+          expect(
+            ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle),
+          ).toBe(first);
+        } else {
+          expect(node.reactTag).not.toBe(previousNode.reactTag);
+          expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
+        }
+        previousNode = node;
+      }
+      expect(initialNode.props.text).toBe('initial');
+      const rawTextCreates = () =>
+        fabricUIManager.createNode.mock.calls.filter(
+          call => call[1] === 'RCTRawText',
+        );
+      expect(rawTextCreates()).toHaveLength(enabled ? 1 : 4);
+      expect(
+        ReactNativePrivateInterface.createPublicTextInstance,
+      ).toHaveBeenCalledTimes(1);
+
+      const replacement = await render('fourth', 'replacement');
+      expect(replacement.reactTag).not.toBe(previousNode.reactTag);
+      expect(
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle),
+      ).toBe(null);
+      const replacementHandle = rawTextCreates().at(-1)[4];
+      expect(
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+          replacementHandle,
+        ),
+      ).not.toBe(first);
+    },
+  );
+
+  it('does not publish a cloned text node when a transition suspends', async () => {
+    ReactNativePrivateInterface.ReactNativeFeatureFlags.enableStableFabricTextIdentity =
+      () => true;
+    const RCTText = createReactNativeComponentClass('RCTText', () => ({
+      validAttributes: {},
+      uiViewClassName: 'RCTText',
+    }));
+    const pending = new Promise(() => {});
+    function Suspend() {
+      React.use(pending);
+      return null;
+    }
+    const render = (text, suspended) => {
+      ReactFabric.render(
+        <React.Suspense fallback={<RCTText>loading</RCTText>}>
+          <RCTText>{text}</RCTText>
+          {suspended && <Suspend />}
+        </React.Suspense>,
+        1,
+        null,
+        true,
+      );
+    };
+    await act(() => render('initial', false));
+    const initial = fabricUIManager.createNode.mock.results[0].value;
+    const handle = fabricUIManager.createNode.mock.calls[0][4];
+    const publicInstance =
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle);
+    fabricUIManager.completeRoot.mockClear();
+
+    await act(() => {
+      React.startTransition(() => render('speculative', true));
+    });
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledWith(
+      initial,
+      {
+        text: 'speculative',
+      },
+    );
+    expect(fabricUIManager.completeRoot).not.toHaveBeenCalled();
+    expect(initial.props.text).toBe('initial');
+
+    await act(() => render('replacement', false));
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenLastCalledWith(
+      initial,
+      {
+        text: 'replacement',
+      },
+    );
+    expect(
+      fabricUIManager.completeRoot.mock.lastCall[1][0].children[0].props.text,
+    ).toBe('replacement');
+    expect(
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle),
+    ).toBe(publicInstance);
+  });
+
   it('getPublicInstanceFromInternalInstanceHandle should provide public instances for HostText', async () => {
     jest.spyOn(ReactNativePrivateInterface, 'createPublicTextInstance');
 

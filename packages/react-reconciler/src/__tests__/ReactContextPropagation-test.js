@@ -7,6 +7,7 @@ let useState;
 let useContext;
 let Suspense;
 let SuspenseList;
+let Activity;
 let getCacheForType;
 let caches;
 let seededCache;
@@ -24,6 +25,7 @@ describe('ReactLazyContextPropagation', () => {
     useState = React.useState;
     useContext = React.useContext;
     Suspense = React.Suspense;
+    Activity = React.Activity;
     if (gate(flags => flags.enableSuspenseList)) {
       SuspenseList = React.unstable_SuspenseList;
     }
@@ -1051,5 +1053,363 @@ describe('ReactLazyContextPropagation', () => {
     });
     assertLog(['Content']);
     expect(root).toMatchRenderedOutput('ContentB');
+  });
+
+  it('context change while a fallback is showing reaches content that stays mounted', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let setIsLoading;
+    function Data() {
+      const [isLoading, _setIsLoading] = useState(false);
+      setIsLoading = _setIsLoading;
+      if (isLoading) {
+        use(promise);
+      }
+      return <span prop="Data" />;
+    }
+
+    function Consumer() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Suspense fallback={<span prop="Loading" />}>
+              <Data />
+              <div>
+                <Consumer />
+              </div>
+            </Suspense>
+          </div>
+        </App>,
+      );
+    });
+
+    // The content is already mounted when it suspends. It stays mounted,
+    // hidden, while the fallback shows.
+    await act(() => setIsLoading(true));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span hidden={true} prop="Data" />
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+        <span prop="Loading" />
+      </div>,
+    );
+
+    // Update context while the fallback is showing. The host element between
+    // the boundary and the consumer has no work of its own.
+    await act(() => setContext('B'));
+
+    // Unsuspend. The consumer should render with the latest context.
+    await act(() => resolve());
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="Data" />
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+  });
+
+  it('context change in the render that shows a fallback reaches content that stays mounted', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let setIsLoading;
+    function Data() {
+      const [isLoading, _setIsLoading] = useState(false);
+      setIsLoading = _setIsLoading;
+      if (isLoading) {
+        use(promise);
+      }
+      return <span prop="Data" />;
+    }
+
+    function Consumer() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Suspense fallback={<span prop="Loading" />}>
+              <Data />
+              <div>
+                <Consumer />
+              </div>
+            </Suspense>
+          </div>
+        </App>,
+      );
+    });
+
+    // In one render, the context changes and the content suspends. The
+    // render does not get to the consumer, which stays mounted, hidden.
+    await act(() => {
+      setContext('B');
+      setIsLoading(true);
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span hidden={true} prop="Data" />
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+        <span prop="Loading" />
+      </div>,
+    );
+
+    // Unsuspend. The consumer should render with the latest context.
+    await act(() => resolve());
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="Data" />
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+  });
+
+  it('context change while a fallback is showing reaches content that resumes in the same render', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let setIsLoading;
+    function Data() {
+      const [isLoading, _setIsLoading] = useState(false);
+      setIsLoading = _setIsLoading;
+      if (isLoading) {
+        use(promise);
+      }
+      return <span prop="Data" />;
+    }
+
+    function Consumer() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Suspense fallback={<span prop="Loading" />}>
+              <Data />
+              <div>
+                <Consumer />
+              </div>
+            </Suspense>
+          </div>
+        </App>,
+      );
+    });
+
+    await act(() => setIsLoading(true));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span hidden={true} prop="Data" />
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+        <span prop="Loading" />
+      </div>,
+    );
+
+    // The data arrives, and then the context changes. The render that
+    // changes the context also shows the content again.
+    await act(async () => {
+      resolve();
+      await promise;
+      setContext('B');
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="Data" />
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+  });
+
+  it('context change reaches a consumer below another consumer in content that suspends', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Data() {
+      const value = useContext(Context);
+      if (value === 'B') {
+        use(promise);
+      }
+      return <span prop="Data" />;
+    }
+
+    function Outer({children}) {
+      useContext(Context);
+      return children;
+    }
+
+    function Inner() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Suspense fallback={<span prop="Loading" />}>
+              <Data />
+              <Outer>
+                <div>
+                  <Inner />
+                </div>
+              </Outer>
+            </Suspense>
+          </div>
+        </App>,
+      );
+    });
+
+    // The context change makes the content suspend. The render does not
+    // get to the consumers after the component that suspended.
+    await act(() => setContext('B'));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span hidden={true} prop="Data" />
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+        <span prop="Loading" />
+      </div>,
+    );
+
+    // Unsuspend. The inner consumer should render with the latest context.
+    await act(() => resolve());
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="Data" />
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+  });
+
+  it('context change reaches a consumer below another consumer in a hidden Activity', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let setMode;
+    function Toggle({children}) {
+      const [mode, _setMode] = useState('hidden');
+      setMode = _setMode;
+      return <Activity mode={mode}>{children}</Activity>;
+    }
+
+    function Outer({children}) {
+      useContext(Context);
+      return children;
+    }
+
+    function Inner() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Toggle>
+              <Outer>
+                <div>
+                  <Inner />
+                </div>
+              </Outer>
+            </Toggle>
+          </div>
+        </App>,
+      );
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+      </div>,
+    );
+
+    // Update context while the content is hidden.
+    await act(() => setContext('B'));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <div hidden={true}>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+
+    await act(() => setMode('visible'));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
   });
 });

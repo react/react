@@ -7,6 +7,7 @@ let Suspense;
 let Activity;
 let SuspenseList;
 let useMemo;
+let useState;
 let Scheduler;
 let act;
 let assertLog;
@@ -25,6 +26,7 @@ describe('ReactSuspenseyCommitPhase', () => {
     }
     Activity = React.Activity;
     useMemo = React.useMemo;
+    useState = React.useState;
     startTransition = React.startTransition;
     resolveSuspenseyThing = ReactNoop.resolveSuspenseyThing;
     getSuspenseyThingStatus = ReactNoop.getSuspenseyThingStatus;
@@ -543,6 +545,126 @@ describe('ReactSuspenseyCommitPhase', () => {
       <>
         {'render effect'}
         <suspensey-thing src="A" />
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseyImages
+  it('commits a transition that waits for an image after an idle update', async () => {
+    let setIdleText;
+    function Idle() {
+      const [text, setText] = useState('Idle 0');
+      setIdleText = setText;
+      return <Text text={text} />;
+    }
+
+    function App({src}) {
+      return (
+        <>
+          {src !== null ? <SuspenseyImage src={src} /> : null}
+          <Idle />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App src={null} />);
+    });
+    assertLog(['Idle 0']);
+
+    // The transition is finished, but the commit waits for the image.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App src="A" />);
+      });
+    });
+    assertLog(['Image requested [A]', 'Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // An idle update cancels the commit. Idle work does not start until the
+    // transition is done, so the transition renders again and waits again.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setIdleText('Idle 1');
+      });
+    });
+    assertLog(['Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // The image loads. The transition commits, and then the idle update.
+    await act(() => {
+      resolveSuspenseyThing('A');
+    });
+    assertLog(['Idle 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <suspensey-thing src="A" />
+        Idle 1
+      </>,
+    );
+  });
+
+  // @gate enableSuspenseyImages
+  it('commits a transition that waits for an image after another root renders and an idle update', async () => {
+    let setIdleText;
+    function Idle() {
+      const [text, setText] = useState('Idle 0');
+      setIdleText = setText;
+      return <Text text={text} />;
+    }
+
+    function App({src}) {
+      return (
+        <>
+          {src !== null ? <SuspenseyImage src={src} /> : null}
+          <Idle />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App src={null} />);
+    });
+    assertLog(['Idle 0']);
+
+    // The transition is finished, but the commit waits for the image.
+    await act(() => {
+      startTransition(() => {
+        root.render(<App src="A" />);
+      });
+    });
+    assertLog(['Image requested [A]', 'Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // Another root renders while the commit waits.
+    const otherRoot = ReactNoop.createRoot();
+    await act(() => {
+      otherRoot.render(<Text text="Other root" />);
+    });
+    assertLog(['Other root']);
+    expect(otherRoot).toMatchRenderedOutput('Other root');
+
+    // An idle update cancels the commit. Idle work does not start until the
+    // transition is done, so the transition renders again and waits again.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setIdleText('Idle 1');
+      });
+    });
+    assertLog(['Idle 0']);
+    expect(root).toMatchRenderedOutput('Idle 0');
+
+    // The image loads. The transition commits, and then the idle update.
+    await act(() => {
+      resolveSuspenseyThing('A');
+    });
+    assertLog(['Idle 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <suspensey-thing src="A" />
+        Idle 1
       </>,
     );
   });

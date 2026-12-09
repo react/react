@@ -5038,7 +5038,7 @@ function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
         // can skip toggling the effects entirely.
         instance._visibility &= ~OffscreenPassiveEffectsConnected;
 
-        recursivelyTraverseDisconnectPassiveEffects(finishedWork);
+        recursivelyTraverseDisconnectPassiveEffects(finishedWork, true);
 
         if (
           enableProfilerTimer &&
@@ -5091,12 +5091,26 @@ function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
   popComponentEffectErrors(prevEffectErrors);
 }
 
-function recursivelyTraverseDisconnectPassiveEffects(parentFiber: Fiber): void {
+function recursivelyTraverseDisconnectPassiveEffects(
+  parentFiber: Fiber,
+  includeWorkInProgressEffects: boolean,
+): void {
+  // This function visits both newly finished work and nodes that were re-used
+  // from a previously committed tree. We cannot check non-static flags if the
+  // node was reused: they are left over from the commit that it was last
+  // rendered in.
+  const childShouldIncludeWorkInProgressEffects =
+    includeWorkInProgressEffects &&
+    (parentFiber.subtreeFlags & PassiveMask) !== NoFlags;
+
   // Deletions effects can be scheduled on any fiber type. They need to happen
   // before the children effects have fired.
   const deletions = parentFiber.deletions;
 
-  if ((parentFiber.flags & ChildDeletion) !== NoFlags) {
+  if (
+    includeWorkInProgressEffects &&
+    (parentFiber.flags & ChildDeletion) !== NoFlags
+  ) {
     if (deletions !== null) {
       for (let i = 0; i < deletions.length; i++) {
         const childToDelete = deletions[i];
@@ -5136,12 +5150,15 @@ function recursivelyTraverseDisconnectPassiveEffects(parentFiber: Fiber): void {
   // TODO: Check PassiveStatic flag
   let child = parentFiber.child;
   while (child !== null) {
-    disconnectPassiveEffect(child);
+    disconnectPassiveEffect(child, childShouldIncludeWorkInProgressEffects);
     child = child.sibling;
   }
 }
 
-export function disconnectPassiveEffect(finishedWork: Fiber): void {
+export function disconnectPassiveEffect(
+  finishedWork: Fiber,
+  includeWorkInProgressEffects: boolean,
+): void {
   const prevEffectStart = pushComponentEffectStart();
   const prevEffectDuration = pushComponentEffectDuration();
   const prevEffectErrors = pushComponentEffectErrors();
@@ -5159,21 +5176,30 @@ export function disconnectPassiveEffect(finishedWork: Fiber): void {
       );
       // When disconnecting passive effects, we fire the effects in the same
       // order as during a deletiong: parent before child
-      recursivelyTraverseDisconnectPassiveEffects(finishedWork);
+      recursivelyTraverseDisconnectPassiveEffects(
+        finishedWork,
+        includeWorkInProgressEffects,
+      );
       break;
     }
     case OffscreenComponent: {
       const instance: OffscreenInstance = finishedWork.stateNode;
       if (instance._visibility & OffscreenPassiveEffectsConnected) {
         instance._visibility &= ~OffscreenPassiveEffectsConnected;
-        recursivelyTraverseDisconnectPassiveEffects(finishedWork);
+        recursivelyTraverseDisconnectPassiveEffects(
+          finishedWork,
+          includeWorkInProgressEffects,
+        );
       } else {
         // The effects are already disconnected.
       }
       break;
     }
     default: {
-      recursivelyTraverseDisconnectPassiveEffects(finishedWork);
+      recursivelyTraverseDisconnectPassiveEffects(
+        finishedWork,
+        includeWorkInProgressEffects,
+      );
       break;
     }
   }
