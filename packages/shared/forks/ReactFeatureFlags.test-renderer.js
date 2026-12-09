@@ -85,6 +85,7 @@ export const disableLegacyContextForFunctionComponents: boolean = true;
 export const enableReactTestRendererWarning: boolean = true;
 
 export const enableObjectFiber: boolean = false;
+export const enableCachedParentContextWalk: boolean = __EXPERIMENTAL__;
 
 export const enableOptimisticKey: boolean = false;
 

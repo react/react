@@ -12,6 +12,7 @@ let getCacheForType;
 let caches;
 let seededCache;
 let assertLog;
+let waitFor;
 
 describe('ReactLazyContextPropagation', () => {
   beforeEach(() => {
@@ -32,6 +33,7 @@ describe('ReactLazyContextPropagation', () => {
 
     const InternalTestUtils = require('internal-test-utils');
     assertLog = InternalTestUtils.assertLog;
+    waitFor = InternalTestUtils.waitFor;
 
     getCacheForType = React.unstable_getCacheForType;
 
@@ -1533,5 +1535,280 @@ describe('ReactLazyContextPropagation', () => {
     });
     assertLog(['Count:2']);
     expect(root).toMatchRenderedOutput('1Count:2');
+  });
+
+  it('an inner provider of the same context shadows changes to the outer one', async () => {
+    const Context = React.createContext('none');
+
+    const Consumer = React.memo(({id}) => {
+      const value = useContext(Context);
+      return <Text text={id + ':' + value} />;
+    });
+
+    const Indirection = React.memo(({children}) => children);
+
+    let setOuter;
+    let setInner;
+    function App() {
+      const [outer, _setOuter] = useState('O0');
+      const [inner, _setInner] = useState('I0');
+      setOuter = _setOuter;
+      setInner = _setInner;
+      return (
+        <Context.Provider value={outer}>
+          <Indirection>
+            <Consumer id="outer" />
+            <Context.Provider value={inner}>
+              <Indirection>
+                <Consumer id="inner1" />
+                <Indirection>
+                  <Consumer id="inner2" />
+                </Indirection>
+              </Indirection>
+            </Context.Provider>
+          </Indirection>
+        </Context.Provider>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['outer:O0', 'inner1:I0', 'inner2:I0']);
+
+    // Only the consumer above the inner provider reads the outer value.
+    await act(() => {
+      setOuter('O1');
+    });
+    assertLog(['outer:O1']);
+
+    await act(() => {
+      setInner('I1');
+    });
+    assertLog(['inner1:I1', 'inner2:I1']);
+    expect(root).toMatchRenderedOutput('outer:O1inner1:I1inner2:I1');
+  });
+
+  it('propagates to consumers at different depths below a long chain of bailouts', async () => {
+    // Many bailouts share a long chain of plain ancestors with no provider in
+    // between, so later bailouts reuse the walk of earlier ones.
+    const Context = React.createContext(0);
+
+    const Consumer = React.memo(({id}) => {
+      const value = useContext(Context);
+      return <Text text={id + ':' + value} />;
+    });
+    const NonConsumer = React.memo(({id}) => <Text text={id} />);
+    const Indirection = React.memo(({children}) => children);
+
+    function Chain({depth, children}) {
+      let tree = children;
+      for (let i = 0; i < depth; i++) {
+        tree = <Indirection>{tree}</Indirection>;
+      }
+      return tree;
+    }
+
+    let setValue;
+    function App() {
+      const [value, _setValue] = useState(0);
+      setValue = _setValue;
+      return (
+        <Context.Provider value={value}>
+          <Chain depth={10}>
+            <NonConsumer id="n1" />
+            <Consumer id="c1" />
+            <Chain depth={5}>
+              <NonConsumer id="n2" />
+              <Consumer id="c2" />
+              <Chain depth={5}>
+                <Consumer id="c3" />
+              </Chain>
+            </Chain>
+            <Chain depth={3}>
+              <Consumer id="c4" />
+            </Chain>
+          </Chain>
+        </Context.Provider>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['n1', 'c1:0', 'n2', 'c2:0', 'c3:0', 'c4:0']);
+
+    await act(() => {
+      setValue(1);
+    });
+    assertLog(['c1:1', 'c2:1', 'c3:1', 'c4:1']);
+
+    await act(() => {
+      setValue(2);
+    });
+    assertLog(['c1:2', 'c2:2', 'c3:2', 'c4:2']);
+    expect(root).toMatchRenderedOutput('n1c1:2n2c2:2c3:2c4:2');
+  });
+
+  it('propagates correctly when a time-sliced render yields between bailouts', async () => {
+    const Context = React.createContext(0);
+
+    const Consumer = React.memo(({id}) => {
+      const value = useContext(Context);
+      return <Text text={id + ':' + value} />;
+    });
+    const Indirection = React.memo(({children}) => children);
+
+    let setValue;
+    function App() {
+      const [value, _setValue] = useState(0);
+      setValue = _setValue;
+      return (
+        <Context.Provider value={value}>
+          <Indirection>
+            <Indirection>
+              <Consumer id="1" />
+              <Consumer id="2" />
+            </Indirection>
+            <Indirection>
+              <Consumer id="3" />
+            </Indirection>
+          </Indirection>
+        </Context.Provider>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['1:0', '2:0', '3:0']);
+
+    await act(async () => {
+      React.startTransition(() => {
+        setValue(1);
+      });
+      // Yield after the first consumer, then finish the render.
+      await waitFor(['1:1']);
+      expect(root).toMatchRenderedOutput('1:02:03:0');
+    });
+    assertLog(['2:1', '3:1']);
+    expect(root).toMatchRenderedOutput('1:12:13:1');
+  });
+
+  it('propagates the latest value when an urgent update interrupts a time-sliced render', async () => {
+    const Context = React.createContext(0);
+
+    const Consumer = React.memo(({id}) => {
+      const value = useContext(Context);
+      return <Text text={id + ':' + value} />;
+    });
+    const Indirection = React.memo(({children}) => children);
+
+    let setValue;
+    function App() {
+      const [value, _setValue] = useState(0);
+      setValue = _setValue;
+      return (
+        <Context.Provider value={value}>
+          <Indirection>
+            <Consumer id="1" />
+            <Indirection>
+              <Consumer id="2" />
+            </Indirection>
+          </Indirection>
+        </Context.Provider>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['1:0', '2:0']);
+
+    await act(async () => {
+      React.startTransition(() => {
+        setValue(1);
+      });
+      await waitFor(['1:1']);
+      // Interrupt with an urgent update to the same provider. The interrupted
+      // render's walk results must not leak into the new render.
+      ReactNoop.flushSync(() => {
+        setValue(2);
+      });
+      assertLog(['1:2', '2:2']);
+      expect(root).toMatchRenderedOutput('1:22:2');
+    });
+    expect(root).toMatchRenderedOutput('1:22:2');
+  });
+
+  // @gate enableLegacyCache
+  it('propagates to bailouts after a sibling boundary suspends and unwinds', async () => {
+    const Context = React.createContext('A');
+
+    function AsyncChild() {
+      const value = useContext(Context);
+      readText(value);
+      return <Text text={'async:' + value} />;
+    }
+    const Consumer = React.memo(({id}) => {
+      const value = useContext(Context);
+      return <Text text={id + ':' + value} />;
+    });
+    const Indirection = React.memo(({children}) => children);
+
+    let setValue;
+    function App() {
+      const [value, _setValue] = useState('A');
+      setValue = _setValue;
+      return (
+        <Context.Provider value={value}>
+          <Indirection>
+            <Indirection>
+              <Suspense fallback={<Text text="Loading..." />}>
+                <Indirection>
+                  <AsyncChild />
+                </Indirection>
+              </Suspense>
+            </Indirection>
+            <Indirection>
+              <Consumer id="1" />
+              <Indirection>
+                <Consumer id="2" />
+              </Indirection>
+            </Indirection>
+          </Indirection>
+        </Context.Provider>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await seedNextTextCache('A');
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['async:A', '1:A', '2:A']);
+
+    await act(() => {
+      setValue('B');
+    });
+    assertLog([
+      'Suspend! [B]',
+      'Loading...',
+      '1:B',
+      '2:B',
+      // pre-warming
+      'Suspend! [B]',
+    ]);
+    expect(root).toMatchRenderedOutput('Loading...1:B2:B');
+
+    await act(async () => {
+      await resolveText('B');
+    });
+    assertLog(['async:B']);
+    expect(root).toMatchRenderedOutput('async:B1:B2:B');
   });
 });

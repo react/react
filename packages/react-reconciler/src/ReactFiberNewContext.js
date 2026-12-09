@@ -33,6 +33,7 @@ import {
 } from './ReactFiberFlags';
 
 import is from 'shared/objectIs';
+import {enableCachedParentContextWalk} from 'shared/ReactFeatureFlags';
 import {getHostTransitionProvider} from './ReactFiberHostContext';
 
 const valueCursor: StackCursor<mixed> = createCursor(null);
@@ -408,8 +409,29 @@ const parentContextChangesCache: Map<
 > = new Map();
 const noParentContextChanges: $ReadOnlyArray<ReactContext<any>> = [];
 
+// DEV only: warn about a cache mismatch at most once per render.
+let didWarnAboutParentContextCacheMismatch = false;
+
 export function resetParentContextChangesCache(): void {
   parentContextChangesCache.clear();
+  if (__DEV__) {
+    didWarnAboutParentContextCacheMismatch = false;
+  }
+}
+
+function areSameContexts(
+  a: $ReadOnlyArray<ReactContext<any>>,
+  b: $ReadOnlyArray<ReactContext<any>>,
+): boolean {
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function getChangedContextOfParent(parent: Fiber): ReactContext<any> | null {
@@ -496,6 +518,40 @@ function getCachedParentContextChanges(
   return changes;
 }
 
+// The uncached walk from workInProgress up to the nearest ancestor that already
+// propagated, or to the root when the tree's propagation was deferred.
+function walkParentContextChanges(
+  workInProgress: Fiber,
+  forcePropagateEntireTree: boolean,
+): Array<ReactContext<any>> | null {
+  let changedContexts: Array<ReactContext<any>> | null = null;
+  let parent: null | Fiber = workInProgress;
+  // A parent that already propagated may have done it lazily: it stopped at
+  // the first consumer on each path, because this render will visit the
+  // rest. That's not enough for a deferred tree, so in that case, keep going.
+  let isInsidePropagationBailout = forcePropagateEntireTree;
+  while (parent !== null) {
+    if (!isInsidePropagationBailout) {
+      if ((parent.flags & NeedsPropagation) !== NoFlags) {
+        isInsidePropagationBailout = true;
+      } else if ((parent.flags & DidPropagateContext) !== NoFlags) {
+        break;
+      }
+    }
+
+    const context = getChangedContextOfParent(parent);
+    if (context !== null) {
+      if (changedContexts !== null) {
+        changedContexts.push(context);
+      } else {
+        changedContexts = [context];
+      }
+    }
+    parent = parent.return;
+  }
+  return changedContexts;
+}
+
 function propagateParentContextChanges(
   current: Fiber,
   workInProgress: Fiber,
@@ -510,43 +566,44 @@ function propagateParentContextChanges(
   // ancestors that already propagated, and the host transition provider
   // depends on which host component is currently on the stack.
   let didUseCache = false;
-  if (!forcePropagateEntireTree && getHostTransitionProvider() === null) {
+  if (
+    enableCachedParentContextWalk &&
+    !forcePropagateEntireTree &&
+    getHostTransitionProvider() === null
+  ) {
     const cached = getCachedParentContextChanges(workInProgress);
     if (cached !== null) {
       didUseCache = true;
       if (cached.length > 0) {
         contexts = cached;
       }
+      if (__DEV__) {
+        // Check every cache hit against the uncached walk. If they disagree,
+        // the cache has a bug: warn, and use the uncached result so that no
+        // consumer misses an update.
+        const expected = walkParentContextChanges(
+          workInProgress,
+          forcePropagateEntireTree,
+        );
+        if (!areSameContexts(cached, expected || noParentContextChanges)) {
+          if (!didWarnAboutParentContextCacheMismatch) {
+            didWarnAboutParentContextCacheMismatch = true;
+            console.error(
+              'The cached parent context walk returned a different result ' +
+                'than the full walk. This is a bug in React.',
+            );
+          }
+          contexts = expected;
+        }
+      }
     }
   }
 
   if (!didUseCache) {
-    let changedContexts: Array<ReactContext<any>> | null = null;
-    let parent: null | Fiber = workInProgress;
-    // A parent that already propagated may have done it lazily: it stopped at
-    // the first consumer on each path, because this render will visit the
-    // rest. That's not enough for a deferred tree, so in that case, keep going.
-    let isInsidePropagationBailout = forcePropagateEntireTree;
-    while (parent !== null) {
-      if (!isInsidePropagationBailout) {
-        if ((parent.flags & NeedsPropagation) !== NoFlags) {
-          isInsidePropagationBailout = true;
-        } else if ((parent.flags & DidPropagateContext) !== NoFlags) {
-          break;
-        }
-      }
-
-      const context = getChangedContextOfParent(parent);
-      if (context !== null) {
-        if (changedContexts !== null) {
-          changedContexts.push(context);
-        } else {
-          changedContexts = [context];
-        }
-      }
-      parent = parent.return;
-    }
-    contexts = changedContexts;
+    contexts = walkParentContextChanges(
+      workInProgress,
+      forcePropagateEntireTree,
+    );
   }
 
   if (contexts !== null) {

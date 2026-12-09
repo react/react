@@ -23,6 +23,7 @@ export const {
   enableConditionalUseWarning,
   enableNoCloningMemoCache,
   enableObjectFiber,
+  enableCachedParentContextWalk,
   enableRetryLaneExpiration,
   enableTransitionTracing,
   retryLaneExpirationMs,

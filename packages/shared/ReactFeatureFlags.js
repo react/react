@@ -125,6 +125,12 @@ export const enableOptimisticKey = __EXPERIMENTAL__;
  */
 export const enableObjectFiber: boolean = false;
 
+/**
+ * Caches the parent context walk in lazy context propagation once per render,
+ * so siblings that bail out don't each walk the same ancestors again.
+ */
+export const enableCachedParentContextWalk: boolean = __EXPERIMENTAL__;
+
 export const enableTransitionTracing: boolean = false;
 
 // FB-only usage. The new API has different semantics.

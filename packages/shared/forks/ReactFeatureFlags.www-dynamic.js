@@ -18,6 +18,7 @@ export const disableLegacyContextForFunctionComponents: boolean = __VARIANT__;
 export const disableSchedulerTimeoutInWorkLoop: boolean = __VARIANT__;
 export const enableNoCloningMemoCache: boolean = __VARIANT__;
 export const enableObjectFiber: boolean = __VARIANT__;
+export const enableCachedParentContextWalk: boolean = __VARIANT__;
 export const enableRetryLaneExpiration: boolean = __VARIANT__;
 export const enableTransitionTracing: boolean = __VARIANT__;
 export const retryLaneExpirationMs = 5000;
