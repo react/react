@@ -365,6 +365,21 @@ const testCases: ComparisonTestCase[] = [
     expectedErrorCount: 1,
   },
   {
+    name: '[ImpureFunctionCalls] Random UUID in a render-phase state reset is impure',
+    code: normalizeIndent`
+      import {useState} from 'react';
+      function useRequestKey(value) {
+        const [state, setState] = useState(() => ({value, key: crypto.randomUUID()}));
+        if (state.value !== value) {
+          setState({value, key: crypto.randomUUID()});
+        }
+        return state.key;
+      }
+    `,
+    rule: 'recommended',
+    expectedErrorCount: 1,
+  },
+  {
     name: '[ImpureFunctionCalls] Random UUID in an event handler is not flagged',
     code: normalizeIndent`
       function Component() {

@@ -91,6 +91,25 @@ testRule(
         ],
       },
       {
+        name: 'Random UUID in a render-phase state reset is impure',
+        code: normalizeIndent`
+      import {useState} from 'react';
+      function useRequestKey(value) {
+        const [state, setState] = useState(() => ({value, key: crypto.randomUUID()}));
+        if (state.value !== value) {
+          setState({value, key: crypto.randomUUID()});
+        }
+        return state.key;
+      }
+    `,
+        errors: [
+          {
+            ...makeTestCaseError('Cannot call impure function during render'),
+            line: 6,
+          },
+        ],
+      },
+      {
         name: 'Known impure function calls are caught',
         code: normalizeIndent`
       function Component() {
