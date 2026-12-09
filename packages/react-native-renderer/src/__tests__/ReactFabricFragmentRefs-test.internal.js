@@ -80,6 +80,36 @@ describe('Fabric FragmentRefs', () => {
   });
 
   describe('observers', () => {
+    it('does not observe raw text with a canonical record', async () => {
+      const {
+        ReactNativeFeatureFlags,
+      } = require('react-native/react-private-interface');
+      ReactNativeFeatureFlags.enableStableFabricTextIdentity = () => true;
+      const fragmentRef = React.createRef();
+      const childRef = React.createRef();
+      const observer = {observe: jest.fn(), unobserve: jest.fn()};
+      const render = show => {
+        ReactFabric.render(
+          <Text>
+            <React.Fragment ref={fragmentRef}>
+              {show && 'raw text'}
+              {show && <Text ref={childRef}>nested text</Text>}
+            </React.Fragment>
+          </Text>,
+          11,
+          null,
+          true,
+        );
+      };
+      await act(() => render(false));
+      fragmentRef.current.observeUsing(observer);
+      await act(() => render(true));
+      expect(observer.observe).toHaveBeenCalledTimes(1);
+      expect(observer.observe).toHaveBeenCalledWith(childRef.current);
+      await act(() => render(false));
+      fragmentRef.current.unobserveUsing(observer);
+    });
+
     it('observes children, newly added children', async () => {
       let logs = [];
       const observer = {
