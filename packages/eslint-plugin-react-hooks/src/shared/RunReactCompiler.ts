@@ -164,7 +164,12 @@ type RunParams = {
   filename: string;
   userOpts: PluginOptions;
 };
-const FLOW_SUPPRESSION_REGEX = /\$FlowFixMe\[([^\]]*)\]/g;
+// Flow treats `$FlowFixMe`, `$FlowExpectedError`, and `$FlowIssue` as
+// suppression comments. Keep this in sync with the compiler's own
+// `Entrypoint/Suppression.ts` so the plugin suppresses the same diagnostics
+// that Flow already caught.
+const FLOW_SUPPRESSION_REGEX =
+  /\$(?:FlowFixMe\w*|FlowExpectedError|FlowIssue)\[([^\]]*)\]/g;
 
 function getFlowSuppressions(
   sourceCode: SourceCode,

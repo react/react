@@ -56,6 +56,39 @@ const allTests = {
       `,
     },
     {
+      code: normalizeIndent`
+        function Component() {
+          if (cond) {
+            // $FlowExpectedError[react-rule-hook]
+            useState(0);
+          }
+          return null;
+        }
+      `,
+    },
+    {
+      code: normalizeIndent`
+        function Component() {
+          if (cond) {
+            // $FlowIssue[react-rule-hook]
+            useState(0);
+          }
+          return null;
+        }
+      `,
+    },
+    {
+      code: normalizeIndent`
+        function Component() {
+          if (cond) {
+            // $FlowFixMe[react-rule-hook]
+            useState(0);
+          }
+          return null;
+        }
+      `,
+    },
+    {
       syntax: 'flow',
       code: normalizeIndent`
         // Hook syntax
