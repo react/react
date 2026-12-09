@@ -57,7 +57,6 @@ import {
   restorePendingUpdaters,
   renderDidSuspend,
 } from './ReactFiberWorkLoop';
-import {propagateParentContextChangesToDeferredTree} from './ReactFiberNewContext';
 import {logUncaughtError, logCaughtError} from './ReactFiberErrorLogger';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {
@@ -186,23 +185,6 @@ function initializeClassErrorUpdate(
   }
 }
 
-function resetSuspendedComponent(sourceFiber: Fiber, rootRenderLanes: Lanes) {
-  const currentSourceFiber = sourceFiber.alternate;
-  if (currentSourceFiber !== null) {
-    // Since we never visited the children of the suspended component, we
-    // need to propagate the context change now, to ensure that we visit
-    // them during the retry.
-    //
-    // We don't have to do this for errors because we retry errors without
-    // committing in between. So this is specific to Suspense.
-    propagateParentContextChangesToDeferredTree(
-      currentSourceFiber,
-      sourceFiber,
-      rootRenderLanes,
-    );
-  }
-}
-
 function markSuspenseBoundaryShouldCapture(
   suspenseBoundary: Fiber,
   rootRenderLanes: Lanes,
@@ -275,8 +257,6 @@ function throwException(
     if (typeof value.then === 'function') {
       // This is a wakeable. The component suspended.
       const wakeable: Wakeable = value as any;
-      resetSuspendedComponent(sourceFiber, rootRenderLanes);
-
       if (__DEV__) {
         if (getIsHydrating()) {
           markDidThrowWhileHydratingDEV();

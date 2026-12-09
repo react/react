@@ -196,9 +196,16 @@ pub fn codegen_function(
     env: &mut Environment,
     unique_identifiers: FxHashSet<String>,
     fbt_operands: FxHashSet<IdentifierId>,
+    is_symbol_shadowed: bool,
 ) -> Result<CodegenFunction, CompilerError> {
     let fn_name = func.id.as_deref().unwrap_or("[[ anonymous ]]");
-    let mut cx = Context::new(env, fn_name.to_string(), unique_identifiers, fbt_operands);
+    let mut cx = Context::new(
+        env,
+        fn_name.to_string(),
+        unique_identifiers,
+        fbt_operands,
+        is_symbol_shadowed,
+    );
 
     // Fast Refresh: compute source hash and reserve a cache slot if enabled
     let fast_refresh_state: Option<(u32, String)> =
@@ -360,39 +367,9 @@ pub fn codegen_function(
                                                     computed: true,
                                                 },
                                             )),
-                                            right: Box::new(Expression::CallExpression(
-                                                ast_expr::CallExpression {
-                                                    base: BaseNode::typed("CallExpression"),
-                                                    callee: Box::new(Expression::MemberExpression(
-                                                        ast_expr::MemberExpression {
-                                                            base: BaseNode::typed(
-                                                                "MemberExpression",
-                                                            ),
-                                                            object: Box::new(
-                                                                Expression::Identifier(
-                                                                    make_identifier("Symbol"),
-                                                                ),
-                                                            ),
-                                                            property: Box::new(
-                                                                Expression::Identifier(
-                                                                    make_identifier("for"),
-                                                                ),
-                                                            ),
-                                                            computed: false,
-                                                        },
-                                                    )),
-                                                    arguments: vec![Expression::StringLiteral(
-                                                        StringLiteral {
-                                                            base: BaseNode::typed("StringLiteral"),
-                                                            value: MEMO_CACHE_SENTINEL
-                                                                .to_string()
-                                                                .into(),
-                                                        },
-                                                    )],
-                                                    type_parameters: None,
-                                                    type_arguments: None,
-                                                    optional: None,
-                                                },
+                                            right: Box::new(symbol_for(
+                                                cx.is_symbol_shadowed,
+                                                MEMO_CACHE_SENTINEL,
                                             )),
                                         },
                                     )),
@@ -539,6 +516,7 @@ pub fn codegen_function(
                 .to_string(),
             identifiers,
             cx.fbt_operands.clone(),
+            cx.is_symbol_shadowed,
         );
         let codegen = codegen_reactive_function(&mut outlined_cx, &reactive_fn_mut)?;
         outlined.push(OutlinedFunction {
@@ -687,6 +665,7 @@ struct Context<'env> {
     unique_identifiers: FxHashSet<String>,
     fbt_operands: FxHashSet<IdentifierId>,
     synthesized_names: FxHashMap<String, String>,
+    is_symbol_shadowed: bool,
 }
 
 impl<'env> Context<'env> {
@@ -695,6 +674,7 @@ impl<'env> Context<'env> {
         fn_name: String,
         unique_identifiers: FxHashSet<String>,
         fbt_operands: FxHashSet<IdentifierId>,
+        is_symbol_shadowed: bool,
     ) -> Self {
         Context {
             env,
@@ -706,6 +686,7 @@ impl<'env> Context<'env> {
             unique_identifiers,
             fbt_operands,
             synthesized_names: FxHashMap::default(),
+            is_symbol_shadowed,
         }
     }
 
@@ -1045,7 +1026,7 @@ fn codegen_reactive_scope(
                 })),
                 computed: true,
             })),
-            right: Box::new(symbol_for(MEMO_CACHE_SENTINEL)),
+            right: Box::new(symbol_for(cx.is_symbol_shadowed, MEMO_CACHE_SENTINEL)),
         })
     } else {
         change_exprs
@@ -1144,7 +1125,7 @@ fn codegen_reactive_scope(
                 base: BaseNode::typed("BinaryExpression"),
                 operator: AstBinaryOperator::StrictNeq,
                 left: Box::new(Expression::Identifier(make_identifier(&name))),
-                right: Box::new(symbol_for(EARLY_RETURN_SENTINEL)),
+                right: Box::new(symbol_for(cx.is_symbol_shadowed, EARLY_RETURN_SENTINEL)),
             })),
             consequent: Box::new(Statement::BlockStatement(BlockStatement {
                 base: BaseNode::typed("BlockStatement"),
@@ -2799,6 +2780,7 @@ fn codegen_function_expression(
             .to_string(),
         cx.unique_identifiers.clone(),
         cx.fbt_operands.clone(),
+        cx.is_symbol_shadowed,
     );
     // The inner function reads the enclosing temporaries but must not leak its
     // own back out. Lend the map to `inner_cx` and rewind its writes on the way
@@ -2944,6 +2926,7 @@ fn codegen_object_expression(
                                 .to_string(),
                             cx.unique_identifiers.clone(),
                             cx.fbt_operands.clone(),
+                            cx.is_symbol_shadowed,
                         );
                         inner_cx.temp = cx.temp.lend();
 
@@ -3821,12 +3804,21 @@ fn codegen_label(id: BlockId) -> String {
     format!("bb{}", id.0)
 }
 
-fn symbol_for(name: &str) -> Expression {
+fn symbol_for(is_symbol_shadowed: bool, name: &str) -> Expression {
+    let mut symbol = Expression::Identifier(make_identifier("Symbol"));
+    if is_symbol_shadowed {
+        symbol = Expression::MemberExpression(ast_expr::MemberExpression {
+            base: BaseNode::typed("MemberExpression"),
+            object: Box::new(Expression::Identifier(make_identifier("globalThis"))),
+            property: Box::new(symbol),
+            computed: false,
+        });
+    }
     Expression::CallExpression(ast_expr::CallExpression {
         base: BaseNode::typed("CallExpression"),
         callee: Box::new(Expression::MemberExpression(ast_expr::MemberExpression {
             base: BaseNode::typed("MemberExpression"),
-            object: Box::new(Expression::Identifier(make_identifier("Symbol"))),
+            object: Box::new(symbol),
             property: Box::new(Expression::Identifier(make_identifier("for"))),
             computed: false,
         })),

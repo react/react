@@ -5,9 +5,9 @@
  * LICENSE file in the root directory of this source tree.
  */
 
-// v0.17.1
-declare module 'hermes-parser' {
-  type HermesParserOptions = {
+// v0.346.0
+declare module 'flow-parser' {
+  type FlowParserOptions = {
     allowReturnOutsideFunction?: boolean;
     babel?: boolean;
     flow?: 'all' | 'detect';
@@ -16,5 +16,5 @@ declare module 'hermes-parser' {
     sourceType?: 'module' | 'script' | 'unambiguous';
     tokens?: boolean;
   };
-  export function parse(code: string, options: Partial<HermesParserOptions>);
+  export function parse(code: string, options: Partial<FlowParserOptions>);
 }

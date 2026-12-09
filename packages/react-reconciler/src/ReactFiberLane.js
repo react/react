@@ -898,6 +898,7 @@ export function markRootPinged(root: FiberRoot, pingedLanes: Lanes) {
 export function markRootFinished(
   root: FiberRoot,
   finishedLanes: Lanes,
+  finishedEntangledLanes: Lanes,
   remainingLanes: Lanes,
   spawnedLane: Lane,
   updatedLanes: Lanes,
@@ -928,14 +929,17 @@ export function markRootFinished(
   const expirationTimes = root.expirationTimes;
   const hiddenUpdates = root.hiddenUpdates;
 
-  // Clear the lanes that no longer have pending work
-  let lanes = noLongerPendingLanes;
+  // Clear the lanes that no longer have pending work, and the hidden updates
+  // of the lanes that we just rendered.
+  let lanes = noLongerPendingLanes | finishedEntangledLanes;
   while (lanes > 0) {
     const index = pickArbitraryLaneIndex(lanes);
     const lane = 1 << index;
 
-    entanglements[index] = NoLanes;
-    expirationTimes[index] = NoTimestamp;
+    if ((noLongerPendingLanes & lane) !== NoLanes) {
+      entanglements[index] = NoLanes;
+      expirationTimes[index] = NoTimestamp;
+    }
 
     const hiddenUpdatesForLane = hiddenUpdates[index];
     if (hiddenUpdatesForLane !== null) {
@@ -944,6 +948,10 @@ export function markRootFinished(
       // have special logic associated with them because they may be entangled
       // with updates that occur outside that tree. But once the outer tree
       // commits, they behave like regular updates.
+      //
+      // The outer tree commits a lane when we finish rendering it, even if the
+      // lane is still pending because it was updated again during the render.
+      // That update is not in this list: it's added to its queue after this.
       for (let i = 0; i < hiddenUpdatesForLane.length; i++) {
         const update = hiddenUpdatesForLane[i];
         // $FlowFixMe[invalid-compare]
@@ -1090,6 +1098,23 @@ export function markHiddenUpdate(
     hiddenUpdatesForLane.push(update);
   }
   update.lane = lane | OffscreenLane;
+}
+
+export function getLanesWithHiddenUpdates(
+  root: FiberRoot,
+  lanes: Lanes,
+): Lanes {
+  const hiddenUpdates = root.hiddenUpdates;
+  let lanesWithHiddenUpdates = NoLanes;
+  while (lanes > 0) {
+    const index = pickArbitraryLaneIndex(lanes);
+    const lane = 1 << index;
+    if (hiddenUpdates[index] !== null) {
+      lanesWithHiddenUpdates |= lane;
+    }
+    lanes &= ~lane;
+  }
+  return lanesWithHiddenUpdates;
 }
 
 export function getBumpedLaneForHydration(
