@@ -928,16 +928,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     }).not.toThrow();
   });
 
-  // @gate enableLegacyCache && !disableLegacyMode
-  it('in legacy mode, errors when an update suspends without a Suspense boundary during a sync update', async () => {
-    const root = ReactNoop.createLegacyRoot();
-    await expect(async () => {
-      await act(() => root.render(<AsyncText text="Async" />));
-    }).rejects.toThrow(
-      'A component suspended while responding to synchronous input.',
-    );
-  });
-
   // @gate enableLegacyCache
   it('a Suspense component correctly handles more than one suspended child', async () => {
     ReactNoop.render(
@@ -1085,629 +1075,105 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  describe('legacy mode mode', () => {
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('times out immediately', async () => {
-      function App() {
-        return (
-          <Suspense fallback={<Text text="Loading..." />}>
-            <AsyncText text="Result" />
-          </Suspense>
-        );
-      }
+  // @gate enableLegacyCache
+  it('hides/unhides suspended children before layout effects fire', async () => {
+    const {useLayoutEffect} = React;
 
-      // Times out immediately, ignoring the specified threshold.
-      ReactNoop.renderLegacySyncRoot(<App />);
-      assertLog(['Suspend! [Result]', 'Loading...']);
-      expect(ReactNoop).toMatchRenderedOutput(<span prop="Loading..." />);
+    // Keep the node outside of the ref, because refs are detached when a
+    // tree is hidden.
+    let node = null;
 
-      await act(() => {
-        resolveText('Result');
+    // A sibling that renders before the boundary. Its layout effect fires
+    // after the boundary's mutation phase, but before the layout phase
+    // reaches the boundary.
+    function Reader({text}) {
+      useLayoutEffect(() => {
+        if (node === null) {
+          // On mount, this runs before the span's ref is attached.
+          return;
+        }
+        if (global.__PERSISTENT__) {
+          Scheduler.log(ReactNoop.getPendingChildrenAsJSX());
+        } else {
+          Scheduler.log('Child is hidden: ' + node.hidden);
+        }
       });
-
-      assertLog(['Result']);
-      expect(ReactNoop).toMatchRenderedOutput(<span prop="Result" />);
-    });
-
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('times out immediately when Suspense is in legacy mode', async () => {
-      class UpdatingText extends React.Component {
-        state = {step: 1};
-        render() {
-          return <AsyncText text={`Step: ${this.state.step}`} />;
-        }
-      }
-
-      function Spinner() {
-        return (
-          <Fragment>
-            <Text text="Loading (1)" />
-            <Text text="Loading (2)" />
-            <Text text="Loading (3)" />
-          </Fragment>
-        );
-      }
-
-      const text = React.createRef(null);
-      function App() {
-        return (
-          <Suspense fallback={<Spinner />}>
-            <UpdatingText ref={text} />
-            <Text text="Sibling" />
-          </Suspense>
-        );
-      }
-
-      // Initial mount.
-      await seedNextTextCache('Step: 1');
-      ReactNoop.renderLegacySyncRoot(<App />);
-      assertLog(['Step: 1', 'Sibling']);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Step: 1" />
-          <span prop="Sibling" />
-        </>,
-      );
-
-      // Update.
-      text.current.setState({step: 2}, () =>
-        Scheduler.log('Update did commit'),
-      );
-
-      expect(ReactNoop.flushNextYield()).toEqual([
-        'Suspend! [Step: 2]',
-        'Loading (1)',
-        'Loading (2)',
-        'Loading (3)',
-        'Update did commit',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span hidden={true} prop="Step: 1" />
-          <span hidden={true} prop="Sibling" />
-          <span prop="Loading (1)" />
-          <span prop="Loading (2)" />
-          <span prop="Loading (3)" />
-        </>,
-      );
-
-      await act(() => {
-        resolveText('Step: 2');
-      });
-      assertLog(['Step: 2']);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="Step: 2" />
-          <span prop="Sibling" />
-        </>,
-      );
-    });
-
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('does not re-render siblings in loose mode', async () => {
-      class TextWithLifecycle extends React.Component {
-        componentDidMount() {
-          Scheduler.log(`Mount [${this.props.text}]`);
-        }
-        componentDidUpdate() {
-          Scheduler.log(`Update [${this.props.text}]`);
-        }
-        render() {
-          return <Text {...this.props} />;
-        }
-      }
-
-      class AsyncTextWithLifecycle extends React.Component {
-        componentDidMount() {
-          Scheduler.log(`Mount [${this.props.text}]`);
-        }
-        componentDidUpdate() {
-          Scheduler.log(`Update [${this.props.text}]`);
-        }
-        render() {
-          return <AsyncText {...this.props} />;
-        }
-      }
-
-      function App() {
-        return (
-          <Suspense fallback={<TextWithLifecycle text="Loading..." />}>
-            <TextWithLifecycle text="A" />
-            <AsyncTextWithLifecycle text="B" />
-            <TextWithLifecycle text="C" />
-          </Suspense>
-        );
-      }
-
-      ReactNoop.renderLegacySyncRoot(<App />, () =>
-        Scheduler.log('Commit root'),
-      );
-      assertLog([
-        'A',
-        'Suspend! [B]',
-        'C',
-
-        'Loading...',
-        'Mount [A]',
-        'Mount [B]',
-        'Mount [C]',
-        // This should be a mount, not an update.
-        'Mount [Loading...]',
-        'Commit root',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span hidden={true} prop="A" />
-          <span hidden={true} prop="C" />
-
-          <span prop="Loading..." />
-        </>,
-      );
-
-      await act(() => {
-        resolveText('B');
-      });
-
-      assertLog(['B']);
-      expect(ReactNoop).toMatchRenderedOutput(
-        <>
-          <span prop="A" />
-          <span prop="B" />
-          <span prop="C" />
-        </>,
-      );
-    });
-
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('suspends inside constructor', async () => {
-      class AsyncTextInConstructor extends React.Component {
-        constructor(props) {
-          super(props);
-          const text = props.text;
-          Scheduler.log('constructor');
-          readText(text);
-          this.state = {text};
-        }
-        componentDidMount() {
-          Scheduler.log('componentDidMount');
-        }
-        render() {
-          Scheduler.log(this.state.text);
-          return <span prop={this.state.text} />;
-        }
-      }
-
-      ReactNoop.renderLegacySyncRoot(
-        <Suspense fallback={<Text text="Loading..." />}>
-          <AsyncTextInConstructor text="Hi" />
-        </Suspense>,
-      );
-
-      assertLog(['constructor', 'Suspend! [Hi]', 'Loading...']);
-      expect(ReactNoop).toMatchRenderedOutput(<span prop="Loading..." />);
-
-      await act(() => {
-        resolveText('Hi');
-      });
-
-      assertLog(['constructor', 'Hi', 'componentDidMount']);
-      expect(ReactNoop).toMatchRenderedOutput(<span prop="Hi" />);
-    });
-
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('does not infinite loop if fallback contains lifecycle method', async () => {
-      class Fallback extends React.Component {
-        state = {
-          name: 'foo',
-        };
-        componentDidMount() {
-          this.setState({
-            name: 'bar',
-          });
-        }
-        render() {
-          return <Text text="Loading..." />;
-        }
-      }
-
-      class Demo extends React.Component {
-        render() {
-          return (
-            <Suspense fallback={<Fallback />}>
-              <AsyncText text="Hi" />
-            </Suspense>
-          );
-        }
-      }
-
-      ReactNoop.renderLegacySyncRoot(<Demo />);
-
-      assertLog([
-        'Suspend! [Hi]',
-        'Loading...',
-        // Re-render due to lifecycle update
-        'Loading...',
-      ]);
-      expect(ReactNoop).toMatchRenderedOutput(<span prop="Loading..." />);
-      await act(() => {
-        resolveText('Hi');
-      });
-      assertLog(['Hi']);
-      expect(ReactNoop).toMatchRenderedOutput(<span prop="Hi" />);
-    });
-
-    if (global.__PERSISTENT__) {
-      // @gate enableLegacyCache && !disableLegacyMode
-      it('hides/unhides suspended children before layout effects fire (persistent)', async () => {
-        const {useRef, useLayoutEffect} = React;
-
-        function Parent() {
-          const child = useRef(null);
-
-          useLayoutEffect(() => {
-            Scheduler.log(ReactNoop.getPendingChildrenAsJSX());
-          });
-
-          return (
-            <span ref={child} hidden={false}>
-              <AsyncText text="Hi" />
-            </span>
-          );
-        }
-
-        function App(props) {
-          return (
-            <Suspense fallback={<Text text="Loading..." />}>
-              <Parent />
-            </Suspense>
-          );
-        }
-
-        ReactNoop.renderLegacySyncRoot(<App middleText="B" />);
-
-        assertLog([
-          'Suspend! [Hi]',
-          'Loading...',
-          // The child should have already been hidden
-          <>
-            <span hidden={true} />
-            <span prop="Loading..." />
-          </>,
-        ]);
-
-        await act(() => {
-          resolveText('Hi');
-        });
-        assertLog(['Hi']);
-      });
-    } else {
-      // @gate enableLegacyCache && !disableLegacyMode
-      it('hides/unhides suspended children before layout effects fire (mutation)', async () => {
-        const {useRef, useLayoutEffect} = React;
-
-        function Parent() {
-          const child = useRef(null);
-
-          useLayoutEffect(() => {
-            Scheduler.log('Child is hidden: ' + child.current.hidden);
-          });
-
-          return (
-            <span ref={child} hidden={false}>
-              <AsyncText text="Hi" />
-            </span>
-          );
-        }
-
-        function App(props) {
-          return (
-            <Suspense fallback={<Text text="Loading..." />}>
-              <Parent />
-            </Suspense>
-          );
-        }
-
-        ReactNoop.renderLegacySyncRoot(<App middleText="B" />);
-
-        assertLog([
-          'Suspend! [Hi]',
-          'Loading...',
-          // The child should have already been hidden
-          'Child is hidden: true',
-        ]);
-
-        await act(() => {
-          resolveText('Hi');
-        });
-
-        assertLog(['Hi']);
-      });
-    }
-
-    // @gate enableLegacyCache && !disableLegacyMode
-    it('handles errors in the return path of a component that suspends', async () => {
-      // Covers an edge case where an error is thrown inside the complete phase
-      // of a component that is in the return path of a component that suspends.
-      // The second error should also be handled (i.e. able to be captured by
-      // an error boundary.
-      class ErrorBoundary extends React.Component {
-        state = {error: null};
-        static getDerivedStateFromError(error, errorInfo) {
-          return {error};
-        }
-        render() {
-          if (this.state.error) {
-            return `Caught an error: ${this.state.error.message}`;
-          }
-          return this.props.children;
-        }
-      }
-
-      ReactNoop.renderLegacySyncRoot(
-        <ErrorBoundary>
-          <Suspense fallback="Loading...">
-            <errorInCompletePhase>
-              <AsyncText text="Async" />
-            </errorInCompletePhase>
-          </Suspense>
-        </ErrorBoundary>,
-      );
-
-      assertLog(['Suspend! [Async]']);
-      expect(ReactNoop).toMatchRenderedOutput(
-        'Caught an error: Error in host config.',
-      );
-    });
-
-    // @gate !disableLegacyMode
-    it('does not drop mounted effects', async () => {
-      const never = {then() {}};
-
-      let setShouldSuspend;
-      function App() {
-        const [shouldSuspend, _setShouldSuspend] = React.useState(0);
-        setShouldSuspend = _setShouldSuspend;
-        return (
-          <Suspense fallback="Loading...">
-            <Child shouldSuspend={shouldSuspend} />
-          </Suspense>
-        );
-      }
-
-      function Child({shouldSuspend}) {
-        if (shouldSuspend) {
-          throw never;
-        }
-
-        React.useEffect(() => {
-          Scheduler.log('Mount');
-          return () => {
-            Scheduler.log('Unmount');
-          };
-        }, []);
-
-        return 'Child';
-      }
-
-      const root = ReactNoop.createLegacyRoot(null);
-      await act(() => {
-        root.render(<App />);
-      });
-      assertLog(['Mount']);
-      expect(root).toMatchRenderedOutput('Child');
-
-      // Suspend the child. This puts it into an inconsistent state.
-      await act(() => {
-        setShouldSuspend(true);
-      });
-      expect(root).toMatchRenderedOutput('Loading...');
-
-      // Unmount everything
-      await act(() => {
-        root.render(null);
-      });
-      assertLog(['Unmount']);
-    });
-  });
-
-  // @gate enableLegacyCache && !disableLegacyMode
-  it('does not call lifecycles of a suspended component', async () => {
-    class TextWithLifecycle extends React.Component {
-      componentDidMount() {
-        Scheduler.log(`Mount [${this.props.text}]`);
-      }
-      componentDidUpdate() {
-        Scheduler.log(`Update [${this.props.text}]`);
-      }
-      componentWillUnmount() {
-        Scheduler.log(`Unmount [${this.props.text}]`);
-      }
-      render() {
-        return <Text {...this.props} />;
-      }
-    }
-
-    class AsyncTextWithLifecycle extends React.Component {
-      componentDidMount() {
-        Scheduler.log(`Mount [${this.props.text}]`);
-      }
-      componentDidUpdate() {
-        Scheduler.log(`Update [${this.props.text}]`);
-      }
-      componentWillUnmount() {
-        Scheduler.log(`Unmount [${this.props.text}]`);
-      }
-      render() {
-        const text = this.props.text;
-        readText(text);
-        Scheduler.log(text);
-        return <span prop={text} />;
-      }
-    }
-
-    function App() {
-      return (
-        <Suspense fallback={<TextWithLifecycle text="Loading..." />}>
-          <TextWithLifecycle text="A" />
-          <AsyncTextWithLifecycle text="B" />
-          <TextWithLifecycle text="C" />
-        </Suspense>
-      );
-    }
-
-    ReactNoop.renderLegacySyncRoot(<App />, () => Scheduler.log('Commit root'));
-    assertLog([
-      'A',
-      'Suspend! [B]',
-      'C',
-      'Loading...',
-
-      'Mount [A]',
-      // B's lifecycle should not fire because it suspended
-      // 'Mount [B]',
-      'Mount [C]',
-      'Mount [Loading...]',
-      'Commit root',
-    ]);
-    expect(ReactNoop).toMatchRenderedOutput(
-      <>
-        <span hidden={true} prop="A" />
-        <span hidden={true} prop="C" />
-        <span prop="Loading..." />
-      </>,
-    );
-  });
-
-  // @gate enableLegacyCache && !disableLegacyMode
-  it('does not call lifecycles of a suspended component (hooks)', async () => {
-    function TextWithLifecycle(props) {
-      React.useLayoutEffect(() => {
-        Scheduler.log(`Layout Effect [${props.text}]`);
-        return () => {
-          Scheduler.log(`Destroy Layout Effect [${props.text}]`);
-        };
-      }, [props.text]);
-      React.useEffect(() => {
-        Scheduler.log(`Effect [${props.text}]`);
-        return () => {
-          Scheduler.log(`Destroy Effect [${props.text}]`);
-        };
-      }, [props.text]);
-      return <Text {...props} />;
-    }
-
-    function AsyncTextWithLifecycle(props) {
-      React.useLayoutEffect(() => {
-        Scheduler.log(`Layout Effect [${props.text}]`);
-        return () => {
-          Scheduler.log(`Destroy Layout Effect [${props.text}]`);
-        };
-      }, [props.text]);
-      React.useEffect(() => {
-        Scheduler.log(`Effect [${props.text}]`);
-        return () => {
-          Scheduler.log(`Destroy Effect [${props.text}]`);
-        };
-      }, [props.text]);
-      const text = props.text;
-      readText(text);
-      Scheduler.log(text);
-      return <span prop={text} />;
+      return null;
     }
 
     function App({text}) {
       return (
-        <Suspense fallback={<TextWithLifecycle text="Loading..." />}>
-          <TextWithLifecycle text="A" />
-          <AsyncTextWithLifecycle text={text} />
-          <TextWithLifecycle text="C" />
-        </Suspense>
+        <>
+          <Reader text={text} />
+          <Suspense fallback={<Text text="Loading..." />}>
+            <span
+              ref={n => {
+                if (n) {
+                  node = n;
+                }
+              }}
+              hidden={false}>
+              <AsyncText text={text} />
+            </span>
+          </Suspense>
+        </>
       );
     }
 
-    ReactNoop.renderLegacySyncRoot(<App text="B" />, () =>
-      Scheduler.log('Commit root'),
-    );
-    assertLog([
-      'A',
-      'Suspend! [B]',
-      'C',
-      'Loading...',
-
-      'Layout Effect [A]',
-      // B's effect should not fire because it suspended
-      // 'Layout Effect [B]',
-      'Layout Effect [C]',
-      'Layout Effect [Loading...]',
-      'Commit root',
-    ]);
-
-    // Flush passive effects.
-    await waitForAll([
-      'Effect [A]',
-      // B's effect should not fire because it suspended
-      // 'Effect [B]',
-      'Effect [C]',
-      'Effect [Loading...]',
-    ]);
-
+    seedNextTextCache('A');
+    await act(() => {
+      ReactNoop.render(<App text="A" />);
+    });
+    assertLog(['A']);
     expect(ReactNoop).toMatchRenderedOutput(
-      <>
-        <span hidden={true} prop="A" />
-        <span hidden={true} prop="C" />
-        <span prop="Loading..." />
-      </>,
+      <span>
+        <span prop="A" />
+      </span>,
     );
 
+    // Suspend without a transition, so the boundary hides its children.
     await act(() => {
-      resolveText('B');
+      ReactNoop.render(<App text="B" />);
     });
-
     assertLog([
-      'B',
-      'Destroy Layout Effect [Loading...]',
-      'Layout Effect [B]',
-      'Destroy Effect [Loading...]',
-      'Effect [B]',
+      'Suspend! [B]',
+      'Loading...',
+      // The child should have already been hidden
+      global.__PERSISTENT__ ? (
+        <>
+          <span hidden={true}>
+            <span prop="A" />
+          </span>
+          <span prop="Loading..." />
+        </>
+      ) : (
+        'Child is hidden: true'
+      ),
+      // pre-warming
+      'Suspend! [B]',
     ]);
 
-    // Update
-    ReactNoop.renderLegacySyncRoot(<App text="B2" />, () =>
-      Scheduler.log('Commit root'),
-    );
-
+    // Switch back to the cached text, so the boundary unhides its children
+    // in the same commit that re-runs the reader's layout effect.
+    await act(() => {
+      ReactNoop.render(<App text="A" />);
+    });
     assertLog([
       'A',
-      'Suspend! [B2]',
-      'C',
-      'Loading...',
-
-      // B2's effect should not fire because it suspended
-      // 'Layout Effect [B2]',
-      'Layout Effect [Loading...]',
-      'Commit root',
+      // The child should have already been unhidden
+      global.__PERSISTENT__ ? (
+        <span>
+          <span prop="A" />
+        </span>
+      ) : (
+        'Child is hidden: false'
+      ),
     ]);
-
-    // Flush passive effects.
-    await waitForAll([
-      // B2's effect should not fire because it suspended
-      // 'Effect [B2]',
-      'Effect [Loading...]',
-    ]);
-
-    await act(() => {
-      resolveText('B2');
-    });
-
-    assertLog([
-      'B2',
-      'Destroy Layout Effect [Loading...]',
-      'Destroy Layout Effect [B]',
-      'Layout Effect [B2]',
-      'Destroy Effect [Loading...]',
-      'Destroy Effect [B]',
-      'Effect [B2]',
-    ]);
+    expect(ReactNoop).toMatchRenderedOutput(
+      <span>
+        <span prop="A" />
+      </span>,
+    );
   });
 
   // @gate enableLegacyCache
@@ -3724,7 +3190,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // Regression: https://github.com/facebook/react/issues/18486
+  // Regression: https://github.com/react/react/issues/18486
   // @gate enableLegacyCache
   it('does not get stuck in pending state with render phase updates', async () => {
     let setTextWithShortTransition;
@@ -3944,54 +3410,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     assertLog(['Unmount Child']);
   });
 
-  // @gate enableLegacyCache && !disableLegacyMode
-  it('should fire effect clean-up when deleting suspended tree (legacy)', async () => {
-    const {useEffect} = React;
-
-    function App({show}) {
-      return (
-        <Suspense fallback={<Text text="Loading..." />}>
-          <Child />
-          {show && <AsyncText text="Async" />}
-        </Suspense>
-      );
-    }
-
-    function Child() {
-      useEffect(() => {
-        Scheduler.log('Mount Child');
-        return () => {
-          Scheduler.log('Unmount Child');
-        };
-      }, []);
-      return <span prop="Child" />;
-    }
-
-    const root = ReactNoop.createLegacyRoot();
-
-    await act(() => {
-      root.render(<App show={false} />);
-    });
-    assertLog(['Mount Child']);
-    expect(root).toMatchRenderedOutput(<span prop="Child" />);
-
-    await act(() => {
-      root.render(<App show={true} />);
-    });
-    assertLog(['Suspend! [Async]', 'Loading...']);
-    expect(root).toMatchRenderedOutput(
-      <>
-        <span hidden={true} prop="Child" />
-        <span prop="Loading..." />
-      </>,
-    );
-
-    await act(() => {
-      root.render(null);
-    });
-    assertLog(['Unmount Child']);
-  });
-
   // @gate enableLegacyCache
   it(
     'regression test: pinging synchronously within the render phase ' +
@@ -4147,6 +3565,817 @@ describe('ReactSuspenseWithNoopRenderer', () => {
         <span prop="A" />
         <span prop="B" />
         <span prop="C" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update behind a fallback is not dropped when a render that skipped it is thrown away', async () => {
+    let setA;
+    function A() {
+      const [step, _setA] = React.useState(0);
+      setA = _setA;
+      return <Text text={'A' + step} />;
+    }
+
+    let setB;
+    function B() {
+      const [step, _setB] = React.useState(0);
+      setB = _setB;
+      if (step === 0) {
+        return <Text text="B0" />;
+      }
+      return <AsyncText text={'B' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Loading..." />}>
+          <A />
+          <B />
+        </Suspense>,
+      );
+    });
+    assertLog(['A0', 'B0']);
+
+    // An idle update suspends. The content is hidden behind the fallback,
+    // and the idle lane is one of its base lanes.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setB(1);
+      });
+    });
+    assertLog(['Suspend! [B1]', 'Loading...', 'Suspend! [B1]']);
+
+    await act(() => {
+      // Update A behind the fallback at idle priority, and B urgently.
+      ReactNoop.idleUpdates(() => {
+        setA(n => n + 1);
+      });
+      setB(2);
+    });
+    assertLog([
+      // The urgent render tries the content again, with the idle lane among
+      // its lanes. It renders A without the idle update, and B suspends.
+      'Suspend! [B2]',
+      'Suspend! [B2]',
+      // The idle render
+      'A1',
+      'Suspend! [B2]',
+      'A1',
+      'Suspend! [B2]',
+    ]);
+
+    await act(() => resolveText('B2'));
+    assertLog(['A1', 'B2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A1" />
+        <span prop="B2" />
+      </>,
+    );
+
+    // The next update is on top of the one that was behind the fallback.
+    await act(() => {
+      setA(n => n + 1);
+    });
+    assertLog(['A2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A2" />
+        <span prop="B2" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update that was committed is not rolled back when a render that applied it was thrown away', async () => {
+    let setA;
+    function A() {
+      const [n, _setA] = React.useState(3);
+      setA = _setA;
+      return <Text text={'A' + n} />;
+    }
+
+    let setB;
+    function B() {
+      const [step, _setB] = React.useState(0);
+      setB = _setB;
+      if (step === 0) {
+        return <Text text="B0" />;
+      }
+      return <AsyncText text={'B' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <A />
+          <Suspense fallback={<Text text="Loading..." />}>
+            <B />
+          </Suspense>
+        </>,
+      );
+    });
+    assertLog(['A3', 'B0']);
+
+    await act(async () => {
+      // An idle update adds 1.
+      ReactNoop.idleUpdates(() => {
+        setA(n => n + 1);
+      });
+      // A transition resets every value but 3. It also updates B, which
+      // suspends.
+      startTransition(() => {
+        setA(n => (n === 3 ? 3 : 0));
+        setB(1);
+      });
+      // The transition renders first. Without the idle update A is still 3,
+      // so A bails out. B suspends, and the render is thrown away.
+      await waitForAll(['Suspend! [B1]', 'Loading...']);
+
+      // The transition is rendered again, and committed.
+      await resolveText('B1');
+      await waitForPaint(['B1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="A3" />
+          <span prop="B1" />
+        </>,
+      );
+
+      // The idle update is rendered. The transition's update comes after it
+      // in the queue and was already committed, so it is applied too.
+      await waitForPaint(['A0']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="A0" />
+          <span prop="B1" />
+        </>,
+      );
+    });
+    assertLog([]);
+  });
+
+  // @gate enableLegacyCache
+  it('update that was committed is not rolled back when a render that applied every update was thrown away', async () => {
+    let setA;
+    function A({label}) {
+      const [n, _setA] = React.useState(0);
+      setA = _setA;
+      return <Text text={label + n} />;
+    }
+
+    let setB;
+    function B() {
+      const [step, _setB] = React.useState(0);
+      setB = _setB;
+      if (step === 0) {
+        return <Text text="B0" />;
+      }
+      return <AsyncText text={'B' + step} />;
+    }
+
+    let setLabel;
+    function App() {
+      const [label, _setLabel] = React.useState('A');
+      setLabel = _setLabel;
+      return (
+        <Suspense fallback={<Text text="Loading..." />}>
+          <A label={label} />
+          <B />
+        </Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['A0', 'B0']);
+
+    // An idle update suspends. The content is hidden behind the fallback.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setB(1);
+      });
+    });
+    assertLog(['Suspend! [B1]', 'Loading...', 'Suspend! [B1]']);
+
+    // An urgent update behind the fallback adds 1. B still suspends, so the
+    // attempt is thrown away, and the update stays in the queue.
+    await act(() => {
+      ReactNoop.flushSync(() => {
+        setA(n => n + 1);
+      });
+    });
+    assertLog(['A1', 'Suspend! [B1]', 'A1', 'Suspend! [B1]']);
+
+    // An idle update behind the fallback takes 1 away. The idle render
+    // applies both updates, the state is what it was, and A bails out. B
+    // still suspends, so this attempt is thrown away too.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setA(n => n - 1);
+      });
+    });
+    assertLog(['Suspend! [B1]', 'Suspend! [B1]']);
+
+    await act(() => resolveText('B1'));
+    assertLog(['B1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A0" />
+        <span prop="B1" />
+      </>,
+    );
+
+    // The parent gives A new props, urgently. Both updates were on screen
+    // already, so both are applied.
+    await act(() => {
+      ReactNoop.flushSync(() => {
+        setLabel('a');
+      });
+    });
+    assertLog(['a0', 'B1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="a0" />
+        <span prop="B1" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update that was committed is shown when a render that cancelled it out was thrown away', async () => {
+    let setChild;
+    function Child() {
+      const [step, _setChild] = React.useState(0);
+      setChild = _setChild;
+      if (step === 1) {
+        return <AsyncText text="C1" />;
+      }
+      return <Text text={'C' + step} />;
+    }
+
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = React.useState(0);
+      setOuter = _setOuter;
+      if (step === 0) {
+        return <Text text="O0" />;
+      }
+      return <AsyncText text={'O' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Child />
+          </Suspense>
+          <Outer />
+        </>,
+      );
+    });
+    assertLog(['C0', 'O0']);
+
+    // An update suspends. The content is hidden behind the fallback.
+    await act(() => {
+      setChild(1);
+    });
+    assertLog(['Suspend! [C1]', 'Loading...', 'Suspend! [C1]']);
+
+    // An idle update behind the fallback sets the state back, together with
+    // an update outside that suspends. The idle render applies both updates
+    // to Child, the state is what it was, and Child bails out. Outer suspends,
+    // so the render is thrown away.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setChild(0);
+        setOuter(1);
+      });
+    });
+    assertLog(['Suspend! [O1]']);
+
+    // The data for the first update arrives. It was committed and the idle
+    // update was not, so the content is shown with the first update alone.
+    await act(() => resolveText('C1'));
+    assertLog([
+      'C1',
+      // The idle render
+      'C0',
+      'Suspend! [O1]',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="C1" />
+        <span prop="O0" />
+      </>,
+    );
+
+    await act(() => resolveText('O1'));
+    assertLog(['C0', 'O1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="C0" />
+        <span prop="O1" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update that was committed is shown when an update in the same lane cancelled it out in a render that was thrown away', async () => {
+    let setChild;
+    function Child() {
+      const [step, _setChild] = React.useState(0);
+      setChild = _setChild;
+      if (step === 1) {
+        return <AsyncText text="C1" />;
+      }
+      return <Text text={'C' + step} />;
+    }
+
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = React.useState(0);
+      setOuter = _setOuter;
+      if (step === 0) {
+        return <Text text="O0" />;
+      }
+      return <AsyncText text={'O' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Child />
+          </Suspense>
+          <Outer />
+        </>,
+      );
+    });
+    assertLog(['C0', 'O0']);
+
+    // An idle update suspends. The content is hidden behind the fallback.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setChild(1);
+      });
+    });
+    assertLog(['Suspend! [C1]', 'Loading...', 'Suspend! [C1]']);
+
+    // Another idle update behind the fallback sets the state back, together
+    // with an update outside that suspends. Both updates to Child are in the
+    // idle lane, but only the second was made while Child was hidden. The
+    // idle render applies both, the state is what it was, and Child bails
+    // out. Outer suspends, so the render is thrown away.
+    await act(() => {
+      ReactNoop.idleUpdates(() => {
+        setChild(0);
+        setOuter(1);
+      });
+    });
+    assertLog(['Suspend! [O1]']);
+
+    // The data for the first update arrives. It was committed and the second
+    // one was not, so the content is shown with the first update alone.
+    await act(() => resolveText('C1'));
+    assertLog([
+      'C1',
+      // The idle render
+      'C0',
+      'Suspend! [O1]',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="C1" />
+        <span prop="O0" />
+      </>,
+    );
+
+    await act(() => resolveText('O1'));
+    assertLog(['C0', 'O1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="C0" />
+        <span prop="O1" />
+      </>,
+    );
+  });
+
+  it('update that does not change the state is not rendered after the component bailed out without an update', async () => {
+    let value = 0;
+    const listeners = new Set();
+    function subscribe(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    }
+    function setValue(nextValue) {
+      value = nextValue;
+      listeners.forEach(listener => listener());
+    }
+
+    let setCount;
+    function Counter() {
+      const storeValue = React.useSyncExternalStore(subscribe, () => value);
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      Scheduler.log('Store' + storeValue + ' Count' + count);
+      return null;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<Counter />));
+    assertLog(['Store0 Count0']);
+
+    // The store changes and changes back. The component renders, and bails
+    // out. There was no update in its queue.
+    await act(() => {
+      setValue(1);
+      setValue(0);
+    });
+    assertLog(['Store0 Count0']);
+
+    // So the next update that does not change the state still bails out
+    // without rendering.
+    await act(() => setCount(0));
+    assertLog([]);
+  });
+
+  it('update dispatched during a render is applied before a later update when the component bailed out', async () => {
+    let setBefore;
+    let setOther;
+    let setCount;
+    function Before() {
+      const [step, _setBefore] = React.useState(0);
+      setBefore = _setBefore;
+      React.useLayoutEffect(() => {
+        return () => {
+          // This runs when the next render commits.
+          setCount(0);
+        };
+      }, [step]);
+      return <Text text={'Before' + step} />;
+    }
+
+    function Counter() {
+      const [other, _setOther] = React.useState(0);
+      const [count, _setCount] = React.useState(0);
+      setOther = _setOther;
+      setCount = _setCount;
+      return <Text text={'Other' + other + ' Count' + count} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Before />
+          <Counter />
+        </>,
+      );
+    });
+    assertLog(['Before0', 'Other0 Count0']);
+
+    await act(async () => {
+      // The updates to the counter cancel out, so it bails out.
+      ReactNoop.idleUpdates(() => {
+        setBefore(1);
+        setOther(1);
+        setOther(0);
+      });
+      await waitFor(['Before1']);
+      // Another update is dispatched during the render, in the same lane. It
+      // is not in the queue yet when the counter renders.
+      ReactNoop.idleUpdates(() => setCount(c => c + 1));
+    });
+    Scheduler.unstable_clearLog();
+
+    // The update from the commit was dispatched after the update from the
+    // render, so it is applied after it.
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Before1" />
+        <span prop="Other0 Count0" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update is not lost when it is dispatched after a paused render bailed out with another update waiting', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = React.useState(0);
+      setOuter = _setOuter;
+      if (step === 0) {
+        return <Text text="Outer0" />;
+      }
+      return <AsyncText text={'Outer' + step} />;
+    }
+
+    let setCount;
+    function Counter() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return <Text text={'Count' + count} />;
+    }
+
+    let setLast;
+    function Last() {
+      const [step, _setLast] = React.useState(0);
+      setLast = _setLast;
+      if (step === 0) {
+        return <Text text="Last0" />;
+      }
+      return <AsyncText text={'Last' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Outer />
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Counter />
+            <Last />
+          </Suspense>
+        </>,
+      );
+    });
+    assertLog(['Outer0', 'Count0', 'Last0']);
+
+    await act(async () => {
+      // Outer suspends outside of a boundary, so this render can't commit. We
+      // yield, and come back later to prerender the siblings.
+      setOuter(1);
+      setLast(1);
+      await waitFor(['Suspend! [Outer1]']);
+
+      // Update Counter in the same lane while the render is paused. The update
+      // waits for the render to finish before it's added to the queue.
+      setCount(n => n + 1);
+
+      // The render continues. Counter has no update in its queue yet, so it
+      // bails out. Then Last suspends, and the render is paused again.
+      await waitFor(['Suspend! [Last1]']);
+
+      // Update Counter again. The first update is still waiting, so this one
+      // must not be computed as if the queue were empty.
+      setCount(n => n + 1);
+    });
+    assertLog([
+      'Loading...',
+      'Suspend! [Outer1]',
+      'Count2',
+      'Suspend! [Last1]',
+      'Loading...',
+    ]);
+
+    await act(() => {
+      resolveText('Outer1');
+      resolveText('Last1');
+    });
+    assertLog(['Outer1', 'Count2', 'Last1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer1" />
+        <span prop="Count2" />
+        <span prop="Last1" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update is not lost when it is dispatched after a paused render applied a no-op with another update waiting', async () => {
+    let setOuter;
+    function Outer() {
+      const [step, _setOuter] = React.useState(0);
+      setOuter = _setOuter;
+      if (step === 0) {
+        return <Text text="Outer0" />;
+      }
+      return <AsyncText text={'Outer' + step} />;
+    }
+
+    let setCount;
+    function Counter() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return <Text text={'Count' + count} />;
+    }
+
+    let setLast;
+    function Last() {
+      const [step, _setLast] = React.useState(0);
+      setLast = _setLast;
+      if (step === 0) {
+        return <Text text="Last0" />;
+      }
+      return <AsyncText text={'Last' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Outer />
+          <Suspense fallback={<Text text="Loading..." />}>
+            <Counter />
+            <Last />
+          </Suspense>
+        </>,
+      );
+    });
+    assertLog(['Outer0', 'Count0', 'Last0']);
+
+    await act(async () => {
+      // Outer suspends outside of a boundary, so this render can't commit. We
+      // yield, and come back later to prerender the siblings.
+      setOuter(1);
+      setLast(1);
+      // Counter also has an update in its queue, in the same lane, that does
+      // not change the state.
+      setCount(n => n);
+      await waitFor(['Suspend! [Outer1]']);
+
+      // Update Counter in the same lane while the render is paused. The update
+      // waits for the render to finish before it's added to the queue.
+      setCount(n => n + 1);
+
+      // The render continues. Counter applies the update that is in its queue,
+      // the state is what it was, and it bails out. Then Last suspends, and
+      // the render is paused again.
+      await waitFor(['Suspend! [Last1]']);
+
+      // Update Counter again. The first update is still waiting, so this one
+      // must not be computed as if the queue were empty.
+      setCount(n => n + 1);
+    });
+    assertLog([
+      'Loading...',
+      'Suspend! [Outer1]',
+      'Count2',
+      'Suspend! [Last1]',
+      'Loading...',
+    ]);
+
+    await act(() => {
+      resolveText('Outer1');
+      resolveText('Last1');
+    });
+    assertLog(['Outer1', 'Count2', 'Last1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer1" />
+        <span prop="Count2" />
+        <span prop="Last1" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('action that did not change the state is not applied with a later reducer when the render that applied it was thrown away', async () => {
+    let dispatch;
+    const Child = React.memo(function Child({value}) {
+      // The reducer depends on a prop.
+      const [state, _dispatch] = React.useReducer(
+        (s, action) => (action === 'reset' ? value : s),
+        0,
+      );
+      dispatch = _dispatch;
+      return <Text text={'State: ' + state} />;
+    });
+
+    let setValue;
+    function Parent() {
+      const [value, _setValue] = React.useState(0);
+      setValue = _setValue;
+      return <Child value={value} />;
+    }
+
+    let setStep;
+    function Sibling() {
+      const [step, _setStep] = React.useState(0);
+      setStep = _setStep;
+      if (step === 0) {
+        return <Text text="Sibling 0" />;
+      }
+      return <AsyncText text={'Sibling ' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Parent />
+          <Sibling />
+        </>,
+      );
+    });
+    assertLog(['State: 0', 'Sibling 0']);
+
+    // A transition dispatches an action that does not change the state, so
+    // Child bails out. The sibling suspends, and the render is thrown away.
+    await act(() => {
+      startTransition(() => {
+        dispatch('reset');
+        setStep(1);
+      });
+    });
+    assertLog(['Suspend! [Sibling 1]']);
+
+    // The transition finishes. The action was applied with value 0.
+    await act(() => resolveText('Sibling 1'));
+    assertLog(['Sibling 1']);
+
+    // The reducer changes. The action is not applied again.
+    await act(() => {
+      setValue(7);
+    });
+    assertLog(['State: 0']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="State: 0" />
+        <span prop="Sibling 1" />
+      </>,
+    );
+  });
+
+  // @gate enableLegacyCache
+  it('update that did not change the state is not rendered again when the render that applied it was thrown away', async () => {
+    let setState;
+    const Child = React.memo(function Child({value}) {
+      const [state, _setState] = React.useState(0);
+      setState = _setState;
+      Scheduler.log('Render Child');
+      return <Text text={'State: ' + state + ', value: ' + value} />;
+    });
+
+    let setValue;
+    function Parent() {
+      const [value, _setValue] = React.useState(0);
+      setValue = _setValue;
+      return <Child value={value} />;
+    }
+
+    let setStep;
+    function Sibling() {
+      const [step, _setStep] = React.useState(0);
+      setStep = _setStep;
+      if (step === 0) {
+        return <Text text="Sibling 0" />;
+      }
+      return <AsyncText text={'Sibling ' + step} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <>
+          <Parent />
+          <Sibling />
+        </>,
+      );
+    });
+    assertLog(['Render Child', 'State: 0, value: 0', 'Sibling 0']);
+
+    // Change the state and change it back. After this, React can't tell
+    // that the next update leaves the state as it is without rendering.
+    await act(() => setState(1));
+    assertLog(['Render Child', 'State: 1, value: 0']);
+    await act(() => setState(0));
+    assertLog(['Render Child', 'State: 0, value: 0']);
+
+    // A transition updates Child without changing its state, so Child bails
+    // out. The sibling suspends, and the render is thrown away.
+    await act(() => {
+      startTransition(() => {
+        setState(n => n);
+        setStep(1);
+      });
+    });
+    assertLog(['Render Child', 'Suspend! [Sibling 1]']);
+
+    // The transition finishes without rendering Child again.
+    await act(() => resolveText('Sibling 1'));
+    assertLog(['Sibling 1']);
+
+    // Child renders for another reason. It renders once: there is nothing
+    // left of the transition to render.
+    await act(() => {
+      setValue(1);
+    });
+    assertLog(['Render Child', 'State: 0, value: 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="State: 0, value: 1" />
+        <span prop="Sibling 1" />
       </>,
     );
   });

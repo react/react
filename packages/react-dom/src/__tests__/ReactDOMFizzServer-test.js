@@ -4542,7 +4542,7 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
-  // bugfix: https://github.com/facebook/react/issues/27286
+  // bugfix: https://github.com/react/react/issues/27286
   it('can render custom elements with children on ther server', async () => {
     await act(() => {
       renderToPipeableStream(
@@ -4568,7 +4568,7 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
-  // https://github.com/facebook/react/issues/27540
+  // https://github.com/react/react/issues/27540
   // This test is not actually asserting much because there is possibly a bug in the closeing logic for the
   // Node implementation of Fizz. The close leads to an abort which sets the destination to null before the Float
   // method has an opportunity to schedule a write. We should fix this probably and once we do this test will start
@@ -5490,6 +5490,31 @@ describe('ReactDOMFizzServer', () => {
         <body>loading...</body>
       </html>,
     );
+  });
+
+  // @gate enableFizzExternalRuntime
+  it(`supports crossOrigin for the external runtime script`, async () => {
+    await act(() => {
+      const {pipe} = renderToPipeableStream(
+        <html>
+          <head />
+          <body>Hello</body>
+        </html>,
+        {
+          unstable_externalRuntimeSrc: {
+            src: 'src-of-external-runtime',
+            crossOrigin: 'anonymous',
+          },
+        },
+      );
+      pipe(writable);
+    });
+
+    const scripts = document.head.querySelectorAll(
+      'script[src="src-of-external-runtime"]',
+    );
+    expect(scripts).toHaveLength(1);
+    expect(scripts[0].crossOrigin).toBe('anonymous');
   });
 
   // @gate shouldUseFizzExternalRuntime

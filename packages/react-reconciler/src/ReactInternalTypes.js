@@ -20,6 +20,7 @@ import type {
   ReactKey,
 } from 'shared/ReactTypes';
 import type {TransitionTypes} from 'react/src/ReactTransitionType';
+import type {Ledger} from 'react-server/src/ReactFlightLedgers';
 import type {WorkTag} from './ReactWorkTags';
 import type {TypeOfMode} from './ReactTypeOfMode';
 import type {Flags} from './ReactFiberFlags';
@@ -229,6 +230,9 @@ type BaseFiberRootProperties = {
   // cancel it.
   // TODO: Can this be consolidated with timeoutHandle?
   cancelPendingCommit: null | (() => void),
+  // The lanes of the finished tree that timeoutHandle or cancelPendingCommit
+  // is holding back. Only meaningful while one of them is set.
+  suspendedCommitLanes: Lanes,
   // Top context object, used by renderSubtreeIntoContainer
   context: Object | null,
   pendingContext: Object | null,
@@ -456,9 +460,23 @@ export type Dispatcher = {
   ) => [Awaited<S>, (P) => void, boolean],
 };
 
+// Used by React.cache to notify the renderer when a unit of work is reused.
+// For example, this is used to track cached Ledger writes.
+export type UnitCacheHooks = {
+  hit: (unit: mixed) => void,
+  miss: <T>(
+    cacheEntry: {u: mixed, ...},
+    fn: (...Array<mixed>) => T,
+    args: Array<mixed>,
+  ) => T,
+};
+
 export type AsyncDispatcher = {
   getCacheForType: <T>(resourceType: () => T) => T,
   cacheSignal: () => null | AbortSignal,
+  // Installed by Flight when the host supports async context.
+  units: null | UnitCacheHooks,
+  addToLedger?: (ledger: Ledger<empty>, entry: mixed) => void,
   // DEV-only
   getOwner: () => null | Fiber | ReactComponentInfo | ComponentStackNode,
 };

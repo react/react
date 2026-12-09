@@ -30,8 +30,15 @@ const EARLY_RETURN_SENTINEL: &str = "react.early_return_sentinel";
 
 /// Propagate early return semantics through reactive scopes.
 /// TS: `propagateEarlyReturns`
-pub fn propagate_early_returns(func: &mut ReactiveFunction, env: &mut Environment) {
-    let mut transform = Transform { env };
+pub fn propagate_early_returns(
+    func: &mut ReactiveFunction,
+    env: &mut Environment,
+    is_symbol_shadowed: bool,
+) {
+    let mut transform = Transform {
+        env,
+        is_symbol_shadowed,
+    };
     let mut state = State {
         within_reactive_scope: false,
         early_return_value: None,
@@ -63,6 +70,7 @@ struct State {
 /// TS: `class Transform extends ReactiveFunctionTransform<State>`
 struct Transform<'a> {
     env: &'a mut Environment,
+    is_symbol_shadowed: bool,
 }
 
 impl<'a> ReactiveFunctionTransform for Transform<'a> {
@@ -97,7 +105,12 @@ impl<'a> ReactiveFunctionTransform for Transform<'a> {
         if let Some(early_return_value) = inner_state.early_return_value {
             if !parent_state.within_reactive_scope {
                 // This is the outermost scope wrapping an early return
-                apply_early_return_to_scope(scope_block, self.env, &early_return_value);
+                apply_early_return_to_scope(
+                    scope_block,
+                    self.env,
+                    &early_return_value,
+                    self.is_symbol_shadowed,
+                );
             } else {
                 // Not outermost — bubble up
                 parent_state.early_return_value = Some(early_return_value);
@@ -185,6 +198,7 @@ fn apply_early_return_to_scope(
     scope_block: &mut ReactiveScopeBlock,
     env: &mut Environment,
     early_return: &EarlyReturnInfo,
+    is_symbol_shadowed: bool,
 ) {
     let scope_id = scope_block.scope;
     let loc = early_return.loc;
@@ -210,6 +224,11 @@ fn apply_early_return_to_scope(
     let symbol_temp = create_temporary_place_id(env, loc);
     let for_temp = create_temporary_place_id(env, loc);
     let arg_temp = create_temporary_place_id(env, loc);
+    let global_temp = if is_symbol_shadowed {
+        create_temporary_place_id(env, loc)
+    } else {
+        symbol_temp
+    };
 
     let original_instructions = std::mem::take(&mut scope_block.instructions);
 
@@ -218,14 +237,19 @@ fn apply_early_return_to_scope(
         ReactiveStatement::Instruction(ReactiveInstruction {
             id: EvaluationOrder(0),
             lvalue: Some(Place {
-                identifier: symbol_temp,
+                identifier: global_temp,
                 effect: Effect::Unknown,
                 reactive: false,
                 loc: None, // GeneratedSource
             }),
             value: ReactiveValue::Instruction(InstructionValue::LoadGlobal {
                 binding: NonLocalBinding::Global {
-                    name: "Symbol".to_string(),
+                    name: if is_symbol_shadowed {
+                        "globalThis"
+                    } else {
+                        "Symbol"
+                    }
+                    .to_string(),
                 },
                 loc,
             }),
@@ -342,6 +366,32 @@ fn apply_early_return_to_scope(
             },
         }),
     ];
+    if is_symbol_shadowed {
+        scope_block.instructions.insert(
+            1,
+            ReactiveStatement::Instruction(ReactiveInstruction {
+                id: EvaluationOrder(0),
+                lvalue: Some(Place {
+                    identifier: symbol_temp,
+                    effect: Effect::Unknown,
+                    reactive: false,
+                    loc: None, // GeneratedSource
+                }),
+                value: ReactiveValue::Instruction(InstructionValue::PropertyLoad {
+                    object: Place {
+                        identifier: global_temp,
+                        effect: Effect::Unknown,
+                        reactive: false,
+                        loc: None, // GeneratedSource
+                    },
+                    property: PropertyLiteral::String("Symbol".to_string()),
+                    loc,
+                }),
+                effects: None,
+                loc,
+            }),
+        );
+    }
 }
 
 // =============================================================================
