@@ -610,5 +610,7 @@
   "673": "NaN cannot be added to a min or max ledger. NaN compares as neither smaller nor larger than any number, so the total would depend on the order of the writes.",
   "674": "Cannot update a store inside a startGestureTransition. Gestures can only update the useOptimistic() hook. There should be no side-effects associated with starting a Gesture until its Action is invoked. Move side-effects to the Action instead.",
   "675": "use(store) is not supported by this renderer.",
+  "676": "Cannot read a store from a Server Component.",
+  "677": "Stores can't be passed from a Server Component to a Client Component. Create the store in a Client Component module instead.%s",
   "678": "A store can only be read by one React root at a time. Create a separate store for each root."
 }

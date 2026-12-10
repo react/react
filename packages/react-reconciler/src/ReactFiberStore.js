@@ -38,6 +38,9 @@ import {
   peekEntangledActionLane,
   peekEntangledActionThenable,
 } from './ReactFiberAsyncAction';
+import {scheduleContextWorkOnParentPath} from './ReactFiberNewContext';
+import {getIsHydrating} from './ReactFiberHydrationContext';
+import {DehydratedFragment} from './ReactWorkTags';
 import {StrictLegacyMode} from './ReactTypeOfMode';
 import is from 'shared/objectIs';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
@@ -178,7 +181,11 @@ function observeStore<T, A>(
           needsLatest.add(store);
         }
       } else {
-        store._committed = values.get(store) as any;
+        // An earlier unread write may already have advanced this base.
+        // Hydration still needs the value in the server HTML.
+        store._committed = getIsHydrating()
+          ? store._initial
+          : (values.get(store) as any);
       }
       // The parent may have already processed this lane before the write.
       // Retry with the store known to the root so both see the same work.
@@ -197,6 +204,15 @@ function observeStore<T, A>(
       return work;
     }
   }
+  if (getIsHydrating() && !is(store._committed, store._initial)) {
+    // The store was updated before hydration. The server value is still
+    // on screen, so treat the newer value as a pending transition.
+    store._committed = store._initial;
+    const lane = requestTransitionLane(null);
+    work.stores.set(store, lane);
+    work.skipped |= lane;
+    markSkippedUpdateLanes(lane);
+  }
   return work;
 }
 
@@ -208,12 +224,16 @@ type StoreWork = {
   invalidated: boolean,
   skipped: Lanes,
   consumed: Lanes,
+  // A server boundary can contain a reader even before its first client
+  // render. We know the fragment, but not which store(s) it depends on.
+  dehydrated: null | Set<Fiber>,
+  hydrationLanes: Lanes,
 };
 const storeWork = new WeakMap<FiberRoot, StoreWork>();
 // Fixed for the root attempt, even inside a hidden subtree.
 let currentStoreLanes: Lanes = NoLanes;
 
-function trackStore(root: FiberRoot, store: ReactStore<any, any>): StoreWork {
+function getStoreWork(root: FiberRoot): StoreWork {
   let work = storeWork.get(root);
   if (work === undefined) {
     work = {
@@ -222,9 +242,50 @@ function trackStore(root: FiberRoot, store: ReactStore<any, any>): StoreWork {
       invalidated: false,
       skipped: NoLanes,
       consumed: NoLanes,
+      dehydrated: null,
+      hydrationLanes: NoLanes,
     };
     storeWork.set(root, work);
   }
+  return work;
+}
+
+export function deleteStoreBoundary(root: FiberRoot, fragment: Fiber): void {
+  const work = storeWork.get(root);
+  if (work !== undefined && work.dehydrated !== null) {
+    const readers = work.dehydrated;
+    readers.delete(fragment);
+    if (readers.size === 0) {
+      work.dehydrated = null;
+      work.hydrationLanes = NoLanes;
+    }
+  }
+}
+
+export function commitStoreBoundary(
+  root: FiberRoot,
+  current: Fiber | null,
+  finished: Fiber,
+): void {
+  if (current === null) {
+    // Fizz's marker schedules an Update effect on the dehydrated mount.
+    const fragment = finished.child;
+    if (fragment !== null && fragment.tag === DehydratedFragment) {
+      const work = getStoreWork(root);
+      if (work.dehydrated === null) work.dehydrated = new Set();
+      work.dehydrated.add(fragment);
+    }
+  } else if (
+    current.child !== null &&
+    current.child.tag === DehydratedFragment &&
+    current.child !== finished.child
+  ) {
+    deleteStoreBoundary(root, current.child);
+  }
+}
+
+function trackStore(root: FiberRoot, store: ReactStore<any, any>): StoreWork {
+  const work = getStoreWork(root);
   if (!work.stores.has(store)) work.stores.set(store, NoLanes);
   return work;
 }
@@ -292,16 +353,35 @@ export function prepareStoreRender(root: FiberRoot, lanes: Lanes): void {
   work.invalidated = false;
   const action = peekEntangledActionLane();
   let skipped = NoLanes;
+  // A sibling's state update may be the only scheduled work for a write
+  // whose only reader is still dehydrated.
+  let changedLanes = (work.hydrationLanes | unreadLanes) & lanes;
   work.stores.forEach((writes, store) => {
     skipped |= writes & ~lanes;
     const included = lanes & writes;
     if (included === NoLanes) return;
     const changed =
       !is(store._transition, store._committed) || needsLatest.has(store);
+    if (changed) changedLanes |= included;
     if ((included & action) !== NoLanes && (changed || included !== action)) {
       didReadEntangledStoreAction = true;
     }
   });
+  if (work.dehydrated !== null && changedLanes !== NoLanes) {
+    work.hydrationLanes |= changedLanes;
+    // A higher priority hydration attempt can clear childLanes even if
+    // it suspended. Reapply the dependency when we retry the update.
+    work.dehydrated.forEach(fragment => {
+      const boundary = fragment.return;
+      if (boundary !== null) {
+        boundary.lanes |= changedLanes;
+        if (boundary.alternate !== null) {
+          boundary.alternate.lanes |= changedLanes;
+        }
+        scheduleContextWorkOnParentPath(boundary, changedLanes, null);
+      }
+    });
+  }
   work.skipped = skipped;
   markSkippedUpdateLanes(skipped);
 }
@@ -335,9 +415,22 @@ export function readStore<T, A>(
     // requiring this if that attempt suspends before it can commit.
     work.consumed |= writes;
   }
-  return (writes & currentStoreLanes) !== NoLanes
-    ? store._transition
-    : store._committed;
+  const value =
+    (writes & currentStoreLanes) !== NoLanes
+      ? store._transition
+      : store._committed;
+  // A conditional reader can discover a previously unobserved write
+  // after we have already bailed out of a dehydrated sibling.
+  if (
+    work.dehydrated !== null &&
+    (work.hydrationLanes & currentStoreLanes) === NoLanes &&
+    !getIsHydrating() &&
+    !is(value, store._initial)
+  ) {
+    work.hydrationLanes |= currentStoreLanes;
+    work.invalidated = true;
+  }
+  return value;
 }
 
 // Publish before commit callbacks can dispatch into the next batch.
@@ -348,6 +441,7 @@ export function publishStores(root: FiberRoot): Lanes {
   if (work !== undefined) {
     const lanes = work.renderLanes;
     work.renderLanes = NoLanes;
+    work.hydrationLanes &= ~lanes;
     work.stores.forEach((writes, store) => {
       const included = writes & lanes;
       if (included !== NoLanes) {

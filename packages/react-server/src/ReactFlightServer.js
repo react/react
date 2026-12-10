@@ -19,6 +19,7 @@ import {
   enableFlightTee,
   enableFlightObjectReferences,
   enableFlightLedgers,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
 
 import {
@@ -145,6 +146,7 @@ import {
   REACT_OPTIMISTIC_KEY,
   REACT_LEDGER_TOTAL_TYPE,
   REACT_LEDGER_DATA_TYPE,
+  REACT_STORE_TYPE,
 } from 'shared/ReactSymbols';
 
 import type {
@@ -4978,6 +4980,18 @@ function renderModelDestructive(
       case REACT_LEDGER_TOTAL_TYPE: {
         if (enableFlightLedgers) {
           return serializeLedgerTotal(request, value as any);
+        }
+        break;
+      }
+      case REACT_STORE_TYPE: {
+        if (enableStore) {
+          // A store is client state, so it can't be serialized. The client needs
+          // to create it so that updates reach the components that read it.
+          throw new Error(
+            "Stores can't be passed from a Server Component to a Client Component. " +
+              'Create the store in a Client Component module instead.' +
+              describeObjectForErrorMessage(parent, parentPropertyName),
+          );
         }
         break;
       }
