@@ -84,6 +84,47 @@ describe('FragmentRefs', () => {
     expect(fragmentRef.current).not.toBe(null);
   });
 
+  it('does not update a Fragment ref when its children are unchanged', async () => {
+    function Child() {
+      Scheduler.log('Child');
+      return <div />;
+    }
+
+    const child = <Child />;
+    const firstRef = React.createRef();
+    const secondRef = React.createRef();
+    const root = ReactDOMClient.createRoot(container);
+
+    await act(() => root.render(<Fragment key="fragment">{child}</Fragment>));
+    assertLog(['Child']);
+    const childNode = container.firstChild;
+
+    await act(() =>
+      root.render(
+        <Fragment key="fragment" ref={firstRef}>
+          {child}
+        </Fragment>,
+      ),
+    );
+    const fragmentInstance = firstRef.current;
+    expect(fragmentInstance).toBe(null);
+
+    await act(() =>
+      root.render(
+        <Fragment key="fragment" ref={secondRef}>
+          {child}
+        </Fragment>,
+      ),
+    );
+    expect(firstRef.current).toBe(null);
+    expect(Object.is(secondRef.current, fragmentInstance)).toBe(true);
+
+    await act(() => root.render(<Fragment key="fragment">{child}</Fragment>));
+    expect(secondRef.current).toBe(null);
+    expect(container.firstChild).toBe(childNode);
+    assertLog([]);
+  });
+
   it('accepts a ref callback', async () => {
     let fragmentRef;
     const root = ReactDOMClient.createRoot(container);
