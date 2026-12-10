@@ -84,7 +84,7 @@ describe('FragmentRefs', () => {
     expect(fragmentRef.current).not.toBe(null);
   });
 
-  it('does not update a Fragment ref when its children are unchanged', async () => {
+  it('updates a Fragment ref when its children are unchanged', async () => {
     function Child() {
       Scheduler.log('Child');
       return <div />;
@@ -107,7 +107,7 @@ describe('FragmentRefs', () => {
       ),
     );
     const fragmentInstance = firstRef.current;
-    expect(fragmentInstance).toBe(null);
+    expect(fragmentInstance).not.toBe(null);
 
     await act(() =>
       root.render(

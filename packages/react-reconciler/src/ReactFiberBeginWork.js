@@ -3943,6 +3943,10 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
     case HostPortal:
       pushHostContainer(workInProgress, workInProgress.stateNode.containerInfo);
       break;
+    case Fragment:
+      // Fragment props are just the children. The ref can change independently.
+      markRef(current, workInProgress);
+      break;
     case ContextProvider: {
       const newValue = workInProgress.memoizedProps.value;
       const context: ReactContext<any> = workInProgress.type;
