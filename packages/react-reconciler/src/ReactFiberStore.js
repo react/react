@@ -1,0 +1,508 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * @flow
+ */
+
+import type {ReactStore} from 'shared/ReactTypes';
+import type {Fiber, FiberRoot} from './ReactInternalTypes';
+import type {Lane, Lanes} from './ReactFiberLane';
+
+import {enableStore, enableUpdaterTracking} from 'shared/ReactFeatureFlags';
+import {
+  getLanesWithPendingRoots,
+  holdLanes,
+  releaseLanes,
+  pickArbitraryLaneIndex,
+  NoLanes,
+  SyncLane,
+  includesTransitionLane,
+  includesOnlyTransitions,
+  pickArbitraryLane,
+  getEntangledLanes,
+  markRootEntangled,
+  markRootStoreRetry,
+} from './ReactFiberLane';
+import {enqueueConcurrentStoreUpdate} from './ReactFiberConcurrentUpdates';
+import {
+  scheduleUpdateOnFiber,
+  markSkippedUpdateLanes,
+  isStoreUpdateDuringRender,
+  warnAboutStoreUpdateInRenderDEV,
+  checkForStoreUpdateLoop,
+} from './ReactFiberWorkLoop';
+import {
+  peekEntangledActionLane,
+  peekEntangledActionThenable,
+} from './ReactFiberAsyncAction';
+import {StrictLegacyMode} from './ReactTypeOfMode';
+import is from 'shared/objectIs';
+import ReactSharedInternals from 'shared/ReactSharedInternals';
+import {getLaneStorage} from './ReactFiberLaneStorage';
+import {
+  requestTransitionLane,
+  ensureScheduleIsScheduled,
+} from './ReactFiberRootScheduler';
+
+// An unread store has no renderer yet. Each renderer remembers the previous
+// value alongside the event's other work, without retaining the store.
+type UnreadGroup = {
+  lanes: Lanes,
+  bases: Array<WeakMap<Object, any>>,
+};
+let unreadLanes: Lanes = NoLanes;
+let interleavedUnreadLanes: Lanes = NoLanes;
+
+function getGroup(lanes: Lanes): UnreadGroup {
+  const storage = getLaneStorage(pickArbitraryLaneIndex(lanes));
+  return storage.get(ReactSharedInternals) as any;
+}
+
+function saveUnreadStore(store: ReactStore<any, any>, lanes: Lanes): void {
+  let group;
+  let found = false;
+  let rest = unreadLanes;
+  while (rest !== NoLanes) {
+    const other = getGroup(rest);
+    rest &= ~other.lanes;
+    let hasStore = false;
+    for (let i = 0; i < other.bases.length; i++) {
+      if (other.bases[i].has(store)) {
+        hasStore = found = true;
+        break;
+      }
+    }
+    if (hasStore || (lanes & other.lanes) !== NoLanes) {
+      if (group === undefined) group = other;
+      else {
+        // WeakMaps cannot be iterated. Retain both sets of first values.
+        group.bases.push(...other.bases);
+        lanes |= other.lanes;
+      }
+    }
+  }
+  if (group === undefined) group = {lanes: NoLanes, bases: [new WeakMap()]};
+  if (!found) group.bases[0].set(store, store._committed);
+  rest = lanes & ~group.lanes;
+  group.lanes |= lanes;
+  // Merging groups can move a lane that already has a hold.
+  holdLanes(lanes & ~unreadLanes);
+  unreadLanes |= lanes;
+  while (rest !== NoLanes) {
+    const index = pickArbitraryLaneIndex(rest);
+    rest &= ~(1 << index);
+    getLaneStorage(index).set(ReactSharedInternals, group);
+  }
+}
+
+function requestStoreLane(): Lane {
+  const transition = ReactSharedInternals.T;
+  // An explicit startTransition inside flushSync still wins.
+  return transition === null && ReactSharedInternals.isFlushingSync
+    ? SyncLane
+    : requestTransitionLane(transition);
+}
+
+if (enableStore) {
+  const previous = ReactSharedInternals.onStoreWrite;
+  ReactSharedInternals.onStoreWrite = store => {
+    if (previous !== undefined) previous(store);
+    const lane = requestStoreLane();
+    interleavedUnreadLanes |= lane;
+    saveUnreadStore(store, lane);
+    ensureScheduleIsScheduled();
+  };
+}
+
+export function retireStoreGroups(lanes: Lanes, root?: FiberRoot): void {
+  let finished = unreadLanes & lanes & ~peekEntangledActionLane();
+  if (!finished) return;
+  finished &= ~getLanesWithPendingRoots(finished);
+  if (root !== undefined) {
+    // A different root can keep this lane alive after this root commits.
+    // Its cached base then predates the screen in this root.
+    let partial = lanes & unreadLanes & ~finished & ~root.pendingLanes;
+    while (partial !== NoLanes) {
+      const group = getGroup(partial);
+      partial &= ~group.lanes;
+      for (let i = 0; i < group.bases.length; i++) {
+        group.bases[i].set(root, true);
+      }
+    }
+  }
+  unreadLanes &= ~finished;
+  let remaining = finished;
+  while (remaining !== NoLanes) {
+    const index = pickArbitraryLaneIndex(remaining);
+    remaining &= ~(1 << index);
+    getGroup(1 << index).lanes &= ~(1 << index);
+    getLaneStorage(index).delete(ReactSharedInternals);
+  }
+  releaseLanes(finished);
+}
+
+const needsLatest = new WeakSet<ReactStore<any, any>>();
+
+export let didReadStores: boolean = false;
+
+function observeStore<T, A>(
+  store: ReactStore<T, A>,
+  root: FiberRoot,
+): StoreWork {
+  if (store._owner !== null) {
+    throw new Error(
+      'A store can only be read by one React root at a time. Create a separate store for each root.',
+    );
+  }
+  // The first read claims the store, even if the component later suspends.
+  didReadStores = true;
+  store._owner = root;
+  store._notify = updateObservedStore;
+  const work = trackStore(root, store);
+  renderWork = work;
+  let rest = unreadLanes;
+  while (rest !== NoLanes) {
+    const group = getGroup(rest);
+    const lanes = group.lanes;
+    rest &= ~lanes;
+    for (let j = 0; j < group.bases.length; j++) {
+      const values = group.bases[j];
+      if (!values.has(store)) continue;
+      if (values.has(root)) {
+        // This root already committed part of the group. The old base
+        // is stale and only the latest value is available.
+        if (lanes & (root.pendingLanes | peekEntangledActionLane())) {
+          needsLatest.add(store);
+        }
+      } else {
+        store._committed = values.get(store) as any;
+      }
+      // The parent may have already processed this lane before the write.
+      // Retry with the store known to the root so both see the same work.
+      if (
+        (lanes & currentStoreLanes) !== NoLanes &&
+        (lanes & (interleavedUnreadLanes | peekEntangledActionLane())) !==
+          NoLanes
+      ) {
+        work.invalidated = true;
+      }
+      values.delete(store);
+      work.stores.set(store, lanes);
+      const skipped = lanes & ~currentStoreLanes;
+      work.skipped |= skipped;
+      markSkippedUpdateLanes(skipped);
+      return work;
+    }
+  }
+  return work;
+}
+
+// One entry per store needing attention. NoLanes tracks a first read
+// or last unsubscribe until the root finishes installing subscriptions.
+type StoreWork = {
+  stores: Map<ReactStore<any, any>, Lanes>,
+  renderLanes: Lanes,
+  invalidated: boolean,
+  skipped: Lanes,
+  consumed: Lanes,
+};
+const storeWork = new WeakMap<FiberRoot, StoreWork>();
+// Fixed for the root attempt, even inside a hidden subtree.
+let currentStoreLanes: Lanes = NoLanes;
+
+function trackStore(root: FiberRoot, store: ReactStore<any, any>): StoreWork {
+  let work = storeWork.get(root);
+  if (work === undefined) {
+    work = {
+      stores: new Map(),
+      renderLanes: currentStoreLanes,
+      invalidated: false,
+      skipped: NoLanes,
+      consumed: NoLanes,
+    };
+    storeWork.set(root, work);
+  }
+  if (!work.stores.has(store)) work.stores.set(store, NoLanes);
+  return work;
+}
+
+function getReaders(store: ReactStore<any, any>): Set<Fiber> {
+  if (store._readers === null) store._readers = new Set();
+  return store._readers;
+}
+
+// All writes to the same store share one upcoming value. Flushing it
+// synchronously includes pending transitions and their companion updates.
+export function includeStoreLanes(root: FiberRoot, lanes: Lanes): Lanes {
+  if (!(lanes & SyncLane) && !includesTransitionLane(lanes)) return lanes;
+  const work = storeWork.get(root);
+  function include(writes: Lanes) {
+    if (writes & lanes) lanes |= writes;
+  }
+  let previous;
+  do {
+    previous = lanes;
+    if (work !== undefined) work.stores.forEach(include);
+    let rest = lanes & unreadLanes;
+    while (rest !== NoLanes) {
+      const group = getGroup(rest);
+      rest &= ~group.lanes;
+      lanes |= root.pendingLanes & group.lanes;
+    }
+    if (previous !== lanes) {
+      lanes |= getEntangledLanes(root, lanes & ~previous);
+    }
+  } while (previous !== lanes);
+  return lanes;
+}
+
+// A first read can suspend the shell before subscriptions are installed.
+// Its skipped write needs to retry that mount, even without another update.
+export function retryFirstStoreReads(root: FiberRoot, lanes: Lanes): void {
+  const work = storeWork.get(root);
+  if (work !== undefined) markRootStoreRetry(root, lanes, work.skipped);
+}
+
+export function isStoreRenderInvalid(root: FiberRoot): boolean {
+  const work = storeWork.get(root);
+  if (!work) return false;
+  const missing = work.consumed & work.skipped;
+  if (missing) markRootEntangled(root, work.renderLanes | missing);
+  return !!missing || work.invalidated;
+}
+
+let didReadEntangledStoreAction = false;
+let renderWork: StoreWork | void;
+export function recordStoreCompanionLane(lane: Lanes): void {
+  if (renderWork) renderWork.consumed |= lane;
+}
+
+export function prepareStoreRender(root: FiberRoot, lanes: Lanes): void {
+  currentStoreLanes = lanes;
+  interleavedUnreadLanes = NoLanes;
+  didReadEntangledStoreAction = false;
+  const work = storeWork.get(root);
+  renderWork = work;
+  if (work === undefined) return;
+  work.consumed = NoLanes;
+  work.renderLanes = lanes;
+  work.invalidated = false;
+  const action = peekEntangledActionLane();
+  let skipped = NoLanes;
+  work.stores.forEach((writes, store) => {
+    skipped |= writes & ~lanes;
+    const included = lanes & writes;
+    if (included === NoLanes) return;
+    const changed =
+      !is(store._transition, store._committed) || needsLatest.has(store);
+    if ((included & action) !== NoLanes && (changed || included !== action)) {
+      didReadEntangledStoreAction = true;
+    }
+  });
+  work.skipped = skipped;
+  markSkippedUpdateLanes(skipped);
+}
+
+// Suspend in beginWork after the root has pushed its context.
+export function suspendIfStoreActionPending(): void {
+  if (didReadEntangledStoreAction) {
+    const action = peekEntangledActionThenable();
+    if (action !== null) throw action;
+    // The Action settled after the stack was prepared. Its final updates
+    // may still be in the concurrent queue.
+    if (renderWork) renderWork.invalidated = true;
+  }
+}
+
+export function readStore<T, A>(
+  store: ReactStore<T, A>,
+  root: FiberRoot,
+  fiber: Fiber,
+): T {
+  const work: StoreWork =
+    store._owner === root
+      ? (storeWork.get(root) as any)
+      : observeStore(store, root);
+  const writes = work.stores.get(store) || NoLanes;
+  // As with a skipped hook update, preserve this work through an
+  // intervening urgent render, including when the reader just mounted.
+  fiber.lanes |= writes & ~currentStoreLanes;
+  if (writes && needsLatest.has(store)) {
+    // An urgent first read must retry with the companion work. Keep
+    // requiring this if that attempt suspends before it can commit.
+    work.consumed |= writes;
+  }
+  return (writes & currentStoreLanes) !== NoLanes
+    ? store._transition
+    : store._committed;
+}
+
+// Publish before commit callbacks can dispatch into the next batch.
+export function publishStores(root: FiberRoot): Lanes {
+  renderWork = undefined;
+  let remaining = NoLanes;
+  const work = storeWork.get(root);
+  if (work !== undefined) {
+    const lanes = work.renderLanes;
+    work.renderLanes = NoLanes;
+    work.stores.forEach((writes, store) => {
+      const included = writes & lanes;
+      if (included !== NoLanes) {
+        needsLatest.delete(store);
+        store._committed = store._transition;
+        work.stores.set(store, writes & ~lanes);
+      }
+      remaining |= writes & ~lanes;
+    });
+  }
+  return remaining;
+}
+
+function updateObservedStore<T, A>(
+  store: ReactStore<T, A>,
+  nextTransition: T,
+  action: A,
+): void {
+  const root = store._owner;
+  if (root === null) return;
+  const isRenderPhaseUpdate = isStoreUpdateDuringRender(root);
+  const lane =
+    isRenderPhaseUpdate && includesOnlyTransitions(currentStoreLanes)
+      ? pickArbitraryLane(currentStoreLanes)
+      : requestStoreLane();
+  if (__DEV__ && isRenderPhaseUpdate) {
+    // Unlike the state of a component, a store is shared, so updating it
+    // during render is a side effect.
+    warnAboutStoreUpdateInRenderDEV();
+  }
+
+  if (__DEV__ && store._reducer !== null) {
+    const reducer = store._reducer;
+    let strict = false;
+    getReaders(store).forEach(reader => {
+      if ((reader.mode & StrictLegacyMode) !== 0) strict = true;
+    });
+    if (strict) {
+      const dispatcher = ReactSharedInternals.H;
+      ReactSharedInternals.H = null;
+      try {
+        reducer(store._transition, action);
+      } finally {
+        ReactSharedInternals.H = dispatcher;
+      }
+    }
+  }
+  const work: StoreWork = storeWork.get(root) as any;
+  const writes = work.stores.get(store) || NoLanes;
+  const alreadyPending = (writes & lane) !== NoLanes;
+  if (
+    (writes === NoLanes ||
+      (alreadyPending &&
+        (isRenderPhaseUpdate || !(work.renderLanes & lane)))) &&
+    is(nextTransition, store._transition)
+  ) {
+    return;
+  }
+  checkForStoreUpdateLoop(root);
+
+  // Restart if this attempt includes the old or new lane, even if
+  // the event reused the lane while React was yielded.
+  if (((writes | lane) & work.renderLanes) !== NoLanes) {
+    work.invalidated = true;
+  }
+  store._transition = nextTransition;
+  work.stores.set(store, writes | lane);
+
+  const hostRoot = root.current;
+  if (!alreadyPending) {
+    getReaders(store).forEach(fiber => {
+      enqueueConcurrentStoreUpdate(root, fiber, lane);
+    });
+  }
+  let source = hostRoot;
+  if ((__DEV__ || enableUpdaterTracking) && !isRenderPhaseUpdate) {
+    source = getReaders(store).values().next().value || hostRoot;
+  }
+  scheduleUpdateOnFiber(root, source, lane);
+}
+
+export function getStoreReads(fiber: Fiber | null): Array<any> | null {
+  if (fiber === null) return null;
+  const state: any = fiber.updateQueue;
+  return state === null ? null : state.storeReads || null;
+}
+
+function subscribeStore(store: ReactStore<any, any>, fiber: Fiber): void {
+  getReaders(store).add(fiber);
+  // A write between the first read and subscription missed this Fiber.
+  const root: FiberRoot = store._owner as any;
+  const work: StoreWork = storeWork.get(root) as any;
+  const missed = (work.stores.get(store) || NoLanes) & ~fiber.lanes;
+  if (missed !== NoLanes) {
+    enqueueConcurrentStoreUpdate(root, fiber, pickArbitraryLane(missed));
+  }
+}
+
+function unsubscribeStore(store: ReactStore<any, any>, fiber: Fiber): void {
+  const readers = store._readers;
+  if (readers !== null) {
+    readers.delete(fiber);
+    if (fiber.alternate !== null) readers.delete(fiber.alternate);
+    if (readers.size === 0 && store._owner !== null) {
+      trackStore(store._owner, store);
+    }
+  }
+}
+
+export function commitStoreReads(
+  current: Fiber | null,
+  finished: Fiber | null,
+): void {
+  if (!didReadStores) return;
+  const prev = getStoreReads(current);
+  const next = getStoreReads(finished);
+  if (prev === next) return;
+  if (current !== null && prev !== null) {
+    for (let i = 0; i < prev.length; i += 2) {
+      unsubscribeStore(prev[i], current);
+    }
+  }
+  if (finished !== null && next !== null) {
+    let stale = false;
+    for (let i = 0; i < next.length; i += 2) {
+      const store = next[i];
+      subscribeStore(store, finished);
+      // Hydration reads the creation value to match the server.
+      if (!is(next[i + 1], store._committed)) stale = true;
+    }
+    if (stale) {
+      const root = next[0]._owner;
+      enqueueConcurrentStoreUpdate(root, finished, SyncLane);
+      scheduleUpdateOnFiber(root, finished, SyncLane);
+    }
+  }
+}
+
+export function commitStores(root: FiberRoot): void {
+  const work = storeWork.get(root);
+  if (work === undefined) return;
+  work.stores.forEach((writes, store) => {
+    const readers = store._readers;
+    if (readers === null || readers.size === 0) {
+      // A remount can race the transition that lost its last reader.
+      // Keep the old base weakly, just as if the write had no reader.
+      if (writes !== NoLanes) saveUnreadStore(store, writes);
+      needsLatest.delete(store);
+      store._owner = null;
+      store._notify = null;
+      store._readers = null;
+      store._committed = store._transition;
+    } else if (writes !== NoLanes) {
+      return;
+    }
+    work.stores.delete(store);
+  });
+}

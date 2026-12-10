@@ -111,8 +111,10 @@ import {
   enableLegacyHidden,
   enableCPUSuspense,
   enableViewTransition,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
 import {validateSuspenseThrottle} from 'shared/ReactSuspenseThrottle';
+import {suspendIfStoreActionPending} from './ReactFiberStore';
 import shallowEqual from 'shared/shallowEqual';
 import getComponentNameFromFiber from 'react-reconciler/src/getComponentNameFromFiber';
 import getComponentNameFromType from 'shared/getComponentNameFromType';
@@ -1859,6 +1861,9 @@ function updateHostRoot(
   }
 
   suspendIfUpdateReadFromEntangledAsyncAction();
+  if (enableStore) {
+    suspendIfStoreActionPending();
+  }
 
   // Caution: React DevTools currently depends on this property
   // being called "element".
@@ -3833,6 +3838,9 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
         pushRootMarkerInstance(workInProgress);
       }
 
+      if (enableStore) {
+        suspendIfStoreActionPending();
+      }
       resetHydrationState();
       break;
     }

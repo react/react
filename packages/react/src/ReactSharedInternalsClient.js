@@ -14,7 +14,11 @@ import type {
 import type {OutsideRenderCacheCall} from 'react-reconciler/src/ReactFiberClientCache';
 import type {FizzAsyncContext} from 'react-server/src/ReactFizzServer';
 import type {Transition} from './ReactStartTransition';
-import type {GestureProvider, GestureOptions} from 'shared/ReactTypes';
+import type {
+  ReactStore,
+  GestureProvider,
+  GestureOptions,
+} from 'shared/ReactTypes';
 
 import {enableGestureTransition} from 'shared/ReactFeatureFlags';
 
@@ -35,6 +39,10 @@ export type SharedStateClient = {
   asyncContext: null | FizzAsyncContext,
   // Outside-render client cache, chained across client renderers on the page.
   C: null | OutsideRenderCacheCall,
+  // Unlike discrete events, an explicit flush forces store writes to sync.
+  isFlushingSync?: boolean,
+  // Client renderers track writes made before a store has an owner.
+  onStoreWrite?: (ReactStore<any, any>) => void,
 
   // DEV-only
 
