@@ -110,6 +110,8 @@ import {
 } from './ReactFiberFlags';
 import getComponentNameFromFiber from './getComponentNameFromFiber';
 
+import {enableStore} from 'shared/ReactFeatureFlags';
+import {recordStoreCompanionLane} from './ReactFiberStore';
 import {StrictLegacyMode} from './ReactTypeOfMode';
 import {
   markSkippedUpdateLanes,
@@ -595,6 +597,7 @@ export function processUpdateQueue<State>(
         newLanes = mergeLanes(newLanes, updateLane);
       } else {
         // This update does have sufficient priority.
+        if (enableStore) recordStoreCompanionLane(updateLane);
 
         // Check if this update is part of a pending async action. If so,
         // we'll need to suspend until the action has finished, so that it's

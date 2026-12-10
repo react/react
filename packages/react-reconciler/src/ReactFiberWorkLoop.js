@@ -57,6 +57,7 @@ import {
   enableThrottledScheduling,
   enableViewTransition,
   enableGestureTransition,
+  enableStore,
   enableDefaultTransitionIndicator,
 } from 'shared/ReactFeatureFlags';
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
@@ -153,6 +154,15 @@ import {
   HostHoistable,
   HostSingleton,
 } from './ReactWorkTags';
+import {
+  prepareStoreRender,
+  retryFirstStoreReads,
+  retireStoreGroups,
+  commitStores,
+  publishStores,
+  includeStoreLanes,
+  isStoreRenderInvalid,
+} from './ReactFiberStore';
 import {
   NoFlags,
   Incomplete,
@@ -743,6 +753,8 @@ let pendingSuspendedViewTransitionReason: null | string = null; // Profiling-onl
 
 // Use these to prevent an infinite loop of nested updates
 const NESTED_UPDATE_LIMIT = 50;
+let storeRenderRetries = 0;
+let didScheduleStoreInCommit = false;
 let nestedUpdateCount: number = 0;
 let rootWithNestedUpdates: FiberRoot | null = null;
 let isFlushingPassiveEffects = false;
@@ -881,6 +893,40 @@ export function peekLaneOutsideRender(): Lane {
     return peekTransitionLane();
   }
   return eventPriorityToLane(resolveUpdatePriority());
+}
+
+export function isStoreUpdateDuringRender(root: FiberRoot): boolean {
+  return (
+    (executionContext & RenderContext) !== NoContext &&
+    root === workInProgressRoot
+  );
+}
+
+let didWarnAboutStoreUpdateInRender: Set<string>;
+if (__DEV__) {
+  didWarnAboutStoreUpdateInRender = new Set();
+}
+export function warnAboutStoreUpdateInRenderDEV(): void {
+  if (__DEV__) {
+    if (ReactCurrentDebugFiberIsRenderingInDEV) {
+      const renderingComponentName =
+        (workInProgress && getComponentNameFromFiber(workInProgress)) ||
+        'Unknown';
+      if (!didWarnAboutStoreUpdateInRender.has(renderingComponentName)) {
+        didWarnAboutStoreUpdateInRender.add(renderingComponentName);
+        console.error(
+          'Cannot update a store while rendering a component (`%s`). ' +
+            'Updating a store is a side effect, so it should happen in an event ' +
+            'handler or an effect. ' +
+            'To locate the bad store.update() call inside ' +
+            '`%s`, follow the stack trace as described in ' +
+            'https://react.dev/link/setstate-in-render',
+          renderingComponentName,
+          renderingComponentName,
+        );
+      }
+    }
+  }
 }
 
 export function requestDeferredLane(): Lane {
@@ -1160,6 +1206,7 @@ export function performWorkOnRoot(
     // even for regular pings.
     checkIfRootIsPrerendering(root, lanes);
 
+  if (enableStore) storeRenderRetries = 0;
   let exitStatus: RootExitStatus = shouldTimeSlice
     ? renderRootConcurrent(root, lanes)
     : renderRootSync(root, lanes, true);
@@ -1197,6 +1244,14 @@ export function performWorkOnRoot(
       }
 
       // The render completed.
+
+      // A render-phase store write can invalidate even a synchronous pass.
+      if (enableStore && isStoreRenderInvalid(root)) {
+        storeRenderRetries++;
+        exitStatus = renderRootSync(root, lanes, false);
+        renderWasConcurrent = false;
+        continue;
+      }
 
       // Check if this render may have yielded to a concurrent event, and if so,
       // confirm that any newly rendered stores are consistent.
@@ -1454,6 +1509,7 @@ function finishConcurrentRender(
         workInProgressDeferredLane,
         didAttemptEntireTree,
       );
+      if (enableStore) retryFirstStoreReads(root, lanes);
       return;
     }
     case RootErrored: {
@@ -1813,7 +1869,8 @@ function markRootSuspended(
   didAttemptEntireTree: boolean,
 ) {
   // When suspending, we should always mark the entangled lanes as suspended.
-  const entangledLanes = getEntangledLanes(root, suspendedLanes);
+  let entangledLanes = getEntangledLanes(root, suspendedLanes);
+  if (enableStore) entangledLanes = includeStoreLanes(root, entangledLanes);
   let prewarmedLanes = NoLanes;
   if (!includesSomeLane(entangledLanes, DeferredLane)) {
     suspendedLanes = entangledLanes;
@@ -1912,8 +1969,10 @@ export function flushSyncFromReconciler<R>(fn: (() => R) | void): R | void {
 
   const prevTransition = ReactSharedInternals.T;
   const previousPriority = getCurrentUpdatePriority();
+  const wasFlushingSync = enableStore && ReactSharedInternals.isFlushingSync;
 
   try {
+    if (enableStore) ReactSharedInternals.isFlushingSync = true;
     setCurrentUpdatePriority(DiscreteEventPriority);
     ReactSharedInternals.T = null;
     if (fn) {
@@ -1924,6 +1983,7 @@ export function flushSyncFromReconciler<R>(fn: (() => R) | void): R | void {
   } finally {
     setCurrentUpdatePriority(previousPriority);
     ReactSharedInternals.T = prevTransition;
+    if (enableStore) ReactSharedInternals.isFlushingSync = wasFlushingSync;
 
     executionContext = prevExecutionContext;
     // Flush the immediate callbacks that were scheduled during this batch.
@@ -2283,6 +2343,12 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
 
   finishQueueingConcurrentUpdates(root);
 
+  if (enableStore) {
+    entangledRenderLanes = workInProgressRootEntangledRenderLanes =
+      includeStoreLanes(root, entangledRenderLanes);
+    prepareStoreRender(root, entangledRenderLanes);
+  }
+
   if (__DEV__) {
     resetOwnerStackLimit();
 
@@ -2632,7 +2698,11 @@ function renderRootSync(
 
   // If the root or lanes have changed, throw out the existing stack
   // and prepare a fresh one. Otherwise we'll continue where we left off.
-  if (workInProgressRoot !== root || workInProgressRootRenderLanes !== lanes) {
+  if (
+    workInProgressRoot !== root ||
+    workInProgressRootRenderLanes !== lanes ||
+    (enableStore && isStoreRenderInvalid(root))
+  ) {
     if (enableUpdaterTracking) {
       if (isDevToolsPresent) {
         const memoizedUpdaters = root.memoizedUpdaters;
@@ -2784,7 +2854,11 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
 
   // If the root or lanes have changed, throw out the existing stack
   // and prepare a fresh one. Otherwise we'll continue where we left off.
-  if (workInProgressRoot !== root || workInProgressRootRenderLanes !== lanes) {
+  if (
+    workInProgressRoot !== root ||
+    workInProgressRootRenderLanes !== lanes ||
+    (enableStore && isStoreRenderInvalid(root))
+  ) {
     if (enableUpdaterTracking) {
       if (isDevToolsPresent) {
         const memoizedUpdaters = root.memoizedUpdaters;
@@ -3537,6 +3611,11 @@ function completeRoot(
     // flush synchronous work at the end, to avoid factoring hazards like this.
     flushPendingEffects();
   } while (pendingEffectsStatus !== NO_PENDING_EFFECTS);
+  if (enableStore && isStoreRenderInvalid(root)) {
+    markRootPinged(root, lanes);
+    ensureRootIsScheduled(root);
+    return;
+  }
   flushRenderPhaseStrictModeWarningsInDEV();
 
   if ((executionContext & (RenderContext | CommitContext)) !== NoContext) {
@@ -3742,6 +3821,9 @@ function commitRoot(
   // Check which lanes no longer have any work scheduled on them, and mark
   // those as finished.
   let remainingLanes = mergeLanes(finishedWork.lanes, finishedWork.childLanes);
+  if (enableStore) {
+    remainingLanes |= publishStores(root);
+  }
 
   // Make sure to account for lanes that were updated by a concurrent event
   // during the render phase; don't mark them as finished.
@@ -3773,8 +3855,11 @@ function commitRoot(
     suspendedRetryLanes,
   );
 
+  if (enableStore) retireStoreGroups(entangledLanes, root);
+
   // Reset this before firing side effects so we can detect recursive updates.
   didIncludeCommitPhaseUpdate = false;
+  if (enableStore) didScheduleStoreInCommit = false;
 
   // If there are pending passive effects, schedule a callback to process them.
   // Do this as early as possible, so it is queued before anything else that
@@ -4066,6 +4151,12 @@ function flushMutationEffects(): void {
   // If the render does not commit, the updates stay in the queue until the
   // next render starts.
   finishQueueingConcurrentUpdates(root);
+
+  if (enableStore) {
+    // Readers and boundaries subscribed and unsubscribed during the mutation
+    // phase.
+    commitStores(root);
+  }
 }
 
 function flushLayoutEffects(): void {
@@ -4355,7 +4446,8 @@ function flushSpawnedWork(): void {
     // Was the finished render the result of an update (not hydration)?
     includesSomeLane(lanes, UpdateLanes) &&
     // Did it schedule a sync update?
-    includesSomeLane(remainingLanes, SyncUpdateLanes)
+    (includesSomeLane(remainingLanes, SyncUpdateLanes) ||
+      (enableStore && didScheduleStoreInCommit))
   ) {
     if (enableProfilerTimer && enableProfilerNestedUpdatePhase) {
       markNestedUpdateScheduled();
@@ -5241,6 +5333,21 @@ function throwForcedInfiniteRenderLoopError(
       'causing infinite render loop. React limits the number of nested updates to ' +
       'prevent infinite loops.',
   );
+}
+
+export function checkForStoreUpdateLoop(root: FiberRoot): void {
+  // A store write from a layout effect can loop even though it never
+  // schedules a sync lane.
+  if ((executionContext & CommitContext) !== NoContext) {
+    didScheduleStoreInCommit = true;
+  }
+  if (
+    storeRenderRetries > NESTED_UPDATE_LIMIT &&
+    isStoreUpdateDuringRender(root)
+  ) {
+    throwForcedInfiniteRenderLoopError(root, workInProgressRootRenderLanes);
+  }
+  throwIfInfiniteUpdateLoopDetected(false);
 }
 
 export function throwIfInfiniteUpdateLoopDetected(
