@@ -2526,6 +2526,39 @@ describe('transitions', () => {
     });
   });
   // @gate enableStore
+  it('does not reveal an async action update in a boundary that was waiting on the store before the action is done', async () => {
+    const store = createStore(0);
+    // Suspends until the data for the value it read is loaded. It never
+    // committed, so the boundary is what subscribes to the store.
+    function Child() {
+      return <AsyncText text={'Data ' + use(store)} />;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <Suspense fallback={<Text text="Loading" />}>
+          <Child />
+        </Suspense>,
+      ),
+    );
+    assertLog(['Suspend! [Data 0]', 'Loading', 'Suspend! [Data 0]']);
+    // The data for the action's value is already loaded.
+    resolveText('Data 1');
+    let resolve;
+    await act(() => {
+      startTransition(async () => {
+        store.update(1);
+        await new Promise(r => (resolve = r));
+      });
+    });
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Loading');
+    await act(() => resolve());
+    assertLog(['Data 1']);
+    expect(root).toMatchRenderedOutput('Data 1');
+  });
+
+  // @gate enableStore
   it('does not commit an async action update read only by a hidden reader before the action is done', async () => {
     const store = createStore(0);
     function Reader({name}) {
@@ -2751,6 +2784,55 @@ describe('Suspense and Activity', () => {
   });
 
   // @gate enableStore
+  it('a store update does not retry a boundary for a sibling that mounts after the suspended component', async () => {
+    const store = createStore('A');
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let resolved = false;
+    promise.then(() => {
+      resolved = true;
+    });
+
+    function Suspender() {
+      if (!resolved) {
+        Scheduler.log('Suspend!');
+        throw promise;
+      }
+      return <Text text="Suspender" />;
+    }
+
+    function Reader() {
+      return <Text text={'Reader: ' + use(store)} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Loading" />}>
+          <Suspender />
+          <Reader />
+        </Suspense>,
+      );
+    });
+    // The fallback commits, then the siblings of the suspended component
+    // render in a prerender pass.
+    assertLog(['Suspend!', 'Loading', 'Suspend!', 'Reader: A']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    await act(() => store.update('B'));
+    // The Reader never committed, so it isn't subscribed, and the boundary
+    // only waits on stores read by the component that suspended and the
+    // components above it. Retrying wouldn't stop it from suspending.
+    assertLog([]);
+
+    await act(() => resolve());
+    // The boundary retries when the data resolves, and the Reader mounts with
+    // the latest value.
+    assertLog(['Suspender', 'Reader: B']);
+    expect(root).toMatchRenderedOutput('SuspenderReader: B');
+  });
+
+  // @gate enableStore
   it('a hidden reader in a boundary showing its fallback renders store updates', async () => {
     const store = createStore('A');
     let resolve;
@@ -2802,6 +2884,343 @@ describe('Suspense and Activity', () => {
     await act(() => resolve());
     assertLog(['Reader: B', 'Suspender']);
     expect(root).toMatchRenderedOutput('Reader: BSuspender');
+  });
+
+  // @gate enableStore
+  it('a store update retries a boundary whose reader suspended on mount', async () => {
+    const store = createStore(new Promise(() => {}));
+    let setFallback;
+    function Fallback() {
+      const [text, set] = useState('Loading');
+      setFallback = set;
+      return <Text text={text} />;
+    }
+
+    function Consumer() {
+      return <Text text={use(use(store))} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Fallback />}>
+          <Consumer />
+        </Suspense>,
+      );
+    });
+    // The Consumer never committed, so it can't subscribe. The boundary
+    // subscribes to the stores it read instead.
+    assertLog(['Loading']);
+
+    // A fallback-only update skips the primary children. Keep the queue
+    // from their last attempt so the store can still unblock the boundary.
+    await act(() => setFallback('Still loading'));
+    assertLog(['Still loading']);
+
+    await act(() => {
+      store.update({status: 'fulfilled', value: 'Result', then() {}});
+    });
+    assertLog(['Result']);
+    expect(root).toMatchRenderedOutput('Result');
+
+    // Now that it has committed, the Consumer is subscribed.
+    await act(() => {
+      store.update({status: 'fulfilled', value: 'Next', then() {}});
+    });
+    assertLog(['Next']);
+    expect(root).toMatchRenderedOutput('Next');
+  });
+
+  // @gate enableStore
+  it('a store update retries a boundary whose new reader suspended during an update', async () => {
+    const store = createStore(new Promise(() => {}));
+
+    function Consumer() {
+      return <Text text={use(use(store))} />;
+    }
+
+    let setShow;
+    function Show() {
+      const [show, _setShow] = useState(false);
+      setShow = _setShow;
+      return show ? <Consumer /> : <Text text="Nothing" />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Loading" />}>
+          <Show />
+        </Suspense>,
+      );
+    });
+    assertLog(['Nothing']);
+
+    await act(() => setShow(true));
+    assertLog(['Loading']);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    await act(() => {
+      store.update({status: 'fulfilled', value: 'Result', then() {}});
+    });
+    assertLog(['Result']);
+    expect(root).toMatchRenderedOutput('Result');
+  });
+
+  // @gate enableStore
+  it('a store update does not retry suspended content that does not read the store', async () => {
+    const store = createStore(0);
+
+    function Fallback() {
+      return <Text text={'Loading ' + use(store)} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Fallback />}>
+          <AsyncText text="Content" />
+        </Suspense>,
+      );
+    });
+    // After the fallback commits, React tries the content again.
+    assertLog(['Suspend! [Content]', 'Loading 0', 'Suspend! [Content]']);
+
+    // A store update only schedules the components that read it. Unlike a
+    // context Provider whose value changes, it doesn't retry the content
+    // below the boundary.
+    await act(() => store.update(1));
+    assertLog(['Loading 1']);
+    expect(root).toMatchRenderedOutput('Loading 1');
+  });
+
+  // @gate enableStore
+  it('retries a suspended store reader in the same transition as companion state', async () => {
+    const store = createStore('Pending');
+    let setLabel;
+    const commits = [];
+    function Reader() {
+      return <AsyncText text={use(store)} />;
+    }
+    const content = (
+      <Suspense fallback="Loading">
+        <Reader />
+      </Suspense>
+    );
+    function App() {
+      const [label, set] = useState('Before');
+      setLabel = set;
+      useLayoutEffect(() => {
+        commits.push(root.getChildrenAsJSX());
+      });
+      return (
+        <>
+          <AsyncText text={label} /> {content}
+        </>
+      );
+    }
+
+    resolveText('Before');
+    resolveText('Ready');
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Before', 'Suspend! [Pending]', 'Suspend! [Pending]']);
+    await act(() => {
+      startTransition(() => {
+        store.update('Ready');
+        setLabel('After');
+      });
+    });
+    assertLog(['Suspend! [After]', 'Ready']);
+    expect(root).toMatchRenderedOutput('Before Loading');
+
+    await act(() => resolveText('After'));
+    assertLog(['After', 'Ready']);
+    expect(commits).toEqual(['Before Loading', 'After Ready']);
+  });
+
+  // @gate enableStore && enableSuspenseCallback
+  it('passes only wakeables to the suspense callback when a store is read', async () => {
+    const promise = new Promise(() => {});
+    const store = createStore(promise);
+    const calls = [];
+    function Reader() {
+      return use(use(store));
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense
+          fallback="Loading"
+          suspenseCallback={queue => calls.push(queue)}>
+          <Reader />
+        </Suspense>,
+      );
+    });
+    expect(calls.length).toBeGreaterThan(0);
+    calls.forEach(queue => {
+      expect(queue.size).toBe(1);
+      expect(queue.has(promise)).toBe(true);
+    });
+  });
+
+  // @gate enableStore
+  it('retries the outer boundary when a store can unblock a child whose fallback suspended', async () => {
+    const never = new Promise(() => {});
+    const store = createStore(false);
+    function Content() {
+      if (!use(store)) use(never);
+      return 'Ready';
+    }
+    function Fallback() {
+      return use(never);
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense fallback="Outer">
+          <Suspense fallback={<Fallback />}>
+            <Content />
+          </Suspense>
+        </Suspense>,
+      );
+    });
+    expect(root).toMatchRenderedOutput('Outer');
+    await act(() => store.update(true));
+    expect(root).toMatchRenderedOutput('Ready');
+    await act(() => root.render(null));
+    expectStoreOwned(store, false);
+  });
+
+  // @gate enableStore && enableSuspenseList
+  it('retries a dropped tail row when its store selects ready content', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const never = new Promise(() => {});
+    const store = createStore(false);
+    function Content({ready}) {
+      if (!ready) use(never);
+      return 'B';
+    }
+    function Row() {
+      const ready = use(store);
+      return (
+        <Suspense fallback="Loading">
+          <Content ready={ready} />
+        </Suspense>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <SuspenseList revealOrder="forwards" tail="hidden">
+          <Suspense fallback="Loading">A</Suspense>
+          <Row />
+        </SuspenseList>,
+      );
+    });
+    expect(root).toMatchRenderedOutput('A');
+    await act(() => store.update(true));
+    expect(root).toMatchRenderedOutput('AB');
+    await act(() => root.render(null));
+    expectStoreOwned(store, false);
+  });
+
+  // @gate enableStore
+  it('switches store subscriptions while suspended on the same promise', async () => {
+    const never = new Promise(() => {});
+    const a = createStore(never);
+    const b = createStore(never);
+    function Row({store}) {
+      return use(use(store));
+    }
+    const root = ReactNoop.createRoot();
+    function render(store) {
+      root.render(
+        <Suspense fallback="Loading">
+          <Row store={store} />
+        </Suspense>,
+      );
+    }
+    await act(() => render(a));
+    expectStoreOwned(a, true);
+    await act(() => render(b));
+    expect(root).toMatchRenderedOutput('Loading');
+    expectStoreOwned(a, false);
+    expectStoreOwned(b, true);
+    await act(() => b.update(Promise.resolve('B')));
+    expect(root).toMatchRenderedOutput('B');
+    await act(() => root.render(null));
+    expectStoreOwned(b, false);
+  });
+
+  // @gate enableStore
+  it('unsubscribes when a suspended child retries and stops reading the store', async () => {
+    const store = createStore('A');
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = r;
+    });
+
+    function Reader({shouldRead}) {
+      const value = shouldRead ? use(store) : 'Skipped';
+      Scheduler.log(value);
+      use(promise);
+      return value;
+    }
+
+    const root = ReactNoop.createRoot();
+    function render(shouldRead) {
+      root.render(
+        <Suspense fallback="Loading">
+          <Reader shouldRead={shouldRead} />
+        </Suspense>,
+      );
+    }
+
+    await act(() => render(true));
+    assertLog(['A', 'A']);
+    expect(root).toMatchRenderedOutput('Loading');
+    expectStoreOwned(store, true);
+
+    await act(() => render(false));
+    assertLog(['Skipped', 'Skipped']);
+    expect(root).toMatchRenderedOutput('Loading');
+    expectStoreOwned(store, false);
+
+    await act(() => store.update('B'));
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Loading');
+
+    await act(() => resolve());
+    assertLog(['Skipped']);
+    expect(root).toMatchRenderedOutput('Skipped');
+    expectStoreOwned(store, false);
+    await act(() => store.update('C'));
+    assertLog([]);
+  });
+
+  // @gate enableStore
+  it('a boundary waiting on a store unsubscribes when it unmounts', async () => {
+    const store = createStore(new Promise(() => {}));
+
+    function Consumer() {
+      return <Text text={use(use(store))} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Suspense fallback={<Text text="Loading" />}>
+          <Consumer />
+        </Suspense>,
+      );
+    });
+    assertLog(['Loading']);
+    expectStoreOwned(store, true);
+
+    await act(() => root.render(null));
+    expectStoreOwned(store, false);
   });
 
   // @gate enableStore
@@ -2930,6 +3349,152 @@ describe('Suspense and Activity', () => {
     });
     assertLog(['Outside: 1', 'Inside: 1']);
     expect(root).toMatchRenderedOutput('Outside: 1Inside: 1');
+  });
+  // @gate enableStore
+  it('a store update retries an outer boundary in a hidden Activity when a nested boundary also suspends', async () => {
+    const never = {then() {}};
+    const fulfilled = value => ({status: 'fulfilled', value, then() {}});
+    const outer = createStore(never);
+    const inner = createStore(never);
+
+    function OuterReader() {
+      return <Text text={'Outer: ' + use(use(outer))} />;
+    }
+    function InnerReader() {
+      return <Text text={'Inner: ' + use(use(inner))} />;
+    }
+
+    // The same element each render, so revealing the tree reuses the work
+    // done while it was hidden.
+    const content = (
+      <Suspense fallback={<Text text="Loading outer" />}>
+        <OuterReader />
+        <Suspense fallback={<Text text="Loading inner" />}>
+          <InnerReader />
+        </Suspense>
+      </Suspense>
+    );
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('hidden');
+      setMode = _setMode;
+      return <Activity mode={mode}>{content}</Activity>;
+    }
+
+    // A hidden render doesn't skip the siblings of a component that
+    // suspends, so the nested boundary suspends before the outer one takes
+    // its reads. Each boundary keeps its own.
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Loading inner', 'Loading outer']);
+
+    await act(() => outer.update(fulfilled('A')));
+    assertLog(['Outer: A', 'Loading inner']);
+    await act(() => setMode('visible'));
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Outer: ALoading inner');
+  });
+
+  // @gate enableStore && enableSuspenseList
+  it('releases a list store subscription when the next attempt suspends on a different promise', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const store = createStore(new Promise(() => {}));
+    let resolve;
+    const replacement = new Promise(r => {
+      resolve = r;
+    });
+    function Row({readStore}) {
+      return use(readStore ? use(store) : replacement);
+    }
+    function App({readStore}) {
+      return (
+        <SuspenseList revealOrder="together">
+          <Suspense fallback="Loading A">
+            <Row readStore={readStore} />
+          </Suspense>
+          <Suspense fallback="Loading B">B</Suspense>
+        </SuspenseList>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App readStore={true} />));
+    expectStoreOwned(store, true);
+    await act(() => root.render(<App readStore={false} />));
+    expect(root).toMatchRenderedOutput('Loading ALoading B');
+    expectStoreOwned(store, false);
+
+    await act(() => resolve('A'));
+    expect(root).toMatchRenderedOutput('AB');
+  });
+
+  // @gate enableStore && enableSuspenseList
+  it('retries successive store dependencies before revealing a together list', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const never = new Promise(() => {});
+    const a = createStore(never);
+    const b = createStore(never);
+    function Row({store}) {
+      return use(use(store));
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <SuspenseList revealOrder="together">
+          <Suspense fallback="Loading A">
+            <Row store={a} />
+          </Suspense>
+          <Suspense fallback="Loading B">
+            <Row store={b} />
+          </Suspense>
+        </SuspenseList>,
+      ),
+    );
+    expect(root).toMatchRenderedOutput('Loading ALoading B');
+    await act(() => a.update(Promise.resolve('A')));
+    expect(root).toMatchRenderedOutput('Loading ALoading B');
+    await act(() => b.update(Promise.resolve('B')));
+    expect(root).toMatchRenderedOutput('AB');
+    expect(a._readers.size).toBe(1);
+    expect(b._readers.size).toBe(1);
+  });
+
+  // @gate enableStore && enableSuspenseList
+  it('a store update retries a row of a "together" list whose reader suspended on mount', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const never = {then() {}};
+    const store = createStore(never);
+    function Row() {
+      return <Text text={'A: ' + use(use(store))} />;
+    }
+
+    // The list takes over the row's retry queue before forcing fallbacks.
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <SuspenseList revealOrder="together">
+          <Suspense fallback={<Text text="Loading A" />}>
+            <Row />
+          </Suspense>
+          <Suspense fallback={<Text text="Loading B" />}>
+            <Text text="B" />
+          </Suspense>
+        </SuspenseList>,
+      ),
+    );
+    assertLog(['Loading A', 'B', 'Loading A', 'Loading B']);
+    expect(root).toMatchRenderedOutput('Loading ALoading B');
+
+    await act(() =>
+      store.update({status: 'fulfilled', value: 'Result', then() {}}),
+    );
+    assertLog(['A: Result', 'B']);
+    expect(root).toMatchRenderedOutput('A: ResultB');
+    // Only the mounted reader remains subscribed after reveal.
+    expect(store._readers.size).toBe(1);
+    await act(() => root.render(null));
+    expectStoreOwned(store, false);
   });
 });
 

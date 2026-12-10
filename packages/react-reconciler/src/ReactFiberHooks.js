@@ -1226,8 +1226,8 @@ function useStore<T>(store: ReactStore<T>): T {
 }
 
 function finishStoreReads(current: Fiber | null, workInProgress: Fiber): void {
-  const prev = getStoreReads(current);
-  const next = getStoreReads(workInProgress);
+  const prev: Array<any> | null = getStoreReads(current) as any;
+  const next: Array<any> | null = getStoreReads(workInProgress) as any;
   if (prev === next) return;
   if (prev !== null && next !== null && prev.length === next.length) {
     let i = 0;
