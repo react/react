@@ -96,6 +96,48 @@ export function getChangedHooksIndices(
   return indices;
 }
 
+// A conditional store read can change the shape of the inspected tree.
+// Keep the numbered hooks in order and match store reads separately by ID.
+function collectHooksWithStoreReads(
+  tree: HooksTree,
+  hooks: HooksTree,
+  storeReads: Map<number, HooksNode>,
+): void {
+  for (let i = 0; i < tree.length; i++) {
+    const hook = tree[i];
+    if (hook.id !== null) {
+      hooks.push(hook);
+    } else if (hook.storeReadID !== undefined) {
+      storeReads.set(hook.storeReadID, hook);
+    } else if (hook.subHooks.length > 0) {
+      collectHooksWithStoreReads(hook.subHooks, hooks, storeReads);
+    }
+  }
+}
+
+export function getChangedHooksWithStoreReads(
+  prevTree: HooksTree,
+  nextTree: HooksTree,
+): {hooks: Array<number> | null, storeReads: Array<number>} {
+  const prevHooks: HooksTree = [];
+  const nextHooks: HooksTree = [];
+  const prevReads = new Map<number, HooksNode>();
+  const nextReads = new Map<number, HooksNode>();
+  collectHooksWithStoreReads(prevTree, prevHooks, prevReads);
+  collectHooksWithStoreReads(nextTree, nextHooks, nextReads);
+
+  const storeReads: Array<number> = [];
+  nextReads.forEach((hook, id) => {
+    const prev = prevReads.get(id);
+    if (prev !== undefined && !Object.is(prev.value, hook.value)) {
+      storeReads.push(id);
+    }
+  });
+  // Inspection can stop early when a component suspends.
+  if (prevHooks.length > nextHooks.length) prevHooks.length = nextHooks.length;
+  return {hooks: getChangedHooksIndices(prevHooks, nextHooks), storeReads};
+}
+
 export function getChangedKeys(prev: any, next: any): null | Array<string> {
   if (prev == null || next == null) {
     return null;

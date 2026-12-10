@@ -10,6 +10,7 @@ import type {StackFrame as ParsedStackFrame} from 'error-stack-parser';
 import type {
   Awaited,
   ReactContext,
+  ReactStore,
   StartTransitionOptions,
   Usable,
   Thenable,
@@ -36,6 +37,7 @@ import {
   REACT_MEMO_CACHE_SENTINEL,
   REACT_CONTEXT_TYPE,
   REACT_RECOVERABLE_TYPE,
+  REACT_STORE_TYPE,
 } from 'shared/ReactSymbols';
 import hasOwnProperty from 'shared/hasOwnProperty';
 
@@ -50,6 +52,8 @@ type HookLogEntry = {
   value: mixed,
   debugInfo: ReactDebugInfo | null,
   dispatcherHookName: string,
+  // The store that a use(store) entry read.
+  store?: ReactStore<any, any>,
 };
 
 let hookLog: Array<HookLogEntry> = [];
@@ -114,6 +118,17 @@ function getPrimitiveStackCache(): Map<string, Array<any>> {
         };
         Dispatcher.use(recoverable as any);
         Dispatcher.use({
+          $$typeof: REACT_STORE_TYPE,
+          _reducer: null,
+          _committed: null,
+          _transition: null,
+          _initial: null,
+          _owner: null,
+          _notify: null,
+          _readers: null,
+          update() {},
+        } as any);
+        Dispatcher.use({
           then() {},
           status: 'fulfilled',
           value: null,
@@ -144,6 +159,23 @@ function getPrimitiveStackCache(): Map<string, Array<any>> {
 }
 
 let currentFiber: null | Fiber = null;
+
+function readStore<T>(store: ReactStore<T>): T {
+  // Show the value the component rendered with, if it read this store.
+  if (currentFiber !== null) {
+    const updateQueue: any = currentFiber.updateQueue;
+    if (updateQueue != null && updateQueue.storeReads != null) {
+      // Pairs of a store and the value that was read.
+      const storeReads = updateQueue.storeReads;
+      for (let i = 0; i < storeReads.length; i += 2) {
+        if (storeReads[i] === store) {
+          return storeReads[i + 1];
+        }
+      }
+    }
+  }
+  return store._committed;
+}
 let currentHook: null | Hook = null;
 let currentContextDependency: null | ContextDependency<mixed> = null;
 let currentThenableIndex: number = 0;
@@ -264,6 +296,22 @@ function use<T>(usable: Usable<T>): T {
         value,
         debugInfo: null,
         dispatcherHookName: 'Use',
+      });
+
+      return value;
+    } else if (usable.$$typeof === REACT_STORE_TYPE) {
+      const store: ReactStore<T> = usable as any;
+      const value = readStore(store);
+
+      hookLog.push({
+        // Like use(context), show what was read rather than "Use".
+        displayName: 'Store',
+        primitive: 'Store',
+        stackError: new Error(),
+        value,
+        debugInfo: null,
+        dispatcherHookName: 'Use',
+        store,
       });
 
       return value;
@@ -852,6 +900,7 @@ export type HookSource = {
 };
 
 export type HooksNode = {
+  storeReadID?: number,
   id: number | null,
   isStateEditable: boolean,
   name: string,
@@ -1026,6 +1075,12 @@ function parseHookName(functionName: void | string): string {
   return functionName.slice(startIndex);
 }
 
+// The profiler may inspect a later render to describe an earlier commit.
+// Match by store and occurrence across inspections. Only numeric IDs travel
+// with the hook nodes, so retaining an inspection doesn't retain the store.
+const storeReadIDs = new WeakMap<ReactStore<any, any>, Array<number>>();
+let nextStoreReadID = 0;
+
 function buildTree(
   rootStack: ParsedStackFrame[],
   readHookLog: Array<HookLogEntry>,
@@ -1034,6 +1089,7 @@ function buildTree(
   let prevStack = null;
   let levelChildren = rootChildren;
   let nativeHookID = 0;
+  let occurrences: Map<ReactStore<any, any>, number> | null = null;
   const stackOfChildren = [];
   for (let i = 0; i < readHookLog.length; i++) {
     const hook = readHookLog[i];
@@ -1114,6 +1170,8 @@ function buildTree(
     const id =
       primitive === 'Context' ||
       primitive === 'Context (use)' ||
+      // Stores don't use a slot in the list of Hooks.
+      primitive === 'Store' ||
       primitive === 'DebugValue' ||
       primitive === 'Promise' ||
       primitive === 'Unresolved' ||
@@ -1153,6 +1211,20 @@ function buildTree(
     }
 
     levelChild.hookSource = hookSource;
+
+    const store = hook.store;
+    if (store !== undefined) {
+      if (occurrences === null) occurrences = new Map();
+      const index = occurrences.get(store) || 0;
+      occurrences.set(store, index + 1);
+      let ids = storeReadIDs.get(store);
+      if (ids === undefined) {
+        ids = [];
+        storeReadIDs.set(store, ids);
+      }
+      if (index === ids.length) ids.push(nextStoreReadID++);
+      levelChild.storeReadID = ids[index];
+    }
 
     levelChildren.push(levelChild);
   }
