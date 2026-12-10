@@ -1260,12 +1260,10 @@ export function backendToFrontendSerializedElementMapper(
 /**
  * Should be used when treating url as a Chrome Resource URL.
  */
-export function normalizeUrlIfValid(url: string): string {
+export function normalizeUrlIfValid(url: string, baseURL?: string): string {
   try {
-    // TODO: Chrome will use the basepath to create a Resource URL.
-    return new URL(url).toString();
+    return new URL(url, baseURL).toString();
   } catch {
-    // Giving up if it's not a valid URL without basepath
     return url;
   }
 }
