@@ -35,7 +35,8 @@ import {
   ForceClientRender,
   ScheduleRetry,
 } from './ReactFiberFlags';
-import {enableUpdaterTracking} from 'shared/ReactFeatureFlags';
+import {enableUpdaterTracking, enableStore} from 'shared/ReactFeatureFlags';
+import {collectStoreReadsOfSuspendedTree} from './ReactFiberStore';
 import {createCapturedValueAtFiber} from './ReactCapturedValue';
 import {
   enqueueCapturedUpdate,
@@ -332,12 +333,32 @@ function throwException(
             if (isSuspenseyResource) {
               suspenseBoundary.flags |= ScheduleRetry;
             } else {
-              const retryQueue: RetryQueue | null =
-                suspenseBoundary.updateQueue as any;
-              if (retryQueue === null) {
-                suspenseBoundary.updateQueue = new Set([wakeable]);
+              if (enableStore && suspenseBoundary.tag !== ActivityComponent) {
+                let retryQueue: RetryQueue | null =
+                  suspenseBoundary.updateQueue as any;
+                if (retryQueue === null || retryQueue.wakeables === null) {
+                  // The current tree still owns the previous fallback's subscriptions.
+                  retryQueue = {
+                    wakeables: new Set([wakeable]),
+                    storeReads: null,
+                  } as RetryQueue;
+                  suspenseBoundary.updateQueue = retryQueue;
+                } else {
+                  retryQueue.wakeables.add(wakeable);
+                }
+                retryQueue.storeReads = collectStoreReadsOfSuspendedTree(
+                  sourceFiber,
+                  suspenseBoundary,
+                  retryQueue.storeReads,
+                );
               } else {
-                retryQueue.add(wakeable);
+                const retryQueue: Set<Wakeable> | null =
+                  suspenseBoundary.updateQueue as any;
+                if (retryQueue === null) {
+                  suspenseBoundary.updateQueue = new Set([wakeable]);
+                } else {
+                  retryQueue.add(wakeable);
+                }
               }
 
               attachPingListener(root, wakeable, rootRenderLanes);
