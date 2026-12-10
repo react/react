@@ -23740,7 +23740,7 @@ __DEV__ &&
         version: rendererVersion,
         rendererPackageName: rendererPackageName,
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-www-classic-ec57b8ff-20261207"
+        reconcilerVersion: "19.3.0-www-classic-b5cdbc46-20261210"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);
