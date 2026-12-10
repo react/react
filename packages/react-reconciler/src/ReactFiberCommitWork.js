@@ -60,7 +60,11 @@ import {
   enableStore,
 } from 'shared/ReactFeatureFlags';
 import {getRetryWakeables} from './ReactFiberSuspenseComponent';
-import {commitStoreReads} from './ReactFiberStore';
+import {
+  commitStoreReads,
+  commitStoreBoundary,
+  deleteStoreBoundary,
+} from './ReactFiberStore';
 import {
   FunctionComponent,
   ForwardRef,
@@ -1578,6 +1582,7 @@ function commitDeletionEffectsOnFiber(
       break;
     }
     case DehydratedFragment: {
+      if (enableStore) deleteStoreBoundary(finishedRoot, deletedFiber);
       if (enableSuspenseCallback) {
         const hydrationCallbacks = finishedRoot.hydrationCallbacks;
         if (hydrationCallbacks !== null) {
@@ -2455,6 +2460,7 @@ function commitMutationEffectsOnFiber(
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
       commitReconciliationEffects(finishedWork, lanes);
       if (flags & Update) {
+        if (enableStore) commitStoreBoundary(root, current, finishedWork);
         const retryQueue: Set<Wakeable> | null =
           finishedWork.updateQueue as any;
         if (retryQueue !== null) {
@@ -2510,6 +2516,7 @@ function commitMutationEffectsOnFiber(
       }
 
       if (flags & Update) {
+        if (enableStore) commitStoreBoundary(root, current, finishedWork);
         try {
           commitSuspenseCallback(finishedWork);
         } catch (error) {

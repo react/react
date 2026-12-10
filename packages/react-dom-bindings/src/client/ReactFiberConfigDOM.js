@@ -131,6 +131,7 @@ import {
   enableViewTransition,
   enableHydrationChangeEvent,
   enableProfilerTimer,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
 import {
   HostComponent,
@@ -4637,18 +4638,37 @@ export function diffHydratedTextForDevWarnings(
   return null;
 }
 
+// Fizz leaves this comment just inside boundaries that may contain a
+// store read. A pending stream can still reveal such a read later.
+function hasStoreMarker(
+  instance: ActivityInstance | SuspenseInstance,
+): boolean {
+  const marker = instance.nextSibling;
+  return (
+    marker != null &&
+    marker.nodeType === COMMENT_NODE &&
+    marker.nodeValue === 'S'
+  );
+}
+
 export function hydrateActivityInstance(
   activityInstance: ActivityInstance,
   internalInstanceHandle: Object,
-) {
+): boolean {
   precacheFiberNode(internalInstanceHandle, activityInstance);
+  return enableStore && hasStoreMarker(activityInstance);
 }
 
 export function hydrateSuspenseInstance(
   suspenseInstance: SuspenseInstance,
   internalInstanceHandle: Object,
-) {
+): boolean {
   precacheFiberNode(internalInstanceHandle, suspenseInstance);
+  return (
+    enableStore &&
+    (isSuspenseInstancePending(suspenseInstance) ||
+      hasStoreMarker(suspenseInstance))
+  );
 }
 
 function getNextHydratableInstanceAfterHydrationBoundary(
