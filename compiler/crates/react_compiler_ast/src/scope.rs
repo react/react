@@ -144,8 +144,20 @@ pub struct ScopeInfo {
     )]
     pub node_id_to_scope: FxHashMap<u32, ScopeId>,
 
+    /// TS and Flow enum declarations. Babel does not record enums as bindings,
+    /// so they are listed separately.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub enum_declarations: Vec<EnumDeclarationData>,
+
     /// The program-level (module) scope. Always scopes[0].
     pub program_scope: ScopeId,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct EnumDeclarationData {
+    pub name: String,
+    /// The scope the enum is declared in.
+    pub scope: ScopeId,
 }
 
 impl ScopeInfo {
@@ -172,10 +184,17 @@ impl ScopeInfo {
             std::iter::successors(Some(inner), |id| self.scopes[id.0 as usize].parent)
                 .any(|id| id == outer)
         };
-        self.bindings.iter().any(|binding| {
-            binding.name == name
-                && (is_within(scope_id, binding.scope) || is_within(binding.scope, scope_id))
-        })
+        let shadows = |decl_name: &str, decl_scope: ScopeId| {
+            decl_name == name
+                && (is_within(scope_id, decl_scope) || is_within(decl_scope, scope_id))
+        };
+        self.bindings
+            .iter()
+            .any(|binding| shadows(&binding.name, binding.scope))
+            || self
+                .enum_declarations
+                .iter()
+                .any(|decl| shadows(&decl.name, decl.scope))
     }
 
     /// Look up the scope for an AST node by its unique node ID.

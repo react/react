@@ -1305,6 +1305,7 @@ fn build_outlined_scope_info(
         reference_to_binding: IndexMap::default(),
         ref_node_id_to_binding,
         node_id_to_scope,
+        enum_declarations: Vec::new(),
         program_scope: ScopeId(0),
     }
 }
