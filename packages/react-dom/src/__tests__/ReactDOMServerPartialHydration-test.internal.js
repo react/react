@@ -2095,6 +2095,82 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(span.className).toBe('hi');
   });
 
+  it('preserves server content when context changes above a dehydrated Suspense boundary with unchanged props', async () => {
+    const Context = React.createContext('A');
+    const ref = React.createRef();
+    let setValue;
+    let resolveChild;
+    const childModule = new Promise(resolve => (resolveChild = resolve));
+    const LazyChild = React.lazy(() => childModule);
+
+    function Child() {
+      const value = React.useContext(Context);
+      return <span ref={ref}>{value}</span>;
+    }
+
+    function Provider({children}) {
+      const [value, _setValue] = React.useState('A');
+      setValue = _setValue;
+      return (
+        <Context.Provider value={value}>
+          <div>{value}</div>
+          {children}
+        </Context.Provider>
+      );
+    }
+
+    function App({children}) {
+      return (
+        <Provider>
+          <Suspense fallback="Loading...">{children}</Suspense>
+        </Provider>
+      );
+    }
+
+    // The complete HTML is available, but the client is still loading Child.
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(
+      <App>
+        <Child />
+      </App>,
+    );
+    const span = container.querySelector('span');
+
+    const errors = [];
+    ReactDOMClient.hydrateRoot(
+      container,
+      <App>
+        <LazyChild />
+      </App>,
+      {
+        onRecoverableError(error) {
+          errors.push(normalizeError(error.message));
+        },
+      },
+    );
+    await waitForAll([]);
+
+    expect(container.textContent).toBe('AA');
+    expect(ref.current).toBe(null);
+
+    // Provider reuses its children, so Suspense has unchanged props. The
+    // transition should wait while the visible content is still dehydrated.
+    await act(() => {
+      React.startTransition(() => setValue('B'));
+    });
+    expect(container.textContent).toBe('AA');
+    expect(ref.current).toBe(null);
+
+    await act(async () => {
+      resolveChild({default: Child});
+      await childModule;
+    });
+
+    expect(errors).toEqual([]);
+    expect(ref.current).toBe(span);
+    expect(container.textContent).toBe('BB');
+  });
+
   it('shows the fallback if context has changed before hydration completes and is still suspended', async () => {
     let suspend = false;
     let resolve;
