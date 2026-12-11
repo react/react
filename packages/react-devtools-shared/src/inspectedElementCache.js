@@ -9,10 +9,7 @@
 
 import * as React from 'react';
 
-import {
-  unstable_getCacheForType as getCacheForType,
-  startTransition,
-} from 'react';
+import {startTransition} from 'react';
 import Store from 'react-devtools-shared/src/devtools/store';
 import {inspectElement as inspectElementMutableSource} from 'react-devtools-shared/src/inspectedElementMutableSource';
 import ElementPollingCancellationError from 'react-devtools-shared/src//errors/ElementPollingCancellationError';
@@ -44,21 +41,15 @@ function readRecord<T>(record: Thenable<T>): T {
   }
 }
 
-type InspectedElementMap = WeakMap<Element, Thenable<InspectedElementFrontend>>;
-type CacheSeedKey = () => InspectedElementMap;
+export type InspectedElementMap = WeakMap<
+  Element,
+  Thenable<InspectedElementFrontend>,
+>;
 
-function createMap(): InspectedElementMap {
-  return new WeakMap();
-}
-
-function getRecordMap(): WeakMap<Element, Thenable<InspectedElementFrontend>> {
-  return getCacheForType(createMap);
-}
-
-function createCacheSeed(
+function createInspectedElementMap(
   element: Element,
   inspectedElement: InspectedElementFrontend,
-): [CacheSeedKey, InspectedElementMap] {
+): InspectedElementMap {
   const thenable: FulfilledThenable<InspectedElementFrontend> = {
     then(callback: (value: any) => mixed, reject: (error: mixed) => mixed) {
       callback(thenable.value);
@@ -66,9 +57,9 @@ function createCacheSeed(
     status: 'fulfilled',
     value: inspectedElement,
   };
-  const map = createMap();
+  const map: InspectedElementMap = new WeakMap();
   map.set(element, thenable);
-  return [createMap, map];
+  return map;
 }
 
 /**
@@ -76,12 +67,12 @@ function createCacheSeed(
  * This method should be called during render; it will suspend if data has not yet been fetched.
  */
 export function inspectElement(
+  map: InspectedElementMap,
   element: Element,
   path: InspectedElementPath | null,
   store: Store,
   bridge: FrontendBridge,
 ): InspectedElementFrontend | null {
-  const map = getRecordMap();
   let record = map.get(element);
   if (!record) {
     const callbacks = new Set<(value: any) => mixed>();
@@ -158,11 +149,6 @@ export function inspectElement(
   return response;
 }
 
-type RefreshFunction = (
-  seedKey: CacheSeedKey,
-  cacheMap: InspectedElementMap,
-) => void;
-
 /**
  * Asks the backend for updated props and state from an expected element.
  * This method should never be called during render; call it from an effect or event handler.
@@ -171,12 +157,12 @@ type RefreshFunction = (
 export function checkForUpdate({
   bridge,
   element,
-  refresh,
+  setCache,
   store,
 }: {
   bridge: FrontendBridge,
   element: Element,
-  refresh: RefreshFunction,
+  setCache: (cache: InspectedElementMap) => void,
   store: Store,
 }): void | Promise<void> {
   const {id} = element;
@@ -199,8 +185,7 @@ export function checkForUpdate({
     ]) => {
       if (responseType === 'full-data') {
         startTransition(() => {
-          const [key, value] = createCacheSeed(element, inspectedElement);
-          refresh(key, value);
+          setCache(createInspectedElementMap(element, inspectedElement));
         });
       }
     },
@@ -216,12 +201,12 @@ type PollingStatus = 'idle' | 'running' | 'paused' | 'aborted';
 export function startElementUpdatesPolling({
   bridge,
   element,
-  refresh,
+  setCache,
   store,
 }: {
   bridge: FrontendBridge,
   element: Element,
-  refresh: RefreshFunction,
+  setCache: (cache: InspectedElementMap) => void,
   store: Store,
 }): {abort: () => void, pause: () => void, resume: () => void} {
   let status: PollingStatus = 'idle';
@@ -251,7 +236,7 @@ export function startElementUpdatesPolling({
     status = 'running';
 
     return Promise.allSettled([
-      checkForUpdate({bridge, element, refresh, store}),
+      checkForUpdate({bridge, element, setCache, store}),
       createPromiseWhichResolvesInOneSecond(),
     ])
       .then(([{status: updateStatus, reason}]) => {
@@ -284,11 +269,4 @@ export function startElementUpdatesPolling({
   poll();
 
   return {abort, resume, pause};
-}
-
-export function clearCacheBecauseOfError(refresh: RefreshFunction): void {
-  startTransition(() => {
-    const map = createMap();
-    refresh(createMap, map);
-  });
 }
