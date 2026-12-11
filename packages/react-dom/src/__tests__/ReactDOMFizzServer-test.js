@@ -3518,10 +3518,12 @@ describe('ReactDOMFizzServer', () => {
     },
   );
 
-  // Disabled because of a WWW late mutations regression.
-  // We may want to re-enable this if we figure out why.
-
-  // @gate FIXME
+  // Note on the jest.runAllTimers() calls after resolveText() in the tests
+  // below: the kept fallback commits immediately at hydration, so the
+  // content-reveal retry (a retry-lane-only render) is throttled by
+  // FALLBACK_THROTTLE_MS (300ms) and only commits after the timer fires.
+  // runAllTimers() flushes that throttle. In practice data resolves seconds
+  // after hydration, so there is no visible delay.
   it('does not recreate the fallback if server errors and hydration suspends', async () => {
     let isClient = false;
 
@@ -3571,8 +3573,18 @@ describe('ReactDOMFizzServer', () => {
         }
       },
     });
-    // This should not report any errors yet.
-    await waitForAll([]);
+    // The server error is reported right away, even though we keep showing
+    // the server fallback. The fallback commits immediately (unlike the old
+    // design, which delayed the commit until the content resolved), so the
+    // error is reported at hydration, not at resolve.
+    await waitForAll([
+      __DEV__
+        ? 'onRecoverableError: Switched to client rendering because the ' +
+          'server rendering errored:\n\nOops.'
+        : 'onRecoverableError: The server could not finish this Suspense ' +
+          'boundary, likely due to an error during server rendering. ' +
+          'Switched to client rendering.',
+    ]);
     expect(getVisibleChildren(container)).toEqual(
       <div>
         <p>Loading...</p>
@@ -3586,16 +3598,13 @@ describe('ReactDOMFizzServer', () => {
     const clientFallback = container.getElementsByTagName('p')[0];
     expect(serverFallback).toBe(clientFallback);
 
-    // When we're able to fully hydrate, we expect a clean client render.
+    // When we're able to fully hydrate, we expect a clean client render. The
+    // error isn't reported again.
     await act(() => {
       resolveText('Yay!');
     });
-    await waitForAll([
-      'Yay!',
-      'onRecoverableError: The server could not finish this Suspense boundary, ' +
-        'likely due to an error during server rendering. ' +
-        'Switched to client rendering.',
-    ]);
+    await waitForAll(['Yay!']);
+    jest.runAllTimers();
     expect(getVisibleChildren(container)).toEqual(
       <div>
         <span>Yay!</span>
@@ -3603,10 +3612,96 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
-  // Disabled because of a WWW late mutations regression.
-  // We may want to re-enable this if we figure out why.
+  it(
+    'reports the server error exactly once when the fallback is hydrated ' +
+      'in place',
+    async () => {
+      let isClient = false;
 
-  // @gate FIXME
+      function Child() {
+        if (isClient) {
+          readText('Yay!');
+        } else {
+          throw Error('Oops.');
+        }
+        Scheduler.log('Yay!');
+        return 'Yay!';
+      }
+
+      function App() {
+        return (
+          <div>
+            <Suspense fallback={<p>Loading...</p>}>
+              <span>
+                <Child />
+              </span>
+            </Suspense>
+          </div>
+        );
+      }
+      await act(() => {
+        const {pipe} = renderToPipeableStream(<App />, {
+          onError(error) {
+            Scheduler.log('[s!] ' + error.message);
+          },
+        });
+        pipe(writable);
+      });
+      assertLog(['[s!] Oops.']);
+
+      // Capture the server fallback BEFORE hydration: the identity assertion
+      // below is only meaningful if this reference predates hydration (a
+      // post-hydration read of the same live collection would be a
+      // tautology that cannot distinguish keep-path from recreate-path).
+      const serverFallback = container.getElementsByTagName('p')[0];
+      expect(serverFallback.innerHTML).toBe('Loading...');
+
+      // Count every recoverable error across the whole lifecycle. The keep
+      // path upgrades the queued server error before re-entering hydration
+      // state (re-enter resets the queue), and completeWork upgrades again
+      // — but the second upgrade is a no-op because the queue is already
+      // empty. Either a lost error (0 reports) or a double report (2+)
+      // would be a regression, so count explicitly instead of relying on
+      // the log sequence alone.
+      const reportedErrors = [];
+      isClient = true;
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {
+          reportedErrors.push(error);
+          Scheduler.log('onRecoverableError: ' + error.message);
+          if (error.cause) {
+            Scheduler.log('Cause: ' + normalizeError(error.cause.message));
+          }
+        },
+      });
+      await waitForAll([
+        __DEV__
+          ? 'onRecoverableError: Switched to client rendering because the ' +
+            'server rendering errored:\n\nOops.'
+          : 'onRecoverableError: The server could not finish this Suspense ' +
+            'boundary, likely due to an error during server rendering. ' +
+            'Switched to client rendering.',
+      ]);
+      expect(reportedErrors.length).toBe(1);
+
+      // The fallback is kept, and resolving the content must not report
+      // the server error a second time.
+      const clientFallback = container.getElementsByTagName('p')[0];
+      expect(serverFallback).toBe(clientFallback);
+      await act(() => {
+        resolveText('Yay!');
+      });
+      await waitForAll(['Yay!']);
+      jest.runAllTimers();
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <span>Yay!</span>
+        </div>,
+      );
+      expect(reportedErrors.length).toBe(1);
+    },
+  );
+
   it(
     'does not recreate the fallback if server errors and hydration suspends ' +
       'and root receives a transition',
@@ -3659,8 +3754,16 @@ describe('ReactDOMFizzServer', () => {
           }
         },
       });
-      // This should not report any errors yet.
-      await waitForAll([]);
+      // The server error is reported right away, even though we keep showing
+      // the server fallback (see the previous test).
+      await waitForAll([
+        __DEV__
+          ? 'onRecoverableError: Switched to client rendering because the ' +
+            'server rendering errored:\n\nOops.'
+          : 'onRecoverableError: The server could not finish this Suspense ' +
+            'boundary, likely due to an error during server rendering. ' +
+            'Switched to client rendering.',
+      ]);
       expect(getVisibleChildren(container)).toEqual(
         <div>
           <p>Loading...</p>
@@ -3683,17 +3786,14 @@ describe('ReactDOMFizzServer', () => {
       const clientFallback2 = container.getElementsByTagName('p')[0];
       expect(clientFallback2).toBe(serverFallback);
 
-      // When we're able to fully hydrate, we expect a clean client render.
+      // When we're able to fully hydrate, we expect a clean client render. The
+      // error isn't reported again. The retry renders with the latest props
+      // (blue) directly; the stale red render is skipped.
       await act(() => {
         resolveText('Yay!');
       });
-      await waitForAll([
-        'Yay! (red)',
-        'onRecoverableError: The server could not finish this Suspense boundary, ' +
-          'likely due to an error during server rendering. ' +
-          'Switched to client rendering.',
-        'Yay! (blue)',
-      ]);
+      await waitForAll(['Yay! (blue)']);
+      jest.runAllTimers();
       expect(getVisibleChildren(container)).toEqual(
         <div>
           <span>Yay! (blue)</span>
@@ -3702,13 +3802,9 @@ describe('ReactDOMFizzServer', () => {
     },
   );
 
-  // Disabled because of a WWW late mutations regression.
-  // We may want to re-enable this if we figure out why.
-
-  // @gate FIXME
   it(
-    'recreates the fallback if server errors and hydration suspends but ' +
-      'client receives new props',
+    'updates the fallback in place if server errors and hydration suspends ' +
+      'but client receives new props',
     async () => {
       let isClient = false;
 
@@ -3766,8 +3862,15 @@ describe('ReactDOMFizzServer', () => {
           },
         },
       );
-      // This should not report any errors yet.
-      await waitForAll([]);
+      // The server error is reported right away (see the previous tests).
+      await waitForAll([
+        __DEV__
+          ? 'onRecoverableError: Switched to client rendering because the ' +
+            'server rendering errored:\n\nOops.'
+          : 'onRecoverableError: The server could not finish this Suspense ' +
+            'boundary, likely due to an error during server rendering. ' +
+            'Switched to client rendering.',
+      ]);
       expect(getVisibleChildren(container)).toEqual(
         <div>
           <p>Loading...</p>
@@ -3781,30 +3884,28 @@ describe('ReactDOMFizzServer', () => {
       const clientFallback1 = container.getElementsByTagName('p')[0];
       expect(serverFallback).toBe(clientFallback1);
 
-      // However, an update may have changed the fallback props. In that case we have to
-      // actually force it to re-render on the client and throw away the server one.
+      // However, an update may have changed the fallback props. Because the
+      // kept fallback is hydrated (a live fiber tree), the new props apply
+      // in place instead of throwing the server fallback away and mounting
+      // a new one. The error was already reported, so it isn't reported again.
       root.render(<App fallbackText="More loading..." />);
       await waitForAll([]);
       jest.runAllTimers();
-      assertLog([
-        'onRecoverableError: The server could not finish this Suspense boundary, ' +
-          'likely due to an error during server rendering. ' +
-          'Switched to client rendering.',
-      ]);
       expect(getVisibleChildren(container)).toEqual(
         <div>
           <p>More loading...</p>
         </div>,
       );
-      // This should be a clean render without reusing DOM.
+      // The fallback updates in place: same DOM node, new text.
       const clientFallback2 = container.getElementsByTagName('p')[0];
-      expect(clientFallback2).not.toBe(clientFallback1);
+      expect(clientFallback2).toBe(clientFallback1);
 
       // Verify we can still do a clean content render after.
       await act(() => {
         resolveText('Yay!');
       });
       await waitForAll(['Yay!']);
+      jest.runAllTimers();
       expect(getVisibleChildren(container)).toEqual(
         <div>
           <span>Yay!</span>
@@ -3812,6 +3913,581 @@ describe('ReactDOMFizzServer', () => {
       );
     },
   );
+
+  it(
+    'recreates the fallback if server errors and hydration suspends ' +
+      'but the client fallback has a different tag',
+    async () => {
+      let isClient = false;
+
+      function Child() {
+        if (isClient) {
+          readText('Yay!');
+        } else {
+          throw Error('Oops.');
+        }
+        Scheduler.log('Yay!');
+        return 'Yay!';
+      }
+
+      function App() {
+        return (
+          <div>
+            <Suspense
+              fallback={
+                isClient ? <div>Loading...</div> : <p>Loading...</p>
+              }>
+              <span>
+                <Child />
+              </span>
+            </Suspense>
+          </div>
+        );
+      }
+      await act(() => {
+        const {pipe} = renderToPipeableStream(<App />, {
+          onError(error) {
+            Scheduler.log('[s!] ' + error.message);
+          },
+        });
+        pipe(writable);
+      });
+      assertLog(['[s!] Oops.']);
+
+      // The server rendered a <p> fallback.
+      const serverFallback = container.getElementsByTagName('p')[0];
+      expect(serverFallback.innerHTML).toBe('Loading...');
+
+      // Hydrate the tree. This will suspend. The client renders a <div>
+      // fallback: the same number of top-level nodes as the server, but a
+      // different tag, so the server fallback cannot be hydrated in place.
+      // It must be recreated, exactly like the normal suspended path. The
+      // recreate itself is not the point — the old recovery path already
+      // recreates it — the point is that no hydration mismatch error is
+      // reported: the server error is the only error.
+      isClient = true;
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + error.message);
+          if (error.cause) {
+            Scheduler.log('Cause: ' + normalizeError(error.cause.message));
+          }
+        },
+      });
+      await waitForAll([
+        __DEV__
+          ? 'onRecoverableError: Switched to client rendering because the ' +
+            'server rendering errored:\n\nOops.'
+          : 'onRecoverableError: The server could not finish this Suspense ' +
+            'boundary, likely due to an error during server rendering. ' +
+            'Switched to client rendering.',
+      ]);
+      // The fallback was recreated: a new <div> node, and the server <p>
+      // is detached from the DOM.
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <div>Loading...</div>
+        </div>,
+      );
+      expect(serverFallback.parentNode).toBe(null);
+
+      // Verify we can still do a clean content render after.
+      await act(() => {
+        resolveText('Yay!');
+      });
+      await waitForAll(['Yay!']);
+      jest.runAllTimers();
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <span>Yay!</span>
+        </div>,
+      );
+    },
+  );
+
+  it(
+    'removes the server error template from the DOM when the fallback ' +
+      'is hydrated in place',
+    async () => {
+      let isClient = false;
+
+      function Child() {
+        if (isClient) {
+          readText('Yay!');
+        } else {
+          throw Error('Oops.');
+        }
+        Scheduler.log('Yay!');
+        return 'Yay!';
+      }
+
+      function App() {
+        return (
+          <div>
+            <Suspense fallback={<p>Loading...</p>}>
+              <span>
+                <Child />
+              </span>
+            </Suspense>
+          </div>
+        );
+      }
+      await act(() => {
+        const {pipe} = renderToPipeableStream(<App />, {
+          onError(error) {
+            Scheduler.log('[s!] ' + error.message);
+          },
+        });
+        pipe(writable);
+      });
+      assertLog(['[s!] Oops.']);
+
+      const serverFallback = container.getElementsByTagName('p')[0];
+      expect(serverFallback.innerHTML).toBe('Loading...');
+      // The server emits a <template data-dgst data-msg ...> error node as
+      // the first child of the boundary. It is metadata, not fallback
+      // content. If it is not here, this test is vacuous.
+      expect(container.querySelector('template[data-dgst], template[data-msg]')).not.toBe(null);
+
+      // Hydrate the tree. This will suspend, and the server fallback is
+      // hydrated in place.
+      isClient = true;
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + error.message);
+          if (error.cause) {
+            Scheduler.log('Cause: ' + normalizeError(error.cause.message));
+          }
+        },
+      });
+      await waitForAll([
+        __DEV__
+          ? 'onRecoverableError: Switched to client rendering because the ' +
+            'server rendering errored:\n\nOops.'
+          : 'onRecoverableError: The server could not finish this Suspense ' +
+            'boundary, likely due to an error during server rendering. ' +
+            'Switched to client rendering.',
+      ]);
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <p>Loading...</p>
+        </div>,
+      );
+
+      // The fallback is still the server node — kept, not recreated.
+      const clientFallback = container.getElementsByTagName('p')[0];
+      expect(serverFallback).toBe(clientFallback);
+      // But the error template must be gone from the DOM, not left behind
+      // as an orphan.
+      expect(container.querySelector('template[data-dgst], template[data-msg]')).toBe(null);
+
+      // Verify we can still do a clean content render after.
+      await act(() => {
+        resolveText('Yay!');
+      });
+      await waitForAll(['Yay!']);
+      jest.runAllTimers();
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <span>Yay!</span>
+        </div>,
+      );
+      expect(container.querySelector('template[data-dgst], template[data-msg]')).toBe(null);
+    },
+  );
+
+  it(
+    'does not delete a non-empty error template when the fallback ' +
+      'is hydrated in place',
+    async () => {
+      let isClient = false;
+
+      function Child() {
+        if (isClient) {
+          readText('Yay!');
+        } else {
+          throw Error('Oops.');
+        }
+        Scheduler.log('Yay!');
+        return 'Yay!';
+      }
+
+      function App() {
+        return (
+          <div>
+            <Suspense fallback={<p>Loading...</p>}>
+              <span>
+                <Child />
+              </span>
+            </Suspense>
+          </div>
+        );
+      }
+      await act(() => {
+        const {pipe} = renderToPipeableStream(<App />, {
+          onError(error) {
+            Scheduler.log('[s!] ' + error.message);
+          },
+        });
+        pipe(writable);
+      });
+      assertLog(['[s!] Oops.']);
+
+      const serverFallback = container.getElementsByTagName('p')[0];
+      expect(serverFallback.innerHTML).toBe('Loading...');
+      const errorTemplate = container.querySelector(
+        'template[data-dgst], template[data-msg]',
+      );
+      expect(errorTemplate).not.toBe(null);
+      // A template with children is user-authored fallback content, not
+      // Fizz error metadata (Fizz emits an empty <template>). Give the
+      // template a child so the deletion hardening can tell them apart.
+      // Template children live in the .content fragment, not childNodes.
+      errorTemplate.content.appendChild(
+        document.createTextNode('user content'),
+      );
+
+      // Hydrate the tree. This will suspend, and the server fallback is
+      // hydrated in place.
+      isClient = true;
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + error.message);
+          if (error.cause) {
+            Scheduler.log('Cause: ' + normalizeError(error.cause.message));
+          }
+        },
+      });
+      await waitForAll([
+        __DEV__
+          ? 'onRecoverableError: Switched to client rendering because the ' +
+            'server rendering errored:\n\nOops.'
+          : 'onRecoverableError: The server could not finish this Suspense ' +
+            'boundary, likely due to an error during server rendering. ' +
+            'Switched to client rendering.',
+      ]);
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <p>Loading...</p>
+        </div>,
+      );
+
+      // The fallback is still the server node — kept, not recreated.
+      const clientFallback = container.getElementsByTagName('p')[0];
+      expect(serverFallback).toBe(clientFallback);
+      // But the non-empty template must be left alone: it is content, not
+      // metadata, so it must not be deleted.
+      const templateAfterHydration = container.querySelector(
+        'template[data-dgst], template[data-msg]',
+      );
+      expect(templateAfterHydration).not.toBe(null);
+      expect(templateAfterHydration).toBe(errorTemplate);
+
+      // Verify we can still do a clean content render after.
+      await act(() => {
+        resolveText('Yay!');
+      });
+      await waitForAll(['Yay!']);
+      jest.runAllTimers();
+      expect(getVisibleChildren(container)).toEqual(
+        <div>
+          <span>Yay!</span>
+        </div>,
+      );
+      expect(
+        container.querySelector('template[data-dgst], template[data-msg]'),
+      ).not.toBe(null);
+    },
+  );
+
+  // Same as the server error cases above, but the boundary was left in its
+  // fallback state by browser(). See https://github.com/react/react/issues/37620
+
+  it('does not recreate the fallback if browser() bails out and hydration suspends', async () => {
+    function Child() {
+      use(ReactDOM.browser());
+      const text = readText('Yay!');
+      Scheduler.log(text);
+      return text;
+    }
+
+    function App() {
+      return (
+        <div>
+          <Suspense fallback={<p>Loading...</p>}>
+            <span>
+              <Child />
+            </span>
+          </Suspense>
+        </div>
+      );
+    }
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App />, {
+        onBrowserBailout(error) {
+          Scheduler.log('[s!] ' + error.message);
+        },
+      });
+      pipe(writable);
+    });
+    assertLog(['[s!] Browser-only rendering was requested by `browser()`.']);
+
+    const serverFallback = container.getElementsByTagName('p')[0];
+    expect(serverFallback.innerHTML).toBe('Loading...');
+
+    // Hydrate the tree. This will suspend.
+    ReactDOMClient.hydrateRoot(container, <App />, {
+      onRecoverableError(error) {
+        Scheduler.log('onRecoverableError: ' + error.message);
+      },
+    });
+    await waitForAll([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>Loading...</p>
+      </div>,
+    );
+
+    // The client render suspended, so at best we'd get the same fallback.
+    // Recreating it would restart animations etc. Check we don't do that.
+    const clientFallback = container.getElementsByTagName('p')[0];
+    expect(clientFallback).toBe(serverFallback);
+
+    await act(() => {
+      resolveText('Yay!');
+    });
+    await waitForAll(['Yay!']);
+    jest.runAllTimers();
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Yay!</span>
+      </div>,
+    );
+  });
+
+  it('updates the fallback in place if browser() bails out, hydration suspends, and the fallback changes', async () => {
+    function Child() {
+      use(ReactDOM.browser());
+      const text = readText('Yay!');
+      Scheduler.log(text);
+      return text;
+    }
+
+    function App({fallbackText}) {
+      return (
+        <div>
+          <Suspense fallback={<p>{fallbackText}</p>}>
+            <span>
+              <Child />
+            </span>
+          </Suspense>
+        </div>
+      );
+    }
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App fallbackText="Loading..." />, {
+        onBrowserBailout(error) {
+          Scheduler.log('[s!] ' + error.message);
+        },
+      });
+      pipe(writable);
+    });
+    assertLog(['[s!] Browser-only rendering was requested by `browser()`.']);
+
+    const serverFallback = container.getElementsByTagName('p')[0];
+    expect(serverFallback.innerHTML).toBe('Loading...');
+
+    // Hydrate the tree. This will suspend.
+    const root = ReactDOMClient.hydrateRoot(
+      container,
+      <App fallbackText="Loading..." />,
+      {
+        onRecoverableError(error) {
+          Scheduler.log('onRecoverableError: ' + error.message);
+        },
+      },
+    );
+    await waitForAll([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>Loading...</p>
+      </div>,
+    );
+    expect(container.getElementsByTagName('p')[0]).toBe(serverFallback);
+
+    // Whether or not the server fallback was reused, new fallback props must
+    // still be rendered while the content is suspended. Because the kept
+    // fallback is hydrated, the new props apply in place.
+    root.render(<App fallbackText="More loading..." />);
+    await waitForAll([]);
+    jest.runAllTimers();
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>More loading...</p>
+      </div>,
+    );
+    expect(container.getElementsByTagName('p')[0]).toBe(serverFallback);
+
+    await act(() => {
+      resolveText('Yay!');
+    });
+    await waitForAll(['Yay!']);
+    jest.runAllTimers();
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Yay!</span>
+      </div>,
+    );
+  });
+
+  it('updates the fallback if browser() bails out, hydration suspends, and a context it reads changes', async () => {
+    const Theme = React.createContext('light');
+
+    function Fallback() {
+      return <p>{'Loading (' + use(Theme) + ')'}</p>;
+    }
+
+    function Child() {
+      use(ReactDOM.browser());
+      const text = readText('Yay!');
+      Scheduler.log(text);
+      return text;
+    }
+
+    // The boundary's props don't change when the theme does, so only the
+    // context change can tell us the fallback is out of date.
+    const boundary = (
+      <Suspense fallback={<Fallback />}>
+        <span>
+          <Child />
+        </span>
+      </Suspense>
+    );
+    function App({theme}) {
+      return (
+        <div>
+          <Theme.Provider value={theme}>{boundary}</Theme.Provider>
+        </div>
+      );
+    }
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App theme="light" />, {
+        onBrowserBailout(error) {
+          Scheduler.log('[s!] ' + error.message);
+        },
+      });
+      pipe(writable);
+    });
+    assertLog(['[s!] Browser-only rendering was requested by `browser()`.']);
+
+    const serverFallback = container.getElementsByTagName('p')[0];
+    expect(serverFallback.innerHTML).toBe('Loading (light)');
+
+    // Hydration uses a different renderer runtime (Fiber instead of Fizz).
+    // We reset _currentRenderer here to not trigger a warning about multiple
+    // renderers concurrently using this context.
+    Theme._currentRenderer = null;
+    const root = ReactDOMClient.hydrateRoot(container, <App theme="light" />, {
+      onRecoverableError(error) {
+        Scheduler.log('onRecoverableError: ' + error.message);
+      },
+    });
+    await waitForAll([]);
+    expect(container.getElementsByTagName('p')[0]).toBe(serverFallback);
+
+    root.render(<App theme="dark" />);
+    await waitForAll([]);
+    jest.runAllTimers();
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>Loading (dark)</p>
+      </div>,
+    );
+
+    await act(() => {
+      resolveText('Yay!');
+    });
+    await waitForAll(['Yay!']);
+    jest.runAllTimers();
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Yay!</span>
+      </div>,
+    );
+  });
+
+  it('hydrates the kept fallback so its event handlers work while suspended', async () => {
+    function Child() {
+      use(ReactDOM.browser());
+      const text = readText('Yay!');
+      Scheduler.log(text);
+      return text;
+    }
+
+    function App() {
+      return (
+        <div>
+          <Suspense
+            fallback={
+              <p>
+                Loading...{' '}
+                <button
+                  onClick={() => {
+                    Scheduler.log('Fallback button clicked');
+                  }}>
+                  Cancel
+                </button>
+              </p>
+            }>
+            <span>
+              <Child />
+            </span>
+          </Suspense>
+        </div>
+      );
+    }
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App />, {
+        onBrowserBailout(error) {
+          Scheduler.log('[s!] ' + error.message);
+        },
+      });
+      pipe(writable);
+    });
+    assertLog(['[s!] Browser-only rendering was requested by `browser()`.']);
+
+    const serverFallback = container.getElementsByTagName('p')[0];
+    expect(serverFallback.textContent).toContain('Loading...');
+
+    // Hydrate the tree. This will suspend.
+    ReactDOMClient.hydrateRoot(container, <App />, {
+      onRecoverableError(error) {
+        Scheduler.log('onRecoverableError: ' + error.message);
+      },
+    });
+    await waitForAll([]);
+    expect(container.getElementsByTagName('p')[0]).toBe(serverFallback);
+
+    // The kept fallback is hydrated, so its event handlers work while the
+    // content is still suspended.
+    const button = container.getElementsByTagName('button')[0];
+    button.dispatchEvent(
+      new window.MouseEvent('click', {bubbles: true}),
+    );
+    assertLog(['Fallback button clicked']);
+
+    await act(() => {
+      resolveText('Yay!');
+    });
+    await waitForAll(['Yay!']);
+    jest.runAllTimers();
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Yay!</span>
+      </div>,
+    );
+  });
 
   it(
     'errors during hydration force a client render at the nearest Suspense ' +
