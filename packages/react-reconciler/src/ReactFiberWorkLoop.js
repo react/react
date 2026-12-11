@@ -5632,7 +5632,7 @@ function getSuspenseRevealTime(boundary: Fiber): number {
   const instance: ?OffscreenInstance =
     primary === null ? null : primary.stateNode;
   if (instance == null || instance._mostRecentFallbackTime === undefined) {
-    // A dehydrated boundary has no client fallback timestamp.
+    // No client fallback has been committed yet.
     return 0;
   }
   const fallbackTime = instance._mostRecentFallbackTime;

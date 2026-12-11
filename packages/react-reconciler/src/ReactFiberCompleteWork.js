@@ -1631,7 +1631,14 @@ function completeWork(
           offscreenFiber.flags |= Visibility;
         }
       }
-      if (enableSuspenseThrottleConfig && prevDidTimeout) {
+      if (
+        enableSuspenseThrottleConfig &&
+        prevDidTimeout &&
+        current !== null &&
+        current.memoizedState.dehydrated === null
+      ) {
+        // A dehydrated child has no visible client fallback. Counting it
+        // here can repeatedly defer its parent to reveal a hidden child.
         trackSuspenseBoundaryRetry(workInProgress, nextDidTimeout);
       }
 
