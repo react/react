@@ -275,8 +275,13 @@ const rule = {
     function hasFlowSuppression(node: Node, suppression: string) {
       const sourceCode = getSourceCode();
       const comments = sourceCode.getAllComments();
+      // Flow treats `$FlowFixMe`, `$FlowExpectedError`, and `$FlowIssue` as
+      // suppression comments. Keep this in sync with the compiler's own
+      // `Entrypoint/Suppression.ts`.
       const flowSuppressionRegex = new RegExp(
-        '\\$FlowFixMe\\[' + suppression + '\\]',
+        '\\$(?:FlowFixMe\\w*|FlowExpectedError|FlowIssue)\\[(' +
+          suppression +
+          ')\\]',
       );
       return comments.some(
         commentNode =>
