@@ -1629,9 +1629,13 @@ function completeWork(
         if (nextDidTimeout) {
           const offscreenFiber: Fiber = workInProgress.child as any;
           offscreenFiber.flags |= Visibility;
-        } else if (enableSuspenseThrottleConfig && current !== null) {
-          // The boundary is revealing its content. Track when its throttle
-          // allows it to, so the commit can be throttled.
+        } else if (
+          enableSuspenseThrottleConfig &&
+          current !== null &&
+          current.memoizedState.dehydrated === null
+        ) {
+          // A dehydrated child has no visible client fallback. Counting it
+          // here can repeatedly defer its parent to reveal a hidden child.
           trackSuspenseBoundaryReveal(workInProgress);
         }
       }
