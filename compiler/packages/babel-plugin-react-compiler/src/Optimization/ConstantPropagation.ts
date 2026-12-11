@@ -234,6 +234,10 @@ function evaluateInstruction(
       return value;
     }
     case 'LoadGlobal': {
+      // Module-level bindings may be reassigned, so a local copy can't be replaced by a re-read.
+      if (value.binding.kind === 'ModuleLocal') {
+        return null;
+      }
       return value;
     }
     case 'ComputedLoad': {
