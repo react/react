@@ -174,7 +174,7 @@ function Component(t0) {
       } else {
         t7 = $[15];
       }
-      t3 = [...licensedGeos].sort().join(",");
+      t3 = [...licensedGeos].sort();
     }
     $[2] = store;
     $[3] = t3;
@@ -196,106 +196,107 @@ function Component(t0) {
   if (t9 !== Symbol.for("react.early_return_sentinel")) {
     return t9;
   }
-  let t10;
-  if ($[16] === Symbol.for("react.memo_cache_sentinel")) {
-    t10 = <button onClick={_temp}>Copy</button>;
-    $[16] = t10;
-  } else {
-    t10 = $[16];
-  }
+  const t10 = t3.join(",");
   let t11;
-  if ($[17] !== t3) {
-    t11 = (
-      <span>
-        {t3}
-        {t10}
-      </span>
-    );
-    $[17] = t3;
-    $[18] = t11;
+  if ($[16] === Symbol.for("react.memo_cache_sentinel")) {
+    t11 = <button onClick={_temp}>Copy</button>;
+    $[16] = t11;
   } else {
-    t11 = $[18];
+    t11 = $[16];
   }
   let t12;
+  if ($[17] !== t10) {
+    t12 = (
+      <span>
+        {t10}
+        {t11}
+      </span>
+    );
+    $[17] = t10;
+    $[18] = t12;
+  } else {
+    t12 = $[18];
+  }
+  let t13;
   if (
-    $[19] !== t11 ||
+    $[19] !== t12 ||
     $[20] !== t4 ||
     $[21] !== t5 ||
     $[22] !== t6 ||
     $[23] !== t7
   ) {
-    t12 = (
+    t13 = (
       <span>
         {t4}
         {t5}
         {t6}
         {t7}
-        {t11}
+        {t12}
       </span>
     );
-    $[19] = t11;
+    $[19] = t12;
     $[20] = t4;
     $[21] = t5;
     $[22] = t6;
     $[23] = t7;
-    $[24] = t12;
+    $[24] = t13;
   } else {
-    t12 = $[24];
-  }
-  let t13;
-  if ($[25] === Symbol.for("react.memo_cache_sentinel")) {
-    t13 = <button onClick={() => setIsShown(true)} />;
-    $[25] = t13;
-  } else {
-    t13 = $[25];
+    t13 = $[24];
   }
   let t14;
-  if ($[26] !== id) {
-    t14 = <button onClick={() => console.log(id.toString())} />;
-    $[26] = id;
-    $[27] = t14;
+  if ($[25] === Symbol.for("react.memo_cache_sentinel")) {
+    t14 = <button onClick={() => setIsShown(true)} />;
+    $[25] = t14;
   } else {
-    t14 = $[27];
+    t14 = $[25];
   }
   let t15;
-  if ($[28] !== isShown) {
-    t15 = isShown && <button onClick={() => setIsShown(false)} />;
-    $[28] = isShown;
-    $[29] = t15;
+  if ($[26] !== id) {
+    t15 = <button onClick={() => console.log(id.toString())} />;
+    $[26] = id;
+    $[27] = t15;
   } else {
-    t15 = $[29];
+    t15 = $[27];
   }
   let t16;
-  if ($[30] !== t14 || $[31] !== t15) {
-    t16 = (
-      <span>
-        {t13}
-        {t14}
-        {t15}
-      </span>
-    );
-    $[30] = t14;
-    $[31] = t15;
-    $[32] = t16;
+  if ($[28] !== isShown) {
+    t16 = isShown && <button onClick={() => setIsShown(false)} />;
+    $[28] = isShown;
+    $[29] = t16;
   } else {
-    t16 = $[32];
+    t16 = $[29];
   }
   let t17;
-  if ($[33] !== t12 || $[34] !== t16 || $[35] !== t8) {
+  if ($[30] !== t15 || $[31] !== t16) {
     t17 = (
-      <div key={t8}>
-        {t12}
+      <span>
+        {t14}
+        {t15}
         {t16}
+      </span>
+    );
+    $[30] = t15;
+    $[31] = t16;
+    $[32] = t17;
+  } else {
+    t17 = $[32];
+  }
+  let t18;
+  if ($[33] !== t13 || $[34] !== t17 || $[35] !== t8) {
+    t18 = (
+      <div key={t8}>
+        {t13}
+        {t17}
       </div>
     );
-    $[33] = t12;
-    $[34] = t16;
+    $[33] = t13;
+    $[34] = t17;
     $[35] = t8;
-    $[36] = t17;
+    $[36] = t18;
   } else {
-    t17 = $[36];
+    t18 = $[36];
   }
-  return t17;
+  return t18;
 }
 function _temp() {
   console.log("copied");
