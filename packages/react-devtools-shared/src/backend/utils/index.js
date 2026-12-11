@@ -252,7 +252,16 @@ export function gte(a: string = '', b: string = ''): boolean {
 }
 
 export const isReactNativeEnvironment = (): boolean => {
-  // We've been relying on this for such a long time
+  // React Native sets navigator.product to 'ReactNative'. Browsers always report 'Gecko'.
+  // Prefer it over feature detection, since RN keeps adding web APIs (e.g. EventTarget, document).
+  // The typeof check is for hosts without a navigator global (e.g. Node < 21).
+  if (
+    typeof navigator !== 'undefined' &&
+    (navigator.product as string) === 'ReactNative'
+  ) {
+    return true;
+  }
+  // Fallback for environments that don't set navigator.product.
   // We should probably define the client for DevTools on the backend side and share it with the frontend
   return window.document == null;
 };

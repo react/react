@@ -118,7 +118,11 @@ export default function setupHighlighter(
 
   function registerListenersOnWindow(window: any) {
     // This plug-in may run in non-DOM environments (e.g. React Native).
-    if (window && typeof window.addEventListener === 'function') {
+    if (
+      !isReactNativeEnvironment() &&
+      window &&
+      typeof window.addEventListener === 'function'
+    ) {
       window.addEventListener('click', onClick, true);
       window.addEventListener('mousedown', onMouseEvent, true);
       window.addEventListener('mouseover', onMouseEvent, true);
@@ -146,7 +150,11 @@ export default function setupHighlighter(
 
   function removeListenersOnWindow(window: any) {
     // This plug-in may run in non-DOM environments (e.g. React Native).
-    if (window && typeof window.removeEventListener === 'function') {
+    if (
+      !isReactNativeEnvironment() &&
+      window &&
+      typeof window.removeEventListener === 'function'
+    ) {
       window.removeEventListener('click', onClick, true);
       window.removeEventListener('mousedown', onMouseEvent, true);
       window.removeEventListener('mouseover', onMouseEvent, true);
