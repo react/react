@@ -16,8 +16,8 @@ let useState;
 let act;
 let Suspense;
 let startTransition;
-let getCacheForType;
-let caches;
+let readText;
+let resolveText;
 let assertConsoleErrorDev;
 
 // These tests are mostly concerned with concurrent roots. The legacy root
@@ -33,93 +33,14 @@ describe('act warnings', () => {
     useState = React.useState;
     Suspense = React.Suspense;
     startTransition = React.startTransition;
-    getCacheForType = React.unstable_getCacheForType;
-    caches = [];
+    const {createTextCache} = require('internal-test-utils/createTextCache');
+    ({readText, resolveText} = createTextCache());
 
     const InternalTestUtils = require('internal-test-utils');
     waitForAll = InternalTestUtils.waitForAll;
     assertLog = InternalTestUtils.assertLog;
     assertConsoleErrorDev = InternalTestUtils.assertConsoleErrorDev;
   });
-
-  function createTextCache() {
-    const data = new Map();
-    const version = caches.length + 1;
-    const cache = {
-      version,
-      data,
-      resolve(text) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'resolved',
-            value: text,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'resolved';
-          record.value = text;
-          thenable.pings.forEach(t => t());
-        }
-      },
-      reject(text, error) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'rejected',
-            value: error,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'rejected';
-          record.value = error;
-          thenable.pings.forEach(t => t());
-        }
-      },
-    };
-    caches.push(cache);
-    return cache;
-  }
-
-  function readText(text) {
-    const textCache = getCacheForType(createTextCache);
-    const record = textCache.data.get(text);
-    if (record !== undefined) {
-      switch (record.status) {
-        case 'pending':
-          Scheduler.log(`Suspend! [${text}]`);
-          throw record.value;
-        case 'rejected':
-          Scheduler.log(`Error! [${text}]`);
-          throw record.value;
-        case 'resolved':
-          return textCache.version;
-      }
-    } else {
-      Scheduler.log(`Suspend! [${text}]`);
-
-      const thenable = {
-        pings: [],
-        then(resolve) {
-          if (newRecord.status === 'pending') {
-            thenable.pings.push(resolve);
-          } else {
-            Promise.resolve().then(() => resolve(newRecord.value));
-          }
-        },
-      };
-
-      const newRecord = {
-        status: 'pending',
-        value: thenable,
-      };
-      textCache.data.set(text, newRecord);
-
-      throw thenable;
-    }
-  }
 
   function Text({text}) {
     Scheduler.log(text);
@@ -130,16 +51,6 @@ describe('act warnings', () => {
     readText(text);
     Scheduler.log(text);
     return text;
-  }
-
-  function resolveText(text) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].resolve(text)`.
-      caches[caches.length - 1].resolve(text);
-    }
   }
 
   async function withActEnvironment(value, scope) {
@@ -342,7 +253,6 @@ describe('act warnings', () => {
   });
 
   // @gate __DEV__
-  // @gate enableLegacyCache
   it('warns if Suspense retry is not wrapped', async () => {
     function App() {
       return (
@@ -398,7 +308,6 @@ describe('act warnings', () => {
   });
 
   // @gate __DEV__
-  // @gate enableLegacyCache
   it('does not warn if Suspense retry is wrapped in sync act', async () => {
     function App() {
       return (
@@ -427,7 +336,6 @@ describe('act warnings', () => {
   });
 
   // @gate __DEV__
-  // @gate enableLegacyCache
   it('warns if Suspense ping is not wrapped', async () => {
     function App({showMore}) {
       return (
