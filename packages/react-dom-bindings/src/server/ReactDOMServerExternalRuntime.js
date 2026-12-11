@@ -8,9 +8,6 @@
 // Imports are resolved statically by the closure compiler in release bundles
 // and by rollup in jest unit tests
 import './fizz-instruction-set/ReactDOMFizzInstructionSetExternalRuntime';
-import {installSuspenseThrottle} from './fizz-instruction-set/ReactDOMFizzInstructionSetShared';
-import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
-
 if (document.body != null) {
   if (document.readyState === 'loading') {
     installFizzInstrObserver(document.body);
@@ -70,9 +67,6 @@ function installFizzInstrObserver(target: Node) {
   });
 }
 
-// enableSuspenseThrottleConfig only.
-let didInstallSuspenseThrottle = false;
-
 function handleNode(node_: Node) {
   // $FlowFixMe[incompatible-type]
   if (node_.nodeType !== 1 || !(node_ as HTMLElement).dataset) {
@@ -92,28 +86,22 @@ function handleNode(node_: Node) {
     node.remove();
   } else if (dataset['rri'] != null) {
     // Convert styles here, since its type is Array<Array<string>>
-    window['$RR'](dataset['bid'], dataset['sid'], JSON.parse(dataset['sty']));
+    window['$RR'](
+      dataset['bid'],
+      dataset['sid'],
+      JSON.parse(dataset['sty']),
+      dataset['thr'] == null ? undefined : +dataset['thr'],
+    );
     node.remove();
   } else if (dataset['rci'] != null) {
-    window['$RC'](dataset['bid'], dataset['sid']);
+    window['$RC'](
+      dataset['bid'],
+      dataset['sid'],
+      dataset['thr'] == null ? undefined : +dataset['thr'],
+    );
     node.remove();
   } else if (dataset['rsi'] != null) {
     window['$RS'](dataset['sid'], dataset['pid']);
-    node.remove();
-  } else if (enableSuspenseThrottleConfig && dataset['rti'] != null) {
-    // The server configures Suspense throttles. The first instruction upgrades
-    // the runtime to support them, with the server's default throttle.
-    if (!didInstallSuspenseThrottle) {
-      didInstallSuspenseThrottle = true;
-      if (dataset['thg'] != null) {
-        window['$RG'] = +dataset['thg'];
-      }
-      installSuspenseThrottle();
-    }
-    if (dataset['thr'] != null) {
-      // The boundary with this ID has its own throttle.
-      window['$RH'][dataset['bid']] = +dataset['thr'];
-    }
     node.remove();
   }
 }

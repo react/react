@@ -4,11 +4,11 @@
 
 import {
   clientRenderBoundary,
-  completeBoundary,
+  createThrottledCompleteBoundary,
   completeBoundaryWithStyles,
   completeSegment,
   listenToFormSubmissionsForReplaying,
-  revealCompletedBoundaries,
+  revealThrottledBoundaries,
   revealCompletedBoundariesWithViewTransitions,
 } from './ReactDOMFizzInstructionSetShared';
 
@@ -19,9 +19,9 @@ window['$RB'] = [];
 window['$RX'] = clientRenderBoundary;
 window['$RV'] = revealCompletedBoundariesWithViewTransitions.bind(
   null,
-  revealCompletedBoundaries,
+  revealThrottledBoundaries,
 );
-window['$RC'] = completeBoundary;
+window['$RC'] = createThrottledCompleteBoundary();
 window['$RR'] = completeBoundaryWithStyles;
 window['$RS'] = completeSegment;
 

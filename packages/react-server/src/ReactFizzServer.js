@@ -71,8 +71,6 @@ import {
   writeEndSegment,
   writeClientRenderBoundaryInstruction,
   writeCompletedBoundaryInstruction,
-  writeSuspenseThrottleInstruction,
-  markSuspenseBoundaryThrottled,
   writeCompletedSegmentInstruction,
   writeHoistablesForBoundary,
   pushTextInstance,
@@ -1501,11 +1499,7 @@ function fatalError(
   }
 }
 
-// enableSuspenseThrottleConfig only. Stores the `unstable_throttle` prop of a
-// Suspense boundary, which is throttled from when its own fallback became
-// visible.
 function setSuspenseBoundaryThrottle(
-  request: Request,
   boundary: SuspenseBoundary,
   value: mixed,
 ): void {
@@ -1514,9 +1508,6 @@ function setSuspenseBoundaryThrottle(
     'The `unstable_throttle` prop on <Suspense>',
   );
   boundary.throttle = throttle;
-  if (throttle !== null) {
-    markSuspenseBoundaryThrottled(request.resumableState);
-  }
 }
 
 function renderSuspenseBoundary(
@@ -1576,7 +1567,7 @@ function renderSuspenseBoundary(
     defer,
   );
   if (enableSuspenseThrottleConfig) {
-    setSuspenseBoundaryThrottle(request, newBoundary, props.unstable_throttle);
+    setSuspenseBoundaryThrottle(newBoundary, props.unstable_throttle);
   }
 
   const insertionIndex = parentSegment.chunks.length;
@@ -1877,11 +1868,7 @@ function replaySuspenseBoundary(
     defer,
   );
   if (enableSuspenseThrottleConfig) {
-    setSuspenseBoundaryThrottle(
-      request,
-      resumedBoundary,
-      props.unstable_throttle,
-    );
+    setSuspenseBoundaryThrottle(resumedBoundary, props.unstable_throttle);
   }
   resumedBoundary.parentFlushed = true;
   // We restore the same id of this boundary as was used during prerender.
@@ -6274,21 +6261,13 @@ function flushCompletedBoundary(
     boundary.contentState,
     request.renderState,
   );
-  if (enableSuspenseThrottleConfig) {
-    writeSuspenseThrottleInstruction(
-      destination,
-      request.resumableState,
-      request.renderState,
-      boundary.rootSegmentID,
-      boundary.throttle,
-    );
-  }
   return writeCompletedBoundaryInstruction(
     destination,
     request.resumableState,
     request.renderState,
     boundary.rootSegmentID,
     boundary.contentState,
+    enableSuspenseThrottleConfig ? boundary.throttle : null,
   );
 }
 

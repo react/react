@@ -293,6 +293,7 @@ type BaseFiberRootProperties = {
   // enableSuspenseThrottleConfig only. The default throttle (in ms) for
   // Suspense boundaries in this root that don't specify their own.
   suspenseThrottle: number,
+  pendingRevealThrottleCutoff: number,
 
   formState: ReactFormState<any, any> | null,
 

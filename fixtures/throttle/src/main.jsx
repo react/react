@@ -57,24 +57,24 @@ const scenarios = [
   {
     name: 'prop-0-with-unconfigured',
     description:
-      'A has unstable_throttle={0} and resolves at 100, so it reveals right away. B has no prop and resolves at 200. It uses the global clock, which A restarted at 100, so it reveals at 400.',
+      'A has unstable_throttle={0} and resolves at 100, so it reveals right away. B has no prop and resolves at 200. A does not delay B, which reveals at 300.',
     rootOptions: {},
     boundaries: [
       {id: 'A', throttle: 0, resolveAt: 100},
       {id: 'B', resolveAt: 200},
     ],
-    expected: {A: 100, B: 400},
+    expected: {A: 100, B: 300},
   },
   {
     name: 'own-throttles',
     description:
-      'A has unstable_throttle={500}, B has unstable_throttle={1000}. Both resolve at 100. Each reveals when its own throttle expires.',
+      'A has unstable_throttle={500}, B has unstable_throttle={1000}. Both resolve at 100. A reveals at 500 and restarts the clock. B reveals at 1500.',
     rootOptions: {},
     boundaries: [
       {id: 'A', throttle: 500, resolveAt: 100},
       {id: 'B', throttle: 1000, resolveAt: 100},
     ],
-    expected: {A: 500, B: 1000},
+    expected: {A: 500, B: 1500},
   },
   {
     name: 'matching-throttles',
@@ -90,12 +90,12 @@ const scenarios = [
   {
     name: 'nested',
     description:
-      'Outer has unstable_throttle={0} and resolves at 100. Inner, inside it, has unstable_throttle={500} and resolves at 200. Inner’s fallback appears at 100, so it reveals at 600.',
+      'Outer has unstable_throttle={100} and resolves at 100. Inner, inside it, has unstable_throttle={500} and resolves at 200. Inner’s fallback appears at 100, so it reveals at 600.',
     rootOptions: {},
     boundaries: [
       {
         id: 'Outer',
-        throttle: 0,
+        throttle: 100,
         resolveAt: 100,
         children: [{id: 'Inner', throttle: 500, resolveAt: 200}],
       },
@@ -105,13 +105,13 @@ const scenarios = [
   {
     name: 'prop-overrides-root',
     description:
-      'Root option unstable_suspenseThrottle: 1000. A has unstable_throttle={0}, B has no prop. Both resolve at 100. A reveals at 100. B uses the root throttle from A’s reveal, so it reveals at 1100.',
+      'Root option unstable_suspenseThrottle: 1000. A has unstable_throttle={0}, B has no prop. Both resolve at 100. A reveals at 100. B uses the root throttle and reveals at 1000.',
     rootOptions: {unstable_suspenseThrottle: 1000},
     boundaries: [
       {id: 'A', throttle: 0, resolveAt: 100},
       {id: 'B', resolveAt: 100},
     ],
-    expected: {A: 100, B: 1100},
+    expected: {A: 100, B: 1000},
   },
 ];
 

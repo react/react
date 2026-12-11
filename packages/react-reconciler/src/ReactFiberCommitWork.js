@@ -186,7 +186,7 @@ import {
   resolveRetryWakeable,
   attachContextPreservingListener,
   markCommitTimeOfFallback,
-  markCommitTimeOfBoundaryFallback,
+  getSuspenseThrottle,
   restorePendingUpdaters,
   addTransitionStartCallbackToPendingTransition,
   addTransitionProgressCallbackToPendingTransition,
@@ -2456,17 +2456,12 @@ function commitMutationEffectsOnFiber(
           current !== null &&
           (current.memoizedState as SuspenseState | null) !== null;
 
-        if (enableSuspenseThrottleConfig) {
-          if (isShowingFallback !== wasShowingFallback) {
-            // Boundaries with an `unstable_throttle` prop are throttled from
-            // when their fallback last appeared or disappeared.
-            markCommitTimeOfBoundaryFallback(offscreenFiber.stateNode);
-          }
-        }
-
-        if (alwaysThrottleRetries) {
-          if (isShowingFallback !== wasShowingFallback) {
-            // A fallback is either appearing or disappearing.
+        if (enableSuspenseThrottleConfig || alwaysThrottleRetries) {
+          if (
+            isShowingFallback !== wasShowingFallback &&
+            (!enableSuspenseThrottleConfig ||
+              getSuspenseThrottle(root, finishedWork) > 0)
+          ) {
             markCommitTimeOfFallback();
           }
         } else {

@@ -1632,7 +1632,7 @@ function completeWork(
         } else if (enableSuspenseThrottleConfig && current !== null) {
           // The boundary is revealing its content. Track when its throttle
           // allows it to, so the commit can be throttled.
-          trackSuspenseBoundaryReveal(current, workInProgress);
+          trackSuspenseBoundaryReveal(workInProgress);
         }
       }
 

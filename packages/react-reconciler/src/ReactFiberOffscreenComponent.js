@@ -62,8 +62,4 @@ export type OffscreenInstance = {
   _pendingMarkers: Set<TracingMarkerInstance> | null,
   _transitions: Set<Transition> | null,
   _retryCache: WeakSet<Wakeable> | Set<Wakeable> | null,
-  // enableSuspenseThrottleConfig only. When this Offscreen is the primary
-  // child of a Suspense boundary, the last time the boundary's fallback
-  // appeared or disappeared. Used to throttle reveals per boundary.
-  _mostRecentFallbackTime?: number,
 };

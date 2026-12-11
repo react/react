@@ -116,6 +116,7 @@ function FiberRootNode(
   }
 
   if (enableSuspenseThrottleConfig) {
+    this.pendingRevealThrottleCutoff = -1;
     this.suspenseThrottle = DEFAULT_SUSPENSE_THROTTLE_MS;
   }
 

@@ -692,9 +692,6 @@ function updateOffscreenComponent(
       _retryCache: null,
       _transitions: null,
     };
-    if (enableSuspenseThrottleConfig) {
-      primaryChildInstance._mostRecentFallbackTime = -1;
-    }
     workInProgress.stateNode = primaryChildInstance;
   }
 
@@ -897,9 +894,6 @@ function bailoutOffscreenComponent(
       _retryCache: null,
       _transitions: null,
     };
-    if (enableSuspenseThrottleConfig) {
-      primaryChildInstance._mostRecentFallbackTime = -1;
-    }
     workInProgress.stateNode = primaryChildInstance;
   }
 
@@ -2621,11 +2615,14 @@ function updateSuspenseComponent(
       enableSuspenseThrottleConfig &&
       !showFallback &&
       prevState !== null &&
-      shouldThrottleSuspenseReveal(current, workInProgress, renderLanes)
+      shouldThrottleSuspenseReveal(workInProgress)
     ) {
-      // This boundary's fallback appeared too recently to reveal its content
-      // yet. Stay on the fallback without attempting the primary children.
-      // A timed retry has been scheduled for when the throttle expires.
+      // Leave work on this boundary so the next retry can prepare its
+      // content while its commit is throttled.
+      workInProgress.lanes = mergeLanes(
+        workInProgress.lanes,
+        pickArbitraryLane(renderLanes),
+      );
       showFallback = true;
     }
 

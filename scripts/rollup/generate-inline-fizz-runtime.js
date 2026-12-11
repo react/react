@@ -26,8 +26,8 @@ const config = [
     exportName: 'completeBoundary',
   },
   {
-    entry: 'ReactDOMFizzInlineCompleteBoundaryUpgradeToThrottle.js',
-    exportName: 'completeBoundaryUpgradeToThrottle',
+    entry: 'ReactDOMFizzInlineCompleteBoundaryWithThrottle.js',
+    exportName: 'completeBoundaryWithThrottle',
   },
   {
     entry: 'ReactDOMFizzInlineCompleteBoundaryUpgradeToViewTransitions.js',

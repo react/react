@@ -62,6 +62,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
       configurable: true,
       value: () => pageTime,
     });
+    jsdom.window.clearTimeout = id => clearTimeout(id);
     jsdom.window.setTimeout = (cb, ms) => setTimeout(cb, ms);
     global.requestAnimationFrame = jsdom.window.requestAnimationFrame = cb =>
       setTimeout(cb);
@@ -244,7 +245,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     expect(html).toMatch(/\$RC\("B:\d+","S:\d+"\)/);
   });
 
-  it('sends the default runtime when no throttles are configured', async () => {
+  it('omits throttle arguments when no throttles are configured', async () => {
     const A = createAsyncText('A');
 
     function App() {
@@ -268,7 +269,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     });
     const html = await serverAct(() => A.resolve());
     expect(html).not.toContain('$RF');
-    expect(html).not.toContain('$RG');
+    expect(html).not.toContain('$RG=');
     expect(html).toMatch(/\$RC\("B:\d+","S:\d+"\)/);
 
     advancePageTimeTo(10300);
@@ -354,9 +355,8 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     // A passes its own throttle. B uses the global throttle, which is the
     // server's `unstable_suspenseThrottle`.
     expect(html).toContain('$RG=1000;');
-    expect(html.match(/\$RH\["B:\d+"\]=\d+/g)).toEqual([
-      expect.stringMatching(/=500$/),
-    ]);
+    expect(html).not.toContain('$RH');
+    expect(html).toMatch(/\$RC\("B:\d+","S:\d+",500\)/);
 
     // A reveals 500ms after its fallback appeared, without waiting for B.
     advancePageTimeTo(10480);
@@ -436,9 +436,8 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     );
     advancePageTimeTo(10150);
     html += await serverAct(() => (resolveAFirst ? B.resolve() : A.resolve()));
-    expect(html.match(/\$RH\["B:\d+"\]=\d+/g)).toEqual([
-      expect.stringMatching(/=300$/),
-    ]);
+    expect(html).not.toContain('$RH');
+    expect(html).toMatch(/\$RC\("B:\d+","S:\d+",300\)/);
 
     advancePageTimeTo(10280);
     expect(getVisibleChildren(container)).toEqual(
@@ -457,20 +456,50 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
   }
 
   // @gate enableSuspenseThrottleConfig
-  it('reveals a sibling on the global clock with one that has its own throttle when the own throttle resolves first', async () => {
+  it('batches matching throttles when the configured sibling resolves first', async () => {
     await revealSiblingsWithEqualThrottles(true);
   });
 
   // @gate enableSuspenseThrottleConfig
-  it('reveals a sibling on the global clock with one that has its own throttle when the global one resolves first', async () => {
+  it('batches matching throttles when the unconfigured sibling resolves first', async () => {
     await revealSiblingsWithEqualThrottles(false);
   });
 
-  // Without enableSuspenseThrottleConfig, the global clock gives the same
-  // result here, since the outer boundary's reveal was the last one. With it,
-  // this checks that the runtime records when the inner fallback appeared,
-  // even though the outer boundary isn't configured, instead of measuring
-  // from when the shell painted.
+  // @gate enableSuspenseThrottleConfig
+  it('keeps one timer when a zero throttle overtakes pending siblings', async () => {
+    const siblings = [
+      createAsyncText('A'),
+      createAsyncText('B'),
+      createAsyncText('C'),
+    ];
+    await serverAct(() => {
+      ReactDOMFizzServer.renderToPipeableStream(
+        <div>
+          {siblings.map((Component, i) => (
+            <Suspense
+              key={i}
+              unstable_throttle={i === 2 ? 0 : undefined}
+              fallback="...">
+              <Component />
+            </Suspense>
+          ))}
+        </div>,
+      ).pipe(writable);
+    });
+    advancePageTimeTo(10000);
+    const timers = jest.getTimerCount();
+    advancePageTimeTo(10100);
+    for (let i = 0; i < siblings.length; i++) {
+      await serverAct(() => siblings[i].resolve());
+      expect(jest.getTimerCount()).toBe(timers + 1);
+    }
+    advancePageTimeTo(10100);
+    expect(container.firstChild.textContent).toBe('......C');
+    advancePageTimeTo(10300);
+    expect(container.firstChild.textContent).toBe('ABC');
+    expect(jest.getTimerCount()).toBe(timers);
+  });
+
   it('throttles a nested boundary from when its fallback became visible', async () => {
     const Outer = createAsyncText('Outer');
     const Inner = createAsyncText('Inner');
@@ -558,10 +587,9 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     });
     const html = await serverAct(() => A.resolve());
     if (gate(flags => flags.enableSuspenseThrottleConfig)) {
-      expect(html).toMatch(/\$RH\["B:\d+"\]=500/);
+      expect(html).toMatch(/\$RC\("B:\d+","S:\d+",500\)/);
     } else {
-      expect(html).not.toContain('$RH');
+      expect(html).toMatch(/\$RC\("B:\d+","S:\d+"\)/);
     }
-    expect(html).toMatch(/\$RC\("B:\d+","S:\d+"\)/);
   });
 });

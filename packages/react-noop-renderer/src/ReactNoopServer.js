@@ -297,10 +297,6 @@ const ReactNoopServer = ReactFizzServer({
     return true;
   },
 
-  markSuspenseBoundaryThrottled(resumableState: ResumableState): void {},
-
-  writeSuspenseThrottleInstruction() {},
-
   writeCompletedBoundaryInstruction(
     destination: Destination,
     renderState: RenderState,

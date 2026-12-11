@@ -202,11 +202,6 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('ALoading B...');
   });
 
-  // A has an explicit `unstable_throttle` and B doesn't. A is throttled from
-  // when its own fallback appeared. B uses the global throttle, the same as
-  // without enableSuspenseThrottleConfig: the root's
-  // `unstable_suspenseThrottle`, or 300ms, measured from the last time any
-  // fallback appeared or disappeared.
   function Siblings({throttleA}) {
     return (
       <>
@@ -275,17 +270,14 @@ describe('ReactSuspenseThrottle', () => {
     await waitForAll(['A', 'B']);
     expect(root).toMatchRenderedOutput('Loading A...Loading B...');
 
-    // A's throttle expires. React renders again so that only A reveals. B
-    // stays on its fallback without rendering its content.
+    // A commits and B immediately renders again, preparing its pending commit.
     advanceTimers(200);
-    await waitForAll(['A']);
+    await waitForAll(['A', 'B']);
     expect(root).toMatchRenderedOutput('ALoading B...');
 
-    // B's global throttle would have expired now, so React renders it again.
-    // But A revealing restarted the global throttle, so B waits for 1000ms
-    // after A revealed.
+    // A restarted the shared clock, so B waits until 1300.
     advanceTimers(700);
-    await waitForAll(['B']);
+    await waitForAll([]);
     expect(root).toMatchRenderedOutput('ALoading B...');
 
     advanceTimers(250);
@@ -307,17 +299,32 @@ describe('ReactSuspenseThrottle', () => {
     resolveText('B');
     // Both render, but only A is ready. React renders again right away so that
     // only A reveals.
-    await waitForAll(['A', 'B', 'A']);
+    await waitForAll(['A', 'B', 'A', 'B']);
     expect(root).toMatchRenderedOutput('ALoading B...');
 
-    // B uses the global 300ms throttle, which A revealing restarted.
-    advanceTimers(200);
-    await waitForAll(['B']);
+    // A opted out, so B still reveals at 300ms.
+    advanceTimers(100);
+    await waitForAll([]);
     expect(root).toMatchRenderedOutput('ALoading B...');
 
     advanceTimers(100);
     await waitForAll([]);
     expect(root).toMatchRenderedOutput('AB');
+  });
+
+  // @gate enableSuspenseThrottleConfig
+  it('cancels the remaining timer when a selective retry is unmounted', async () => {
+    const root = ReactNoop.createRoot();
+    const timers = jest.getTimerCount();
+    await renderFallbacks(root, 0);
+    resolveText('A');
+    resolveText('B');
+    await waitForAll(['A', 'B', 'A', 'B']);
+    expect(root).toMatchRenderedOutput('ALoading B...');
+    expect(jest.getTimerCount()).toBe(timers + 1);
+    root.render(null);
+    await waitForAll([]);
+    expect(jest.getTimerCount()).toBe(timers);
   });
 
   // @gate enableSuspenseThrottleConfig
@@ -403,19 +410,17 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('Loading A...Loading B...O1');
 
     advanceTimers(300);
-    await waitForAll(['A', 'O2', 'Suspend! [O2 (more)]', 'Loading other...']);
-    expect(root).toMatchRenderedOutput('ALoading B...O1');
-
-    advanceTimers(500);
     await waitForAll([
+      'A',
       'O2',
       'Suspend! [O2 (more)]',
       'Loading other...',
       'B',
-      'O2',
-      'Suspend! [O2 (more)]',
-      'Loading other...',
     ]);
+    expect(root).toMatchRenderedOutput('ALoading B...O1');
+
+    advanceTimers(1000);
+    await waitForAll(['O2', 'Suspend! [O2 (more)]', 'Loading other...']);
     expect(root).toMatchRenderedOutput('ABO1');
 
     resolveText('O2 (more)');
