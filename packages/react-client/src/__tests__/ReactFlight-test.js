@@ -1745,6 +1745,97 @@ describe('ReactFlight', () => {
     }
   });
 
+  it('should prefix Windows file paths with file:// in fake stack frames', async () => {
+    function ServerComponent() {
+      const error = new Error('This is an error');
+      const originalStackLines = error.stack.split('\n');
+      // Fake a stack with Windows file paths, as produced by a server
+      // running on Windows.
+      error.stack = [
+        originalStackLines[0],
+        '    at WindowsComponent (C:\\code\\testing.js:42:3)',
+        '    at WindowsComponent2 (C:/code/testing2.js:42:3)',
+        ...originalStackLines.slice(2),
+      ].join('\n');
+      throw error;
+    }
+
+    const errors = [];
+    class MyErrorBoundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      componentDidCatch(error, componentInfo) {
+        errors.push(error);
+      }
+      render() {
+        if (this.state.error) {
+          return null;
+        }
+        return this.props.children;
+      }
+    }
+    const ClientErrorBoundary = clientReference(MyErrorBoundary);
+
+    function App() {
+      return ReactServer.createElement(
+        ClientErrorBoundary,
+        null,
+        ReactServer.createElement(ServerComponent),
+      );
+    }
+
+    const transport = ReactNoopFlightServer.render(<App />, {
+      onError(x) {
+        if (__DEV__) {
+          return 'a dev digest';
+        }
+        if (x instanceof Error) {
+          return `digest("${x.message}")`;
+        } else if (Array.isArray(x)) {
+          return `digest([])`;
+        } else if (typeof x === 'object' && x !== null) {
+          return `digest({})`;
+        }
+        return `digest(${String(x)})`;
+      },
+      filterStackFrame(filename, functionName, lineNumber, columnNumber) {
+        if (!filename) {
+          // Allow anonymous
+          return functionName === 'div';
+        }
+        return (
+          !filename.startsWith('node:') && !filename.includes('node_modules')
+        );
+      },
+    });
+
+    await act(() => {
+      startTransition(() => {
+        ReactNoop.render(
+          ReactNoopFlightClient.read(transport, {
+            findSourceMapURL(url) {
+              // By giving a source map URL we exercise the fake function
+              // sourceURL path that prefixes file system filenames.
+              return 'source-map://' + url;
+            },
+          }),
+        );
+      });
+    });
+
+    if (__DEV__) {
+      expect(errors).toHaveLength(1);
+      expect(errors[0].message).toBe('This is an error');
+      expect(errors[0].stack).toContain('file:///C:/code/testing.js');
+      expect(errors[0].stack).toContain('file:///C:/code/testing2.js');
+    } else {
+      expect(errors).toHaveLength(1);
+      expect(errors[0].digest).toBe('digest("This is an error")');
+    }
+  });
+
   it('should include server components in warning stacks', async () => {
     function Component() {
       // Trigger key warning
