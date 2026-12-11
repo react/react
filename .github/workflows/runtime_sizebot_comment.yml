@@ -51,7 +51,7 @@ jobs:
       # No `ref`, so this is the default branch rather than the pull request.
       # The thresholds, the critical bundle list and the comment template all
       # come from here and cannot be changed by the pull request being measured.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # This job holds a token that can write to the repository, and it has
           # no use for git credentials after the checkout.
@@ -59,7 +59,7 @@ jobs:
 
       - name: Resolve pull request and existing comment
         id: resolve
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const {resolve} = require(`${process.env.GITHUB_WORKSPACE}/scripts/sizebot/pull-request-comment.js`);
@@ -68,7 +68,7 @@ jobs:
       - name: Download sizebot results
         if: ${{ steps.resolve.outputs.action == 'continue' && steps.resolve.outputs.download_results == 'true' }}
         continue-on-error: true
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: sizebot-results
           run-id: ${{ github.event.workflow_run.id }}
@@ -82,14 +82,14 @@ jobs:
         # Only written when the report is too large to fit in a comment, in which
         # case the comment links to this artifact.
         if: ${{ steps.resolve.outputs.action == 'continue' && hashFiles('sizebot-message.md') != '' }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sizebot-message
           path: sizebot-message.md
 
       - name: Post comment
         if: ${{ steps.resolve.outputs.action == 'continue' }}
-        uses: actions/github-script@v7
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
         with:
           script: |
             const {post} = require(`${process.env.GITHUB_WORKSPACE}/scripts/sizebot/pull-request-comment.js`);
