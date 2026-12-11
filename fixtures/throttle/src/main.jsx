@@ -46,13 +46,13 @@ const scenarios = [
   {
     name: 'root-1000-staggered',
     description:
-      'Root option unstable_suspenseThrottle: 1000. A resolves at 100 and reveals at 1000. B resolves at 1200. A’s reveal restarted the throttle, so B reveals at 2000.',
+      'Root option unstable_suspenseThrottle: 1000. A resolves at 100 and reveals at 1000. B resolves at 1200. B’s window has elapsed, so it reveals at 1200.',
     rootOptions: {unstable_suspenseThrottle: 1000},
     boundaries: [
       {id: 'A', resolveAt: 100},
       {id: 'B', resolveAt: 1200},
     ],
-    expected: {A: 1000, B: 2000},
+    expected: {A: 1000, B: 1200},
   },
   {
     name: 'prop-0-with-unconfigured',
@@ -68,13 +68,13 @@ const scenarios = [
   {
     name: 'own-throttles',
     description:
-      'A has unstable_throttle={500}, B has unstable_throttle={1000}. Both resolve at 100. A reveals at 500 and restarts the clock. B reveals at 1500.',
+      'A has unstable_throttle={500}, B has unstable_throttle={1000}. Both resolve at 100. A reveals at 500 and B at 1000.',
     rootOptions: {},
     boundaries: [
       {id: 'A', throttle: 500, resolveAt: 100},
       {id: 'B', throttle: 1000, resolveAt: 100},
     ],
-    expected: {A: 500, B: 1500},
+    expected: {A: 500, B: 1000},
   },
   {
     name: 'matching-throttles',

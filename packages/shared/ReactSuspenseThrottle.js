@@ -8,7 +8,7 @@
  */
 
 // The default amount of time a Suspense boundary waits after its fallback
-// appears or disappears before it's allowed to change again. This can be
+// appears before revealing its content. This can be
 // configured with the `unstable_suspenseThrottle` root option or per boundary
 // with `<Suspense unstable_throttle={ms}>` when `enableSuspenseThrottleConfig`
 // is on.

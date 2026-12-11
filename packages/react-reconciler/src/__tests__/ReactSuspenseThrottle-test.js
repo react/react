@@ -275,12 +275,8 @@ describe('ReactSuspenseThrottle', () => {
     await waitForAll(['A', 'B']);
     expect(root).toMatchRenderedOutput('ALoading B...');
 
-    // A restarted the shared clock, so B waits until 1300.
-    advanceTimers(700);
-    await waitForAll([]);
-    expect(root).toMatchRenderedOutput('ALoading B...');
-
-    advanceTimers(250);
+    // The sibling reveal did not move B's deadline.
+    advanceTimers(650);
     await waitForAll([]);
     expect(root).toMatchRenderedOutput('ALoading B...');
 
@@ -419,7 +415,7 @@ describe('ReactSuspenseThrottle', () => {
     ]);
     expect(root).toMatchRenderedOutput('ALoading B...O1');
 
-    advanceTimers(1000);
+    advanceTimers(500);
     await waitForAll(['O2', 'Suspend! [O2 (more)]', 'Loading other...']);
     expect(root).toMatchRenderedOutput('ABO1');
 

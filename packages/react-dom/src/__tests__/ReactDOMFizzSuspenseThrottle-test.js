@@ -352,7 +352,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
       A.resolve();
       B.resolve();
     });
-    // A passes its own throttle. B uses the global throttle, which is the
+    // A passes its own throttle. B uses the root throttle, which is the
     // server's `unstable_suspenseThrottle`.
     expect(html).toContain('$RG=1000;');
     expect(html).not.toContain('$RH');
@@ -374,24 +374,15 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
       </div>,
     );
 
-    // B uses the global clock. It would reveal 1000ms after the shell painted,
-    // but A's reveal restarted the global throttle, like it does on the
-    // client. So B reveals 1000ms after A.
+    // A's reveal did not move B's deadline.
+    advancePageTimeTo(10980);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>A</span>
+        <span>Loading B</span>
+      </div>,
+    );
     advancePageTimeTo(11000);
-    expect(getVisibleChildren(container)).toEqual(
-      <div>
-        <span>A</span>
-        <span>Loading B</span>
-      </div>,
-    );
-    advancePageTimeTo(11480);
-    expect(getVisibleChildren(container)).toEqual(
-      <div>
-        <span>A</span>
-        <span>Loading B</span>
-      </div>,
-    );
-    advancePageTimeTo(11500);
     expect(getVisibleChildren(container)).toEqual(
       <div>
         <span>A</span>
@@ -400,7 +391,7 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     );
   });
 
-  // A has its own throttle and B uses the global one, both 300ms from when
+  // A has its own throttle and B uses the root default, both 300ms from when
   // the shell painted. Whichever resolves first, they reveal together.
   async function revealSiblingsWithEqualThrottles(resolveAFirst) {
     const A = createAsyncText('A');
@@ -498,6 +489,42 @@ describe('ReactDOMFizzSuspenseThrottle', () => {
     advancePageTimeTo(10300);
     expect(container.firstChild.textContent).toBe('ABC');
     expect(jest.getTimerCount()).toBe(timers);
+  });
+
+  // @gate enableSuspenseThrottleConfig
+  it('gives a nested default fallback its own window without delaying a sibling', async () => {
+    const Parent = createAsyncText('P');
+    const Child = createAsyncText('C');
+    const Sibling = createAsyncText('S');
+    await serverAct(() => {
+      ReactDOMFizzServer.renderToPipeableStream(
+        <div>
+          <Suspense fallback="-" unstable_throttle={0}>
+            <Parent />
+            <Suspense fallback="-">
+              <Child />
+            </Suspense>
+          </Suspense>
+          <Suspense fallback="-" unstable_throttle={300}>
+            <Sibling />
+          </Suspense>
+        </div>,
+      ).pipe(writable);
+    });
+    advancePageTimeTo(10000);
+    advancePageTimeTo(10100);
+    await serverAct(() => Parent.resolve());
+    advancePageTimeTo(10100);
+    expect(container.firstChild.textContent).toBe('P--');
+
+    await serverAct(() => {
+      Child.resolve();
+      Sibling.resolve();
+    });
+    advancePageTimeTo(10300);
+    expect(container.firstChild.textContent).toBe('P-S');
+    advancePageTimeTo(10400);
+    expect(container.firstChild.textContent).toBe('PCS');
   });
 
   it('throttles a nested boundary from when its fallback became visible', async () => {

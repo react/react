@@ -35,8 +35,16 @@ export function revealCompletedBoundaries(batch) {
 }
 
 export function revealThrottledBoundaries(batch) {
-  if (batch.advanceClock || typeof window['$RT'] !== 'number') {
-    window['$RT'] = performance.now();
+  // $RT remains the shell paint time. Nested fallbacks first become
+  // visible when their containing segment is inserted, including when
+  // a View Transition delays that insertion. Store the timestamp on the
+  // template so its lifetime is bounded by the DOM node's lifetime.
+  const time = performance.now();
+  for (let i = 1; i < batch.length; i += 2) {
+    const nested = batch[i].querySelectorAll('template[id]');
+    for (let j = 0; j < nested.length; j++) {
+      nested[j]['_reactFallbackTime'] = time;
+    }
   }
   revealBatch(batch);
 }
@@ -490,7 +498,8 @@ export function createThrottledCompleteBoundary() {
   let scheduled = Infinity;
 
   function deadline(entry) {
-    return Math.min(window['$RT'] + entry[2], entry[3]);
+    const start = entry[0]['_reactFallbackTime'] ?? window['$RT'];
+    return Math.min(start + entry[2], entry[3]);
   }
 
   function schedule(time) {
@@ -509,9 +518,6 @@ export function createThrottledCompleteBoundary() {
       const entry = pending[i];
       if (scheduled === -1 || deadline(entry) <= cutoff) {
         ready.push(entry[0], entry[1]);
-        if (entry[2] > 0) {
-          ready.advanceClock = true;
-        }
       } else {
         waiting.push(entry);
       }
@@ -521,7 +527,7 @@ export function createThrottledCompleteBoundary() {
     if (ready.length) {
       window['$RV'](ready);
     }
-    // Revealing this batch may have moved the clock.
+    // Nested fallbacks in this batch may just have become visible.
     let next = Infinity;
     for (let i = 0; i < waiting.length; i++) {
       next = Math.min(next, deadline(waiting[i]));

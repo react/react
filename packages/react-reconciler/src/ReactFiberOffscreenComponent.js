@@ -58,6 +58,8 @@ export const OffscreenVisible = /*                     */ 0b001;
 export const OffscreenPassiveEffectsConnected = /*     */ 0b010;
 
 export type OffscreenInstance = {
+  // Set when the enclosing Suspense boundary commits a fallback.
+  _mostRecentFallbackTime?: number,
   _visibility: OffscreenVisibility,
   _pendingMarkers: Set<TracingMarkerInstance> | null,
   _transitions: Set<Transition> | null,

@@ -186,7 +186,7 @@ import {
   resolveRetryWakeable,
   attachContextPreservingListener,
   markCommitTimeOfFallback,
-  getSuspenseThrottle,
+  markBoundaryFallback,
   restorePendingUpdaters,
   addTransitionStartCallbackToPendingTransition,
   addTransitionProgressCallbackToPendingTransition,
@@ -2456,12 +2456,16 @@ function commitMutationEffectsOnFiber(
           current !== null &&
           (current.memoizedState as SuspenseState | null) !== null;
 
-        if (enableSuspenseThrottleConfig || alwaysThrottleRetries) {
-          if (
-            isShowingFallback !== wasShowingFallback &&
-            (!enableSuspenseThrottleConfig ||
-              getSuspenseThrottle(root, finishedWork) > 0)
-          ) {
+        if (
+          enableSuspenseThrottleConfig &&
+          isShowingFallback &&
+          !wasShowingFallback
+        ) {
+          markBoundaryFallback(offscreenFiber.stateNode);
+        }
+        if (alwaysThrottleRetries) {
+          if (isShowingFallback !== wasShowingFallback) {
+            // With boundary clocks this only affects the host asset timeout.
             markCommitTimeOfFallback();
           }
         } else {
