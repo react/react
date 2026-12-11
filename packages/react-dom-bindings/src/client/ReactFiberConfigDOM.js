@@ -1596,8 +1596,10 @@ export function restoreViewTransitionName(
       : // The value would've errored already if it wasn't safe.
         // eslint-disable-next-line react-internal/safe-string-coercion
         ('' + viewTransitionClass).trim();
-  if (style.display === 'inline-block') {
+  if (style.display === 'inline-block' || style.display === 'block') {
     // We might have overridden the style. Reset it to what it should be.
+    // applyViewTransitionName uses inline-block for a single rect and block
+    // when an inline element with a block child reports multiple rects.
     if (styleProp == null) {
       style.display = style.margin = '';
     } else {
