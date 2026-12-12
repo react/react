@@ -74,8 +74,6 @@ export const enableYieldingBeforePassive: boolean = false;
 // Experiment to intentionally yield less to block high framerate animations.
 export const enableThrottledScheduling: boolean = false;
 
-export const enableLegacyCache = __EXPERIMENTAL__;
-
 export const enableAsyncIterableChildren = __EXPERIMENTAL__;
 
 // Support thenables with status 'pending_weak' in Flight. A weak-pending

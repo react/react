@@ -39,7 +39,6 @@ import {
   ScopeComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
-  CacheComponent,
   TracingMarkerComponent,
   Throw,
   ViewTransitionComponent,
@@ -84,8 +83,6 @@ export default function getComponentNameFromFiber(fiber: Fiber): string | null {
   switch (tag) {
     case ActivityComponent:
       return 'Activity';
-    case CacheComponent:
-      return 'Cache';
     case ContextConsumer:
       const consumer: ReactConsumerType<any> = type as any;
       return getContextName(consumer._context) + '.Consumer';

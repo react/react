@@ -18,7 +18,6 @@ import type {
   SuspenseListRevealOrder,
   SuspenseListTailMode,
   TracingMarkerProps,
-  CacheProps,
   ProfilerProps,
   Thenable,
 } from 'shared/ReactTypes';
@@ -39,11 +38,6 @@ import type {
   OffscreenQueue,
   OffscreenInstance,
 } from './ReactFiberOffscreenComponent';
-import type {
-  Cache,
-  CacheComponentState,
-  SpawnedCachePool,
-} from './ReactFiberCacheComponent';
 import type {UpdateQueue} from './ReactFiberClassUpdateQueue';
 import type {RootState} from './ReactFiberRoot';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
@@ -77,7 +71,6 @@ import {
   ScopeComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
-  CacheComponent,
   TracingMarkerComponent,
   Throw,
   ViewTransitionComponent,
@@ -141,7 +134,6 @@ import {
 import {
   processUpdateQueue,
   cloneUpdateQueue,
-  initializeUpdateQueue,
   enqueueCapturedUpdate,
   suspendIfUpdateReadFromEntangledAsyncAction,
 } from './ReactFiberClassUpdateQueue';
@@ -208,7 +200,6 @@ import {
 import {findFirstSuspended} from './ReactFiberSuspenseComponent';
 import {
   pushProvider,
-  propagateContextChange,
   lazilyPropagateParentContextChanges,
   propagateParentContextChangesToDeferredTree,
   checkIfContextChanged,
@@ -272,7 +263,6 @@ import {
   peekDeferredLane,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
-import {pushCacheProvider, CacheContext} from './ReactFiberCacheComponent';
 import {
   createCapturedValueFromError,
   createCapturedValueAtFiber,
@@ -289,11 +279,8 @@ import {
   pushMaterializedTreeId,
 } from './ReactFiberTreeContext';
 import {
-  requestCacheFromPool,
   pushRootTransition,
-  getSuspendedCache,
   pushTransition,
-  getOffscreenDeferredCache,
   getPendingTransitions,
 } from './ReactFiberTransition';
 import {
@@ -782,18 +769,13 @@ function updateOffscreenComponent(
       // Rendering at offscreen, so we can clear the base lanes.
       const nextState: OffscreenState = {
         baseLanes: NoLanes,
-        cachePool: null,
         deferredAction: null,
       };
       workInProgress.memoizedState = nextState;
       if (current !== null) {
-        // If the render that spawned this one accessed the cache pool, resume
-        // using the same cache. Unless the parent changed, since that means
-        // there was a refresh.
-        const prevCachePool = prevState !== null ? prevState.cachePool : null;
         // TODO: Consider if and how Offscreen pre-rendering should
         // be attributed to the transition that spawned it
-        pushTransition(workInProgress, prevCachePool, null);
+        pushTransition(workInProgress, null);
       }
 
       // Push the lanes that were skipped when we bailed out.
@@ -808,12 +790,6 @@ function updateOffscreenComponent(
     // Rendering a visible tree.
     if (prevState !== null) {
       // We're going from hidden -> visible.
-      let prevCachePool = null;
-      // If the render that spawned this one accessed the cache pool, resume
-      // using the same cache. Unless the parent changed, since that means
-      // there was a refresh.
-      prevCachePool = prevState.cachePool;
-
       let transitions = null;
       if (enableTransitionTracing) {
         // We have now gone from hidden to visible, so any transitions should
@@ -824,7 +800,7 @@ function updateOffscreenComponent(
         }
       }
 
-      pushTransition(workInProgress, prevCachePool, transitions);
+      pushTransition(workInProgress, transitions);
 
       // Push the lanes that were skipped when we bailed out.
       let hiddenContext: OffscreenState = prevState;
@@ -845,7 +821,6 @@ function updateOffscreenComponent(
             prevState.baseLanes,
             peekEntangledActionLane(),
           ),
-          cachePool: prevState.cachePool,
           deferredAction: null,
         };
       }
@@ -858,12 +833,8 @@ function updateOffscreenComponent(
       // We weren't previously hidden, and we still aren't, so there's nothing
       // special to do. Need to push to the stack regardless, though, to avoid
       // a push/pop misalignment.
-
-      // If the render that spawned this one accessed the cache pool, resume
-      // using the same cache. Unless the parent changed, since that means
-      // there was a refresh.
       if (current !== null) {
-        pushTransition(workInProgress, null, null);
+        pushTransition(workInProgress, null);
       }
 
       // We're about to bail out, but we need to push this to the stack anyway
@@ -949,18 +920,16 @@ function deferHiddenOffscreenComponent(
 ) {
   const nextState: OffscreenState = {
     baseLanes: nextBaseLanes,
-    // Save the cache pool so we can resume later.
-    cachePool: getOffscreenDeferredCache(),
     deferredAction: getDeferredAction(
       current !== null ? current.memoizedState : null,
       renderLanes,
     ),
   };
   workInProgress.memoizedState = nextState;
-  // push the cache pool even though we're going to bail out
-  // because otherwise there'd be a context mismatch
+  // Push the transitions even though we're going to bail out because otherwise
+  // there'd be a context mismatch.
   if (current !== null) {
-    pushTransition(workInProgress, null, null);
+    pushTransition(workInProgress, null);
   }
 
   // We're about to bail out, but we need to push this to the stack anyway
@@ -1284,7 +1253,6 @@ function updateActivityComponent(
         // This tree hasn't been mounted yet so there are no baseLanes to carry over.
         const nextState: OffscreenState = {
           baseLanes: NoLanes,
-          cachePool: null,
           deferredAction: null,
         };
         primaryChildFragment.memoizedState = nextState;
@@ -1355,73 +1323,6 @@ function updateActivityComponent(
   }
 }
 
-function updateCacheComponent(
-  current: Fiber | null,
-  workInProgress: Fiber,
-  renderLanes: Lanes,
-) {
-  prepareToReadContext(workInProgress, renderLanes);
-  const parentCache = readContext(CacheContext);
-
-  if (current === null) {
-    // Initial mount. Request a fresh cache from the pool.
-    const freshCache = requestCacheFromPool(renderLanes);
-    const initialState: CacheComponentState = {
-      parent: parentCache,
-      cache: freshCache,
-    };
-    workInProgress.memoizedState = initialState;
-    initializeUpdateQueue(workInProgress);
-    pushCacheProvider(workInProgress, freshCache);
-  } else {
-    // Check for updates
-    if (includesSomeLane(current.lanes, renderLanes)) {
-      cloneUpdateQueue(current, workInProgress);
-      processUpdateQueue(workInProgress, null, null, renderLanes);
-      suspendIfUpdateReadFromEntangledAsyncAction();
-    }
-    const prevState: CacheComponentState = current.memoizedState;
-    const nextState: CacheComponentState = workInProgress.memoizedState;
-
-    // Compare the new parent cache to the previous to see detect there was
-    // a refresh.
-    if (prevState.parent !== parentCache) {
-      // Refresh in parent. Update the parent.
-      const derivedState: CacheComponentState = {
-        parent: parentCache,
-        cache: parentCache,
-      };
-
-      // Copied from getDerivedStateFromProps implementation. Once the update
-      // queue is empty, persist the derived state onto the base state.
-      workInProgress.memoizedState = derivedState;
-      if (workInProgress.lanes === NoLanes) {
-        const updateQueue: UpdateQueue<any> = workInProgress.updateQueue as any;
-        workInProgress.memoizedState = updateQueue.baseState = derivedState;
-      }
-
-      pushCacheProvider(workInProgress, parentCache);
-      // No need to propagate a context change because the refreshed parent
-      // already did.
-    } else {
-      // The parent didn't refresh. Now check if this cache did.
-      const nextCache = nextState.cache;
-      pushCacheProvider(workInProgress, nextCache);
-      if (nextCache !== prevState.cache) {
-        // This cache refreshed. Propagate a context change.
-        propagateContextChange(workInProgress, CacheContext, renderLanes);
-      }
-    }
-  }
-
-  const nextProps: CacheProps = workInProgress.pendingProps;
-
-  const nextChildren = nextProps.children;
-  reconcileChildren(current, workInProgress, nextChildren, renderLanes);
-  return workInProgress.child;
-}
-
-// This should only be called if the name changes
 function updateTracingMarkerComponent(
   current: Fiber | null,
   workInProgress: Fiber,
@@ -1943,16 +1844,6 @@ function updateHostRoot(
     pushRootMarkerInstance(workInProgress);
   }
 
-  const nextCache: Cache = nextState.cache;
-  pushCacheProvider(workInProgress, nextCache);
-  if (nextCache !== prevState.cache) {
-    // The root cache refreshed.
-    propagateContextChange(workInProgress, CacheContext, renderLanes);
-  }
-
-  // This would ideally go inside processUpdateQueue, but because it suspends,
-  // it needs to happen after the `pushCacheProvider` call above to avoid a
-  // context stack mismatch. A bit unfortunate.
   suspendIfUpdateReadFromEntangledAsyncAction();
 
   // Caution: React DevTools currently depends on this property
@@ -1967,7 +1858,6 @@ function updateHostRoot(
     const overrideState: RootState = {
       element: nextChildren,
       isDehydrated: false,
-      cache: nextState.cache,
     };
     const updateQueue: UpdateQueue<RootState> =
       workInProgress.updateQueue as any;
@@ -2341,7 +2231,6 @@ const SUSPENDED_MARKER: SuspenseState = {
 function mountSuspenseOffscreenState(renderLanes: Lanes): OffscreenState {
   return {
     baseLanes: renderLanes,
-    cachePool: getSuspendedCache(),
     deferredAction: getDeferredAction(null, renderLanes),
   };
 }
@@ -2350,32 +2239,8 @@ function updateSuspenseOffscreenState(
   prevOffscreenState: OffscreenState,
   renderLanes: Lanes,
 ): OffscreenState {
-  let cachePool: SpawnedCachePool | null = null;
-  const prevCachePool: SpawnedCachePool | null = prevOffscreenState.cachePool;
-  if (prevCachePool !== null) {
-    // $FlowFixMe[constant-condition]
-    const parentCache = isPrimaryRenderer
-      ? CacheContext._currentValue
-      : CacheContext._currentValue2;
-    if (prevCachePool.parent !== parentCache) {
-      // Detected a refresh in the parent. This overrides any previously
-      // suspended cache.
-      cachePool = {
-        parent: parentCache,
-        pool: parentCache,
-      };
-    } else {
-      // We can reuse the cache from last time. The only thing that would have
-      // overridden it is a parent refresh, which we checked for above.
-      cachePool = prevCachePool;
-    }
-  } else {
-    // If there's no previous cache pool, grab the current one.
-    cachePool = getSuspendedCache();
-  }
   return {
     baseLanes: mergeLanes(prevOffscreenState.baseLanes, renderLanes),
-    cachePool,
     deferredAction: getDeferredAction(prevOffscreenState, renderLanes),
   };
 }
@@ -3924,8 +3789,6 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
         pushRootMarkerInstance(workInProgress);
       }
 
-      const cache: Cache = current.memoizedState.cache;
-      pushCacheProvider(workInProgress, cache);
       resetHydrationState();
       break;
     }
@@ -4143,11 +4006,6 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
         renderLanes,
         workInProgress.pendingProps,
       );
-    }
-    case CacheComponent: {
-      const cache: Cache = current.memoizedState.cache;
-      pushCacheProvider(workInProgress, cache);
-      break;
     }
     case TracingMarkerComponent: {
       if (enableTransitionTracing) {
@@ -4386,9 +4244,6 @@ function beginWork(
         );
       }
       break;
-    }
-    case CacheComponent: {
-      return updateCacheComponent(current, workInProgress, renderLanes);
     }
     case TracingMarkerComponent: {
       if (enableTransitionTracing) {

@@ -79,10 +79,7 @@ function getPrimitiveStackCache(): Map<string, Array<any>> {
       Dispatcher.useState(null);
       Dispatcher.useReducer((s: mixed, a: mixed) => s, null);
       Dispatcher.useRef(null);
-      if (typeof Dispatcher.useCacheRefresh === 'function') {
-        // This type check is for Flow only.
-        Dispatcher.useCacheRefresh();
-      }
+      useCacheRefresh();
       Dispatcher.useLayoutEffect(() => {});
       Dispatcher.useInsertionEffect(() => {});
       Dispatcher.useEffect(() => {});
@@ -816,9 +813,12 @@ const Dispatcher: DispatcherType = {
   useActionState,
   useOptimistic,
   useMemoCache,
-  useCacheRefresh,
   useEffectEvent,
 };
+
+// Keep useCacheRefresh on the dispatcher so DevTools can still inspect hooks
+// from older versions of React that call it.
+assign(Dispatcher, {useCacheRefresh});
 
 // create a proxy to throw a custom error
 // in case future versions of React adds more hooks
