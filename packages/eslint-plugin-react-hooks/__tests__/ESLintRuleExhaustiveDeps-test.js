@@ -40,6 +40,18 @@ const tests = {
   valid: [
     {
       code: normalizeIndent`
+        function App({value}) {
+          const onUnusedEvent = useEffectEvent(() => {});
+          {
+            const onUnusedEvent = value;
+            useEffect(() => {}, [onUnusedEvent]);
+          }
+        }
+      `,
+    },
+
+    {
+      code: normalizeIndent`
         function MyComponent() {
           const local = {};
           useEffect(() => {
@@ -7831,6 +7843,46 @@ const tests = {
         {
           message:
             'React Hook useCallback received a function whose dependencies are unknown. Pass an inline function instead.',
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function App({theme}) {
+          const onUnusedEvent = React.useEffectEvent(() => {
+            showNotification(theme);
+          });
+          React.useEffect(() => {
+            connect();
+          }, [onUnusedEvent]);
+          useLayoutEffect(() => {
+            onUnusedEvent();
+          }, []);
+        }
+      `,
+      errors: [
+        {
+          message:
+            'Functions returned from `useEffectEvent` must not be included in the dependency array. ' +
+            'Remove `onUnusedEvent` from the list.',
+          suggestions: [
+            {
+              desc: 'Remove the dependency `onUnusedEvent`',
+              output: normalizeIndent`
+                function App({theme}) {
+                  const onUnusedEvent = React.useEffectEvent(() => {
+                    showNotification(theme);
+                  });
+                  React.useEffect(() => {
+                    connect();
+                  }, []);
+                  useLayoutEffect(() => {
+                    onUnusedEvent();
+                  }, []);
+                }
+              `,
+            },
+          ],
         },
       ],
     },
