@@ -790,6 +790,16 @@ export class Environment {
         },
       });
     }
+    if (!isShadowed) {
+      const fnScope = this.parentFunction.scope;
+      isShadowed = this.programContext
+        .getEnumScopes(name)
+        .some(
+          enumScope =>
+            isScopeWithin(fnScope, enumScope) ||
+            isScopeWithin(enumScope, fnScope),
+        );
+    }
     this.#shadowedGlobals.set(name, isShadowed);
     return isShadowed;
   }
@@ -1063,6 +1073,19 @@ export class Environment {
 }
 
 const REANIMATED_MODULE_NAME = 'react-native-reanimated';
+
+function isScopeWithin(inner: BabelScope, outer: BabelScope): boolean {
+  for (
+    let scope: BabelScope | null = inner;
+    scope != null;
+    scope = scope.parent
+  ) {
+    if (scope === outer) {
+      return true;
+    }
+  }
+  return false;
+}
 
 // From https://github.com/react/react/blob/main/packages/eslint-plugin-react-hooks/src/RulesOfHooks.js#LL18C1-L23C2
 export function isHookName(name: string): boolean {
