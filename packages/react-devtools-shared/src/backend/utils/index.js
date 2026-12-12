@@ -146,16 +146,24 @@ export function serializeToString(data: any): string {
     return data.toString();
   }
 
-  const cache = new Set<mixed>();
-  // Use a custom replacer function to protect against circular references.
+  const ancestors: Array<mixed> = [];
+  const seenAncestors = new Set<mixed>();
   return JSON.stringify(
     data,
-    (key: string, value: any) => {
+    function (this: mixed, key: string, value: any) {
       if (typeof value === 'object' && value !== null) {
-        if (cache.has(value)) {
+        // The replacer's receiver is the parent of the current value.
+        while (
+          ancestors.length > 0 &&
+          ancestors[ancestors.length - 1] !== this
+        ) {
+          seenAncestors.delete(ancestors.pop());
+        }
+        if (seenAncestors.has(value)) {
           return;
         }
-        cache.add(value);
+        ancestors.push(value);
+        seenAncestors.add(value);
       }
       if (typeof value === 'bigint') {
         return value.toString() + 'n';

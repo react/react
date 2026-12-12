@@ -21,6 +21,7 @@ import {
   formatWithStyles,
   gt,
   gte,
+  serializeToString,
 } from 'react-devtools-shared/src/backend/utils';
 import {
   extractLocationFromComponentStack,
@@ -34,6 +35,25 @@ import {createElement} from 'react';
 import {symbolicateSource} from '../symbolicateSource';
 
 describe('utils', () => {
+  describe('serializeToString', () => {
+    it('should preserve shared references and omit circular references', () => {
+      const shared = {name: 'shared'};
+      const value: any = {
+        first: {shared},
+        second: {shared},
+        items: [shared, shared],
+      };
+      value.first.parent = value;
+      value.items.push(value);
+
+      expect(JSON.parse(serializeToString(value))).toEqual({
+        first: {shared},
+        second: {shared},
+        items: [shared, shared, null],
+      });
+    });
+  });
+
   describe('getDisplayName', () => {
     // @reactVersion >= 16.0
     it('should return a function name', () => {
