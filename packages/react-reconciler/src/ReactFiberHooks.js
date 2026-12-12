@@ -1721,6 +1721,17 @@ function rerenderReducer<S, I, A>(
     }
 
     queue.lastRenderedState = newState;
+
+    // dispatchSetState computes the next state eagerly from
+    // `lastRenderedState` if neither fiber has lanes: then the queue is
+    // empty, and that state is the one on the screen. A render phase update
+    // does not add a lane, and this render may be thrown away. Add the lanes
+    // of this render to the current fiber, so that `lastRenderedState` is not
+    // used until the fiber renders again.
+    const current = currentlyRenderingFiber.alternate;
+    if (current !== null) {
+      current.lanes = mergeLanes(current.lanes, renderLanes);
+    }
   }
   return [newState, dispatch];
 }
