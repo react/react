@@ -12,6 +12,7 @@ import type {
   AsyncDispatcher,
 } from 'react-reconciler/src/ReactInternalTypes';
 import type {OutsideRenderCacheCall} from 'react-reconciler/src/ReactFiberClientCache';
+import type {FizzAsyncContext} from 'react-server/src/ReactFizzServer';
 import type {Transition} from './ReactStartTransition';
 import type {GestureProvider, GestureOptions} from 'shared/ReactTypes';
 
@@ -30,6 +31,8 @@ export type SharedStateClient = {
   T: null | Transition, // ReactCurrentBatchConfig for Transitions
   S: null | onStartTransitionFinish,
   G: null | onStartGestureTransitionFinish,
+  // The renderer that owns the current async work, if any.
+  asyncContext: null | FizzAsyncContext,
   // Outside-render client cache, chained across client renderers on the page.
   C: null | OutsideRenderCacheCall,
 
@@ -68,6 +71,7 @@ const ReactSharedInternals: SharedStateClient = {
   T: null,
   S: null,
   C: null,
+  asyncContext: null,
 } as any;
 if (enableGestureTransition) {
   ReactSharedInternals.G = null;

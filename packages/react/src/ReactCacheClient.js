@@ -27,11 +27,13 @@ function noopCache<A: Iterable<mixed>, T>(fn: (...A) => T): (...A) => T {
 }
 
 function resolveCacheCall(): CacheCall | void {
-  const dispatcher = ReactSharedInternals.A;
-  if (dispatcher !== null) {
-    return dispatcher.cache;
+  let dispatcher = ReactSharedInternals.A;
+  if (dispatcher === null && ReactSharedInternals.asyncContext !== null) {
+    dispatcher = ReactSharedInternals.asyncContext.getDispatcher();
   }
-  return ReactSharedInternals.C ?? undefined;
+  return dispatcher === null
+    ? (ReactSharedInternals.C ?? undefined)
+    : dispatcher.cache;
 }
 
 function clientCache<A: Iterable<mixed>, T>(fn: (...A) => T): (...A) => T {
