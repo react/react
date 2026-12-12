@@ -60,41 +60,66 @@ import {
 // value alongside the event's other work, without retaining the store.
 type UnreadGroup = {
   lanes: Lanes,
-  bases: Array<WeakMap<Object, any>>,
+  rank: number,
+  // Only needed if a root commits while another keeps this group pending.
+  partial: WeakMap<Object, number> | null,
+  bases: WeakMap<Object, any> | null,
 };
+// A store points to its group, and a merged group points to its parent.
+// The parent weakly keys the child map by the group so it can be collected
+// when the last store in that group is collected.
+const owners = new WeakMap<Object, UnreadGroup>();
 let unreadLanes: Lanes = NoLanes;
 let interleavedUnreadLanes: Lanes = NoLanes;
+let partialCommits = 0;
 
 function getGroup(lanes: Lanes): UnreadGroup {
   const storage = getLaneStorage(pickArbitraryLaneIndex(lanes));
   return storage.get(ReactSharedInternals) as any;
 }
 
+function findGroup(key: Object): UnreadGroup | void {
+  let group = owners.get(key);
+  // A merged group gave its map to its parent. A finished group has
+  // neither a map nor a parent.
+  while (group !== undefined && group.bases === null) group = owners.get(group);
+  return group;
+}
+
+function join(group: UnreadGroup, key: Object, base: mixed): void {
+  owners.set(key, group);
+  (group.bases as any).set(key, base);
+  if (group.partial !== null) group.partial.set(key, partialCommits);
+}
+
 function saveUnreadStore(store: ReactStore<any, any>, lanes: Lanes): void {
-  let group;
-  let found = false;
-  let rest = unreadLanes;
+  const previous = findGroup(store);
+  let group = previous;
+  let rest = lanes & unreadLanes;
+  if (group !== undefined) rest &= ~group.lanes;
   while (rest !== NoLanes) {
-    const other = getGroup(rest);
+    let other = getGroup(rest);
     rest &= ~other.lanes;
-    let hasStore = false;
-    for (let i = 0; i < other.bases.length; i++) {
-      if (other.bases[i].has(store)) {
-        hasStore = found = true;
-        break;
+    if (group === undefined) {
+      group = other;
+    } else {
+      // Union by rank keeps lookups shallow even when lane numbers cycle.
+      if (group.rank < other.rank) {
+        const swap = group;
+        group = other;
+        other = swap;
+      } else if (group.rank === other.rank) {
+        group.rank++;
       }
-    }
-    if (hasStore || (lanes & other.lanes) !== NoLanes) {
-      if (group === undefined) group = other;
-      else {
-        // WeakMaps cannot be iterated. Retain both sets of first values.
-        group.bases.push(...other.bases);
-        lanes |= other.lanes;
-      }
+      lanes |= other.lanes;
+      join(group, other, other.bases);
+      other.bases = null;
     }
   }
-  if (group === undefined) group = {lanes: NoLanes, bases: [new WeakMap()]};
-  if (!found) group.bases[0].set(store, store._committed);
+  if (group === undefined) {
+    group = {lanes: NoLanes, rank: 0, partial: null, bases: new WeakMap()};
+  }
+  if (previous === undefined) join(group, store, store._committed);
   rest = lanes & ~group.lanes;
   group.lanes |= lanes;
   // Merging groups can move a lane that already has a hold.
@@ -139,9 +164,8 @@ export function retireStoreGroups(lanes: Lanes, root?: FiberRoot): void {
     while (partial !== NoLanes) {
       const group = getGroup(partial);
       partial &= ~group.lanes;
-      for (let i = 0; i < group.bases.length; i++) {
-        group.bases[i].set(root, true);
-      }
+      if (group.partial === null) group.partial = new WeakMap();
+      group.partial.set(root, ++partialCommits);
     }
   }
   unreadLanes &= ~finished;
@@ -149,7 +173,13 @@ export function retireStoreGroups(lanes: Lanes, root?: FiberRoot): void {
   while (remaining !== NoLanes) {
     const index = pickArbitraryLaneIndex(remaining);
     remaining &= ~(1 << index);
-    getGroup(1 << index).lanes &= ~(1 << index);
+    const group = getGroup(1 << index);
+    group.lanes &= ~(1 << index);
+    // Release all previous values, even if the stores are still alive.
+    if (group.lanes === NoLanes) {
+      group.bases = null;
+      group.partial = null;
+    }
     getLaneStorage(index).delete(ReactSharedInternals);
   }
   releaseLanes(finished);
@@ -174,44 +204,53 @@ function observeStore<T, A>(
   store._notify = updateObservedStore;
   const work = trackStore(root, store);
   renderWork = work;
-  let rest = unreadLanes;
-  while (rest !== NoLanes) {
-    const group = getGroup(rest);
+  const group = findGroup(store);
+  if (group !== undefined) {
     const lanes = group.lanes;
-    rest &= ~lanes;
-    for (let j = 0; j < group.bases.length; j++) {
-      const values = group.bases[j];
-      if (!values.has(store)) continue;
-      if (values.has(root)) {
-        // This root already committed part of the group. The old base
-        // is stale and only the latest value is available.
-        if (lanes & (root.pendingLanes | peekEntangledActionLane())) {
-          needsLatest.add(store);
-        }
-      } else {
-        // An earlier unread write may already have advanced this base.
-        // Hydration still needs the value in the server HTML.
-        store._committed = getIsHydrating()
-          ? store._initial
-          : (values.get(store) as any);
-      }
-      // The parent may have already processed this lane before the write.
-      // Retry with the store known to the root so both see the same work.
+    // A root commit only matters if the member had already joined.
+    let stale = false;
+    const read = (key: Object): any => {
+      const owner: UnreadGroup = owners.get(key) as any;
+      const partial = owner.partial;
       if (
-        (lanes & currentStoreLanes) !== NoLanes &&
-        (lanes & (interleavedUnreadLanes | peekEntangledActionLane())) !==
-          NoLanes
+        partial !== null &&
+        (partial.get(root) || 0) > (partial.get(key) || 0)
       ) {
-        work.invalidated = true;
+        stale = true;
       }
-      values.delete(store);
-      work.stores.set(store, lanes);
-      const skipped = lanes & ~currentStoreLanes;
-      work.skipped |= skipped;
-      markSkippedUpdateLanes(skipped);
-      return work;
+      const values = owner.bases === null ? read(owner) : owner.bases;
+      const base = values.get(key);
+      if (key === store) values.delete(key);
+      return base;
+    };
+    const base = read(store);
+    owners.delete(store);
+    if (stale) {
+      // This root already committed part of the group. The old base
+      // is stale and only the latest value is available.
+      if (lanes & (root.pendingLanes | peekEntangledActionLane())) {
+        needsLatest.add(store);
+      }
+    } else {
+      // An earlier unread write may already have advanced this base.
+      // Hydration still needs the value in the server HTML.
+      store._committed = getIsHydrating() ? store._initial : base;
     }
+    // The parent may have already processed this lane before the write.
+    // Retry with the store known to the root so both see the same work.
+    if (
+      (lanes & currentStoreLanes) !== NoLanes &&
+      (lanes & (interleavedUnreadLanes | peekEntangledActionLane())) !== NoLanes
+    ) {
+      work.invalidated = true;
+    }
+    work.stores.set(store, lanes);
+    const skipped = lanes & ~currentStoreLanes;
+    work.skipped |= skipped;
+    markSkippedUpdateLanes(skipped);
+    return work;
   }
+  owners.delete(store);
   if (getIsHydrating() && !is(store._committed, store._initial)) {
     // The store was updated before hydration. The server value is still
     // on screen, so treat the newer value as a pending transition.

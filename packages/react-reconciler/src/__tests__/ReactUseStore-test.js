@@ -4320,6 +4320,59 @@ describe('root ownership', () => {
 
 describe('lifetime', () => {
   // @gate enableStore
+  it('collects merged unread store maps while a transition is still suspended', async () => {
+    const root = ReactNoop.createRoot();
+    const shared = createStore(0);
+    const never = new Promise(() => {});
+    function Block() {
+      use(never);
+    }
+    await act(() => root.render('ready'));
+    await act(() =>
+      startTransition(() => {
+        shared.update(1);
+        root.render(<Block />);
+      }),
+    );
+
+    // Weak keys alone aren't enough. Earlier implementations kept every
+    // merged map, even after all the stores in it had been collected.
+    const refs = [];
+    const seen = new WeakSet();
+    const set = WeakMap.prototype.set;
+    for (let i = 0; i < 100; i++) {
+      await act(() => {
+        const fresh = createStore(0);
+        const spy = jest
+          .spyOn(WeakMap.prototype, 'set')
+          .mockImplementation(function (key, value) {
+            if (key === fresh && !seen.has(this)) {
+              seen.add(this);
+              refs.push(new WeakRef(this));
+            }
+            return set.call(this, key, value);
+          });
+        try {
+          fresh.update(1);
+          shared.update(i + 2);
+        } finally {
+          spy.mockRestore();
+        }
+      });
+    }
+    const gc = getGC();
+    for (let i = 0; i < 5; i++) {
+      await new Promise(require('timers').setImmediate);
+      gc();
+    }
+    // Allow shared maps. A history of merges would retain almost 100.
+    expect(refs.filter(ref => ref.deref() !== undefined).length).toBeLessThan(
+      10,
+    );
+    expect(root).toMatchRenderedOutput('ready');
+  });
+
+  // @gate enableStore
   it('state survives remounting, unlike component state', async () => {
     const store = createStore(0);
 
