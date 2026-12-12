@@ -31,6 +31,7 @@ import {
   includesSyncLane,
   markStarvedLanesAsExpired,
   claimNextTransitionUpdateLane,
+  peekNextTransitionUpdateLane,
   getNextLanesToFlushSync,
   checkIfRootIsPrerendering,
   isGestureRender,
@@ -83,6 +84,7 @@ import {peekEntangledActionLane} from './ReactFiberAsyncAction';
 
 import noop from 'shared/noop';
 import reportGlobalError from 'shared/reportGlobalError';
+import {endLaneStorageEvent} from './ReactFiberLaneStorage';
 
 import {
   startIsomorphicDefaultIndicatorIfNeeded,
@@ -262,7 +264,7 @@ function processRootScheduleInMicrotask() {
     const next = root.next;
     const nextLanes = scheduleTaskForRootDuringMicrotask(root, currentTime);
     if (nextLanes === NoLane) {
-      // This root has no more pending work. Remove it from the schedule. To
+      // This root has no more schedulable work. Remove it from the schedule. To
       // guard against subtle reentrancy bugs, this microtask is the only place
       // we do this — you can add roots to the schedule whenever, but you can
       // only remove them here.
@@ -315,6 +317,8 @@ function processRootScheduleInMicrotask() {
     currentEventTransitionLane = NoLane;
     startDefaultTransitionIndicatorIfNeeded();
   }
+
+  endLaneStorageEvent();
 }
 
 function startDefaultTransitionIndicatorIfNeeded() {
@@ -664,31 +668,31 @@ function scheduleImmediateRootScheduleTask() {
   }
 }
 
+// All transitions within the same event share a lane. Reuse the lane
+// already assigned to this event, or an enclosing async action's lane.
+function getExistingTransitionLane(): Lane {
+  return currentEventTransitionLane !== NoLane
+    ? currentEventTransitionLane
+    : peekEntangledActionLane();
+}
+
+// Peek at the lane a transition update would receive without claiming it,
+// so reading lane storage alone doesn't advance the transition lane or
+// make a form submission look pending.
+export function peekTransitionLane(): Lane {
+  const lane = getExistingTransitionLane();
+  return lane !== NoLane ? lane : peekNextTransitionUpdateLane();
+}
+
 export function requestTransitionLane(
   // This argument isn't used, it's only here to encourage the caller to
   // check that it's inside a transition before calling this function.
   // TODO: Make this non-nullable. Requires a tweak to useOptimistic.
   transition: Transition | null,
 ): Lane {
-  // The algorithm for assigning an update to a lane should be stable for all
-  // updates at the same priority within the same event. To do this, the
-  // inputs to the algorithm must be the same.
-  //
-  // The trick we use is to cache the first of each of these inputs within an
-  // event. Then reset the cached values once we can be sure the event is
-  // over. Our heuristic for that is whenever we enter a concurrent work loop.
-  if (currentEventTransitionLane === NoLane) {
-    // All transitions within the same event are assigned the same lane.
-    const actionScopeLane = peekEntangledActionLane();
-    currentEventTransitionLane =
-      actionScopeLane !== NoLane
-        ? // We're inside an async action scope. Reuse the same lane.
-          actionScopeLane
-        : // We may or may not be inside an async action scope. If we are, this
-          // is the first update in that scope. Either way, we need to get a
-          // fresh transition lane.
-          claimNextTransitionUpdateLane();
-  }
+  const lane = getExistingTransitionLane();
+  currentEventTransitionLane =
+    lane !== NoLane ? lane : claimNextTransitionUpdateLane();
   return currentEventTransitionLane;
 }
 

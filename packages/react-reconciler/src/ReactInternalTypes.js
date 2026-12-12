@@ -465,6 +465,9 @@ export type UnitCacheHooks = {
   ) => T,
 };
 
+// WeakMap storage keyed by consumer-owned objects or functions.
+export type LaneStorage = WeakMap<Object, any>;
+
 export type AsyncDispatcher = {
   // Server cache storage. Absent on the client.
   getCacheForType?: <T>(resourceType: () => T) => T,
