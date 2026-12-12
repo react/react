@@ -493,6 +493,199 @@ addObject(BUILTIN_SHAPES, BuiltInArrayId, [
     }),
   ],
   [
+    'reverse',
+    addFunction(BUILTIN_SHAPES, [], {
+      positionalParams: [],
+      restParam: Effect.Read,
+      returnType: {kind: 'Object', shapeId: BuiltInArrayId},
+      calleeEffect: Effect.Store,
+      returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: [],
+        rest: '@rest',
+        returns: '@returns',
+        temporaries: [],
+        effects: [
+          // Reverses the array in place
+          {kind: 'Mutate', value: '@receiver'},
+          // Returns the receiver array itself
+          {
+            kind: 'Assign',
+            from: '@receiver',
+            into: '@returns',
+          },
+        ],
+      },
+    }),
+  ],
+  [
+    'sort',
+    addFunction(BUILTIN_SHAPES, [], {
+      positionalParams: [],
+      restParam: Effect.ConditionallyMutate,
+      returnType: {kind: 'Object', shapeId: BuiltInArrayId},
+      calleeEffect: Effect.Store,
+      returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: [],
+        rest: '@rest',
+        returns: '@returns',
+        temporaries: [],
+        effects: [
+          // Sorts the array in place
+          {kind: 'Mutate', value: '@receiver'},
+          // The compare function is called and may mutate what it captures
+          {kind: 'MutateTransitiveConditionally', value: '@rest'},
+          // Returns the receiver array itself
+          {
+            kind: 'Assign',
+            from: '@receiver',
+            into: '@returns',
+          },
+        ],
+      },
+    }),
+  ],
+  [
+    'fill',
+    addFunction(BUILTIN_SHAPES, [], {
+      positionalParams: [],
+      restParam: Effect.Capture,
+      returnType: {kind: 'Object', shapeId: BuiltInArrayId},
+      calleeEffect: Effect.Store,
+      returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: [],
+        rest: '@rest',
+        returns: '@returns',
+        temporaries: [],
+        effects: [
+          // Fills the array in place
+          {kind: 'Mutate', value: '@receiver'},
+          // The arguments are captured into the array
+          {
+            kind: 'Capture',
+            from: '@rest',
+            into: '@receiver',
+          },
+          // Returns the receiver array itself
+          {
+            kind: 'Assign',
+            from: '@receiver',
+            into: '@returns',
+          },
+        ],
+      },
+    }),
+  ],
+  [
+    'copyWithin',
+    addFunction(BUILTIN_SHAPES, [], {
+      positionalParams: [],
+      restParam: Effect.Read,
+      returnType: {kind: 'Object', shapeId: BuiltInArrayId},
+      calleeEffect: Effect.Store,
+      returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: [],
+        rest: '@rest',
+        returns: '@returns',
+        temporaries: [],
+        effects: [
+          // Copies elements within the array in place
+          {kind: 'Mutate', value: '@receiver'},
+          // Returns the receiver array itself
+          {
+            kind: 'Assign',
+            from: '@receiver',
+            into: '@returns',
+          },
+        ],
+      },
+    }),
+  ],
+  [
+    'shift',
+    addFunction(BUILTIN_SHAPES, [], {
+      positionalParams: [],
+      restParam: null,
+      returnType: {kind: 'Poly'},
+      calleeEffect: Effect.Store,
+      returnValueKind: ValueKind.Mutable,
+    }),
+  ],
+  [
+    'unshift',
+    addFunction(BUILTIN_SHAPES, [], {
+      positionalParams: [],
+      restParam: Effect.Capture,
+      returnType: PRIMITIVE_TYPE,
+      calleeEffect: Effect.Store,
+      returnValueKind: ValueKind.Primitive,
+      aliasing: {
+        receiver: '@receiver',
+        params: [],
+        rest: '@rest',
+        returns: '@returns',
+        temporaries: [],
+        effects: [
+          // Unshift directly mutates the array itself
+          {kind: 'Mutate', value: '@receiver'},
+          // The arguments are captured into the array
+          {
+            kind: 'Capture',
+            from: '@rest',
+            into: '@receiver',
+          },
+          // Returns the new length, a primitive
+          {
+            kind: 'Create',
+            into: '@returns',
+            value: ValueKind.Primitive,
+            reason: ValueReason.KnownReturnSignature,
+          },
+        ],
+      },
+    }),
+  ],
+  [
+    'splice',
+    addFunction(BUILTIN_SHAPES, [], {
+      positionalParams: [],
+      restParam: Effect.Capture,
+      returnType: {kind: 'Object', shapeId: BuiltInArrayId},
+      calleeEffect: Effect.Store,
+      returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: [],
+        rest: '@rest',
+        returns: '@returns',
+        temporaries: [],
+        effects: [
+          // Splice removes and inserts elements in place
+          {kind: 'Mutate', value: '@receiver'},
+          // The inserted items are captured into the array
+          {
+            kind: 'Capture',
+            from: '@rest',
+            into: '@receiver',
+          },
+          // Returns a new array holding elements removed from the receiver
+          {
+            kind: 'CreateFrom',
+            from: '@receiver',
+            into: '@returns',
+          },
+        ],
+      },
+    }),
+  ],
+  [
     'slice',
     addFunction(BUILTIN_SHAPES, [], {
       positionalParams: [],

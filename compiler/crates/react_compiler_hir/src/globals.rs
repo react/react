@@ -623,6 +623,235 @@ fn build_array_shape(shapes: &mut ShapeRegistry) {
         false,
     );
 
+    let reverse = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            rest_param: Some(Effect::Read),
+            callee_effect: Effect::Store,
+            return_type: Type::Object {
+                shape_id: Some(BUILT_IN_ARRAY_ID.to_string()),
+            },
+            return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: Vec::new(),
+                rest: Some("@rest".to_string()),
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![
+                    // Reverses the array in place
+                    AliasingEffectConfig::Mutate {
+                        value: "@receiver".to_string(),
+                    },
+                    // Returns the receiver array itself
+                    AliasingEffectConfig::Assign {
+                        from: "@receiver".to_string(),
+                        into: "@returns".to_string(),
+                    },
+                ],
+            }),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let sort = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            rest_param: Some(Effect::ConditionallyMutate),
+            callee_effect: Effect::Store,
+            return_type: Type::Object {
+                shape_id: Some(BUILT_IN_ARRAY_ID.to_string()),
+            },
+            return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: Vec::new(),
+                rest: Some("@rest".to_string()),
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![
+                    // Sorts the array in place
+                    AliasingEffectConfig::Mutate {
+                        value: "@receiver".to_string(),
+                    },
+                    // The compare function is called and may mutate what it captures
+                    AliasingEffectConfig::MutateTransitiveConditionally {
+                        value: "@rest".to_string(),
+                    },
+                    // Returns the receiver array itself
+                    AliasingEffectConfig::Assign {
+                        from: "@receiver".to_string(),
+                        into: "@returns".to_string(),
+                    },
+                ],
+            }),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let fill = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            rest_param: Some(Effect::Capture),
+            callee_effect: Effect::Store,
+            return_type: Type::Object {
+                shape_id: Some(BUILT_IN_ARRAY_ID.to_string()),
+            },
+            return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: Vec::new(),
+                rest: Some("@rest".to_string()),
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![
+                    // Fills the array in place
+                    AliasingEffectConfig::Mutate {
+                        value: "@receiver".to_string(),
+                    },
+                    // The arguments are captured into the array
+                    AliasingEffectConfig::Capture {
+                        from: "@rest".to_string(),
+                        into: "@receiver".to_string(),
+                    },
+                    // Returns the receiver array itself
+                    AliasingEffectConfig::Assign {
+                        from: "@receiver".to_string(),
+                        into: "@returns".to_string(),
+                    },
+                ],
+            }),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let copy_within = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            rest_param: Some(Effect::Read),
+            callee_effect: Effect::Store,
+            return_type: Type::Object {
+                shape_id: Some(BUILT_IN_ARRAY_ID.to_string()),
+            },
+            return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: Vec::new(),
+                rest: Some("@rest".to_string()),
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![
+                    // Copies elements within the array in place
+                    AliasingEffectConfig::Mutate {
+                        value: "@receiver".to_string(),
+                    },
+                    // Returns the receiver array itself
+                    AliasingEffectConfig::Assign {
+                        from: "@receiver".to_string(),
+                        into: "@returns".to_string(),
+                    },
+                ],
+            }),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let shift = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            callee_effect: Effect::Store,
+            return_type: Type::Poly,
+            return_value_kind: ValueKind::Mutable,
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let unshift = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            rest_param: Some(Effect::Capture),
+            callee_effect: Effect::Store,
+            return_type: Type::Primitive,
+            return_value_kind: ValueKind::Primitive,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: Vec::new(),
+                rest: Some("@rest".to_string()),
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![
+                    // Unshift directly mutates the array itself
+                    AliasingEffectConfig::Mutate {
+                        value: "@receiver".to_string(),
+                    },
+                    // The arguments are captured into the array
+                    AliasingEffectConfig::Capture {
+                        from: "@rest".to_string(),
+                        into: "@receiver".to_string(),
+                    },
+                    // Returns the new length, a primitive
+                    AliasingEffectConfig::Create {
+                        into: "@returns".to_string(),
+                        value: ValueKind::Primitive,
+                        reason: ValueReason::KnownReturnSignature,
+                    },
+                ],
+            }),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let splice = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            rest_param: Some(Effect::Capture),
+            callee_effect: Effect::Store,
+            return_type: Type::Object {
+                shape_id: Some(BUILT_IN_ARRAY_ID.to_string()),
+            },
+            return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: Vec::new(),
+                rest: Some("@rest".to_string()),
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![
+                    // Splice removes and inserts elements in place
+                    AliasingEffectConfig::Mutate {
+                        value: "@receiver".to_string(),
+                    },
+                    // The inserted items are captured into the array
+                    AliasingEffectConfig::Capture {
+                        from: "@rest".to_string(),
+                        into: "@receiver".to_string(),
+                    },
+                    // Returns a new array holding elements removed from the receiver
+                    AliasingEffectConfig::CreateFrom {
+                        from: "@receiver".to_string(),
+                        into: "@returns".to_string(),
+                    },
+                ],
+            }),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+
     add_object(
         shapes,
         Some(BUILT_IN_ARRAY_ID),
@@ -635,6 +864,13 @@ fn build_array_shape(shapes: &mut ShapeRegistry) {
             ("length".to_string(), length),
             ("push".to_string(), push),
             ("slice".to_string(), slice),
+            ("reverse".to_string(), reverse),
+            ("sort".to_string(), sort),
+            ("fill".to_string(), fill),
+            ("copyWithin".to_string(), copy_within),
+            ("shift".to_string(), shift),
+            ("unshift".to_string(), unshift),
+            ("splice".to_string(), splice),
             ("map".to_string(), map),
             ("flatMap".to_string(), flat_map),
             ("filter".to_string(), filter),
