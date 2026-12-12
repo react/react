@@ -221,7 +221,7 @@ const rule = {
     const codePathReactHooksMapStack: Array<
       Map<Rule.CodePathSegment, Array<Node>>
     > = [];
-    const codePathSegmentStack: Array<Rule.CodePathSegment> = [];
+    const codePathSegmentStack: Array<Array<Rule.CodePathSegment>> = [];
     const useEffectEventFunctions = new WeakSet();
 
     // For a given scope, iterate through the references and add all useEffectEvent definitions. We can
@@ -290,20 +290,23 @@ const rule = {
     const analyzer = new CodePathAnalyzer({
       // Maintain code segment path stack as we traverse.
       onCodePathSegmentStart: (segment: Rule.CodePathSegment) =>
-        codePathSegmentStack.push(segment),
-      onCodePathSegmentEnd: () => codePathSegmentStack.pop(),
+        last(codePathSegmentStack).push(segment),
+      onCodePathSegmentEnd: () => last(codePathSegmentStack).pop(),
 
       // Maintain code path stack as we traverse.
-      onCodePathStart: () =>
+      onCodePathStart: () => {
         codePathReactHooksMapStack.push(
           new Map<Rule.CodePathSegment, Array<Node>>(),
-        ),
+        );
+        codePathSegmentStack.push([]);
+      },
 
       // Process our code path.
       //
       // Everything is ok if all React Hooks are both reachable from the initial
       // segment and reachable from every final segment.
       onCodePathEnd(codePath: any, codePathNode: Node) {
+        codePathSegmentStack.pop();
         const reactHooksMap = codePathReactHooksMapStack.pop();
         if (reactHooksMap?.size === 0) {
           return;
@@ -754,11 +757,13 @@ const rule = {
       // But that gets complicated and enters type-system territory, so we're
       // only being strict about hook calls for now.
       CallExpression(node) {
-        if (isHook(node.callee)) {
+        // Unreachable segments don't fire onCodePathSegmentStart, so an empty
+        // segment stack means this call is unreachable.
+        const codePathSegment = last(last(codePathSegmentStack));
+        if (isHook(node.callee) && codePathSegment) {
           // Add the hook node to a map keyed by the code path segment. We will
           // do full code path analysis at the end of our code path.
           const reactHooksMap = last(codePathReactHooksMapStack);
-          const codePathSegment = last(codePathSegmentStack);
           let reactHooks = reactHooksMap.get(codePathSegment);
           if (!reactHooks) {
             reactHooks = [];
