@@ -7,6 +7,8 @@
  * @flow
  */
 
+import type {CacheNode} from 'shared/ReactCacheNode';
+import {cacheError, cacheValue} from 'shared/ReactCacheNode';
 import type {Dispatcher} from 'react-reconciler/src/ReactInternalTypes';
 import type {Request} from './ReactFlightServer';
 import type {Thenable, Usable, ReactComponentInfo} from 'shared/ReactTypes';
@@ -15,7 +17,12 @@ import {
   REACT_MEMO_CACHE_SENTINEL,
   REACT_CONTEXT_TYPE,
 } from 'shared/ReactSymbols';
-import {createThenableState, trackUsedThenable} from './ReactFlightThenable';
+import {
+  createThenableState,
+  trackUsedThenable,
+  SuspenseException,
+  peekSuspendedThenable,
+} from './ReactFlightThenable';
 import {isClientReference} from './ReactFlightServerConfig';
 
 let currentRequest: null | Request = null;
@@ -37,6 +44,44 @@ export function prepareToUseHooksForComponent(
   thenableState = prevThenableState;
   if (__DEV__) {
     currentComponentDebugInfo = componentDebugInfo;
+  }
+}
+
+// A cache miss runs use() just like an ordinary function call. If the same
+// call hits on replay, skip the thenables its body already read. The end
+// index belongs to this component, not to the request-wide cache entry.
+export function replayCachedThenables(entry: CacheNode): void {
+  const state = thenableState;
+  if (state !== null && state._cacheEnds !== undefined) {
+    const end = state._cacheEnds.get(entry);
+    // The same entry can be read again later in the component.
+    if (end !== undefined && end > thenableIndexCounter) {
+      thenableIndexCounter = end;
+    }
+  }
+}
+
+export function runWithCacheEntry(
+  entry: CacheNode,
+  callback: () => mixed,
+): mixed {
+  const start = thenableIndexCounter;
+  try {
+    return cacheValue(entry, callback());
+  } catch (error) {
+    cacheError(
+      entry,
+      error === SuspenseException ? peekSuspendedThenable() : error,
+    );
+    throw error;
+  } finally {
+    const state = thenableState;
+    if (state !== null && thenableIndexCounter > start) {
+      // Record suspended calls too. Another task can fill the entry before
+      // this component retries.
+      const ends = state._cacheEnds || (state._cacheEnds = new WeakMap());
+      ends.set(entry, thenableIndexCounter);
+    }
   }
 }
 
