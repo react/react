@@ -40,6 +40,9 @@ export type SuspenseState = {
   retryLane: Lane,
   // Stashed Errors that happened while attempting to hydrate this boundary.
   hydrationErrors: Array<CapturedValue<mixed>> | null,
+  // Set when we keep showing the server fallback instead of remounting it
+  // after the client re-suspends during hydration (see #37620).
+  keptServerFallback: boolean,
 };
 
 export type SuspenseListRenderState = {
