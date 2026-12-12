@@ -600,6 +600,174 @@ describe('ReactFlightDOMNode', () => {
     expect(errors).toEqual([reason]);
   });
 
+  it('normalizes empty and promise abort reasons for streams, iterables, and blobs', async () => {
+    const cases = [
+      {
+        label: 'Promise',
+        createModel: () => new Promise(() => {}),
+      },
+      {
+        label: 'ReadableStream',
+        createModel: onUnderlyingReason =>
+          new ReadableStream({
+            start() {},
+            cancel(r) {
+              onUnderlyingReason(r);
+            },
+          }),
+      },
+      {
+        label: 'AsyncIterable',
+        createModel: onUnderlyingReason => {
+          let resolveWait;
+          const wait = new Promise(r => {
+            resolveWait = r;
+          });
+          return {
+            _resolveWait: resolveWait,
+            [Symbol.asyncIterator]() {
+              return (async function* () {
+                try {
+                  await wait;
+                  yield 'unreachable';
+                } catch (x) {
+                  onUnderlyingReason(x);
+                }
+              })();
+            },
+          };
+        },
+      },
+      {
+        label: 'Blob',
+        createModel: onUnderlyingReason => {
+          const blob = new Blob(['hi'], {type: 'text/plain'});
+          blob.stream = () =>
+            new ReadableStream({
+              start() {},
+              cancel(r) {
+                onUnderlyingReason(r);
+              },
+            });
+          return blob;
+        },
+      },
+      {
+        label: 'mixed stream and promise',
+        createModel: onUnderlyingReason => ({
+          stream: new ReadableStream({
+            start() {},
+            cancel(r) {
+              onUnderlyingReason(r);
+            },
+          }),
+          promise: new Promise(() => {}),
+        }),
+      },
+    ];
+
+    async function runPipeableAbort(createModel, abortArgs) {
+      const errors = [];
+      let underlyingReason;
+      let capturedCacheSignal = null;
+      const model = createModel(r => {
+        underlyingReason = r;
+      });
+      function App() {
+        capturedCacheSignal = ReactServer.cacheSignal();
+        return model;
+      }
+      const rscStream = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(<App />, webpackMap, {
+          onError(x) {
+            errors.push(x);
+          },
+        }),
+      );
+      const readable = new Stream.PassThrough(streamOptions);
+      rscStream.pipe(readable);
+      rscStream.abort(...abortArgs);
+      if (typeof model._resolveWait === 'function') {
+        model._resolveWait();
+      }
+      await serverAct(() => {});
+      return {errors, underlyingReason, cacheSignal: capturedCacheSignal};
+    }
+
+    for (let i = 0; i < cases.length; i++) {
+      const {createModel} = cases[i];
+      const noReason = await runPipeableAbort(createModel, []);
+      expect(noReason.errors.length).toBeGreaterThan(0);
+      noReason.errors.forEach(err => {
+        expect(err).toBeInstanceOf(Error);
+        expect(err.name).toBe('Error');
+        expect(err.message).toBe(
+          'The render was aborted by the server without a reason.',
+        );
+      });
+      expect(noReason.cacheSignal.aborted).toBe(true);
+      expect(noReason.cacheSignal.reason).toBe(noReason.errors[0]);
+      if (i > 0) {
+        expect(noReason.underlyingReason).toBe(noReason.errors[0]);
+      }
+
+      const rawPromise = Promise.resolve('raw');
+      const promiseReason = await runPipeableAbort(createModel, [rawPromise]);
+      expect(promiseReason.errors.length).toBeGreaterThan(0);
+      promiseReason.errors.forEach(err => {
+        expect(err).not.toBe(rawPromise);
+        expect(err).toBeInstanceOf(Error);
+        expect(err.message).toBe(
+          'The render was aborted by the server with a promise.',
+        );
+      });
+      expect(promiseReason.cacheSignal.aborted).toBe(true);
+      expect(promiseReason.cacheSignal.reason).not.toBe(rawPromise);
+      expect(promiseReason.cacheSignal.reason).toBe(promiseReason.errors[0]);
+      if (i > 0) {
+        expect(promiseReason.underlyingReason).toBe(promiseReason.errors[0]);
+      }
+    }
+
+    // AbortController.abort(promise) with renderToReadableStream
+    const controller = new AbortController();
+    const signalErrors = [];
+    let signalCacheSignal = null;
+    const rawPromise = Promise.resolve('raw-signal');
+    function SignalApp() {
+      signalCacheSignal = ReactServer.cacheSignal();
+      return new ReadableStream({start() {}});
+    }
+    const readable = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(<SignalApp />, webpackMap, {
+        signal: controller.signal,
+        onError(x) {
+          signalErrors.push(x);
+        },
+      }),
+    );
+    controller.abort(rawPromise);
+    await serverAct(() => {});
+    await readable.cancel();
+    expect(signalErrors.length).toBe(1);
+    expect(signalErrors[0]).not.toBe(rawPromise);
+    expect(signalErrors[0]).toBeInstanceOf(Error);
+    expect(signalErrors[0].message).toBe(
+      'The render was aborted by the server with a promise.',
+    );
+    expect(signalCacheSignal.reason).toBe(signalErrors[0]);
+
+    // Explicit Error reason preserves object identity
+    const explicitReason = new Error('Timed out');
+    const explicitResult = await runPipeableAbort(cases[1].createModel, [
+      explicitReason,
+    ]);
+    expect(explicitResult.errors).toEqual([explicitReason]);
+    expect(explicitResult.errors[0]).toBe(explicitReason);
+    expect(explicitResult.underlyingReason).toBe(explicitReason);
+    expect(explicitResult.cacheSignal.reason).toBe(explicitReason);
+  });
+
   it('can prerender', async () => {
     let resolveGreeting;
     const greetingPromise = new Promise(resolve => {

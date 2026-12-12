@@ -2112,7 +2112,7 @@ function serializeAsyncIterable(
       finishHaltedTask(streamTask, request);
     } else {
       // TODO: Make this use abortTask() instead.
-      erroredTask(request, streamTask, signal.reason);
+      erroredTask(request, streamTask, reason);
       completeWork(request);
       enqueueFlush(request);
     }
@@ -8529,7 +8529,15 @@ export function abort(request: Request, reason: mixed): void {
     if (enableProfilerTimer) {
       request.abortTime = performance.now();
     }
-    request.cacheController.abort(reason);
+    const error =
+      reason === undefined
+        ? new Error('The render was aborted by the server without a reason.')
+        : typeof reason === 'object' &&
+            reason !== null &&
+            typeof reason.then === 'function'
+          ? new Error('The render was aborted by the server with a promise.')
+          : reason;
+    request.cacheController.abort(error);
     const abortableTasks = request.abortableTasks;
     if (abortableTasks.size > 0) {
       if (request.type === PRERENDER) {
@@ -8538,18 +8546,6 @@ export function abort(request: Request, reason: mixed): void {
         abortableTasks.forEach(task => haltTask(task, request));
         scheduleWork(() => finishHalt(request, abortableTasks));
       } else {
-        const error =
-          reason === undefined
-            ? new Error(
-                'The render was aborted by the server without a reason.',
-              )
-            : typeof reason === 'object' &&
-                reason !== null &&
-                typeof reason.then === 'function'
-              ? new Error(
-                  'The render was aborted by the server with a promise.',
-                )
-              : reason;
         const digest = logRecoverableError(request, error, null);
         // When rendering we produce a shared error chunk and then
         // fulfill each task with a reference to that chunk.
