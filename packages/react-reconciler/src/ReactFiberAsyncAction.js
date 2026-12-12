@@ -28,7 +28,9 @@ import {
   enableComponentPerformanceTrack,
   enableProfilerTimer,
   enableDefaultTransitionIndicator,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
+import {retireStoreGroups} from './ReactFiberStore';
 import {clearEntangledAsyncTransitionTypes} from './ReactFiberTransitionTypes';
 
 import noop from 'shared/noop';
@@ -131,6 +133,7 @@ function pingEngtangledActionScope() {
       const lane = currentEntangledLane;
       currentEntangledLane = NoLane;
       releaseLanes(lane);
+      if (enableStore) retireStoreGroups(lane);
       currentEntangledActionThenable = null;
       needsIsomorphicIndicator = false;
       for (let i = 0; i < listeners.length; i++) {

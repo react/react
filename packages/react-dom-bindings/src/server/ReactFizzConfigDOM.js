@@ -34,6 +34,7 @@ import {Children} from 'react';
 import {
   enableFizzExternalRuntime,
   enableSrcObject,
+  enableStore,
   enableFizzBlockingRender,
   enableViewTransition,
   enableViewTransitionParentEnterExit,
@@ -4636,6 +4637,20 @@ export function writePlaceholder(
   const formattedID = stringToChunk(id.toString(16));
   writeChunk(destination, formattedID);
   return writeChunkAndReturn(destination, placeholder2);
+}
+
+// Use a separate comment so streamed content can carry the marker without
+// changing the boundary delimiters used by the Fizz instructions.
+const storeMarker = enableStore ? stringToPrecomputedChunk('<!--S-->') : null;
+const activityWithStoreMarker = enableStore
+  ? stringToPrecomputedChunk('<!--&--><!--S-->')
+  : null;
+
+export function getStoreMarker(
+  renderState: RenderState,
+  activity: boolean,
+): null | PrecomputedChunk {
+  return activity ? activityWithStoreMarker : storeMarker;
 }
 
 // Activity boundaries are encoded as comments.

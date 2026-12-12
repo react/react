@@ -53,6 +53,7 @@ export {
   unstable_TracingMarker,
   ViewTransition,
   addTransitionType,
+  unstable_createStore,
   useId,
   useCallback,
   useContext,

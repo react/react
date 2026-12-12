@@ -7,7 +7,11 @@
  * @flow
  */
 
-import type {Wakeable, SuspenseListTailMode} from 'shared/ReactTypes';
+import type {
+  ReactStore,
+  Wakeable,
+  SuspenseListTailMode,
+} from 'shared/ReactTypes';
 import type {Fiber} from './ReactInternalTypes';
 import type {HeldLaneStorage} from './ReactFiberLaneStorage';
 import type {SuspenseInstance} from './ReactFiberConfig';
@@ -15,6 +19,7 @@ import type {Lane} from './ReactFiberLane';
 import type {TreeContext} from './ReactFiberTreeContext';
 import type {CapturedValue} from './ReactCapturedValue';
 
+import {enableStore} from 'shared/ReactFeatureFlags';
 import {SuspenseComponent, SuspenseListComponent} from './ReactWorkTags';
 import {NoFlags, DidCapture} from './ReactFiberFlags';
 import {
@@ -61,7 +66,22 @@ export type SuspenseListRenderState = {
   treeForkCount: number,
 };
 
-export type RetryQueue = Set<Wakeable>;
+// A suspended child can be unblocked by a wakeable settling or by a store
+// write (e.g. selecting a different resource). At commit we attach listeners
+// to the wakeables and subscribe to the stores. Only the store set is
+// retained to unsubscribe on a subsequent attempt, reveal, or deletion.
+export type RetryQueue = {
+  wakeables: Set<Wakeable> | null,
+  storeReads: Set<ReactStore<any, any>> | null,
+};
+
+// With stores disabled the update queue is the wakeable set itself.
+export function getRetryWakeables(
+  queue: RetryQueue | Set<Wakeable> | null,
+): Set<Wakeable> | null {
+  if (enableStore && queue !== null) return (queue as any).wakeables;
+  return queue as any;
+}
 
 export function findFirstSuspended(row: Fiber): null | Fiber {
   let node = row;

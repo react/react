@@ -16,11 +16,13 @@ import type {
   Usable,
   ReactRecoverable,
   ReactCustomFormAction,
+  ReactStore,
   Awaited,
 } from 'shared/ReactTypes';
 
 import type {ResumableState} from './ReactFizzConfig';
 import type {Request, Task, KeyNode} from './ReactFizzServer';
+import {recordStoreRead} from './ReactFizzServer';
 import type {ThenableState} from './ReactFizzThenable';
 import type {TransitionStatus} from './ReactFizzConfig';
 
@@ -45,7 +47,9 @@ import {
   REACT_CONTEXT_TYPE,
   REACT_RECOVERABLE_TYPE,
   REACT_MEMO_CACHE_SENTINEL,
+  REACT_STORE_TYPE,
 } from 'shared/ReactSymbols';
+import {enableStore} from 'shared/ReactFeatureFlags';
 import {checkAttributeStringCoercion} from 'shared/CheckStringCoercion';
 import {getFormState} from './ReactFizzServer';
 
@@ -92,6 +96,11 @@ let actionStateMatchingIndex: number = -1;
 // Counts the number of use(thenable) calls in this component
 let thenableIndexCounter: number = 0;
 let thenableState: ThenableState | null = null;
+
+let didWarnAboutUpdatedStore;
+if (__DEV__) {
+  didWarnAboutUpdatedStore = new WeakSet<ReactStore<any>>();
+}
 
 const browserReasonInitializationFallback =
   'The reason for browser-only rendering could not be determined because its ' +
@@ -832,6 +841,39 @@ function use<T>(usable: Usable<T>): T {
     } else if (usable.$$typeof === REACT_CONTEXT_TYPE) {
       const context: ReactContext<T> = usable as any;
       return readContext(context);
+    } else if (enableStore && usable.$$typeof === REACT_STORE_TYPE) {
+      // Stores can only be read while rendering a function component, like
+      // on the client.
+      resolveCurrentlyRenderingComponent();
+      // $FlowFixMe[constant-condition]
+      if (!supportsClientAPIs) {
+        // A store is client state, which can't be used in a component that
+        // will never be hydrated.
+        clientHookNotSupported();
+      }
+      // The server renders the value the store was created with, which is
+      // also what the client hydrates with. Updates to the store are not
+      // rendered on the server.
+      const store: ReactStore<T> = usable as any;
+      recordStoreRead(
+        currentlyRenderingRequest as any,
+        currentlyRenderingTask as any,
+      );
+      if (__DEV__) {
+        if (
+          !is(store._transition, store._initial) &&
+          !didWarnAboutUpdatedStore.has(store)
+        ) {
+          didWarnAboutUpdatedStore.add(store);
+          console.error(
+            'A store was updated before this server render. The server ' +
+              "renders a store's initial value, so the update isn't included. " +
+              'Create the store with the server data, or pass a per-request ' +
+              'store through context.',
+          );
+        }
+      }
+      return store._initial;
     }
   }
 

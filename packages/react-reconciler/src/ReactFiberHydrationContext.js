@@ -65,6 +65,8 @@ import {
   validateHydratableInstance,
   validateHydratableTextInstance,
 } from './ReactFiberConfig';
+import {enableStore} from 'shared/ReactFeatureFlags';
+import {Update} from './ReactFiberFlags';
 import {OffscreenLane} from './ReactFiberLane';
 import {getLaneStorageOfPosition} from './ReactFiberLaneStorage';
 import {
@@ -670,7 +672,8 @@ function prepareToHydrateHostActivityInstance(fiber: Fiber): void {
     );
   }
 
-  hydrateActivityInstance(activityInstance, fiber);
+  const hasStoreReads = hydrateActivityInstance(activityInstance, fiber);
+  if (enableStore && hasStoreReads) fiber.flags |= Update;
 }
 
 function prepareToHydrateHostSuspenseInstance(fiber: Fiber): void {
@@ -692,7 +695,8 @@ function prepareToHydrateHostSuspenseInstance(fiber: Fiber): void {
     );
   }
 
-  hydrateSuspenseInstance(suspenseInstance, fiber);
+  const hasStoreReads = hydrateSuspenseInstance(suspenseInstance, fiber);
+  if (enableStore && hasStoreReads) fiber.flags |= Update;
 }
 
 function skipPastDehydratedActivityInstance(

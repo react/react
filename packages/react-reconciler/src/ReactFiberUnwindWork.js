@@ -7,7 +7,7 @@
  * @flow
  */
 
-import type {ReactContext} from 'shared/ReactTypes';
+import type {ReactContext, Wakeable} from 'shared/ReactTypes';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
 import type {ActivityState} from './ReactFiberActivityComponent';
@@ -38,6 +38,7 @@ import {DidCapture, NoFlags, ShouldCapture, Update} from './ReactFiberFlags';
 import {NoMode, ProfileMode} from './ReactTypeOfMode';
 import {
   enableProfilerTimer,
+  enableStore,
   enableTransitionTracing,
 } from 'shared/ReactFeatureFlags';
 
@@ -63,6 +64,8 @@ import {
   popRootMarkerInstance,
 } from './ReactFiberTracingMarkerComponent';
 
+import {getRetryWakeables} from './ReactFiberSuspenseComponent';
+
 function transferRetryQueueToCapturingBoundary(unwoundBoundary: Fiber): void {
   // This boundary is being unwound without capturing, so it is not going to
   // commit. If it caught wakeables in this render, nothing would listen for
@@ -84,7 +87,7 @@ function transferRetryQueueToCapturingBoundary(unwoundBoundary: Fiber): void {
   ) {
     return;
   }
-  let capturingRetryQueue: RetryQueue | null;
+  let capturingRetryQueue: Set<Wakeable> | null;
   if (capturingBoundary.tag === OffscreenComponent) {
     const offscreenQueue: OffscreenQueue | null =
       capturingBoundary.updateQueue as any;
@@ -104,14 +107,26 @@ function transferRetryQueueToCapturingBoundary(unwoundBoundary: Fiber): void {
       }
     }
   } else {
-    capturingRetryQueue = capturingBoundary.updateQueue as any;
+    const queue = capturingBoundary.updateQueue as any;
+    capturingRetryQueue = getRetryWakeables(queue);
     if (capturingRetryQueue === null) {
       capturingRetryQueue = new Set();
-      capturingBoundary.updateQueue = capturingRetryQueue;
+      if (enableStore) {
+        if (queue === null)
+          capturingBoundary.updateQueue = {
+            wakeables: capturingRetryQueue,
+            storeReads: null,
+          };
+        else queue.wakeables = capturingRetryQueue;
+      } else {
+        capturingBoundary.updateQueue = capturingRetryQueue;
+      }
     }
   }
   const targetRetryQueue = capturingRetryQueue;
-  retryQueue.forEach(wakeable => {
+  const wakeables = getRetryWakeables(retryQueue);
+  if (wakeables === null) return;
+  wakeables.forEach(wakeable => {
     targetRetryQueue.add(wakeable);
   });
 }

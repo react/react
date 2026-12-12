@@ -22,6 +22,7 @@ import {
   createRenderState as createRenderStateImpl,
   pushTextInstance as pushTextInstanceImpl,
   pushSegmentFinale as pushSegmentFinaleImpl,
+  getStoreMarker as getStoreMarkerImpl,
   pushStartActivityBoundary as pushStartActivityBoundaryImpl,
   pushEndActivityBoundary as pushEndActivityBoundaryImpl,
   writeStartCompletedSuspenseBoundary as writeStartCompletedSuspenseBoundaryImpl,
@@ -239,6 +240,15 @@ export function pushSegmentFinale(
       textEmbedded,
     );
   }
+}
+
+export function getStoreMarker(
+  renderState: RenderState,
+  activity: boolean,
+): null | PrecomputedChunk {
+  return renderState.generateStaticMarkup
+    ? null
+    : getStoreMarkerImpl(renderState, activity);
 }
 
 export function pushStartActivityBoundary(

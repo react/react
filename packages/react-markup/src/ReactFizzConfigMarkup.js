@@ -170,6 +170,8 @@ export function pushSegmentFinale(
   return;
 }
 
+export const getStoreMarker = null;
+
 export function pushStartActivityBoundary(
   target: Array<Chunk | PrecomputedChunk>,
   renderState: RenderState,
