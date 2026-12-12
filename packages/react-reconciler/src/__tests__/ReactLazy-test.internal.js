@@ -1547,6 +1547,89 @@ describe('ReactLazy', () => {
     expect(root).toMatchRenderedOutput('ba');
   });
 
+  it('reconciles React.memo component with same identity behind distinct lazy wrappers without remounting', async () => {
+    class Base extends React.Component {
+      componentDidMount() {
+        Scheduler.log('Did mount: ' + this.props.label);
+      }
+      componentDidUpdate() {
+        Scheduler.log('Did update: ' + this.props.label);
+      }
+      componentWillUnmount() {
+        Scheduler.log('Did unmount: ' + this.props.label);
+      }
+      render() {
+        return <Text text={this.props.label} />;
+      }
+    }
+
+    function BaseFn(props) {
+      return <Base {...props} />;
+    }
+
+    const MemoDefault = React.memo(BaseFn);
+    const MemoCustom = React.memo(BaseFn, (a, b) => a.label === b.label);
+    const DistinctMemoDefault = React.memo(BaseFn);
+
+    function App({Lazy, step}) {
+      return (
+        <Suspense fallback={<Text text="Loading..." />}>
+          <Lazy label={step === 0 ? 'v1' : 'v2'} />
+        </Suspense>
+      );
+    }
+
+    const testCases = [
+      [BaseFn, BaseFn],
+      [MemoCustom, MemoCustom],
+      [MemoDefault, MemoDefault],
+      [MemoDefault, DistinctMemoDefault],
+    ];
+
+    for (let i = 0; i < testCases.length; i++) {
+      const [Comp, NextComp] = testCases[i];
+      fakeModuleCache = new Map();
+
+      const Lazy1 = lazy(() => {
+        Scheduler.log('Init 1');
+        return fakeImport(Comp);
+      });
+      const Lazy2 = lazy(() => {
+        Scheduler.log('Init 2');
+        return fakeImport(NextComp);
+      });
+
+      const root = ReactTestRenderer.create(<App Lazy={Lazy1} step={0} />, {
+        unstable_isConcurrent: true,
+      });
+
+      await waitForAll(['Init 1', 'Loading...']);
+      await act(() => resolveFakeImport(Comp));
+      assertLog(['v1', 'Did mount: v1']);
+
+      // Re-render with Lazy2
+      React.startTransition(() => {
+        root.update(<App Lazy={Lazy2} step={1} />);
+      });
+
+      if (Comp === NextComp) {
+        // Already resolved in fakeModuleCache for this Comp!
+        await waitForAll(['Init 2', 'Loading...', 'v2', 'Did update: v2']);
+      } else {
+        // NextComp hasn't been resolved yet
+        await waitForAll(['Init 2', 'Loading...']);
+        await act(() => resolveFakeImport(NextComp));
+        // Distinct memo wrappers must NOT match and should remount.
+        assertLog(['v2', 'Did unmount: v1', 'Did mount: v2']);
+      }
+
+      await act(() => {
+        root.unmount();
+      });
+      assertLog(['Did unmount: v2']);
+    }
+  });
+
   it('mount and reorder lazy elements', async () => {
     class Child extends React.Component {
       componentDidMount() {
