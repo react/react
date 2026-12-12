@@ -15486,7 +15486,9 @@ __DEV__ &&
                 (alwaysThrottleRetries || startTime === RootSuspended) &&
                 ((renderWasConcurrent =
                   globalMostRecentFallbackTime +
-                  FALLBACK_THROTTLE_MS -
+                  (enableSuspenseThrottleConfig
+                    ? forceSync.suspenseThrottle
+                    : FALLBACK_THROTTLE_MS) -
                   now$1()),
                 10 < renderWasConcurrent)
               ) {
@@ -17550,7 +17552,10 @@ __DEV__ &&
         (workInProgressRootExitStatus === RootSuspended &&
           (workInProgressRootRenderLanes & 62914560) ===
             workInProgressRootRenderLanes &&
-          now$1() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS)
+          now$1() - globalMostRecentFallbackTime <
+            (enableSuspenseThrottleConfig
+              ? root.suspenseThrottle
+              : FALLBACK_THROTTLE_MS))
           ? (executionContext & RenderContext) === NoContext
             ? prepareFreshStack(root, 0)
             : (workInProgressRootPingedLanes |= pingedLanes)
@@ -18315,6 +18320,7 @@ __DEV__ &&
       this.hydrationCallbacks = null;
       this.formState = formState;
       enableViewTransition && (this.transitionTypes = null);
+      enableSuspenseThrottleConfig && (this.suspenseThrottle = 300);
       this.incompleteTransitions = new Map();
       enableTransitionTracing &&
         ((this.transitionCallbacks = null),
@@ -18420,6 +18426,8 @@ __DEV__ &&
       enableObjectFiber = dynamicFeatureFlags.enableObjectFiber,
       enableRetryLaneExpiration = dynamicFeatureFlags.enableRetryLaneExpiration,
       enableTransitionTracing = dynamicFeatureFlags.enableTransitionTracing,
+      enableSuspenseThrottleConfig =
+        dynamicFeatureFlags.enableSuspenseThrottleConfig,
       retryLaneExpirationMs = dynamicFeatureFlags.retryLaneExpirationMs,
       syncLaneExpirationMs = dynamicFeatureFlags.syncLaneExpirationMs,
       transitionLaneExpirationMs =
@@ -20666,10 +20674,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-www-modern-b5cdbc46-20261210",
+        version: "19.3.0-www-modern-bd1b10d8-20261211",
         rendererPackageName: "react-art",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-www-modern-b5cdbc46-20261210"
+        reconcilerVersion: "19.3.0-www-modern-bd1b10d8-20261211"
       };
       internals.overrideHookState = overrideHookState;
       internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -20704,7 +20712,7 @@ __DEV__ &&
     exports.Shape = Shape;
     exports.Surface = Surface;
     exports.Text = Text;
-    exports.version = "19.3.0-www-modern-b5cdbc46-20261210";
+    exports.version = "19.3.0-www-modern-bd1b10d8-20261211";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

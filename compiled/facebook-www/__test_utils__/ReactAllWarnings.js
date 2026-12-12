@@ -34,6 +34,7 @@ export default [
   "%s is deprecated in StrictMode. %s was passed an instance of %s which is inside StrictMode. Instead, add a ref directly to the element you want to reference. Learn more about using refs safely here: https://react.dev/link/strict-mode-find-node",
   "%s is deprecated in StrictMode. %s was passed an instance of %s which renders StrictMode children. Instead, add a ref directly to the element you want to reference. Learn more about using refs safely here: https://react.dev/link/strict-mode-find-node",
   "%s is not a supported value for revealOrder on <SuspenseList />. Did you mean \"independent\", \"together\", \"forwards\" or \"backwards\"?",
+  "%s must be a finite number greater than or equal to 0, but received `%s`. The default throttle will be used instead.",
   "%s must not return anything besides a function, which is used for clean-up.%s",
   "%s objects cannot be rendered as text children. Try formatting it using toString().%s",
   "%s received a final argument during this render, but not during the previous render. Even though the final argument is optional, its type cannot change between renders.",

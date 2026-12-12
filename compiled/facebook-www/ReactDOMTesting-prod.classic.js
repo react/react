@@ -46,6 +46,8 @@ var dynamicFeatureFlags = require("ReactFeatureFlags"),
   enableObjectFiber = dynamicFeatureFlags.enableObjectFiber,
   enableRetryLaneExpiration = dynamicFeatureFlags.enableRetryLaneExpiration,
   enableTransitionTracing = dynamicFeatureFlags.enableTransitionTracing,
+  enableSuspenseThrottleConfig =
+    dynamicFeatureFlags.enableSuspenseThrottleConfig,
   retryLaneExpirationMs = dynamicFeatureFlags.retryLaneExpirationMs,
   syncLaneExpirationMs = dynamicFeatureFlags.syncLaneExpirationMs,
   transitionLaneExpirationMs = dynamicFeatureFlags.transitionLaneExpirationMs,
@@ -13435,7 +13437,12 @@ function performWorkOnRoot(root$jscomp$0, lanes, forceSync) {
         if (
           (lanes & 62914560) === lanes &&
           (alwaysThrottleRetries || 3 === renderWasConcurrent) &&
-          ((exitStatus = globalMostRecentFallbackTime + 300 - now()),
+          ((exitStatus =
+            globalMostRecentFallbackTime +
+            (enableSuspenseThrottleConfig
+              ? shouldTimeSlice.suspenseThrottle
+              : 300) -
+            now()),
           10 < exitStatus)
         ) {
           markRootSuspended(
@@ -14731,7 +14738,8 @@ function pingSuspendedRoot(root, wakeable, pingedLanes) {
     (3 === workInProgressRootExitStatus &&
       (workInProgressRootRenderLanes & 62914560) ===
         workInProgressRootRenderLanes &&
-      300 > now() - globalMostRecentFallbackTime)
+      now() - globalMostRecentFallbackTime <
+        (enableSuspenseThrottleConfig ? root.suspenseThrottle : 300))
       ? 0 === (executionContext & 2)
         ? prepareFreshStack(root, 0)
         : (workInProgressRootPingedLanes |= pingedLanes)
@@ -15150,6 +15158,7 @@ function FiberRootNode(
   this.hydrationCallbacks = null;
   this.formState = formState;
   enableViewTransition && (this.transitionTypes = null);
+  enableSuspenseThrottleConfig && (this.suspenseThrottle = 300);
   this.incompleteTransitions = new Map();
   enableTransitionTracing &&
     ((this.transitionCallbacks = null),
@@ -15198,6 +15207,17 @@ function createFiberRoot(
   };
   initializeUpdateQueue(isStrictMode);
   return containerInfo;
+}
+function setRootSuspenseThrottle(root, suspenseThrottle) {
+  enableSuspenseThrottleConfig &&
+    ((suspenseThrottle =
+      "number" === typeof suspenseThrottle &&
+      0 <= suspenseThrottle &&
+      Infinity !== suspenseThrottle
+        ? suspenseThrottle
+        : null),
+    (root.suspenseThrottle =
+      null !== suspenseThrottle ? suspenseThrottle : 300));
 }
 function createPortal$1(children, containerInfo, implementation) {
   var key =
@@ -16215,20 +16235,20 @@ function debounceScrollEnd(targetInst, nativeEvent, nativeEventTarget) {
     (nativeEventTarget[internalScrollTimer] = targetInst));
 }
 for (
-  var i$jscomp$inline_1855 = 0;
-  i$jscomp$inline_1855 < simpleEventPluginEvents.length;
-  i$jscomp$inline_1855++
+  var i$jscomp$inline_1858 = 0;
+  i$jscomp$inline_1858 < simpleEventPluginEvents.length;
+  i$jscomp$inline_1858++
 ) {
-  var eventName$jscomp$inline_1856 =
-      simpleEventPluginEvents[i$jscomp$inline_1855],
-    domEventName$jscomp$inline_1857 =
-      eventName$jscomp$inline_1856.toLowerCase(),
-    capitalizedEvent$jscomp$inline_1858 =
-      eventName$jscomp$inline_1856[0].toUpperCase() +
-      eventName$jscomp$inline_1856.slice(1);
+  var eventName$jscomp$inline_1859 =
+      simpleEventPluginEvents[i$jscomp$inline_1858],
+    domEventName$jscomp$inline_1860 =
+      eventName$jscomp$inline_1859.toLowerCase(),
+    capitalizedEvent$jscomp$inline_1861 =
+      eventName$jscomp$inline_1859[0].toUpperCase() +
+      eventName$jscomp$inline_1859.slice(1);
   registerSimpleEvent(
-    domEventName$jscomp$inline_1857,
-    "on" + capitalizedEvent$jscomp$inline_1858
+    domEventName$jscomp$inline_1860,
+    "on" + capitalizedEvent$jscomp$inline_1861
   );
 }
 registerSimpleEvent(ANIMATION_CANCEL, "onAnimationCancel");
@@ -21317,16 +21337,16 @@ function getCrossOriginStringAs(as, input) {
   if ("string" === typeof input)
     return "use-credentials" === input ? input : "";
 }
-var isomorphicReactPackageVersion$jscomp$inline_2110 = React.version;
+var isomorphicReactPackageVersion$jscomp$inline_2113 = React.version;
 if (
-  "19.3.0-www-classic-b5cdbc46-20261210" !==
-  isomorphicReactPackageVersion$jscomp$inline_2110
+  "19.3.0-www-classic-bd1b10d8-20261211" !==
+  isomorphicReactPackageVersion$jscomp$inline_2113
 )
   throw Error(
     formatProdErrorMessage(
       527,
-      isomorphicReactPackageVersion$jscomp$inline_2110,
-      "19.3.0-www-classic-b5cdbc46-20261210"
+      isomorphicReactPackageVersion$jscomp$inline_2113,
+      "19.3.0-www-classic-bd1b10d8-20261211"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -21342,24 +21362,24 @@ Internals.Events = [
     return fn(a);
   }
 ];
-var internals$jscomp$inline_2648 = {
+var internals$jscomp$inline_2651 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-b5cdbc46-20261210",
+  version: "19.3.0-www-classic-bd1b10d8-20261211",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-b5cdbc46-20261210"
+  reconcilerVersion: "19.3.0-www-classic-bd1b10d8-20261211"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_2649 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_2652 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_2649.isDisabled &&
-    hook$jscomp$inline_2649.supportsFiber
+    !hook$jscomp$inline_2652.isDisabled &&
+    hook$jscomp$inline_2652.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_2649.inject(
-        internals$jscomp$inline_2648
+      (rendererID = hook$jscomp$inline_2652.inject(
+        internals$jscomp$inline_2651
       )),
-        (injectedHook = hook$jscomp$inline_2649);
+        (injectedHook = hook$jscomp$inline_2652);
     } catch (err) {}
 }
 function defaultOnDefaultTransitionIndicator() {
@@ -21496,18 +21516,18 @@ exports.createPortal = function (children, container) {
 exports.createRoleSelector = function (role) {
   return { $$typeof: ROLE_TYPE, value: role };
 };
-exports.createRoot = function (container, options$jscomp$0) {
-  var options = assign(
+exports.createRoot = function (container, options) {
+  options = assign(
     {
       onUncaughtError: wwwOnUncaughtError,
       onCaughtError: wwwOnCaughtError,
       onDefaultTransitionIndicator: noop$1
     },
-    options$jscomp$0
+    options
   );
   if (!isValidContainer(container)) throw Error(formatProdErrorMessage(299));
-  options$jscomp$0 = !1;
-  var identifierPrefix = "",
+  var isStrictMode = !1,
+    identifierPrefix = "",
     onUncaughtError = defaultOnUncaughtError,
     onCaughtError = defaultOnCaughtError,
     onRecoverableError = defaultOnRecoverableError,
@@ -21515,7 +21535,7 @@ exports.createRoot = function (container, options$jscomp$0) {
     transitionCallbacks = null;
   null !== options &&
     void 0 !== options &&
-    (!0 === options.unstable_strictMode && (options$jscomp$0 = !0),
+    (!0 === options.unstable_strictMode && (isStrictMode = !0),
     void 0 !== options.identifierPrefix &&
       (identifierPrefix = options.identifierPrefix),
     void 0 !== options.onUncaughtError &&
@@ -21527,27 +21547,29 @@ exports.createRoot = function (container, options$jscomp$0) {
       (onDefaultTransitionIndicator = options.onDefaultTransitionIndicator),
     void 0 !== options.unstable_transitionCallbacks &&
       (transitionCallbacks = options.unstable_transitionCallbacks));
-  options = onDefaultTransitionIndicator;
-  options$jscomp$0 = createFiberRoot(
+  isStrictMode = createFiberRoot(
     container,
     !1,
     null,
     null,
-    options$jscomp$0,
+    isStrictMode,
     identifierPrefix,
     null,
     onUncaughtError,
     onCaughtError,
     onRecoverableError,
-    options,
+    onDefaultTransitionIndicator,
     transitionCallbacks
   );
-  registerDefaultIndicator(options);
-  container[internalContainerInstanceKey] = options$jscomp$0.current;
+  registerDefaultIndicator(onDefaultTransitionIndicator);
+  enableSuspenseThrottleConfig &&
+    null != options &&
+    setRootSuspenseThrottle(isStrictMode, options.unstable_suspenseThrottle);
+  container[internalContainerInstanceKey] = isStrictMode.current;
   listenToAllSupportedEvents(
     8 === container.nodeType ? container.parentNode : container
   );
-  return new ReactDOMRoot(options$jscomp$0);
+  return new ReactDOMRoot(isStrictMode);
 };
 exports.createTestNameSelector = function (id) {
   return { $$typeof: TEST_NAME_TYPE, value: id };
@@ -21740,16 +21762,19 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   );
   registerDefaultIndicator(onDefaultTransitionIndicator);
   initialChildren.context = getContextForSubtree(null);
-  options = initialChildren.current;
-  isStrictMode = requestUpdateLane();
-  isStrictMode = getBumpedLaneForHydrationByLane(isStrictMode);
-  identifierPrefix = createUpdate(isStrictMode);
-  identifierPrefix.callback = null;
-  enqueueUpdate(options, identifierPrefix, isStrictMode);
-  options = isStrictMode;
-  initialChildren.current.lanes = options;
-  markRootUpdated(initialChildren, options);
+  isStrictMode = initialChildren.current;
+  identifierPrefix = requestUpdateLane();
+  identifierPrefix = getBumpedLaneForHydrationByLane(identifierPrefix);
+  onUncaughtError = createUpdate(identifierPrefix);
+  onUncaughtError.callback = null;
+  enqueueUpdate(isStrictMode, onUncaughtError, identifierPrefix);
+  isStrictMode = identifierPrefix;
+  initialChildren.current.lanes = isStrictMode;
+  markRootUpdated(initialChildren, isStrictMode);
   ensureRootIsScheduled(initialChildren);
+  enableSuspenseThrottleConfig &&
+    null != options &&
+    setRootSuspenseThrottle(initialChildren, options.unstable_suspenseThrottle);
   container[internalContainerInstanceKey] = initialChildren.current;
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
@@ -21937,4 +21962,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-classic-b5cdbc46-20261210";
+exports.version = "19.3.0-www-classic-bd1b10d8-20261211";

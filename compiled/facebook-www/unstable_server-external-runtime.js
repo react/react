@@ -1,4 +1,21 @@
 (function () {
+  function completeBoundaryWithThrottle(suspenseBoundaryID, contentID) {
+    if ((contentID = document.getElementById(contentID)))
+      (suspenseBoundaryID = document.getElementById(suspenseBoundaryID))
+        ? ((suspenseBoundaryID.previousSibling.data = "$~"),
+          $RB.push(suspenseBoundaryID, contentID),
+          2 === $RB.length &&
+            ("number" !== typeof $RT
+              ? requestAnimationFrame($RV.bind(null, $RB))
+              : ((suspenseBoundaryID = $RG),
+                (contentID = performance.now()),
+                (suspenseBoundaryID =
+                  2300 > contentID && contentID > 2300 - suspenseBoundaryID
+                    ? 2300 - contentID
+                    : $RT + suspenseBoundaryID - contentID),
+                setTimeout($RV.bind(null, $RB), suspenseBoundaryID))))
+        : contentID.parentNode.removeChild(contentID);
+  }
   function handleExistingNodes(target) {
     target = target.querySelectorAll("template");
     for (var i = 0; i < target.length; i++) handleNode(target[i]);
@@ -37,11 +54,15 @@
             node_.remove())
           : null != dataset.rci
             ? ($RC(dataset.bid, dataset.sid), node_.remove())
-            : null != dataset.rsi &&
-              ($RS(dataset.sid, dataset.pid), node_.remove());
+            : null != dataset.rsi
+              ? ($RS(dataset.sid, dataset.pid), node_.remove())
+              : null != dataset.rti &&
+                (($RG = +dataset.thg),
+                ($RC = completeBoundaryWithThrottle),
+                node_.remove());
     }
   }
-  var $RT;
+  var $RT, $RG;
   var $RM = new Map();
   var $RB = [];
   var $RX = function (

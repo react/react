@@ -11768,7 +11768,12 @@ module.exports = function ($$$config) {
           if (
             (lanes & 62914560) === lanes &&
             (alwaysThrottleRetries || 3 === renderWasConcurrent) &&
-            ((exitStatus = globalMostRecentFallbackTime + 300 - now()),
+            ((exitStatus =
+              globalMostRecentFallbackTime +
+              (enableSuspenseThrottleConfig
+                ? shouldTimeSlice.suspenseThrottle
+                : 300) -
+              now()),
             10 < exitStatus)
           ) {
             markRootSuspended(
@@ -12960,7 +12965,8 @@ module.exports = function ($$$config) {
       (3 === workInProgressRootExitStatus &&
         (workInProgressRootRenderLanes & 62914560) ===
           workInProgressRootRenderLanes &&
-        300 > now() - globalMostRecentFallbackTime)
+        now() - globalMostRecentFallbackTime <
+          (enableSuspenseThrottleConfig ? root.suspenseThrottle : 300))
         ? 0 === (executionContext & 2)
           ? prepareFreshStack(root, 0)
           : (workInProgressRootPingedLanes |= pingedLanes)
@@ -13404,6 +13410,7 @@ module.exports = function ($$$config) {
     this.hydrationCallbacks = null;
     this.formState = formState;
     enableViewTransition && (this.transitionTypes = null);
+    enableSuspenseThrottleConfig && (this.suspenseThrottle = 300);
     this.incompleteTransitions = new Map();
     enableTransitionTracing &&
       ((this.transitionCallbacks = null),
@@ -13519,6 +13526,8 @@ module.exports = function ($$$config) {
     enableObjectFiber = dynamicFeatureFlags.enableObjectFiber,
     enableRetryLaneExpiration = dynamicFeatureFlags.enableRetryLaneExpiration,
     enableTransitionTracing = dynamicFeatureFlags.enableTransitionTracing,
+    enableSuspenseThrottleConfig =
+      dynamicFeatureFlags.enableSuspenseThrottleConfig,
     retryLaneExpirationMs = dynamicFeatureFlags.retryLaneExpirationMs,
     syncLaneExpirationMs = dynamicFeatureFlags.syncLaneExpirationMs,
     transitionLaneExpirationMs = dynamicFeatureFlags.transitionLaneExpirationMs,
@@ -14765,7 +14774,7 @@ module.exports = function ($$$config) {
       version: rendererVersion,
       rendererPackageName: rendererPackageName,
       currentDispatcherRef: ReactSharedInternals,
-      reconcilerVersion: "19.3.0-www-modern-b5cdbc46-20261210"
+      reconcilerVersion: "19.3.0-www-modern-bd1b10d8-20261211"
     };
     null !== extraDevToolsConfig &&
       (internals.rendererConfig = extraDevToolsConfig);

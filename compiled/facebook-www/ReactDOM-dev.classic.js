@@ -3632,6 +3632,11 @@ __DEV__ &&
         : pop(didPerformWorkStackCursor, workInProgress);
       push(didPerformWorkStackCursor, didChange, workInProgress);
     }
+    function getValidSuspenseThrottle(value) {
+      return "number" === typeof value && 0 <= value && Infinity !== value
+        ? value
+        : null;
+    }
     function getViewTransitionName(props, instance) {
       if (null != props.name && "auto" !== props.name) return props.name;
       if (null !== instance.autoName) return instance.autoName;
@@ -19525,7 +19530,9 @@ __DEV__ &&
                 (alwaysThrottleRetries || startTime === RootSuspended) &&
                 ((renderWasConcurrent =
                   globalMostRecentFallbackTime +
-                  FALLBACK_THROTTLE_MS -
+                  (enableSuspenseThrottleConfig
+                    ? forceSync.suspenseThrottle
+                    : FALLBACK_THROTTLE_MS) -
                   now$1()),
                 10 < renderWasConcurrent)
               ) {
@@ -21752,7 +21759,10 @@ __DEV__ &&
         (workInProgressRootExitStatus === RootSuspended &&
           (workInProgressRootRenderLanes & 62914560) ===
             workInProgressRootRenderLanes &&
-          now$1() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS)
+          now$1() - globalMostRecentFallbackTime <
+            (enableSuspenseThrottleConfig
+              ? root.suspenseThrottle
+              : FALLBACK_THROTTLE_MS))
           ? (executionContext & RenderContext) === NoContext
             ? prepareFreshStack(root, 0)
             : (workInProgressRootPingedLanes |= pingedLanes)
@@ -22528,6 +22538,7 @@ __DEV__ &&
       this.hydrationCallbacks = null;
       this.formState = formState;
       enableViewTransition && (this.transitionTypes = null);
+      enableSuspenseThrottleConfig && (this.suspenseThrottle = 300);
       this.incompleteTransitions = new Map();
       enableTransitionTracing &&
         ((this.transitionCallbacks = null),
@@ -22584,6 +22595,28 @@ __DEV__ &&
       };
       initializeUpdateQueue(isStrictMode);
       return containerInfo;
+    }
+    function setRootSuspenseThrottle(root, suspenseThrottle) {
+      enableSuspenseThrottleConfig &&
+        (void 0 === suspenseThrottle ||
+          null === suspenseThrottle ||
+          null !== getValidSuspenseThrottle(suspenseThrottle) ||
+          didWarnAboutInvalidThrottle.has(
+            "The `unstable_suspenseThrottle` root option"
+          ) ||
+          (didWarnAboutInvalidThrottle.add(
+            "The `unstable_suspenseThrottle` root option"
+          ),
+          console.error(
+            "%s must be a finite number greater than or equal to 0, but received `%s`. The default throttle will be used instead.",
+            "The `unstable_suspenseThrottle` root option",
+            "number" === typeof suspenseThrottle
+              ? suspenseThrottle
+              : typeof suspenseThrottle
+          )),
+        (suspenseThrottle = getValidSuspenseThrottle(suspenseThrottle)),
+        (root.suspenseThrottle =
+          null !== suspenseThrottle ? suspenseThrottle : 300));
     }
     function createPortal$1(children, containerInfo, implementation) {
       var key =
@@ -29632,6 +29665,8 @@ __DEV__ &&
       enableObjectFiber = dynamicFeatureFlags.enableObjectFiber,
       enableRetryLaneExpiration = dynamicFeatureFlags.enableRetryLaneExpiration,
       enableTransitionTracing = dynamicFeatureFlags.enableTransitionTracing,
+      enableSuspenseThrottleConfig =
+        dynamicFeatureFlags.enableSuspenseThrottleConfig,
       retryLaneExpirationMs = dynamicFeatureFlags.retryLaneExpirationMs,
       syncLaneExpirationMs = dynamicFeatureFlags.syncLaneExpirationMs,
       transitionLaneExpirationMs =
@@ -30690,6 +30725,9 @@ __DEV__ &&
     var contextStackCursor = createCursor(emptyContextObject),
       didPerformWorkStackCursor = createCursor(!1),
       previousContext = emptyContextObject,
+      didWarnAboutInvalidThrottle = enableSuspenseThrottleConfig
+        ? new Set()
+        : null,
       globalClientIdCounter$1 = 0,
       lastResetTime = 0;
     if (
@@ -32771,14 +32809,14 @@ __DEV__ &&
       passiveBrowserEventsSupported = !1;
     if (canUseDOM)
       try {
-        var options$jscomp$1 = {};
-        Object.defineProperty(options$jscomp$1, "passive", {
+        var options$jscomp$0 = {};
+        Object.defineProperty(options$jscomp$0, "passive", {
           get: function () {
             passiveBrowserEventsSupported = !0;
           }
         });
-        window.addEventListener("test", options$jscomp$1, options$jscomp$1);
-        window.removeEventListener("test", options$jscomp$1, options$jscomp$1);
+        window.addEventListener("test", options$jscomp$0, options$jscomp$0);
+        window.removeEventListener("test", options$jscomp$0, options$jscomp$0);
       } catch (e$6) {
         passiveBrowserEventsSupported = !1;
       }
@@ -33980,11 +34018,11 @@ __DEV__ &&
       return_targetInst = null;
     (function () {
       var isomorphicReactPackageVersion = React.version;
-      if ("19.3.0-www-classic-b5cdbc46-20261210" !== isomorphicReactPackageVersion)
+      if ("19.3.0-www-classic-bd1b10d8-20261211" !== isomorphicReactPackageVersion)
         throw Error(
           'Incompatible React versions: The "react" and "react-dom" packages must have the exact same version. Instead got:\n  - react:      ' +
             (isomorphicReactPackageVersion +
-              "\n  - react-dom:  19.3.0-www-classic-b5cdbc46-20261210\nLearn more: https://react.dev/warnings/version-mismatch")
+              "\n  - react-dom:  19.3.0-www-classic-bd1b10d8-20261211\nLearn more: https://react.dev/warnings/version-mismatch")
         );
     })();
     ("function" === typeof Map &&
@@ -34027,10 +34065,10 @@ __DEV__ &&
       !(function () {
         var internals = {
           bundleType: 1,
-          version: "19.3.0-www-classic-b5cdbc46-20261210",
+          version: "19.3.0-www-classic-bd1b10d8-20261211",
           rendererPackageName: "react-dom",
           currentDispatcherRef: ReactSharedInternals,
-          reconcilerVersion: "19.3.0-www-classic-b5cdbc46-20261210"
+          reconcilerVersion: "19.3.0-www-classic-bd1b10d8-20261211"
         };
         internals.overrideHookState = overrideHookState;
         internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -34150,20 +34188,20 @@ __DEV__ &&
         throw Error("Target container is not a DOM element.");
       return createPortal$1(children, container, null, key);
     };
-    exports.createRoot = function (container, options$jscomp$0) {
-      var options = assign(
+    exports.createRoot = function (container, options) {
+      options = assign(
         {
           onUncaughtError: wwwOnUncaughtError,
           onCaughtError: wwwOnCaughtError,
           onDefaultTransitionIndicator: noop$1
         },
-        options$jscomp$0
+        options
       );
       if (!isValidContainer(container))
         throw Error("Target container is not a DOM element.");
       warnIfReactDOMContainerInDEV(container);
-      options$jscomp$0 = !1;
-      var identifierPrefix = "",
+      var isStrictMode = !1,
+        identifierPrefix = "",
         onUncaughtError = defaultOnUncaughtError,
         onCaughtError = defaultOnCaughtError,
         onRecoverableError = defaultOnRecoverableError,
@@ -34181,7 +34219,7 @@ __DEV__ &&
             console.error(
               "You passed a JSX element to createRoot. You probably meant to call root.render instead. Example usage:\n\n  let root = createRoot(domContainer);\n  root.render(<App />);"
             ),
-        !0 === options.unstable_strictMode && (options$jscomp$0 = !0),
+        !0 === options.unstable_strictMode && (isStrictMode = !0),
         void 0 !== options.identifierPrefix &&
           (identifierPrefix = options.identifierPrefix),
         void 0 !== options.onUncaughtError &&
@@ -34194,27 +34232,32 @@ __DEV__ &&
           (onDefaultTransitionIndicator = options.onDefaultTransitionIndicator),
         void 0 !== options.unstable_transitionCallbacks &&
           (transitionCallbacks = options.unstable_transitionCallbacks));
-      options = onDefaultTransitionIndicator;
-      options$jscomp$0 = createFiberRoot(
+      isStrictMode = createFiberRoot(
         container,
         !1,
         null,
         null,
-        options$jscomp$0,
+        isStrictMode,
         identifierPrefix,
         null,
         onUncaughtError,
         onCaughtError,
         onRecoverableError,
-        options,
+        onDefaultTransitionIndicator,
         transitionCallbacks
       );
-      registerDefaultIndicator(options);
-      container[internalContainerInstanceKey] = options$jscomp$0.current;
+      registerDefaultIndicator(onDefaultTransitionIndicator);
+      enableSuspenseThrottleConfig &&
+        null != options &&
+        setRootSuspenseThrottle(
+          isStrictMode,
+          options.unstable_suspenseThrottle
+        );
+      container[internalContainerInstanceKey] = isStrictMode.current;
       listenToAllSupportedEvents(
         container.nodeType === COMMENT_NODE ? container.parentNode : container
       );
-      return new ReactDOMRoot(options$jscomp$0);
+      return new ReactDOMRoot(isStrictMode);
     };
     exports.findDOMNode = function (componentOrElement) {
       var owner = current;
@@ -34308,17 +34351,23 @@ __DEV__ &&
       );
       registerDefaultIndicator(onDefaultTransitionIndicator);
       initialChildren.context = getContextForSubtree(null);
-      options = initialChildren.current;
-      isStrictMode = requestUpdateLane(options);
-      isStrictMode = getBumpedLaneForHydrationByLane(isStrictMode);
-      identifierPrefix = createUpdate(isStrictMode);
-      identifierPrefix.callback = null;
-      enqueueUpdate(options, identifierPrefix, isStrictMode);
-      startUpdateTimerByLane(isStrictMode, "hydrateRoot()", null);
-      options = isStrictMode;
-      initialChildren.current.lanes = options;
-      markRootUpdated(initialChildren, options);
+      isStrictMode = initialChildren.current;
+      identifierPrefix = requestUpdateLane(isStrictMode);
+      identifierPrefix = getBumpedLaneForHydrationByLane(identifierPrefix);
+      onUncaughtError = createUpdate(identifierPrefix);
+      onUncaughtError.callback = null;
+      enqueueUpdate(isStrictMode, onUncaughtError, identifierPrefix);
+      startUpdateTimerByLane(identifierPrefix, "hydrateRoot()", null);
+      isStrictMode = identifierPrefix;
+      initialChildren.current.lanes = isStrictMode;
+      markRootUpdated(initialChildren, isStrictMode);
       ensureRootIsScheduled(initialChildren);
+      enableSuspenseThrottleConfig &&
+        null != options &&
+        setRootSuspenseThrottle(
+          initialChildren,
+          options.unstable_suspenseThrottle
+        );
       container[internalContainerInstanceKey] = initialChildren.current;
       listenToAllSupportedEvents(container);
       return new ReactDOMHydrationRoot(initialChildren);
@@ -34653,7 +34702,7 @@ __DEV__ &&
     exports.useFormStatus = function () {
       return resolveDispatcher().useHostTransitionStatus();
     };
-    exports.version = "19.3.0-www-classic-b5cdbc46-20261210";
+    exports.version = "19.3.0-www-classic-bd1b10d8-20261211";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

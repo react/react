@@ -68,6 +68,8 @@ var REACT_OPTIMISTIC_KEY = Symbol.for("react.optimistic_key"),
   isArrayImpl = Array.isArray,
   dynamicFeatureFlags = require("ReactFeatureFlags"),
   enableTransitionTracing = dynamicFeatureFlags.enableTransitionTracing,
+  enableSuspenseThrottleConfig =
+    dynamicFeatureFlags.enableSuspenseThrottleConfig,
   enableViewTransition = dynamicFeatureFlags.enableViewTransition,
   enableViewTransitionParentEnterExit =
     dynamicFeatureFlags.enableViewTransitionParentEnterExit;
@@ -2158,7 +2160,20 @@ function writeEndSegment(destination, formatContext) {
       throw Error("Unknown insertion mode. This is a bug in React.");
   }
 }
-var regexForJSStringsInInstructionScripts = /[<\u2028\u2029]/g;
+var completeBoundaryUpgradeToThrottleInstruction = enableSuspenseThrottleConfig
+    ? '$RC=function(b,a){if(a=document.getElementById(a))(b=document.getElementById(b))?(b.previousSibling.data="$~",$RB.push(b,a),2===$RB.length&&("number"!==typeof $RT?requestAnimationFrame($RV.bind(null,$RB)):(b=$RG,a=performance.now(),setTimeout($RV.bind(null,$RB),2300>a&&a>2300-b?2300-a:$RT+b-a)))):a.parentNode.removeChild(a)};'
+    : null,
+  suspenseThrottleScriptGlobal = enableSuspenseThrottleConfig ? "$RG=" : null,
+  suspenseThrottleScriptStatementEnd = enableSuspenseThrottleConfig
+    ? ";"
+    : null,
+  suspenseThrottleScriptEnd = enableSuspenseThrottleConfig
+    ? "\x3c/script>"
+    : null,
+  suspenseThrottleData1 = enableSuspenseThrottleConfig
+    ? '<template data-rti="" data-thg="'
+    : null,
+  regexForJSStringsInInstructionScripts = /[<\u2028\u2029]/g;
 function escapeJSStringsForInstructionScripts(input) {
   return JSON.stringify(input).replace(
     regexForJSStringsInInstructionScripts,
@@ -6360,19 +6375,44 @@ function flushCompletedBoundary(request, destination, boundary) {
     boundary.contentState,
     request.renderState
   );
+  if (enableSuspenseThrottleConfig) {
+    completedSegments = request.resumableState;
+    i = request.renderState;
+    var globalThrottle = completedSegments.suspenseThrottle;
+    void 0 !== globalThrottle &&
+      0 === (completedSegments.instructions & 512) &&
+      ((completedSegments.instructions |= 512),
+      0 === completedSegments.streamingFormat
+        ? (writeChunk(destination, i.startInlineScript),
+          writeChunk(destination, ">"),
+          0 === (completedSegments.instructions & 2) &&
+            ((completedSegments.instructions |= 2),
+            writeChunk(
+              destination,
+              '$RB=[];$RV=function(a){$RT=performance.now();for(var b=0;b<a.length;b+=2){var c=a[b],e=a[b+1];null!==e.parentNode&&e.parentNode.removeChild(e);var f=c.parentNode;if(f){var g=c.previousSibling,h=0;do{if(c&&8===c.nodeType){var d=c.data;if("/$"===d||"/&"===d)if(0===h)break;else h--;else"$"!==d&&"$?"!==d&&"$~"!==d&&"$!"!==d&&"&"!==d||h++}d=c.nextSibling;f.removeChild(c);c=d}while(c);for(;e.firstChild;)f.insertBefore(e.firstChild,c);g.data="$";g._reactRetry&&requestAnimationFrame(g._reactRetry)}}a.length=0};\n$RC=function(a,b){if(b=document.getElementById(b))(a=document.getElementById(a))?(a.previousSibling.data="$~",$RB.push(a,b),2===$RB.length&&("number"!==typeof $RT?requestAnimationFrame($RV.bind(null,$RB)):(a=performance.now(),setTimeout($RV.bind(null,$RB),2300>a&&2E3<a?2300-a:$RT+300-a)))):b.parentNode.removeChild(b)};'
+            )),
+          writeChunk(destination, suspenseThrottleScriptGlobal),
+          writeChunk(destination, globalThrottle.toString()),
+          writeChunk(destination, suspenseThrottleScriptStatementEnd),
+          writeChunk(destination, completeBoundaryUpgradeToThrottleInstruction),
+          writeChunk(destination, suspenseThrottleScriptEnd))
+        : (writeChunk(destination, suspenseThrottleData1),
+          writeChunk(destination, globalThrottle.toString()),
+          writeChunk(destination, '"></template>')));
+  }
   completedSegments = request.resumableState;
   request = request.renderState;
   i = boundary.rootSegmentID;
   boundary = boundary.contentState;
-  var requiresStyleInsertion = request.stylesToHoist,
-    requiresViewTransitions =
-      enableViewTransition && 0 !== (completedSegments.instructions & 128);
+  globalThrottle = request.stylesToHoist;
+  var requiresViewTransitions =
+    enableViewTransition && 0 !== (completedSegments.instructions & 128);
   request.stylesToHoist = !1;
   var scriptFormat = 0 === completedSegments.streamingFormat;
   scriptFormat
     ? (writeChunk(destination, request.startInlineScript),
       writeChunk(destination, ">"),
-      requiresStyleInsertion
+      globalThrottle
         ? (0 === (completedSegments.instructions & 4) &&
             ((completedSegments.instructions |= 4),
             writeChunk(
@@ -6413,7 +6453,7 @@ function flushCompletedBoundary(request, destination, boundary) {
               '$RV=function(B,g){function h(a,c){var e=a.getAttribute(c);e&&(c=a.style,l.push(a,c.viewTransitionName,c.viewTransitionClass),"auto"!==e&&(c.viewTransitionClass=e),(a=a.getAttribute("vt-name"))||(a="_T_"+N++ +"_"),a=CSS.escape(a)!==a?"r-"+btoa(a).replace(/=/g,""):a,c.viewTransitionName=a,C=!0)}var C=!1,N=0,l=[];try{var f=document.__reactViewTransition;if(f){f.finished.finally($RV.bind(null,g));return}var m=new Map;for(f=1;f<g.length;f+=2)for(var k=g[f].querySelectorAll("[vt-share]"),d=0;d<k.length;d++){var b=k[d];m.set(b.getAttribute("vt-name"),b)}var u=[];for(k=0;k<g.length;k+=2){var D=g[k],x=D.parentNode;if(x){var v=x.getBoundingClientRect();if(v.left||v.top||v.width||v.height){b=D;for(f=0;b;){if(8===b.nodeType){var t=b.data;if("/$"===t)if(0===f)break;else f--;else"$"!==t&&"$?"!==t&&"$~"!==t&&"$!"!==t||f++}else if(1===b.nodeType){d=b;var E=d.getAttribute("vt-name"),y=m.get(E);h(d,y?"vt-share":"vt-exit");y&&(h(y,"vt-share"),m.set(E,null));for(var F=d.querySelectorAll("[vt-share]"),\nz=0;z<F.length;z++){var G=F[z],H=G.getAttribute("vt-name"),I=m.get(H);I&&(h(G,"vt-share"),h(I,"vt-share"),m.set(H,null))}var J=d.querySelectorAll("[vt-parent-exit]");for(d=0;d<J.length;d++)h(J[d],"vt-parent-exit")}b=b.nextSibling}for(var K=g[k+1],n=K.firstElementChild;n;){null!==m.get(n.getAttribute("vt-name"))&&h(n,"vt-enter");var L=n.querySelectorAll("[vt-parent-enter]");for(b=0;b<L.length;b++)h(L[b],"vt-parent-enter");n=n.nextElementSibling}b=x;do for(var p=b.firstElementChild;p;){var M=p.getAttribute("vt-update");\nM&&"none"!==M&&!l.includes(p)&&h(p,"vt-update");p=p.nextElementSibling}while((b=b.parentNode)&&1===b.nodeType&&"none"!==b.getAttribute("vt-update"));u.push.apply(u,K.querySelectorAll(\'img[src]:not([loading="lazy"])\'))}}}if(C){var A=document.__reactViewTransition=document.startViewTransition({update:function(){B(g);for(var a=[document.documentElement.clientHeight,document.fonts.ready],c={},e=0;e<u.length;c={g:c.g},e++)if(c.g=u[e],!c.g.complete){var q=c.g.getBoundingClientRect();0<q.bottom&&0<q.right&&\nq.top<window.innerHeight&&q.left<window.innerWidth&&(q=new Promise(function(w){return function(r){w.g.addEventListener("load",r);w.g.addEventListener("error",r)}}(c)),a.push(q))}return Promise.race([Promise.all(a),new Promise(function(w){var r=performance.now();setTimeout(w,2300>r&&2E3<r?2300-r:500)})])},types:[]});A.ready.finally(function(){for(var a=l.length-3;0<=a;a-=3){var c=l[a],e=c.style;e.viewTransitionName=l[a+1];e.viewTransitionClass=l[a+1];""===c.getAttribute("style")&&c.removeAttribute("style")}});\nA.finished.finally(function(){document.__reactViewTransition===A&&(document.__reactViewTransition=null)});$RB=[];return}}catch(a){}B(g)}.bind(null,$RV);'
             )),
           writeChunk(destination, '$RC("')))
-    : requiresStyleInsertion
+    : globalThrottle
       ? writeChunk(destination, '<template data-rri="" data-bid="')
       : writeChunk(destination, '<template data-rci="" data-bid="');
   completedSegments = i.toString(16);
@@ -6424,17 +6464,17 @@ function flushCompletedBoundary(request, destination, boundary) {
     : writeChunk(destination, '" data-sid="');
   writeChunk(destination, request.segmentPrefix);
   writeChunk(destination, completedSegments);
-  requiresStyleInsertion
+  globalThrottle
     ? scriptFormat
       ? (writeChunk(destination, '",'),
         writeStyleResourceDependenciesInJS(destination, boundary))
       : (writeChunk(destination, '" data-sty="'),
         writeStyleResourceDependenciesInAttr(destination, boundary))
     : scriptFormat && writeChunk(destination, '"');
-  completedSegments = scriptFormat
+  boundary = scriptFormat
     ? writeChunkAndReturn(destination, ")\x3c/script>")
     : writeChunkAndReturn(destination, '"></template>');
-  return writeBootstrap(destination, request) && completedSegments;
+  return writeBootstrap(destination, request) && boundary;
 }
 function flushPartiallyCompletedSegment(
   request,

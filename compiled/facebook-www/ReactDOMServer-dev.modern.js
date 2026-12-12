@@ -8540,22 +8540,48 @@ __DEV__ &&
         boundary.contentState,
         request.renderState
       );
+      if (enableSuspenseThrottleConfig) {
+        completedSegments = request.resumableState;
+        i = request.renderState;
+        var globalThrottle = completedSegments.suspenseThrottle;
+        void 0 !== globalThrottle &&
+          (completedSegments.instructions & SentUpgradeToThrottle) ===
+            NothingSent &&
+          ((completedSegments.instructions |= SentUpgradeToThrottle),
+          completedSegments.streamingFormat === ScriptStreamingFormat
+            ? (destination.push(i.startInlineScript),
+              destination.push(endOfStartTag),
+              (completedSegments.instructions &
+                SentCompleteBoundaryFunction) ===
+                NothingSent &&
+                ((completedSegments.instructions |=
+                  SentCompleteBoundaryFunction),
+                destination.push(completeBoundaryScriptFunctionOnly)),
+              destination.push(suspenseThrottleScriptGlobal),
+              destination.push(globalThrottle.toString()),
+              destination.push(suspenseThrottleScriptStatementEnd),
+              destination.push(completeBoundaryUpgradeToThrottleInstruction),
+              destination.push(suspenseThrottleScriptEnd))
+            : (destination.push(suspenseThrottleData1),
+              destination.push(globalThrottle.toString()),
+              destination.push(dataElementQuotedEnd)));
+      }
       completedSegments = request.resumableState;
       request = request.renderState;
       i = boundary.rootSegmentID;
       boundary = boundary.contentState;
-      var requiresStyleInsertion = request.stylesToHoist,
-        requiresViewTransitions =
-          enableViewTransition &&
-          (completedSegments.instructions & NeedUpgradeToViewTransitions) !==
-            NothingSent;
+      globalThrottle = request.stylesToHoist;
+      var requiresViewTransitions =
+        enableViewTransition &&
+        (completedSegments.instructions & NeedUpgradeToViewTransitions) !==
+          NothingSent;
       request.stylesToHoist = !1;
       var scriptFormat =
         completedSegments.streamingFormat === ScriptStreamingFormat;
       scriptFormat
         ? (destination.push(request.startInlineScript),
           destination.push(endOfStartTag),
-          requiresStyleInsertion
+          globalThrottle
             ? ((completedSegments.instructions & SentClientRenderFunction) ===
                 NothingSent &&
                 ((completedSegments.instructions |= SentClientRenderFunction),
@@ -8599,7 +8625,7 @@ __DEV__ &&
                   completeBoundaryUpgradeToViewTransitionsInstruction
                 )),
               destination.push(completeBoundaryScript1Partial)))
-        : requiresStyleInsertion
+        : globalThrottle
           ? destination.push(completeBoundaryWithStylesData1)
           : destination.push(completeBoundaryData1);
       completedSegments = i.toString(16);
@@ -8610,17 +8636,17 @@ __DEV__ &&
         : destination.push(completeBoundaryData2);
       destination.push(request.segmentPrefix);
       destination.push(completedSegments);
-      requiresStyleInsertion
+      globalThrottle
         ? scriptFormat
           ? (destination.push(completeBoundaryScript3a),
             writeStyleResourceDependenciesInJS(destination, boundary))
           : (destination.push(completeBoundaryData3a),
             writeStyleResourceDependenciesInAttr(destination, boundary))
         : scriptFormat && destination.push(completeBoundaryScript3b);
-      completedSegments = scriptFormat
+      boundary = scriptFormat
         ? destination.push(completeBoundaryScriptEnd)
         : destination.push(completeBoundaryDataEnd);
-      return writeBootstrap(destination, request) && completedSegments;
+      return writeBootstrap(destination, request) && boundary;
     }
     function flushPartiallyCompletedSegment(
       request,
@@ -9281,6 +9307,8 @@ __DEV__ &&
       isArrayImpl = Array.isArray,
       dynamicFeatureFlags = require("ReactFeatureFlags"),
       enableTransitionTracing = dynamicFeatureFlags.enableTransitionTracing,
+      enableSuspenseThrottleConfig =
+        dynamicFeatureFlags.enableSuspenseThrottleConfig,
       enableViewTransition = dynamicFeatureFlags.enableViewTransition,
       enableViewTransitionParentEnterExit =
         dynamicFeatureFlags.enableViewTransitionParentEnterExit,
@@ -10342,10 +10370,12 @@ __DEV__ &&
       SentMarkShellTime = 64,
       NeedUpgradeToViewTransitions = 128,
       SentUpgradeToViewTransitions = 256,
+      SentUpgradeToThrottle = 512,
       EXISTS = null,
       PRELOAD_NO_CREDS = [];
     Object.freeze(PRELOAD_NO_CREDS);
     var currentlyFlushingRenderState = null,
+      dataElementQuotedEnd = '"></template>',
       endInlineScript = "\x3c/script>",
       scriptRegex = /(<\/|<)(s)(cript)/gi;
     var didWarnForNewBooleanPropsWithEmptyValue = {};
@@ -10434,7 +10464,7 @@ __DEV__ &&
       completeSegmentScriptEnd = '")\x3c/script>',
       completeSegmentData1 = '<template data-rsi="" data-sid="',
       completeSegmentData2 = '" data-pid="',
-      completeSegmentDataEnd = '"></template>',
+      completeSegmentDataEnd = dataElementQuotedEnd,
       completeBoundaryScriptFunctionOnly =
         '$RB=[];$RV=function(a){$RT=performance.now();for(var b=0;b<a.length;b+=2){var c=a[b],e=a[b+1];null!==e.parentNode&&e.parentNode.removeChild(e);var f=c.parentNode;if(f){var g=c.previousSibling,h=0;do{if(c&&8===c.nodeType){var d=c.data;if("/$"===d||"/&"===d)if(0===h)break;else h--;else"$"!==d&&"$?"!==d&&"$~"!==d&&"$!"!==d&&"&"!==d||h++}d=c.nextSibling;f.removeChild(c);c=d}while(c);for(;e.firstChild;)f.insertBefore(e.firstChild,c);g.data="$";g._reactRetry&&requestAnimationFrame(g._reactRetry)}}a.length=0};\n$RC=function(a,b){if(b=document.getElementById(b))(a=document.getElementById(a))?(a.previousSibling.data="$~",$RB.push(a,b),2===$RB.length&&("number"!==typeof $RT?requestAnimationFrame($RV.bind(null,$RB)):(a=performance.now(),setTimeout($RV.bind(null,$RB),2300>a&&2E3<a?2300-a:$RT+300-a)))):b.parentNode.removeChild(b)};',
       completeBoundaryUpgradeToViewTransitionsInstruction =
@@ -10451,7 +10481,23 @@ __DEV__ &&
       completeBoundaryWithStylesData1 = '<template data-rri="" data-bid="',
       completeBoundaryData2 = '" data-sid="',
       completeBoundaryData3a = '" data-sty="',
-      completeBoundaryDataEnd = '"></template>',
+      completeBoundaryDataEnd = dataElementQuotedEnd,
+      completeBoundaryUpgradeToThrottleInstruction =
+        enableSuspenseThrottleConfig
+          ? '$RC=function(b,a){if(a=document.getElementById(a))(b=document.getElementById(b))?(b.previousSibling.data="$~",$RB.push(b,a),2===$RB.length&&("number"!==typeof $RT?requestAnimationFrame($RV.bind(null,$RB)):(b=$RG,a=performance.now(),setTimeout($RV.bind(null,$RB),2300>a&&a>2300-b?2300-a:$RT+b-a)))):a.parentNode.removeChild(a)};'
+          : null,
+      suspenseThrottleScriptGlobal = enableSuspenseThrottleConfig
+        ? "$RG="
+        : null,
+      suspenseThrottleScriptStatementEnd = enableSuspenseThrottleConfig
+        ? ";"
+        : null,
+      suspenseThrottleScriptEnd = enableSuspenseThrottleConfig
+        ? "\x3c/script>"
+        : null,
+      suspenseThrottleData1 = enableSuspenseThrottleConfig
+        ? '<template data-rti="" data-thg="'
+        : null,
       clientRenderScriptFunctionOnly =
         '$RX=function(b,c,d,e,f){var a=document.getElementById(b);a&&(b=a.previousSibling,b.data="$!",a=a.dataset,null!=c&&(a.dgst=c),d&&(a.msg=d),e&&(a.stck=e),f&&(a.cstck=f),b._reactRetry&&b._reactRetry())};',
       clientRenderScript1Full =
@@ -10466,7 +10512,7 @@ __DEV__ &&
       clientRenderData3 = '" data-msg="',
       clientRenderData4 = '" data-stck="',
       clientRenderData5 = '" data-cstck="',
-      clientRenderDataEnd = '"></template>',
+      clientRenderDataEnd = dataElementQuotedEnd,
       regexForJSStringsInInstructionScripts = /[<\u2028\u2029]/g,
       regexForJSStringsInScripts = /[&><\u2028\u2029]/g,
       lateStyleTagResourceOpen1 = ' media="not all" data-precedence="',
@@ -10765,5 +10811,5 @@ __DEV__ &&
         'The server used "renderToString" which does not support Suspense. If you intended for this Suspense boundary to render the fallback content on the server consider throwing an Error somewhere within the Suspense boundary. If you intended to have the server wait for the suspended component please switch to "renderToReadableStream" which supports Suspense on the server'
       );
     };
-    exports.version = "19.3.0-www-modern-b5cdbc46-20261210";
+    exports.version = "19.3.0-www-modern-bd1b10d8-20261211";
   })();

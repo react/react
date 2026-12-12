@@ -73,6 +73,8 @@ var dynamicFeatureFlags = require("ReactFeatureFlags"),
   enableObjectFiber = dynamicFeatureFlags.enableObjectFiber,
   enableRetryLaneExpiration = dynamicFeatureFlags.enableRetryLaneExpiration,
   enableTransitionTracing = dynamicFeatureFlags.enableTransitionTracing,
+  enableSuspenseThrottleConfig =
+    dynamicFeatureFlags.enableSuspenseThrottleConfig,
   retryLaneExpirationMs = dynamicFeatureFlags.retryLaneExpirationMs,
   syncLaneExpirationMs = dynamicFeatureFlags.syncLaneExpirationMs,
   transitionLaneExpirationMs = dynamicFeatureFlags.transitionLaneExpirationMs,
@@ -10122,7 +10124,12 @@ function performWorkOnRoot(root$jscomp$0, lanes, forceSync) {
         if (
           (lanes & 62914560) === lanes &&
           (alwaysThrottleRetries || 3 === renderWasConcurrent) &&
-          ((exitStatus = globalMostRecentFallbackTime + 300 - now()),
+          ((exitStatus =
+            globalMostRecentFallbackTime +
+            (enableSuspenseThrottleConfig
+              ? shouldTimeSlice.suspenseThrottle
+              : 300) -
+            now()),
           10 < exitStatus)
         ) {
           markRootSuspended(
@@ -11135,7 +11142,8 @@ function pingSuspendedRoot(root, wakeable, pingedLanes) {
     (3 === workInProgressRootExitStatus &&
       (workInProgressRootRenderLanes & 62914560) ===
         workInProgressRootRenderLanes &&
-      300 > now() - globalMostRecentFallbackTime)
+      now() - globalMostRecentFallbackTime <
+        (enableSuspenseThrottleConfig ? root.suspenseThrottle : 300))
       ? 0 === (executionContext & 2)
         ? prepareFreshStack(root, 0)
         : (workInProgressRootPingedLanes |= pingedLanes)
@@ -11540,6 +11548,7 @@ function FiberRootNode(
   this.hydrationCallbacks = null;
   this.formState = formState;
   enableViewTransition && (this.transitionTypes = null);
+  enableSuspenseThrottleConfig && (this.suspenseThrottle = 300);
   this.incompleteTransitions = new Map();
   enableTransitionTracing &&
     ((this.transitionCallbacks = null),
@@ -11698,10 +11707,10 @@ var slice = Array.prototype.slice,
   })(React.Component);
 var internals$jscomp$inline_1586 = {
   bundleType: 0,
-  version: "19.3.0-www-modern-b5cdbc46-20261210",
+  version: "19.3.0-www-modern-bd1b10d8-20261211",
   rendererPackageName: "react-art",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-modern-b5cdbc46-20261210"
+  reconcilerVersion: "19.3.0-www-modern-bd1b10d8-20261211"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_1587 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -11727,4 +11736,4 @@ exports.RadialGradient = RadialGradient;
 exports.Shape = TYPES.SHAPE;
 exports.Surface = Surface;
 exports.Text = Text;
-exports.version = "19.3.0-www-modern-b5cdbc46-20261210";
+exports.version = "19.3.0-www-modern-bd1b10d8-20261211";
