@@ -1178,8 +1178,7 @@ describe('ReactDOMStore', () => {
       expect(span.className).toBe('hi');
     });
 
-    // @gate enableStore
-    it('keeps the server HTML when a store changes before a suspended dehydrated reader hydrates', async () => {
+    async function hydrateSuspendedReader(activity) {
       let suspend = false;
       let resolve;
       const promise = new Promise(resolvePromise => (resolve = resolvePromise));
@@ -1200,6 +1199,17 @@ describe('ReactDOMStore', () => {
       }
 
       const App = React.memo(function App() {
+        if (activity) {
+          return (
+            <Suspense fallback="Loading...">
+              <div>
+                <Activity>
+                  <Child />
+                </Activity>
+              </div>
+            </Suspense>
+          );
+        }
         return (
           <div>
             <Suspense fallback="Loading...">
@@ -1209,10 +1219,10 @@ describe('ReactDOMStore', () => {
         );
       });
 
-      suspend = false;
       const finalHTML = ReactDOMServer.renderToString(<App />);
       const container = document.createElement('div');
       container.innerHTML = finalHTML;
+      const serverSpan = container.querySelector('span');
 
       // On the client we don't have all data yet but we want to start
       // hydrating anyway.
@@ -1249,89 +1259,21 @@ describe('ReactDOMStore', () => {
       });
 
       const span = container.getElementsByTagName('span')[0];
+      expect(span).toBe(serverSpan);
       expect(span.textContent).toBe('Hi');
       expect(span.className).toBe('hi');
       expect(ref.current).toBe(span);
       expect(container.textContent).toBe('Hi');
+    }
+
+    // @gate enableStore
+    it('keeps the server HTML when a store changes before a suspended dehydrated reader hydrates', async () => {
+      await hydrateSuspendedReader(false);
     });
 
     // @gate enableStore
     it('keeps the server HTML when a store changes before a suspended reader in a dehydrated Activity hydrates', async () => {
-      let suspend = false;
-      let resolve;
-      const promise = new Promise(resolvePromise => (resolve = resolvePromise));
-      const ref = React.createRef();
-      const store = createStore({text: 'Hello', className: 'hello'});
-
-      function Child() {
-        const {text, className} = use(store);
-        if (suspend) {
-          throw promise;
-        } else {
-          return (
-            <span ref={ref} className={className}>
-              {text}
-            </span>
-          );
-        }
-      }
-
-      const App = React.memo(function App() {
-        return (
-          <Suspense fallback="Loading...">
-            <div>
-              <Activity>
-                <Child />
-              </Activity>
-            </div>
-          </Suspense>
-        );
-      });
-
-      suspend = false;
-      const finalHTML = ReactDOMServer.renderToString(<App />);
-      const container = document.createElement('div');
-      container.innerHTML = finalHTML;
-
-      // On the client we don't have all data yet but we want to start
-      // hydrating anyway.
-      suspend = true;
-      const root = ReactDOMClient.hydrateRoot(container, <App />, {
-        onRecoverableError(error) {
-          Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
-          if (error.cause) {
-            Scheduler.log('Cause: ' + normalizeError(error.cause.message));
-          }
-        },
-      });
-      await waitForAll([]);
-
-      expect(ref.current).toBe(null);
-
-      // Re-render the root (App bails out because it's memoized) and update
-      // the store while the reader is still suspended.
-      await act(() => {
-        root.render(<App />);
-        store.update({text: 'Hi', className: 'hi'});
-      });
-
-      // The transition keeps the server HTML visible while hydration waits.
-      expect(container.getElementsByTagName('span').length).toBe(1);
-      expect(ref.current).toBe(null);
-      expect(container.textContent).toBe('Hello');
-
-      // Unsuspending shows the content.
-      await act(async () => {
-        suspend = false;
-        resolve();
-        await promise;
-      });
-
-      const span = container.getElementsByTagName('span')[0];
-      expect(span.textContent).toBe('Hi');
-      expect(span.className).toBe('hi');
-      expect(ref.current).toBe(span);
-      expect(container.textContent).toBe('Hi');
+      await hydrateSuspendedReader(true);
     });
   });
 

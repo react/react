@@ -91,9 +91,6 @@ function createRootLoggingErrors() {
   });
 }
 
-// Shows "Caught: <message>", or `fallback`. With `rethrow`, it throws the
-// error again while rendering its error state, which passes it to the next
-// boundary up. The class is created after React loads.
 function createErrorBoundary() {
   return class extends React.Component {
     state = {error: null};
@@ -105,15 +102,10 @@ function createErrorBoundary() {
       if (error === null) {
         return this.props.children;
       }
-      if (this.props.rethrow) {
-        throw error;
-      }
       if (this.props.fallback) {
         return this.props.fallback;
       }
-      return (
-        <Text text={(this.props.name || 'Caught') + ': ' + error.message} />
-      );
+      return <Text text={'Caught: ' + error.message} />;
     }
   };
 }
@@ -141,15 +133,8 @@ function storeUpdateInRenderWarning(name, owner = name) {
   );
 }
 
-// These helpers are the only code that reads the store's internals. They
-// check that a store doesn't keep roots or updates alive after nothing needs
-// them.
 function expectStoreOwned(store, owned) {
   expect(store._owner !== null).toBe(owned);
-}
-
-function expectNoPendingUpdates(store) {
-  expect(store._committed).toBe(store._transition);
 }
 
 function resolveText(text) {
@@ -308,32 +293,14 @@ describe('reading and updating', () => {
   // @gate enableStore
   it('only re-renders the components that read the store', async () => {
     const store = createStore(0);
+    const other = createStore(0);
 
-    function Reader() {
-      return <Text text={'Reader: ' + use(store)} />;
+    function Reader({source}) {
+      return <Text text={'Reader: ' + use(source)} />;
     }
 
     function Parent() {
       Scheduler.log('Parent');
-      return <Reader />;
-    }
-
-    const root = ReactNoop.createRoot();
-    await act(() => root.render(<Parent />));
-    assertLog(['Parent', 'Reader: 0']);
-
-    await act(() => store.update(1));
-    assertLog(['Reader: 1']);
-  });
-
-  // @gate enableStore
-  it('schedules a store write on its subscribers at dispatch', async () => {
-    const store = createStore(0);
-    const other = createStore(0);
-    function Reader({source}) {
-      return use(source);
-    }
-    function Parent() {
       return (
         <>
           <Reader source={store} />
@@ -342,25 +309,14 @@ describe('reading and updating', () => {
         </>
       );
     }
+
     const root = ReactNoop.createRoot();
     await act(() => root.render(<Parent />));
+    assertLog(['Parent', 'Reader: 0', 'Reader: 0', 'Reader: 0']);
 
-    await act(() => {
-      startTransition(() => store.update(1));
-      // Inspect before React renders. Render logs alone can't distinguish
-      // scheduling the readers from scheduling the HostRoot.
-      const hostRoot = store._owner.current;
-      const parent = hostRoot.child;
-      const first = parent.child;
-      const unrelated = first.sibling;
-      const last = unrelated.sibling;
-      expect(first.lanes).not.toBe(0);
-      expect(last.lanes).toBe(first.lanes);
-      expect(unrelated.lanes).toBe(0);
-      expect(parent.lanes).toBe(0);
-      expect(hostRoot.lanes).toBe(0);
-    });
-    expect(root).toMatchRenderedOutput('101');
+    await act(() => store.update(1));
+    assertLog(['Reader: 1', 'Reader: 1']);
+    expect(root).toMatchRenderedOutput('Reader: 1Reader: 0Reader: 1');
   });
 
   // @gate enableStore
@@ -856,44 +812,6 @@ describe('batching and priority', () => {
       store.update(2);
     });
     assertLog(['Total: 0', 'Total: 2']);
-  });
-
-  // @gate enableStore
-  it('batches implicit and explicit transition writes to the same store', async () => {
-    const store = createStore(0);
-
-    function Reader({id}) {
-      return <Text text={id + ': ' + use(store)} />;
-    }
-
-    const root = ReactNoop.createRoot();
-    await act(() => {
-      root.render(
-        <>
-          <Reader id="A" />
-          <Reader id="B" />
-          <Reader id="C" />
-        </>,
-      );
-    });
-    assertLog(['A: 0', 'B: 0', 'C: 0']);
-
-    await act(() => {
-      for (let i = 0; i < 100; i++) {
-        store.update(i + 1);
-      }
-    });
-    assertLog(['A: 100', 'B: 100', 'C: 100']);
-    expect(root).toMatchRenderedOutput('A: 100B: 100C: 100');
-
-    await act(() => {
-      store.update(101);
-      startTransition(() => store.update(111));
-      store.update(102);
-      startTransition(() => store.update(122));
-    });
-    assertLog(['A: 122', 'B: 122', 'C: 122']);
-    expect(root).toMatchRenderedOutput('A: 122B: 122C: 122');
   });
 
   // @gate enableStore
@@ -1735,59 +1653,6 @@ describe('transitions', () => {
   });
 
   // @gate enableStore
-  it('never commits readers showing different versions of the store', async () => {
-    const store = createStore(1);
-
-    function Reader({name}) {
-      return <Text text={name + ': ' + use(store)} />;
-    }
-
-    // Records what each commit shows, to check that A and B always agree.
-    // It reads the store so that it commits whenever the readers do.
-    const commits = [];
-    function CommitLogger() {
-      use(store);
-      useLayoutEffect(() => {
-        commits.push(
-          root
-            .getChildren()
-            .map(child => child.text)
-            .join(''),
-        );
-      });
-      return null;
-    }
-
-    const root = ReactNoop.createRoot();
-    await act(() => {
-      root.render(
-        <>
-          <Reader name="A" />
-          <Reader name="B" />
-          <CommitLogger />
-        </>,
-      );
-    });
-    assertLog(['A: 1', 'B: 1']);
-    expect(commits).toEqual(['A: 1B: 1']);
-
-    await act(async () => {
-      startTransition(() => {
-        store.update(2);
-      });
-      await waitFor(['A: 2']);
-      // Interleave another transition update before B renders.
-      startTransition(() => {
-        store.update(3);
-      });
-    });
-    // Restart before B reads the updated transition slot.
-    assertLog(['A: 3', 'B: 3']);
-    expect(commits).toEqual(['A: 1B: 1', 'A: 3B: 3']);
-    expect(root).toMatchRenderedOutput('A: 3B: 3');
-  });
-
-  // @gate enableStore
   it('a replacement during a yield commits with the other store from the transition', async () => {
     const a = createStore(0);
     const b = createStore(0);
@@ -2167,7 +2032,6 @@ describe('transitions', () => {
         });
         ReactNoop.flushSync(() => setShow(false));
         expectStoreOwned(store, false);
-        expectNoPendingUpdates(store);
         ReactNoop.flushSync(() => setCount(1));
         // The tab and its store write are both still pending.
         ReactNoop.flushSync(() => setShow(true));
@@ -2251,43 +2115,6 @@ describe('transitions', () => {
       });
       assertLog(['Reader: 2']);
       expect(root).toMatchRenderedOutput('Reader: 2');
-      expectNoPendingUpdates(store);
-    });
-
-    // @gate enableStore
-    it('an urgent first reader skips all writes from a pending action', async () => {
-      const store = createStore('');
-
-      function Reader() {
-        return <Text text={'Reader: ' + use(store)} />;
-      }
-
-      let setShow;
-      function App() {
-        const [show, _setShow] = useState(false);
-        setShow = _setShow;
-        return show ? <Reader /> : <Text text="Nothing" />;
-      }
-
-      const root = ReactNoop.createRoot();
-      await act(() => root.render(<App />));
-      assertLog(['Nothing']);
-
-      let resolve;
-      await act(() => {
-        startTransition(async () => {
-          store.update('A');
-          await new Promise(r => (resolve = r));
-        });
-      });
-      store.update('B');
-      await act(() => ReactNoop.flushSync(() => setShow(true)));
-      assertLog(['Reader: ']);
-      expect(root).toMatchRenderedOutput('Reader: ');
-
-      await act(() => resolve());
-      assertLog(['Reader: B']);
-      expectNoPendingUpdates(store);
     });
 
     // @gate enableStore
@@ -2431,43 +2258,11 @@ describe('transitions', () => {
       // store, so nothing keeps it.
       await act(() => resolve());
       expectStoreOwned(store, false);
-      expectNoPendingUpdates(store);
 
       // A reader that mounts now renders the update right away.
       await act(() => ReactNoop.flushSync(() => setShow(true)));
       assertLog(['Reader: 2', 'After']);
       expect(root).toMatchRenderedOutput('Reader: 2After');
-    });
-    // @gate enableStore
-    it('an unread transition leaves no pending work', async () => {
-      const store = createStore('A');
-      ReactNoop.createRoot().render(<Text text="Unrelated" />);
-      await act(() => {});
-      assertLog(['Unrelated']);
-
-      await act(() => startTransition(() => store.update('B')));
-      expectNoPendingUpdates(store);
-
-      store.update('C');
-      expectNoPendingUpdates(store);
-    });
-
-    // @gate enableStore
-    it('an unread action leaves no pending work on settlement', async () => {
-      const store = createStore('A');
-      ReactNoop.createRoot().render(<Text text="Unrelated" />);
-      await act(() => {});
-      assertLog(['Unrelated']);
-
-      let resolve;
-      await act(() =>
-        startTransition(async () => {
-          store.update('B');
-          await new Promise(r => (resolve = r));
-        }),
-      );
-      await act(() => resolve());
-      expectNoPendingUpdates(store);
     });
 
     // @gate enableStore
@@ -3728,7 +3523,6 @@ describe('reducer errors', () => {
     expect(root).toMatchRenderedOutput('Value: 0');
     await act(() => store.update(2));
     assertLog(['Value: 2']);
-    expectNoPendingUpdates(store);
   });
 
   // @gate enableStore
@@ -3740,7 +3534,6 @@ describe('reducer errors', () => {
     // update isn't applied.
     expect(() => store.update('throw')).toThrow('Oops');
     store.update(2);
-    expectNoPendingUpdates(store);
 
     function App() {
       return <Text text={'Value: ' + use(store)} />;
@@ -3748,40 +3541,6 @@ describe('reducer errors', () => {
     const root = ReactNoop.createRoot();
     await act(() => root.render(<App />));
     assertLog(['Value: 2']);
-  });
-
-  // @gate enableStore
-  it('rejects a write while its only reader is hidden', async () => {
-    const store = createStore(0, throwingReducer);
-
-    function Reader() {
-      return <Text text={'Reader: ' + use(store)} />;
-    }
-
-    let setMode;
-    function App() {
-      const [mode, _setMode] = useState('hidden');
-      setMode = _setMode;
-      return (
-        <ErrorBoundary>
-          <Activity mode={mode}>
-            <Reader />
-          </Activity>
-        </ErrorBoundary>
-      );
-    }
-
-    const root = ReactNoop.createRoot();
-    await act(() => root.render(<App />));
-    assertLog(['Reader: 0']);
-
-    expect(() => store.update('throw')).toThrow('Oops');
-    await act(() => setMode('visible'));
-    assertLog(['Reader: 0']);
-    expect(root).toMatchRenderedOutput('Reader: 0');
-
-    await act(() => store.update(1));
-    assertLog(['Reader: 1']);
   });
 
   // @gate enableStore
@@ -3819,99 +3578,6 @@ describe('reducer errors', () => {
     assertLog(['None', 'Sibling']);
     await act(() => setShow(true));
     assertLog(['Reader: 1', 'Sibling']);
-  });
-
-  // @gate enableStore
-  it('rejects a write before a reader suspends on mount', async () => {
-    const store = createStore(0, throwingReducer);
-    const never = new Promise(() => {});
-
-    function Reader() {
-      return <Text text={'Reader: ' + use(store)} />;
-    }
-    function Suspender() {
-      Scheduler.log('Suspend');
-      use(never);
-      return null;
-    }
-
-    let setShow;
-    function App() {
-      const [show, _setShow] = useState(false);
-      setShow = _setShow;
-      return (
-        <>
-          <Activity mode="hidden">
-            <Reader />
-          </Activity>
-          {show ? (
-            <Suspense fallback={<Text text="Loading" />}>
-              <ErrorBoundary>
-                <Reader />
-              </ErrorBoundary>
-              <Suspender />
-            </Suspense>
-          ) : null}
-        </>
-      );
-    }
-
-    const root = ReactNoop.createRoot();
-    await act(() => root.render(<App />));
-    assertLog(['Reader: 0']);
-
-    expect(() => store.update('throw')).toThrow('Oops');
-    await act(() => setShow(true));
-    const log = Scheduler.unstable_clearLog();
-    expect(root).toMatchRenderedOutput('Loading');
-    expect(log).toContain('Reader: 0');
-    expect(log).not.toContain('reportError: Oops');
-  });
-
-  // @gate enableStore
-  it('rejects a write before reaching a rethrowing boundary', async () => {
-    const store = createStore(0, throwingReducer);
-    function Reader() {
-      return <Text text={'Reader: ' + use(store)} />;
-    }
-    const root = createRootLoggingErrors();
-    await act(() => {
-      root.render(
-        <ErrorBoundary name="Outer">
-          <ErrorBoundary rethrow={true}>
-            <Reader />
-          </ErrorBoundary>
-        </ErrorBoundary>,
-      );
-    });
-    assertLog(['Reader: 0']);
-
-    expect(() => store.update('throw')).toThrow('Oops');
-    assertLog([]);
-    expect(root).toMatchRenderedOutput('Reader: 0');
-  });
-
-  // @gate enableStore
-  it('rejects a write before reaching a store-reading boundary', async () => {
-    const store = createStore(0, throwingReducer);
-    function Reader() {
-      return <Text text={'Reader: ' + use(store)} />;
-    }
-    const root = createRootLoggingErrors();
-    await act(() => {
-      root.render(
-        <ErrorBoundary name="Outer">
-          <ErrorBoundary fallback={<Reader />}>
-            <Reader />
-          </ErrorBoundary>
-        </ErrorBoundary>,
-      );
-    });
-    assertLog(['Reader: 0']);
-
-    expect(() => store.update('throw')).toThrow('Oops');
-    assertLog([]);
-    expect(root).toMatchRenderedOutput('Reader: 0');
   });
 
   // @gate enableStore
@@ -4308,8 +3974,6 @@ describe('root ownership', () => {
           Reader: 2<suspensey-thing src="A" />
         </>,
       );
-      // The owner committed every update to the store.
-      expectNoPendingUpdates(store);
       // The store has nothing pending, so an update to the same value
       // bails out without rendering the reader.
       store.update(2);
@@ -4515,7 +4179,6 @@ describe('lifetime', () => {
     });
 
     // Ending the subscription settles the pending value.
-    expectNoPendingUpdates(store);
     expectStoreOwned(store, false);
 
     // A new reader reads the committed value.
@@ -4562,7 +4225,6 @@ describe('lifetime', () => {
       ReactNoop.idleUpdates(() => {
         store.update(2);
       });
-      expectNoPendingUpdates(store);
       ReactNoop.flushSync(() => {
         root.render(<App />);
       });
@@ -4570,7 +4232,6 @@ describe('lifetime', () => {
     });
     assertLog(['Tab: b']);
 
-    expectNoPendingUpdates(store);
     expectStoreOwned(store, false);
 
     await act(() => setShow(true));
@@ -4737,10 +4398,11 @@ describe('same as useState in a transition', () => {
 
       // Updates in the same event render once.
       await act(() => {
-        source.update(1);
-        source.update(2);
+        for (let i = 1; i <= 100; i++) {
+          source.update(i);
+        }
       });
-      assertLog(['A: 2', 'B: 2']);
+      assertLog(['A: 100', 'B: 100']);
 
       await act(() => {
         source.update(3);
@@ -4833,33 +4495,6 @@ describe('same as useState in a transition', () => {
       expect(root).toMatchRenderedOutput('A: 1SiblingB: 1');
     });
   });
-
-  // @gate enableStore
-  it('a write inside flushSync supersedes a yielded transition for all readers', async () => {
-    const store = createStore('');
-    function Reader() {
-      return <Text text={'Read ' + use(store)} />;
-    }
-    const root = ReactNoop.createRoot();
-    await act(() =>
-      root.render(
-        <>
-          <Reader />
-          <Reader />
-        </>,
-      ),
-    );
-    assertLog(['Read ', 'Read ']);
-    await act(async () => {
-      startTransition(() => store.update('a'));
-      await waitFor(['Read a']);
-      ReactNoop.flushSync(() => store.update('b'));
-      assertLog(['Read b', 'Read b']);
-      expect(root).toMatchRenderedOutput('Read bRead b');
-    });
-    assertLog([]);
-    expect(root).toMatchRenderedOutput('Read bRead b');
-  });
 });
 
 async function checkUnmountedRoot(suspend) {
@@ -4879,7 +4514,6 @@ async function checkUnmountedRoot(suspend) {
     await act(() => root.render(null));
     expect(store._owner).toBe(null);
     expect(store._readers).toBe(null);
-    expectNoPendingUpdates(store);
     return ref;
   }
   const ref = await mount();

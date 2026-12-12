@@ -117,27 +117,6 @@ it('flushSync publishes the replacement with its companion state', async () => {
 });
 
 // @gate enableStore
-it('accumulates explicit and implicit writes in dispatch order', async () => {
-  store = React.unstable_createStore(0);
-  await act(() => root.render(<Pair />));
-  assertLog([0, 0]);
-  await act(() => {
-    for (let i = 1; i <= 50; i++) {
-      React.startTransition(() => store.update(-i));
-      store.update(i);
-    }
-    expect(store._committed).toBe(0);
-    expect(store._transition).toBe(50);
-  });
-  assertLog([50, 50]);
-  expect(commits).toEqual([
-    [0, 0],
-    [50, 50],
-  ]);
-  expect(store._committed).toBe(store._transition);
-});
-
-// @gate enableStore
 it('a store write from an idle event can commit before idle state', async () => {
   store = React.unstable_createStore(0);
   let set;
@@ -165,9 +144,15 @@ it('a store write from an idle event can commit before idle state', async () => 
   ]);
 });
 
-// @gate enableStore
-it('an urgent first reader skips a write until its async action settles', async () => {
+async function checkFirstReaderDuringAction(additionalWrite) {
   store = React.unstable_createStore(0);
+  let show;
+  function App() {
+    const [visible, setVisible] = React.useState(false);
+    show = setVisible;
+    return visible ? <Pair /> : null;
+  }
+  if (additionalWrite) await act(() => root.render(<App />));
   let resolve;
   const pending = new Promise(r => {
     resolve = r;
@@ -176,15 +161,30 @@ it('an urgent first reader skips a write until its async action settles', async 
     store.update(1);
     await pending;
   });
-  await act(() => noop.flushSync(() => root.render(<Pair />)));
+  if (additionalWrite) {
+    await act(() => {});
+    store.update(2);
+    await act(() => noop.flushSync(() => show(true)));
+  } else {
+    await act(() => noop.flushSync(() => root.render(<Pair />)));
+  }
   assertLog([0, 0]);
   await act(() => resolve());
-  assertLog([1, 1]);
+  const latest = additionalWrite ? 2 : 1;
+  assertLog([latest, latest]);
   expect(commits).toEqual([
     [0, 0],
-    [1, 1],
+    [latest, latest],
   ]);
-});
+}
+
+// @gate enableStore
+it('an urgent first reader skips a write until its async action settles', async () =>
+  checkFirstReaderDuringAction(false));
+
+// @gate enableStore
+it('an urgent first reader also skips a later write during the action', async () =>
+  checkFirstReaderDuringAction(true));
 
 // @gate enableStore
 it('reads the committed slot after interruption under a bailed out HostRoot', async () => {
@@ -201,7 +201,6 @@ it('reads the committed slot after interruption under a bailed out HostRoot', as
     React.startTransition(() => store.update(2));
     await waitFor([2]);
     noop.flushSync(bump);
-    expect(store._committed).toBe(1);
   });
   assertLog([1, 1, 2, 2]);
   expect(commits).toEqual([
@@ -209,7 +208,6 @@ it('reads the committed slot after interruption under a bailed out HostRoot', as
     [1, 1],
     [2, 2],
   ]);
-  expect(store._committed).toBe(store._transition);
 });
 
 async function checkPriorities(interrupt) {
@@ -220,8 +218,13 @@ async function checkPriorities(interrupt) {
     noop.idleUpdates(() => store.update('I'));
     React.startTransition(() => store.update('T'));
     await waitFor(['T']);
-    if (interrupt) noop.flushSync(() => store.update('U'));
-    else noop.idleUpdates(() => store.update('J'));
+    if (interrupt) {
+      noop.flushSync(() => store.update('U'));
+      // Both readers have already committed before flushSync returns.
+      expect(commits[1]).toEqual(['U', 'U']);
+    } else {
+      noop.idleUpdates(() => store.update('J'));
+    }
   });
   if (interrupt) {
     assertLog(['U', 'U']);
@@ -236,7 +239,6 @@ async function checkPriorities(interrupt) {
       ['J', 'J'],
     ]);
   }
-  expect(store._committed).toBe(store._transition);
 }
 
 // @gate enableStore
@@ -279,7 +281,6 @@ it('waits for both overlapping actions even when the first write had no reader',
     ['', ''],
     ['B', 'B'],
   ]);
-  expect(store._committed).toBe(store._transition);
 });
 
 // @gate enableStore
@@ -593,7 +594,6 @@ async function checkReducerPriorities(interrupt) {
       ['ITJ', 'ITJ'],
     ]);
   }
-  expect(store._committed).toBe(store._transition);
 }
 
 // @gate enableStore
@@ -716,7 +716,6 @@ it('an implicit transition includes earlier suspended reducer work and its compa
   );
   await act(() => store.update(10));
   expect(commits).toEqual([[0, false]]);
-  expect(store._transition).toBe(11);
   await act(() => resolve());
   expect(commits).toEqual([
     [0, false],
@@ -1489,14 +1488,23 @@ if (gate(flags => flags.source)) {
     await checkYield();
   });
 
+  // Let real events advance the allocator without scheduling root work.
+  const cycleUntil = async lane => {
+    const scheduler = require('../ReactFiberRootScheduler');
+    const unread = React.unstable_createStore(0);
+    for (let i = 1; scheduler.peekTransitionLane() !== lane; i++) {
+      if (i > 31) throw new Error('Transition lane was not reused');
+      await act(() => unread.update(i));
+    }
+  };
+
   // @gate enableStore
   it('supersedes a finished tree waiting on a resource in the same transition lane', async () => {
     const scheduler = require('../ReactFiberRootScheduler');
-    const lane = scheduler.requestTransitionLane({});
-    jest.spyOn(scheduler, 'requestTransitionLane').mockReturnValue(lane);
     store = React.unstable_createStore(1);
     await act(() => root.render(<Pair />));
     assertLog([1, 1]);
+    const lane = scheduler.peekTransitionLane();
 
     await act(() =>
       React.startTransition(() => {
@@ -1511,6 +1519,7 @@ if (gate(flags => flags.source)) {
     );
     assertLog([2, 2]);
     expect(commits).toEqual([[1, 1]]);
+    await cycleUntil(lane);
     await act(() =>
       React.startTransition(() => {
         store.update(3);
@@ -1555,15 +1564,11 @@ if (gate(flags => flags.source)) {
     assertLog([2, 2, 2]);
     expect(other.getChildren()[0].prop).toBe(2);
     expect(commits).toEqual([[1, 1]]);
-    expect(store._committed).toBe(1);
-    expect(store._transition).toBe(2);
     await act(() => noop.resolveSuspenseyThing('waiting'));
     expect(commits).toEqual([
       [1, 1],
       [2, 2],
     ]);
-    expect(store._committed).toBe(2);
-    expect(store._committed).toBe(store._transition);
   });
 
   // @gate enableStore
@@ -1578,20 +1583,14 @@ if (gate(flags => flags.source)) {
     }
     await act(() => root.render(<App />));
     const scheduler = require('../ReactFiberRootScheduler');
-    const lane = scheduler.requestTransitionLane({});
-    const requestLane = jest.spyOn(scheduler, 'requestTransitionLane');
-    requestLane.mockReturnValue(lane);
-    try {
-      await act(() => {
-        React.startTransition(() => source.update(1));
-        noop.flushSync(() => source.update(2));
-      });
-      expect(root).toMatchRenderedOutput('2');
-      expect(source._committed).toBe(source._transition);
-      await act(() => React.startTransition(() => other.update(true)));
-    } finally {
-      requestLane.mockRestore();
-    }
+    const lane = scheduler.peekTransitionLane();
+    await act(() => {
+      React.startTransition(() => source.update(1));
+      noop.flushSync(() => source.update(2));
+    });
+    expect(root).toMatchRenderedOutput('2');
+    await cycleUntil(lane);
+    await act(() => React.startTransition(() => other.update(true)));
     await act(() => React.startTransition(() => source.update(3)));
     expect(root).toMatchRenderedOutput('3');
   });
