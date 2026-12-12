@@ -245,6 +245,7 @@ function observeStore<T, A>(
     ) {
       work.invalidated |= currentStoreLanes;
     }
+    if ((lanes & (lanes - 1)) !== NoLanes) markRootEntangled(root, lanes);
     work.stores.set(store, lanes);
     const skipped = lanes & ~currentStoreLanes;
     work.skipped |= skipped;
@@ -343,28 +344,26 @@ function getReaders(store: ReactStore<any, any>): Set<Fiber> {
   return store._readers;
 }
 
-// All writes to the same store share one upcoming value. Flushing it
-// synchronously includes pending transitions and their companion updates.
+// Unread writes have no root to entangle at dispatch. Follow their
+// connections and Fiber's entanglements, visiting only newly added lanes.
 export function includeStoreLanes(root: FiberRoot, lanes: Lanes): Lanes {
   if (!(lanes & SyncLane) && !includesTransitionLane(lanes)) return lanes;
-  const work = storeWork.get(root);
-  function include(writes: Lanes) {
-    if (writes & lanes) lanes |= writes;
+  if (!(lanes & unreadLanes)) {
+    const work = storeWork.get(root);
+    if (work === undefined || work.stores.size === 0) return lanes;
   }
-  let previous;
+  let added = lanes;
   do {
-    previous = lanes;
-    if (work !== undefined) work.stores.forEach(include);
-    let rest = lanes & unreadLanes;
+    const previous = lanes;
+    lanes |= getEntangledLanes(root, added);
+    let rest = added & unreadLanes;
     while (rest !== NoLanes) {
       const group = getGroup(rest);
       rest &= ~group.lanes;
       lanes |= root.pendingLanes & group.lanes;
     }
-    if (previous !== lanes) {
-      lanes |= getEntangledLanes(root, lanes & ~previous);
-    }
-  } while (previous !== lanes);
+    added = lanes & ~previous;
+  } while (added !== NoLanes);
   return lanes;
 }
 
@@ -569,6 +568,11 @@ function updateObservedStore<T, A>(
   work.invalidated |= writes | lane;
   store._transition = nextTransition;
   work.stores.set(store, writes | lane);
+  // Every write to this store shares a single upcoming value. Include
+  // the companion updates on the earlier lanes, even for flushSync.
+  if (writes !== NoLanes && !alreadyPending) {
+    markRootEntangled(root, writes | lane);
+  }
 
   const hostRoot = root.current;
   if (!alreadyPending || enableSchedulingProfiler) {
