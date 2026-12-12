@@ -91,6 +91,19 @@ export function detachDeletedInstance(node: Instance): void {
   delete (node as any)[internalEventHandlesSetKey];
 }
 
+export function detachHydratedInstance(
+  node: SuspenseInstance | ActivityInstance,
+): void {
+  if (enableInternalInstanceMap) {
+    internalInstanceMap.delete(node);
+    if (__DEV__) {
+      delete (node as any)[internalInstanceKey];
+    }
+    return;
+  }
+  delete (node as any)[internalInstanceKey];
+}
+
 export function precacheFiberNode(
   hostInst: Fiber,
   node:
@@ -189,14 +202,11 @@ export function getClosestInstanceFromNode(targetNode: Node): null | Fiber {
         // nested within a dehydrated boundary and if so, which one.
         let hydrationInstance = getParentHydrationBoundary(targetNode);
         while (hydrationInstance !== null) {
-          // We found a suspense instance. That means that we haven't
-          // hydrated it yet. Even though we leave the comments in the
-          // DOM after hydrating, and there are boundaries in the DOM
-          // that could already be hydrated, we wouldn't have found them
-          // through this pass since if the target is hydrated it would
-          // have had an internalInstanceKey on it.
-          // Let's get the fiber associated with the SuspenseComponent
-          // as the deepest instance.
+          // We found a hydration boundary comment. Once a boundary finishes
+          // hydrating, its fiber pointer is detached from the comment, so
+          // non-React DOM nodes inserted inside an already-hydrated boundary
+          // skip past it. If a fiber is still cached, the boundary is still
+          // dehydrated.
           const targetFiber = enableInternalInstanceMap
             ? internalInstanceMap.get(hydrationInstance)
             : // $FlowFixMe[prop-missing]
