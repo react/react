@@ -12,6 +12,7 @@ let getCacheForType;
 let caches;
 let seededCache;
 let assertLog;
+let waitFor;
 
 describe('ReactLazyContextPropagation', () => {
   beforeEach(() => {
@@ -32,6 +33,7 @@ describe('ReactLazyContextPropagation', () => {
 
     const InternalTestUtils = require('internal-test-utils');
     assertLog = InternalTestUtils.assertLog;
+    waitFor = InternalTestUtils.waitFor;
 
     getCacheForType = React.unstable_getCacheForType;
 
@@ -1411,5 +1413,567 @@ describe('ReactLazyContextPropagation', () => {
         </div>
       </div>,
     );
+  });
+
+  // The tests below cover the per-render cache of the parent context walk
+  // (enableCachedParentContextWalk). They share one shape: a stateful
+  // component re-renders a chain of plain Boxes, and the items below them are
+  // created once by the test and passed down unchanged. So every item bails out
+  // and walks up through the re-rendering Boxes, and later items reuse the walk
+  // of earlier ones. When `boxesReadContext` is true, every Box reads an
+  // unrelated context, so the walk passes fibers with NeedsPropagation.
+  // Each test runs both ways, and must behave the same with the flag off.
+
+  function createBoxes(boxesReadContext) {
+    const Unrelated = React.createContext('unrelated');
+    function Box({children}) {
+      if (boxesReadContext) {
+        useContext(Unrelated);
+      }
+      return children;
+    }
+    function Chain({depth, children}) {
+      let tree = children;
+      for (let i = 0; i < depth; i++) {
+        tree = <Box>{tree}</Box>;
+      }
+      return tree;
+    }
+    return {Box, Chain};
+  }
+
+  function ContextText({id, context}) {
+    const value = useContext(context);
+    return <Text text={id + ':' + value} />;
+  }
+
+  describe.each([
+    ['', false],
+    [' (ancestors read context)', true],
+  ])('parent walk cache%s', (_, boxesReadContext) => {
+    it('gives every bailout exactly the providers that changed above it', async () => {
+      const {Chain} = createBoxes(boxesReadContext);
+      const ContextA = React.createContext('A0');
+      const ContextB = React.createContext('B0');
+
+      let setA;
+      let setB;
+      function Providers({children}) {
+        const [a, _setA] = useState('A0');
+        const [b, _setB] = useState('B0');
+        setA = _setA;
+        setB = _setB;
+        return (
+          <ContextA.Provider value={a}>
+            <Chain depth={3}>
+              <ContextB.Provider value={b}>
+                <Chain depth={3}>{children}</Chain>
+              </ContextB.Provider>
+            </Chain>
+          </ContextA.Provider>
+        );
+      }
+
+      const items = (
+        <>
+          <ContextText id="1" context={ContextA} />
+          <ContextText id="2" context={ContextB} />
+          <span>
+            <ContextText id="3" context={ContextA} />
+            <ContextText id="4" context={ContextB} />
+          </span>
+          <ContextText id="5" context={ContextA} />
+        </>
+      );
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<Providers>{items}</Providers>);
+      });
+      assertLog(['1:A0', '2:B0', '3:A0', '4:B0', '5:A0']);
+
+      await act(() => {
+        setA('A1');
+      });
+      assertLog(['1:A1', '3:A1', '5:A1']);
+
+      await act(() => {
+        setB('B1');
+      });
+      assertLog(['2:B1', '4:B1']);
+
+      await act(() => {
+        setA('A2');
+        setB('B2');
+      });
+      assertLog(['1:A2', '2:B2', '3:A2', '4:B2', '5:A2']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          {'1:A2'}
+          {'2:B2'}
+          <span>3:A24:B2</span>
+          {'5:A2'}
+        </>,
+      );
+    });
+
+    it('respects an inner provider of the same context', async () => {
+      const {Chain} = createBoxes(boxesReadContext);
+      const Context = React.createContext('none');
+
+      let setOuter;
+      let setInner;
+      function Providers({outerItems, innerItems}) {
+        const [outer, _setOuter] = useState('O0');
+        const [inner, _setInner] = useState('I0');
+        setOuter = _setOuter;
+        setInner = _setInner;
+        return (
+          <Context.Provider value={outer}>
+            <Chain depth={2}>
+              {outerItems}
+              <Context.Provider value={inner}>
+                <Chain depth={2}>{innerItems}</Chain>
+              </Context.Provider>
+            </Chain>
+          </Context.Provider>
+        );
+      }
+
+      const outerItems = <ContextText id="outer" context={Context} />;
+      const innerItems = (
+        <>
+          <ContextText id="inner1" context={Context} />
+          <span>
+            <ContextText id="inner2" context={Context} />
+          </span>
+        </>
+      );
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(
+          <Providers outerItems={outerItems} innerItems={innerItems} />,
+        );
+      });
+      assertLog(['outer:O0', 'inner1:I0', 'inner2:I0']);
+
+      await act(() => {
+        setOuter('O1');
+      });
+      // The inner consumers read the inner provider, so they don't re-render.
+      assertLog(['outer:O1']);
+
+      await act(() => {
+        setInner('I1');
+      });
+      assertLog(['inner1:I1', 'inner2:I1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          {'outer:O1'}
+          {'inner1:I1'}
+          <span>{'inner2:I1'}</span>
+        </>,
+      );
+    });
+
+    it('reaches bailouts at many depths below a long chain', async () => {
+      const {Box} = createBoxes(boxesReadContext);
+      const Context = React.createContext(0);
+
+      function Level({depth, slots}) {
+        return (
+          <Box>
+            {slots[depth]}
+            {depth + 1 < slots.length ? (
+              <Level depth={depth + 1} slots={slots} />
+            ) : null}
+          </Box>
+        );
+      }
+
+      let setValue;
+      function Providers({slots}) {
+        const [value, _setValue] = useState(0);
+        setValue = _setValue;
+        return (
+          <Context.Provider value={value}>
+            <Level depth={0} slots={slots} />
+          </Context.Provider>
+        );
+      }
+
+      const slots = [];
+      const expectedIds = [];
+      for (let i = 0; i < 12; i++) {
+        if (i % 3 === 0) {
+          slots.push(<ContextText id={'c' + i} context={Context} />);
+          expectedIds.push('c' + i);
+        } else {
+          slots.push(<span>{'n' + i}</span>);
+        }
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<Providers slots={slots} />);
+      });
+      assertLog(expectedIds.map(id => id + ':0'));
+
+      await act(() => {
+        setValue(1);
+      });
+      assertLog(expectedIds.map(id => id + ':1'));
+
+      await act(() => {
+        setValue(2);
+      });
+      assertLog(expectedIds.map(id => id + ':2'));
+    });
+
+    it('stays correct when a time-sliced render yields between bailouts', async () => {
+      const {Chain} = createBoxes(boxesReadContext);
+      const Context = React.createContext(0);
+
+      function Logger({id, children}) {
+        Scheduler.log(id);
+        return children;
+      }
+
+      let setValue;
+      function Providers({first, second}) {
+        const [value, _setValue] = useState(0);
+        setValue = _setValue;
+        return (
+          <Context.Provider value={value}>
+            <Chain depth={2}>
+              <Logger id="first">
+                <Chain depth={2}>{first}</Chain>
+              </Logger>
+              <Logger id="second">
+                <Chain depth={2}>{second}</Chain>
+              </Logger>
+            </Chain>
+          </Context.Provider>
+        );
+      }
+
+      // Wrapped in spans: a consumer finds its own change without walking, so
+      // the walk runs on the spans that bail out above them.
+      const first = (
+        <>
+          <span>
+            <ContextText id="1" context={Context} />
+          </span>
+          <span>
+            <ContextText id="2" context={Context} />
+          </span>
+        </>
+      );
+      const second = (
+        <span>
+          <ContextText id="3" context={Context} />
+        </span>
+      );
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<Providers first={first} second={second} />);
+      });
+      assertLog(['first', '1:0', '2:0', 'second', '3:0']);
+
+      await act(async () => {
+        React.startTransition(() => {
+          setValue(1);
+        });
+        // Yield after the first group, then finish the render.
+        await waitFor(['first', '1:1', '2:1']);
+        expect(root).toMatchRenderedOutput(
+          <>
+            <span>1:0</span>
+            <span>2:0</span>
+            <span>3:0</span>
+          </>,
+        );
+      });
+      assertLog(['second', '3:1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>1:1</span>
+          <span>2:1</span>
+          <span>3:1</span>
+        </>,
+      );
+    });
+
+    it('does not carry walk results into a render that restarts', async () => {
+      const {Chain} = createBoxes(boxesReadContext);
+      const Context = React.createContext(0);
+
+      function Logger({id, children}) {
+        Scheduler.log(id);
+        return children;
+      }
+
+      let setValue;
+      function Providers({first, second}) {
+        const [value, _setValue] = useState(0);
+        setValue = _setValue;
+        return (
+          <Context.Provider value={value}>
+            <Chain depth={2}>
+              <Logger id="first">
+                <Chain depth={2}>{first}</Chain>
+              </Logger>
+              <Logger id="second">
+                <Chain depth={2}>{second}</Chain>
+              </Logger>
+            </Chain>
+          </Context.Provider>
+        );
+      }
+
+      const first = (
+        <span>
+          <ContextText id="1" context={Context} />
+        </span>
+      );
+      const second = (
+        <span>
+          <ContextText id="2" context={Context} />
+        </span>
+      );
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<Providers first={first} second={second} />);
+      });
+      assertLog(['first', '1:0', 'second', '2:0']);
+
+      await act(async () => {
+        React.startTransition(() => {
+          setValue(1);
+        });
+        await waitFor(['first', '1:1']);
+        // Interrupt with an urgent update to the same provider. The
+        // interrupted render's walk results must not leak into the new one.
+        ReactNoop.flushSync(() => {
+          setValue(2);
+        });
+        assertLog(['first', '1:2', 'second', '2:2']);
+      });
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span>1:2</span>
+          <span>2:2</span>
+        </>,
+      );
+    });
+
+    // @gate enableLegacyCache
+    it('stays correct after a sibling boundary suspends and unwinds', async () => {
+      const {Chain} = createBoxes(boxesReadContext);
+      const Context = React.createContext('A');
+
+      function AsyncConsumer() {
+        const value = useContext(Context);
+        readText(value);
+        return <Text text={'async:' + value} />;
+      }
+
+      let setValue;
+      function Providers({before, async, after}) {
+        const [value, _setValue] = useState('A');
+        setValue = _setValue;
+        return (
+          <Context.Provider value={value}>
+            <Chain depth={2}>
+              <Chain depth={2}>{before}</Chain>
+              <Suspense fallback={<Text text="Loading..." />}>
+                <Chain depth={2}>{async}</Chain>
+              </Suspense>
+              <Chain depth={2}>{after}</Chain>
+            </Chain>
+          </Context.Provider>
+        );
+      }
+
+      const before = <ContextText id="before" context={Context} />;
+      const async = <AsyncConsumer />;
+      const after = (
+        <>
+          <ContextText id="after1" context={Context} />
+          <span>
+            <ContextText id="after2" context={Context} />
+          </span>
+        </>
+      );
+
+      const root = ReactNoop.createRoot();
+      await seedNextTextCache('A');
+      await act(() => {
+        root.render(<Providers before={before} async={async} after={after} />);
+      });
+      assertLog(['before:A', 'async:A', 'after1:A', 'after2:A']);
+
+      await act(() => {
+        setValue('B');
+      });
+      assertLog([
+        'before:B',
+        'Suspend! [B]',
+        'Loading...',
+        'after1:B',
+        'after2:B',
+        // pre-warming
+        'Suspend! [B]',
+      ]);
+
+      await act(async () => {
+        await resolveText('B');
+      });
+      assertLog(['async:B']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          {'before:B'}
+          {'async:B'}
+          {'after1:B'}
+          <span>{'after2:B'}</span>
+        </>,
+      );
+    });
+  });
+
+  it('keeps the two walk states apart below an ancestor that already propagated', async () => {
+    // Outer bails out with no work below it, so it propagates the change
+    // (setting DidPropagateContext) and marks Reader, the first consumer below
+    // it. Middle bails out without propagating, because it now has work below.
+    // - The spans below Reader walk past Reader, which read context in this
+    //   render (NeedsPropagation), so they ignore Outer's flag and find the
+    //   change. That's how the consumers inside them get updated.
+    // - The sibling span stops at Outer and finds nothing.
+    // Both walks pass through Middle, so Middle gets an entry in each state,
+    // and the two entries differ.
+    const Context = React.createContext(0);
+
+    function Outer({children}) {
+      return children;
+    }
+    function Reader({children}) {
+      const value = useContext(Context);
+      Scheduler.log('Reader:' + value);
+      return children;
+    }
+    function Middle({readerItems, siblingItems}) {
+      return (
+        <>
+          <Reader>{readerItems}</Reader>
+          {siblingItems}
+        </>
+      );
+    }
+    let setValue;
+    function Providers({children}) {
+      const [value, _setValue] = useState(0);
+      setValue = _setValue;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    const readerItems = (
+      <>
+        <span>
+          <ContextText id="r1" context={Context} />
+        </span>
+        <span>
+          <ContextText id="r2" context={Context} />
+        </span>
+      </>
+    );
+    const siblingItems = <span>sibling</span>;
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <Providers>
+          <Outer>
+            <Middle readerItems={readerItems} siblingItems={siblingItems} />
+          </Outer>
+        </Providers>,
+      );
+    });
+    assertLog(['Reader:0', 'r1:0', 'r2:0']);
+
+    await act(() => {
+      setValue(1);
+    });
+    assertLog(['Reader:1', 'r1:1', 'r2:1']);
+
+    await act(() => {
+      setValue(2);
+    });
+    assertLog(['Reader:2', 'r1:2', 'r2:2']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span>r1:2</span>
+        <span>r2:2</span>
+        <span>sibling</span>
+      </>,
+    );
+  });
+
+  it('does not reuse parent context changes from a previous render', async () => {
+    // Fibers are reused across renders (current and alternate swap), so any
+    // memoized ancestor walk must not leak from one render into the next.
+    const Context = React.createContext(0);
+
+    function Consumer() {
+      const value = useContext(Context);
+      Scheduler.log('Consumer:' + value);
+      return value;
+    }
+
+    // Bails out on every render, so it walks its ancestors each time. The
+    // consumer is below it, so a stale walk result would re-render it.
+    const Wrapper = React.memo(() => <Consumer />);
+
+    const Counter = React.memo(({count}) => <Text text={'Count:' + count} />);
+
+    let setValue;
+    let setCount;
+    function App() {
+      const [value, _setValue] = useState(0);
+      const [count, _setCount] = useState(0);
+      setValue = _setValue;
+      setCount = _setCount;
+      return (
+        <Context.Provider value={value}>
+          <Wrapper />
+          <Counter count={count} />
+        </Context.Provider>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Consumer:0', 'Count:0']);
+
+    await act(() => {
+      setValue(1);
+    });
+    assertLog(['Consumer:1']);
+
+    // These renders don't change the context, so the consumer must bail out
+    // even though the fibers it walked through are reused.
+    await act(() => {
+      setCount(1);
+    });
+    assertLog(['Count:1']);
+    await act(() => {
+      setCount(2);
+    });
+    assertLog(['Count:2']);
+    expect(root).toMatchRenderedOutput('1Count:2');
   });
 });

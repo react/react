@@ -21,6 +21,7 @@ const dynamicFlags: DynamicExportsType = dynamicFlagsUntyped as any;
 export const {
   alwaysThrottleRetries,
   enableObjectFiber,
+  enableCachedParentContextWalk,
   passChildrenWhenCloningPersistedNodes,
   enableConditionalUseWarning,
 } = dynamicFlags;

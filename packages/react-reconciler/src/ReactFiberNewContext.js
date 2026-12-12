@@ -33,6 +33,7 @@ import {
 } from './ReactFiberFlags';
 
 import is from 'shared/objectIs';
+import {enableCachedParentContextWalk} from 'shared/ReactFeatureFlags';
 import {getHostTransitionProvider} from './ReactFiberHostContext';
 
 const valueCursor: StackCursor<mixed> = createCursor(null);
@@ -213,7 +214,7 @@ export function propagateContextChange<T>(
 
 function propagateContextChanges<T>(
   workInProgress: Fiber,
-  contexts: Array<any>,
+  contexts: $ReadOnlyArray<any>,
   renderLanes: Lanes,
   forcePropagateEntireTree: boolean,
 ): void {
@@ -393,19 +394,177 @@ export function propagateParentContextChangesToDeferredTree(
   );
 }
 
-function propagateParentContextChanges(
-  current: Fiber,
-  workInProgress: Fiber,
-  renderLanes: Lanes,
-  forcePropagateEntireTree: boolean,
+// Every fiber that bails out walks its ancestor chain looking for providers
+// whose value changed. When many siblings or cousins bail out in the same
+// render, they repeatedly walk the same shared ancestors, which is quadratic in
+// tree depth for wide trees. This cache memoizes, per ancestor fiber, the list
+// of changed contexts the walk collects from that fiber (inclusive) upward.
+//
+// The walk has two states, so there is one map for each:
+// - Outside: stop at the first ancestor that already propagated
+//   (DidPropagateContext).
+// - Inside: the walk has passed a fiber with NeedsPropagation (any fiber that
+//   read context in this render), so it ignores DidPropagateContext and goes
+//   all the way to the root.
+// An entry is the same whichever descendant computes it, as long as the
+// ancestors give the same result every time they're begun in this render:
+// their flags and their pending/memoized values. Ancestors are begun before
+// their descendants, so these are fixed by the time an entry is read. That
+// also holds when a fiber's children are begun again in the same render (the
+// SuspenseList second pass), because their ancestors are unchanged. The cache
+// is cleared at the start and end of every render, and whenever the work loop
+// unwinds.
+const outsideParentContextChangesCache: Map<
+  Fiber,
+  $ReadOnlyArray<ReactContext<any>>,
+> = new Map();
+const insideParentContextChangesCache: Map<
+  Fiber,
+  $ReadOnlyArray<ReactContext<any>>,
+> = new Map();
+const noParentContextChanges: $ReadOnlyArray<ReactContext<any>> = [];
+// Reused between walks to avoid allocating. Emptied after every walk so that it
+// doesn't retain fibers.
+const cachedWalkPath: Array<Fiber> = [];
+
+// DEV only: warn about a cache mismatch at most once per render attempt.
+let didWarnAboutParentContextCacheMismatch = false;
+
+export function resetParentContextChangesCache(): void {
+  if (!enableCachedParentContextWalk) {
+    return;
+  }
+  outsideParentContextChangesCache.clear();
+  insideParentContextChangesCache.clear();
+  if (__DEV__) {
+    didWarnAboutParentContextCacheMismatch = false;
+  }
+}
+
+function areSameContexts(
+  a: $ReadOnlyArray<ReactContext<any>>,
+  b: $ReadOnlyArray<ReactContext<any>>,
 ): boolean {
-  // Collect all the parent providers that changed. Since this is usually small
-  // number, we use an Array instead of Set.
-  let contexts = null;
+  if (a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function getChangedContextOfParent(parent: Fiber): ReactContext<any> | null {
+  if (parent.tag === ContextProvider) {
+    const currentParent = parent.alternate;
+
+    if (currentParent === null) {
+      throw new Error('Should have a current fiber. This is a bug in React.');
+    }
+
+    const oldProps = currentParent.memoizedProps;
+    if (oldProps !== null) {
+      const context: ReactContext<any> = parent.type;
+      const newProps = parent.pendingProps;
+      const newValue = newProps.value;
+
+      const oldValue = oldProps.value;
+
+      if (!is(newValue, oldValue)) {
+        return context;
+      }
+    }
+  } else if (parent === getHostTransitionProvider()) {
+    // During a host transition, a host component can act like a context
+    // provider. E.g. in React DOM, this would be a <form />.
+    const currentParent = parent.alternate;
+    if (currentParent === null) {
+      throw new Error('Should have a current fiber. This is a bug in React.');
+    }
+
+    const oldStateHook: Hook = currentParent.memoizedState;
+    const oldState: TransitionStatus = oldStateHook.memoizedState;
+
+    const newStateHook: Hook = parent.memoizedState;
+    const newState: TransitionStatus = newStateHook.memoizedState;
+
+    // This uses regular equality instead of Object.is because we assume that
+    // host transition state doesn't include NaN as a valid type.
+    if (oldState !== newState) {
+      return HostTransitionContext;
+    }
+  }
+  return null;
+}
+
+// Returns the changed parent contexts of workInProgress, using and filling the
+// cache. Follows the same rules as walkParentContextChanges, starting outside.
+function getCachedParentContextChanges(
+  workInProgress: Fiber,
+): $ReadOnlyArray<ReactContext<any>> {
+  const path = cachedWalkPath;
+  // Index in `path` of the first fiber reached inside. The walk only ever moves
+  // from outside to inside, so fibers before it are outside and the rest are
+  // inside.
+  let firstInsideIndex = -1;
+  let changes = noParentContextChanges;
+  let parent: null | Fiber = workInProgress;
+  while (parent !== null) {
+    let cache;
+    if (firstInsideIndex === -1) {
+      // Check the flags before the cache: they decide which state this fiber
+      // is in, and whether the walk stops here.
+      if ((parent.flags & NeedsPropagation) !== NoFlags) {
+        firstInsideIndex = path.length;
+        cache = insideParentContextChangesCache;
+      } else if ((parent.flags & DidPropagateContext) !== NoFlags) {
+        break;
+      } else {
+        cache = outsideParentContextChangesCache;
+      }
+    } else {
+      cache = insideParentContextChangesCache;
+    }
+    const cached = cache.get(parent);
+    if (cached !== undefined) {
+      changes = cached;
+      break;
+    }
+    path.push(parent);
+    parent = parent.return;
+  }
+  // Fill the cache from the top down so that each entry includes the changes
+  // of every ancestor above it. Entries are immutable and shared when a fiber
+  // adds no change of its own.
+  for (let i = path.length - 1; i >= 0; i--) {
+    const fiber = path[i];
+    const context = getChangedContextOfParent(fiber);
+    if (context !== null) {
+      changes = [context].concat(changes);
+    }
+    if (firstInsideIndex !== -1 && i >= firstInsideIndex) {
+      insideParentContextChangesCache.set(fiber, changes);
+    } else {
+      outsideParentContextChangesCache.set(fiber, changes);
+    }
+  }
+  path.length = 0;
+  return changes;
+}
+
+// The uncached walk from workInProgress up to the nearest ancestor that already
+// propagated, or to the root when the tree's propagation was deferred.
+function walkParentContextChanges(
+  workInProgress: Fiber,
+  forcePropagateEntireTree: boolean,
+): Array<ReactContext<any>> | null {
+  let changedContexts: Array<ReactContext<any>> | null = null;
   let parent: null | Fiber = workInProgress;
   // A parent that already propagated may have done it lazily: it stopped at
-  // the first consumer on each path, because this render will visit the rest.
-  // That's not enough for a deferred tree, so in that case, keep going.
+  // the first consumer on each path, because this render will visit the
+  // rest. That's not enough for a deferred tree, so in that case, keep going.
   let isInsidePropagationBailout = forcePropagateEntireTree;
   while (parent !== null) {
     if (!isInsidePropagationBailout) {
@@ -416,54 +575,66 @@ function propagateParentContextChanges(
       }
     }
 
-    if (parent.tag === ContextProvider) {
-      const currentParent = parent.alternate;
-
-      if (currentParent === null) {
-        throw new Error('Should have a current fiber. This is a bug in React.');
-      }
-
-      const oldProps = currentParent.memoizedProps;
-      if (oldProps !== null) {
-        const context: ReactContext<any> = parent.type;
-        const newProps = parent.pendingProps;
-        const newValue = newProps.value;
-
-        const oldValue = oldProps.value;
-
-        if (!is(newValue, oldValue)) {
-          if (contexts !== null) {
-            contexts.push(context);
-          } else {
-            contexts = [context];
-          }
-        }
-      }
-    } else if (parent === getHostTransitionProvider()) {
-      // During a host transition, a host component can act like a context
-      // provider. E.g. in React DOM, this would be a <form />.
-      const currentParent = parent.alternate;
-      if (currentParent === null) {
-        throw new Error('Should have a current fiber. This is a bug in React.');
-      }
-
-      const oldStateHook: Hook = currentParent.memoizedState;
-      const oldState: TransitionStatus = oldStateHook.memoizedState;
-
-      const newStateHook: Hook = parent.memoizedState;
-      const newState: TransitionStatus = newStateHook.memoizedState;
-
-      // This uses regular equality instead of Object.is because we assume that
-      // host transition state doesn't include NaN as a valid type.
-      if (oldState !== newState) {
-        if (contexts !== null) {
-          contexts.push(HostTransitionContext);
-        } else {
-          contexts = [HostTransitionContext];
-        }
+    const context = getChangedContextOfParent(parent);
+    if (context !== null) {
+      if (changedContexts !== null) {
+        changedContexts.push(context);
+      } else {
+        changedContexts = [context];
       }
     }
     parent = parent.return;
+  }
+  return changedContexts;
+}
+
+function propagateParentContextChanges(
+  current: Fiber,
+  workInProgress: Fiber,
+  renderLanes: Lanes,
+  forcePropagateEntireTree: boolean,
+): boolean {
+  // Collect all the parent providers that changed. Since this is usually small
+  // number, we use an Array instead of Set.
+  let contexts: $ReadOnlyArray<ReactContext<any>> | null = null;
+
+  // A deferred tree (forcePropagateEntireTree) starts the walk inside, which
+  // the cache doesn't model, and the host transition provider depends on which
+  // host component is currently on the stack. Both are rare.
+  const useCache =
+    enableCachedParentContextWalk &&
+    !forcePropagateEntireTree &&
+    getHostTransitionProvider() === null;
+  if (useCache) {
+    const cached = getCachedParentContextChanges(workInProgress);
+    if (cached.length > 0) {
+      contexts = cached;
+    }
+    if (__DEV__) {
+      // Check every cached walk, hit or miss, against the uncached walk. This
+      // roughly doubles the cost of the walk in DEV. If they disagree, the
+      // cache has a bug: warn, and use the uncached result so that a consumer
+      // doesn't miss an update. The warning fails React's own tests.
+      const expected = walkParentContextChanges(
+        workInProgress,
+        forcePropagateEntireTree,
+      );
+      if (!areSameContexts(cached, expected || noParentContextChanges)) {
+        if (!didWarnAboutParentContextCacheMismatch) {
+          didWarnAboutParentContextCacheMismatch = true;
+          console.error(
+            'The cached parent context walk returned a different result ' +
+              'than the full walk. This is a bug in React.',
+          );
+        }
+        contexts = expected;
+      }
+    }
+  } else {
+    contexts = walkParentContextChanges(
+      workInProgress,
+      forcePropagateEntireTree,
+    );
   }
 
   if (contexts !== null) {

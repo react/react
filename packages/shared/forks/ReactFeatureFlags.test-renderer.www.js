@@ -61,6 +61,7 @@ export const enableConditionalUseWarning: boolean = false;
 
 export const enableReactTestRendererWarning: boolean = false;
 export const enableObjectFiber: boolean = false;
+export const enableCachedParentContextWalk: boolean = false;
 
 export const enableYieldingBeforePassive: boolean = false;
 
