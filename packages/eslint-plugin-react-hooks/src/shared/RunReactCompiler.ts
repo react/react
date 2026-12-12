@@ -224,7 +224,7 @@ function runReactCompilerImpl({
 
   let babelAST: ParseResult<File> | null = null;
 
-  if (filename.endsWith('.tsx') || filename.endsWith('.ts')) {
+  if (/\.(?:ts|tsx|mts|cts)$/i.test(filename)) {
     try {
       babelAST = babelParse(sourceCode.text, {
         sourceFilename: filename,

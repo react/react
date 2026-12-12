@@ -77,6 +77,20 @@ const tests: CompilerTestCases = {
     },
   ],
   invalid: [
+    ...['mts', 'cts', 'TS', 'TSX', 'MTS', 'CTS'].map(extension => ({
+      name: `Detects state mutation in a .${extension} file`,
+      filename: `counter.${extension}`,
+      code: normalizeIndent`
+        import {useState} from 'react';
+        type Options = {readonly start: number};
+        function useCounter(options: Options) {
+          const [state] = useState({value: options.start});
+          state.value = 1;
+          return state.value;
+        }
+      `,
+      errors: [{message: /Modifying a value returned from 'useState\(\)'/}],
+    })),
     {
       name: 'Mutating useState value',
       filename: 'test.tsx',
