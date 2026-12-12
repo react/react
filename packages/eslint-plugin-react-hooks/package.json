@@ -43,7 +43,7 @@
     "@babel/parser": "^7.24.4",
     "flow-parser": "^0.346.0",
     "zod": "^3.25.0 || ^4.0.0",
-    "zod-validation-error": "^3.5.0 || ^4.0.0"
+    "zod-validation-error": "^4.0.0"
   },
   "devDependencies": {
     "@babel/eslint-parser": "^7.11.4",
