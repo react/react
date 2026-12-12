@@ -14,8 +14,6 @@ import {enableFlightLedgers} from 'shared/ReactFeatureFlags';
 import type {CacheRoot} from 'shared/ReactCacheNode';
 import {
   getCacheNode,
-  cacheValue,
-  ERRORED,
   readCacheEntry,
   UNTERMINATED,
 } from 'shared/ReactCacheNode';
@@ -28,6 +26,7 @@ import {
   runWithCacheUnit,
 } from '../ReactFlightServer';
 import {resolveOwner} from './ReactFlightCurrentOwner';
+import {replayCachedThenables, runWithCacheEntry} from '../ReactFlightHooks';
 
 function getCacheForType<T>(resourceType: () => T): T {
   const request = resolveRequest();
@@ -51,22 +50,19 @@ export const DefaultAsyncDispatcher: AsyncDispatcher = {
   cache(fn: Function, args: $ReadOnlyArray<mixed>): mixed {
     const node = getCacheNode(getCacheForType(createCacheRoot), fn, args);
     if (node.s !== UNTERMINATED) {
+      replayCachedThenables(node);
       if (enableFlightLedgers && node.u !== null) {
         recordCacheHit(node.u);
       }
       return readCacheEntry(node);
     }
-    try {
+    return runWithCacheEntry(node, () => {
       // $FlowFixMe[constant-condition]
       if (enableFlightLedgers && supportsRequestStorage) {
-        return cacheValue(node, runWithCacheUnit(node, fn, args));
+        return runWithCacheUnit(node, fn, args);
       }
-      return cacheValue(node, fn.apply(null, args));
-    } catch (error) {
-      node.s = ERRORED;
-      node.v = error;
-      throw error;
-    }
+      return fn.apply(null, args);
+    });
   },
   getCacheForType,
   cacheSignal(): null | AbortSignal {
