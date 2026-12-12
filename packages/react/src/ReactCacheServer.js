@@ -7,4 +7,22 @@
  * @flow
  */
 
-export {cache, cacheSignal} from './ReactCacheImpl';
+import ReactSharedInternals from 'shared/ReactSharedInternals';
+
+export function cache<A: Iterable<mixed>, T>(fn: (...A) => T): (...A) => T {
+  return function () {
+    const dispatcher = ReactSharedInternals.A;
+    if (dispatcher === null || dispatcher.cache === undefined) {
+      // $FlowFixMe[incompatible-type]: We don't want to use rest arguments since we transpile the code.
+      return fn.apply(null, arguments);
+    }
+    return dispatcher.cache(fn, arguments) as any;
+  };
+}
+
+export function cacheSignal(): null | AbortSignal {
+  const dispatcher = ReactSharedInternals.A;
+  return dispatcher === null || dispatcher.cacheSignal === undefined
+    ? null
+    : dispatcher.cacheSignal();
+}

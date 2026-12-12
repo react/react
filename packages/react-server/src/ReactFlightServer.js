@@ -158,7 +158,6 @@ import type {
   LedgerDeltaRow,
   DecodedLedgerTotal,
 } from 'react-server/src/ReactFlightLedgers';
-import type {UnitCacheHooks} from 'react-reconciler/src/ReactInternalTypes';
 import {
   BIT_LEDGER,
   MASK_LEDGER,
@@ -831,12 +830,6 @@ function RequestInstance(
     );
   }
   ReactSharedInternals.A = DefaultAsyncDispatcher;
-  if (enableFlightLedgers) {
-    // $FlowFixMe[constant-condition]
-    if (supportsRequestStorage) {
-      DefaultAsyncDispatcher.units = DefaultUnitCacheHooks;
-    }
-  }
   if (__DEV__) {
     // Unlike Fizz or Fiber, we don't reset this and just keep it on permanently.
     // This lets it act more like the AsyncDispatcher so that we can get the
@@ -1433,56 +1426,53 @@ function readEntryUnit(u: mixed): Unit {
   return u as any;
 }
 
-const DefaultUnitCacheHooks: UnitCacheHooks = {
-  hit(unit: mixed): void {
-    const entryUnit = readEntryUnit(unit);
-    const running = resolveRunningUnit();
-    if (running === null) {
-      return;
-    }
-    if (running.request !== entryUnit.request) {
-      return;
-    }
-    recordUnitReference(running, entryUnit.id);
-  },
-  miss<T>(
-    cacheEntry: {u: mixed, ...},
-    fn: (...Array<mixed>) => T,
-    args: Array<mixed>,
-  ): T {
-    const outer = resolveRunningUnit();
-    if (outer === null) {
-      return applyCachedFunction(fn, args);
-    }
-    const request = outer.request;
-    let entryUnit: Unit;
-    if (cacheEntry.u === null) {
-      cacheEntry.u = entryUnit = createUnit(
-        request,
-        outer,
-        request.nextChunkId++,
-      );
-    } else {
-      // A recursive call can reach this entry before the first call returns.
-      // Both calls must record their writes on the same unit.
-      entryUnit = readEntryUnit(cacheEntry.u);
-      // The reentrant call's writes land on the existing unit, but its result
-      // feeds the caller, so the caller must reference that unit.
-      recordUnitReference(outer, entryUnit.id);
-    }
-    const prevUnit = currentUnit;
-    currentUnit = entryUnit;
-    try {
-      return unitStorage.run(entryUnit, applyCachedFunction, fn, args);
-    } finally {
-      currentUnit = prevUnit;
-    }
-  },
-};
+export function recordCacheHit(unit: mixed): void {
+  const entryUnit = readEntryUnit(unit);
+  const running = resolveRunningUnit();
+  if (running === null) {
+    return;
+  }
+  if (running.request !== entryUnit.request) {
+    return;
+  }
+  recordUnitReference(running, entryUnit.id);
+}
+
+export function runWithCacheUnit<T>(
+  cacheEntry: {u: mixed, ...},
+  fn: (...Array<mixed>) => T,
+  args: $ReadOnlyArray<mixed>,
+): T {
+  const outer = resolveRunningUnit();
+  if (outer === null) {
+    return applyCachedFunction(fn, args);
+  }
+  const request = outer.request;
+  let entryUnit: Unit;
+  if (cacheEntry.u === null) {
+    cacheEntry.u = entryUnit = createUnit(
+      request,
+      outer,
+      request.nextChunkId++,
+    );
+  } else {
+    // A recursive call or a retry after suspension reuses the original
+    // unit. The caller needs a reference to its writes, just like a hit.
+    entryUnit = readEntryUnit(cacheEntry.u);
+    recordUnitReference(outer, entryUnit.id);
+  }
+  const prevUnit = currentUnit;
+  currentUnit = entryUnit;
+  try {
+    return unitStorage.run(entryUnit, applyCachedFunction, fn, args);
+  } finally {
+    currentUnit = prevUnit;
+  }
+}
 
 function applyCachedFunction<T>(
   fn: (...Array<mixed>) => T,
-  args: Array<mixed>,
+  args: $ReadOnlyArray<mixed>,
 ): T {
   return fn.apply(null, args);
 }

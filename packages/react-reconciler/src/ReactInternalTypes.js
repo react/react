@@ -454,26 +454,16 @@ export type Dispatcher = {
   ) => [Awaited<S>, (P) => void, boolean],
 };
 
-// Used by React.cache to notify the renderer when a unit of work is reused.
-// For example, this is used to track cached Ledger writes.
-export type UnitCacheHooks = {
-  hit: (unit: mixed) => void,
-  miss: <T>(
-    cacheEntry: {u: mixed, ...},
-    fn: (...Array<mixed>) => T,
-    args: Array<mixed>,
-  ) => T,
-};
-
 // WeakMap storage keyed by consumer-owned objects or functions.
 export type LaneStorage = WeakMap<Object, any>;
 
+export type CacheCall = (fn: Function, args: $ReadOnlyArray<mixed>) => mixed;
+
 export type AsyncDispatcher = {
-  // Server cache storage. Absent on the client.
+  cache?: CacheCall,
+  // Flight cache storage. Absent on Fizz and Fiber.
   getCacheForType?: <T>(resourceType: () => T) => T,
-  cacheSignal: () => null | AbortSignal,
-  // Installed by Flight when the host supports async context.
-  units: null | UnitCacheHooks,
+  cacheSignal?: () => null | AbortSignal,
   addToLedger?: (ledger: Ledger<empty>, entry: mixed) => void,
   // DEV-only
   getOwner: () => null | Fiber | ReactComponentInfo | ComponentStackNode,
