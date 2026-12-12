@@ -5,7 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 /* eslint-disable no-for-of-loops/no-for-of-loops */
-import type {Rule, Scope} from 'eslint';
+import type {Rule, Scope, SourceCode} from 'eslint';
 import type {
   ArrayExpression,
   ArrowFunctionExpression,
@@ -806,7 +806,11 @@ const rule = {
                       declaredDependencyNode,
                     )}\``,
                     fix(fixer) {
-                      return fixer.removeRange(declaredDependencyNode.range!);
+                      return removeArrayElement(
+                        fixer,
+                        getSourceCode(),
+                        declaredDependencyNode,
+                      );
                     },
                   },
                 ],
@@ -2126,6 +2130,29 @@ function isAncestorNodeOf(a: Node, b: Node): boolean {
 
 function isUseEffectEventIdentifier(node: Node): boolean {
   return node.type === 'Identifier' && node.name === 'useEffectEvent';
+}
+
+function removeArrayElement(
+  fixer: Rule.RuleFixer,
+  sourceCode: SourceCode,
+  element: Node,
+): Rule.Fix {
+  const tokenBefore = sourceCode.getTokenBefore(element)!;
+  const tokenAfter = sourceCode.getTokenAfter(element)!;
+  if (tokenAfter.value === ',') {
+    if (sourceCode.getTokenAfter(tokenAfter)!.value === ']') {
+      return fixer.removeRange([tokenBefore.range[1], tokenAfter.range[1]]);
+    }
+    const whitespace = sourceCode.text.slice(tokenAfter.range[1]).search(/\S/);
+    return fixer.removeRange([
+      element.range![0],
+      tokenAfter.range[1] + whitespace,
+    ]);
+  }
+  if (tokenBefore.value === ',') {
+    return fixer.removeRange([tokenBefore.range[0], element.range![1]]);
+  }
+  return fixer.remove(element);
 }
 
 function getUnknownDependenciesMessage(reactiveHookName: string): string {
