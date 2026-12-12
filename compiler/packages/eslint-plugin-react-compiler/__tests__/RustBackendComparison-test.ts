@@ -378,6 +378,18 @@ const testCases: ComparisonTestCase[] = [
     rule: 'recommended',
     expectedErrorCount: 0,
   },
+  {
+    name: '[ImpureFunctionCalls] URL.createObjectURL is impure',
+    code: normalizeIndent`
+      function Component({ file }) {
+        const url = URL.createObjectURL(file);
+        const memoUrl = useMemo(() => URL.createObjectURL(file), [file]);
+        return <Foo url={url} memoUrl={memoUrl} />;
+      }
+    `,
+    rule: 'recommended',
+    expectedErrorCount: 2,
+  },
 
   // ---- NoCapitalizedCallsRule-test.ts ----
   {
