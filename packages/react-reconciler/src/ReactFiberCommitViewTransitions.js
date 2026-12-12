@@ -29,6 +29,8 @@ import {
   supportsMutation,
   isViewTransitionEnabledInPersistenceMode,
   applyViewTransitionName,
+  applyViewTransitionNameWithoutStyleCheck,
+  applyViewTransitionNameStyleCheck,
   restoreViewTransitionName,
   measureInstance,
   measureClonedInstance,
@@ -120,13 +122,32 @@ function applyViewTransitionToHostInstances(
   stopAtNestedViewTransitions: boolean,
 ): boolean {
   viewTransitionHostInstanceIdx = 0;
+const viewTransitionNames: Array<[Instance, string, ?string]> = [];
   const inViewport = applyViewTransitionToHostInstancesRecursive(
     fiber.child,
     name,
     className,
     collectMeasurements,
     stopAtNestedViewTransitions,
+    viewTransitionNames,
   );
+// First apply all ViewTransition names.
+  for (let i = 0; i < viewTransitionNames.length; i++) {
+    const [instance, viewTransitionName, viewTransitionClassName] =
+      viewTransitionNames[i];
+    applyViewTransitionNameWithoutStyleCheck(
+      instance,
+      viewTransitionName,
+      viewTransitionClassName,
+    );
+  }
+
+  // Then perform the style checks.
+  for (let i = 0; i < viewTransitionNames.length; i++) {
+    const [instance] = viewTransitionNames[i];
+    applyViewTransitionNameStyleCheck(instance);
+  }
+
   if (enableProfilerTimer && enableComponentPerformanceTrack && inViewport) {
     if (fiber._debugTask != null) {
       trackAnimatingTask(fiber._debugTask);
@@ -141,6 +162,7 @@ function applyViewTransitionToHostInstancesRecursive(
   className: ?string,
   collectMeasurements: null | Array<InstanceMeasurement>,
   stopAtNestedViewTransitions: boolean,
+  viewTransitionNames: Array<[Instance, string, ?string]>,
 ): boolean {
   if (!supportsMutation) {
     if (isViewTransitionEnabledInPersistenceMode()) {
@@ -175,6 +197,7 @@ function applyViewTransitionToHostInstancesRecursive(
             className,
             collectMeasurements,
             stopAtNestedViewTransitions,
+            viewTransitionNames,
           );
         }
         child = child.sibling;
@@ -200,15 +223,13 @@ function applyViewTransitionToHostInstancesRecursive(
         }
       }
       shouldStartViewTransition = true;
-      applyViewTransitionName(
+      viewTransitionNames.push([
         instance,
         viewTransitionHostInstanceIdx === 0
           ? name
-          : // If we have multiple Host Instances below, we add a suffix to the name to give
-            // each one a unique name.
-            name + '_' + viewTransitionHostInstanceIdx,
+          : name + '_' + viewTransitionHostInstanceIdx,
         className,
-      );
+      ]);
       viewTransitionHostInstanceIdx++;
     } else if (
       child.tag === OffscreenComponent &&
@@ -229,6 +250,7 @@ function applyViewTransitionToHostInstancesRecursive(
           className,
           collectMeasurements,
           stopAtNestedViewTransitions,
+           viewTransitionNames,
         )
       ) {
         inViewport = true;
@@ -830,7 +852,9 @@ export function measureViewTransitionHostInstances(
   stopAtNestedViewTransitions: boolean,
 ): boolean {
   viewTransitionHostInstanceIdx = 0;
-  return measureViewTransitionHostInstancesRecursive(
+  const viewTransitionNames: Array<[Instance, string, ?string]> = [];  
+  // First apply all ViewTransition names.
+  const inViewport = measureViewTransitionHostInstancesRecursive(
     parentViewTransition,
     child,
     newName,
@@ -838,7 +862,22 @@ export function measureViewTransitionHostInstances(
     className,
     previousMeasurements,
     stopAtNestedViewTransitions,
+    viewTransitionNames,
   );
+
+  // First apply all ViewTransition names.
+  for (let i = 0; i < viewTransitionNames.length; i++) {
+    const [instance, name, className] = viewTransitionNames[i];
+    applyViewTransitionNameWithoutStyleCheck(instance, name, className);
+  }
+
+  // Then perform the style checks.
+  for (let i = 0; i < viewTransitionNames.length; i++) {
+    const [instance] = viewTransitionNames[i];
+    applyViewTransitionNameStyleCheck(instance);
+  }
+
+  return inViewport;
 }
 
 function measureViewTransitionHostInstancesRecursive(
@@ -849,6 +888,7 @@ function measureViewTransitionHostInstancesRecursive(
   className: ?string,
   previousMeasurements: null | Array<InstanceMeasurement>,
   stopAtNestedViewTransitions: boolean,
+  viewTransitionNames: Array<[Instance, string, ?string]>,
 ): boolean {
   if (!supportsMutation) {
     if (isViewTransitionEnabledInPersistenceMode()) {
@@ -864,15 +904,15 @@ function measureViewTransitionHostInstancesRecursive(
             parentViewTransition.flags |= AffectedParentLayout;
           }
           // TODO: check if instance is out of viewport
-          if ((parentViewTransition.flags & Update) !== NoFlags) {
-            applyViewTransitionName(
-              instance,
-              viewTransitionHostInstanceIdx === 0
-                ? newName
-                : newName + '_' + viewTransitionHostInstanceIdx,
-              className,
-            );
-          }
+         if ((parentViewTransition.flags & Update) !== NoFlags) {
+  // Defer applying the name until all instances have been measured.
+  const uniqueName =
+    viewTransitionHostInstanceIdx === 0
+      ? newName
+      : newName + '_' + viewTransitionHostInstanceIdx;
+
+  viewTransitionNames.push([instance, uniqueName, className]);
+}
           // TODO: cancel transition by pushing into viewTransitionCancelableChildren
           viewTransitionHostInstanceIdx++;
         } else if (
@@ -897,6 +937,7 @@ function measureViewTransitionHostInstancesRecursive(
             className,
             previousMeasurements,
             stopAtNestedViewTransitions,
+            viewTransitionNames,
           );
         }
         child = child.sibling;
@@ -948,15 +989,12 @@ function measureViewTransitionHostInstancesRecursive(
         // We might update this node so we need to apply its new name for the new state.
         // Additionally in the ApplyGesture case we also need to do this because the clone
         // will have the name but this one won't.
-        applyViewTransitionName(
-          instance,
-          viewTransitionHostInstanceIdx === 0
-            ? newName
-            : // If we have multiple Host Instances below, we add a suffix to the name to give
-              // each one a unique name.
-              newName + '_' + viewTransitionHostInstanceIdx,
-          className,
-        );
+              const uniqueName =
+  viewTransitionHostInstanceIdx === 0
+    ? newName
+    : newName + '_' + viewTransitionHostInstanceIdx;
+
+viewTransitionNames.push([instance, uniqueName, className]);
       }
       if (!inViewport || (parentViewTransition.flags & Update) === NoFlags) {
         // It turns out that we had no other deeper mutations, the child transitions didn't
@@ -1001,6 +1039,7 @@ function measureViewTransitionHostInstancesRecursive(
           className,
           previousMeasurements,
           stopAtNestedViewTransitions,
+          viewTransitionNames,
         )
       ) {
         inViewport = true;
