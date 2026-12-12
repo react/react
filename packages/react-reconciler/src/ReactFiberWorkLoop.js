@@ -3238,32 +3238,41 @@ function throwAndUnwindWorkLoop(
   resetSuspendedWorkLoopOnUnwind(unitOfWork);
 
   const returnFiber = unitOfWork.return;
+  let didFatal;
   try {
     // Find and mark the nearest Suspense or error boundary that can handle
     // this "exception".
-    const didFatal = throwException(
+    didFatal = throwException(
       root,
       returnFiber,
       unitOfWork,
       thrownValue,
       workInProgressRootRenderLanes,
     );
-    if (didFatal) {
-      panicOnRootError(root, thrownValue);
-      return;
-    }
   } catch (error) {
     // We had trouble processing the error. An example of this happening is
     // when accessing the `componentDidCatch` property of an error boundary
     // throws an error. A weird edge case. There's a regression test for this.
     // To prevent an infinite loop, bubble the error up to the next parent.
     if (returnFiber !== null) {
+      // Unwind this fiber before skipping past it so its pushed contexts
+      // do not leak onto the module-level fiber stack.
+      unwindInterruptedWork(
+        unitOfWork.alternate,
+        unitOfWork,
+        workInProgressRootRenderLanes,
+      );
       workInProgress = returnFiber;
       throw error;
     } else {
       panicOnRootError(root, thrownValue);
       return;
     }
+  }
+
+  if (didFatal) {
+    panicOnRootError(root, thrownValue);
+    return;
   }
 
   if (unitOfWork.flags & Incomplete) {
@@ -3348,14 +3357,24 @@ function panicOnRootError(root: FiberRoot, error: mixed) {
   // caught by an error boundary. This is a fatal error, or panic condition,
   // because we've run out of ways to recover.
   workInProgressRootExitStatus = RootFatalErrored;
-  logUncaughtError(root, createCapturedValueAtFiber(error, root.current));
-  // Set `workInProgress` to null. This represents advancing to the next
-  // sibling, or the parent if there are no siblings. But since the root
-  // has no siblings nor a parent, we set it to null. Usually this is
-  // handled by `completeUnitOfWork` or `unwindWork`, but since we're
-  // intentionally not calling those, we need set it here.
-  // TODO: Consider calling `unwindWork` to pop the contexts.
+
+  // Unwind the interrupted fiber and any remaining ancestors so module-level
+  // context stacks are restored before aborting this render. Do this before
+  // logging so stack cleanup is allocation-free and cannot be skipped if error
+  // logging throws.
+  let interruptedWork = workInProgress;
+  while (interruptedWork !== null) {
+    const current = interruptedWork.alternate;
+    unwindInterruptedWork(
+      current,
+      interruptedWork,
+      workInProgressRootRenderLanes,
+    );
+    interruptedWork = interruptedWork.return;
+  }
   workInProgress = null;
+
+  logUncaughtError(root, createCapturedValueAtFiber(error, root.current));
 }
 
 function completeUnitOfWork(unitOfWork: Fiber): void {

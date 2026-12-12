@@ -1912,11 +1912,236 @@ describe('ReactIncrementalErrorHandling', () => {
     }
   });
 
+  it('unwinds context providers when throwException throws while handling a render error', async () => {
+    const MyContext = React.createContext('default');
+
+    class EvilErrorBoundary extends React.Component {
+      get componentDidCatch() {
+        throw new Error('componentDidCatch getter threw');
+      }
+      render() {
+        return this.props.children;
+      }
+    }
+
+    function Throws() {
+      throw new Error('render error');
+    }
+
+    function Consumer() {
+      return React.useContext(MyContext);
+    }
+
+    class OuterErrorBoundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        if (this.state.error !== null) {
+          return <Consumer />;
+        }
+        return this.props.children;
+      }
+    }
+
+    const root1 = ReactNoop.createRoot();
+    await act(() => {
+      root1.render(
+        <OuterErrorBoundary>
+          <EvilErrorBoundary>
+            <MyContext.Provider value="leaked">
+              <Throws />
+            </MyContext.Provider>
+          </EvilErrorBoundary>
+        </OuterErrorBoundary>,
+      );
+    });
+    expect(root1).toMatchRenderedOutput('default');
+
+    const root2 = ReactNoop.createRoot();
+    await act(() => {
+      root2.render(<Consumer />);
+    });
+    expect(root2).toMatchRenderedOutput('default');
+
+    const uncaughtErrors = [];
+    const root3 = ReactNoop.createRoot({
+      onUncaughtError(error) {
+        uncaughtErrors.push(error);
+      },
+    });
+    await act(() => {
+      root3.render(
+        <EvilErrorBoundary>
+          <MyContext.Provider value="leaked">
+            <Throws />
+          </MyContext.Provider>
+        </EvilErrorBoundary>,
+      );
+    });
+    expect(uncaughtErrors.map(e => e.message)).toEqual([
+      'componentDidCatch getter threw',
+    ]);
+
+    const root4 = ReactNoop.createRoot();
+    await act(() => {
+      root4.render(<Consumer />);
+    });
+    expect(root4).toMatchRenderedOutput('default');
+  });
+
+  it('unwinds context providers and root contexts on panicOnRootError', async () => {
+    const {
+      CacheContext,
+    } = require('react-reconciler/src/ReactFiberCacheComponent');
+    const {
+      getCurrentRootHostContainer,
+    } = require('react-reconciler/src/ReactFiberHostContext');
+
+    const MyContext = React.createContext('default');
+    let shouldThrowDisplayName = false;
+
+    function Throws() {
+      shouldThrowDisplayName = true;
+      throw new Error('render error');
+    }
+
+    class EvilParent extends React.Component {
+      render() {
+        return (
+          <MyContext.Provider value="leaked">
+            <Throws />
+          </MyContext.Provider>
+        );
+      }
+    }
+    Object.defineProperty(EvilParent, 'displayName', {
+      get() {
+        if (shouldThrowDisplayName) {
+          const evilError = {
+            get stack() {
+              throw new Error('stack getter threw');
+            },
+          };
+          throw evilError;
+        }
+        return 'EvilParent';
+      },
+    });
+
+    function Consumer() {
+      return React.useContext(MyContext);
+    }
+
+    const uncaughtErrors = [];
+    const root1 = ReactNoop.createRoot({
+      onUncaughtError(error) {
+        uncaughtErrors.push(error);
+      },
+    });
+    await act(() => {
+      root1.render(<EvilParent />);
+    });
+
+    expect(uncaughtErrors.map(e => e.message)).toEqual(['stack getter threw']);
+    expect(CacheContext._currentValue).toBe(null);
+    expect(getCurrentRootHostContainer()).toBe(null);
+
+    const root2 = ReactNoop.createRoot();
+    await act(() => {
+      root2.render(<Consumer />);
+    });
+    expect(root2).toMatchRenderedOutput('default');
+  });
+
+  it('unwinds contexts before logging during panicOnRootError', async () => {
+    const {
+      CacheContext,
+    } = require('react-reconciler/src/ReactFiberCacheComponent');
+    const {
+      getCurrentRootHostContainer,
+    } = require('react-reconciler/src/ReactFiberHostContext');
+
+    const MyContext = React.createContext('default');
+    let shouldThrowDisplayName = false;
+
+    function Throws() {
+      shouldThrowDisplayName = true;
+      throw new Error('render error');
+    }
+
+    class EvilParent extends React.Component {
+      render() {
+        return (
+          <MyContext.Provider value="leaked">
+            <Throws />
+          </MyContext.Provider>
+        );
+      }
+    }
+    Object.defineProperty(EvilParent, 'displayName', {
+      get() {
+        if (shouldThrowDisplayName) {
+          const evilError = {
+            get stack() {
+              throw new Error('stack getter threw');
+            },
+          };
+          throw evilError;
+        }
+        return 'EvilParent';
+      },
+    });
+
+    function Consumer() {
+      return React.useContext(MyContext);
+    }
+
+    let onUncaughtErrorCalls = 0;
+    let stateDuringOnUncaughtError = null;
+    const root1 = ReactNoop.createRoot({
+      onUncaughtError() {
+        onUncaughtErrorCalls++;
+        stateDuringOnUncaughtError = {
+          cache: CacheContext._currentValue,
+          hostContainer: getCurrentRootHostContainer(),
+        };
+        throw new Error('onUncaughtError threw');
+      },
+    });
+    await expect(async () => {
+      await act(() => {
+        root1.render(<EvilParent />);
+      });
+    }).rejects.toThrow('onUncaughtError threw');
+
+    expect(onUncaughtErrorCalls).toBe(1);
+    expect(stateDuringOnUncaughtError).toEqual({
+      cache: null,
+      hostContainer: null,
+    });
+
+    const root2 = ReactNoop.createRoot();
+    await act(() => {
+      root2.render(<Consumer />);
+    });
+    expect(root2).toMatchRenderedOutput('default');
+  });
+
   if (global.__PERSISTENT__) {
     it('regression test: should fatal if error is thrown at the root', async () => {
+      const {
+        CacheContext,
+      } = require('react-reconciler/src/ReactFiberCacheComponent');
+      const {
+        getCurrentRootHostContainer,
+      } = require('react-reconciler/src/ReactFiberHostContext');
       const root = ReactNoop.createRoot();
       root.render('Error when completing root');
       await waitForThrow('Error when completing root');
+      expect(CacheContext._currentValue).toBe(null);
+      expect(getCurrentRootHostContainer()).toBe(null);
     });
   }
 });
