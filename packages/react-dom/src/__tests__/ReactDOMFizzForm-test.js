@@ -759,4 +759,55 @@ describe('ReactDOMFizzForm', () => {
 
     expect(invoked).toBe(true);
   });
+
+  it('can hydrate useActionState inside a form with hidden action fields', async () => {
+    function action(prevState, formData) {
+      return prevState;
+    }
+    action.$$FORM_ACTION = function (identifierPrefix) {
+      const extraFields = new FormData();
+      extraFields.append(identifierPrefix + 'hello', 'world');
+      return {
+        action: '',
+        name: identifierPrefix,
+        method: 'POST',
+        encType: 'multipart/form-data',
+        data: extraFields,
+      };
+    };
+    action.$$IS_SIGNATURE_EQUAL = function (referenceId, boundArity) {
+      return referenceId === 'act1' && boundArity === 0;
+    };
+
+    function Inner() {
+      const [state] = useActionState(action, 'initial', '/submit');
+      return <span>{state}</span>;
+    }
+    function App() {
+      return (
+        <form action={action}>
+          <Inner />
+        </form>
+      );
+    }
+
+    const formState = ['server-result', 'p/submit', 'act1', 0];
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App />, {formState}),
+    );
+    await readIntoContainer(stream);
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern browser that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
+    expect(container.textContent).toBe('server-result');
+
+    await act(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />, {formState});
+    });
+    expect(container.textContent).toBe('server-result');
+  });
 });
