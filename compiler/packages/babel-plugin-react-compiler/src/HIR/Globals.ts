@@ -316,6 +316,37 @@ const TYPED_GLOBALS: Array<[string, BuiltInType]> = [
     ),
   ],
   [
+    'Temporal',
+    addObject(DEFAULT_SHAPES, 'Temporal', [
+      [
+        'Now',
+        addObject(
+          DEFAULT_SHAPES,
+          'Temporal.Now',
+          [
+            'instant',
+            'zonedDateTimeISO',
+            'plainDateTimeISO',
+            'plainDateISO',
+            'plainTimeISO',
+            'timeZoneId',
+          ].map((method): [string, BuiltInType] => [
+            method,
+            addFunction(DEFAULT_SHAPES, [], {
+              positionalParams: [],
+              restParam: Effect.Read,
+              returnType: {kind: 'Poly'},
+              calleeEffect: Effect.Read,
+              returnValueKind: ValueKind.Mutable,
+              impure: true,
+              canonicalName: `Temporal.Now.${method}`,
+            }),
+          ]),
+        ),
+      ],
+    ]),
+  ],
+  [
     'Math',
     addObject(DEFAULT_SHAPES, 'Math', [
       // Static properties (TODO)
