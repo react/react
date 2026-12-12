@@ -19,7 +19,7 @@ import {
   requestTransitionLane,
   ensureScheduleIsScheduled,
 } from './ReactFiberRootScheduler';
-import {NoLane} from './ReactFiberLane';
+import {NoLane, holdLanes, releaseLanes} from './ReactFiberLane';
 import {
   hasScheduledTransitionWork,
   clearAsyncTransitionTimer,
@@ -80,6 +80,7 @@ export function entangleAsyncAction<S>(
     const entangledListeners = (currentEntangledListeners = []);
     currentEntangledPendingCount = 0;
     currentEntangledLane = requestTransitionLane(transition);
+    holdLanes(currentEntangledLane);
     const entangledThenable: Thenable<void> = {
       status: 'pending',
       value: undefined,
@@ -127,7 +128,9 @@ function pingEngtangledActionScope() {
       }
       const listeners = currentEntangledListeners;
       currentEntangledListeners = null;
+      const lane = currentEntangledLane;
       currentEntangledLane = NoLane;
+      releaseLanes(lane);
       currentEntangledActionThenable = null;
       needsIsomorphicIndicator = false;
       for (let i = 0; i < listeners.length; i++) {

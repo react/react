@@ -7,7 +7,7 @@
  * @flow
  */
 
-import type {Fiber, FiberRoot} from './ReactInternalTypes';
+import type {Fiber, FiberRoot, LaneStorage} from './ReactInternalTypes';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
 
@@ -28,6 +28,7 @@ import {
   retryLaneExpirationMs,
   enableDefaultTransitionIndicator,
   enableGestureTransition,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {clz32} from './clz32';
@@ -717,6 +718,10 @@ export function isGestureRender(lanes: Lanes): boolean {
   return lanes === GestureLane;
 }
 
+export function peekNextTransitionUpdateLane(): Lane {
+  return nextTransitionUpdateLane;
+}
+
 export function claimNextTransitionUpdateLane(): Lane {
   // Cycle through the lanes, assigning each new transition to the next lane.
   // In most cases, this means every transition gets its own lane, until we
@@ -767,7 +772,7 @@ export function pickArbitraryLane(lanes: Lanes): Lane {
   return getHighestPriorityLane(lanes);
 }
 
-function pickArbitraryLaneIndex(lanes: Lanes) {
+export function pickArbitraryLaneIndex(lanes: Lanes): number {
   return 31 - clz32(lanes);
 }
 
@@ -816,7 +821,90 @@ export function createLaneMap<T>(initial: T): LaneMap<T> {
   return laneMap;
 }
 
+// A bit names one lane until its last hold is released. Wrapping around to
+// a bit that's still in use joins the existing lane, even on another root.
+type LaneInstance = {
+  holds: number,
+  storage: LaneStorage | null,
+};
+const laneInstances: LaneMap<LaneInstance | null> = createLaneMap(null);
+let lanesWithStorage = NoLanes;
+
+function holdLane(index: number): LaneInstance {
+  const lane = laneInstances[index];
+  if (lane !== null) {
+    lane.holds++;
+    return lane;
+  }
+  const instance: LaneInstance = {holds: 1, storage: null};
+  laneInstances[index] = instance;
+  return instance;
+}
+
+function releaseLane(index: number): void {
+  const lane = laneInstances[index];
+  if (lane !== null && --lane.holds === 0) {
+    laneInstances[index] = null;
+    lanesWithStorage &= ~(1 << index);
+  }
+}
+
+// Each root holds a lane once, regardless of how many updates it receives.
+// Events, async actions, and commits can hold a lane without a pending root.
+function holdRootLanes(root: FiberRoot, lanes: Lanes): void {
+  if (disableClientCache) return;
+  lanes &= ~root.pendingLanes;
+  while (lanes !== NoLanes) {
+    const index = pickArbitraryLaneIndex(lanes);
+    lanes &= ~(1 << index);
+    holdLane(index);
+  }
+}
+
+function releaseRootLane(index: number): void {
+  if (disableClientCache) return;
+  releaseLane(index);
+}
+
+export function holdLanes(lanes: Lanes): void {
+  if (disableClientCache) return;
+  while (lanes !== NoLanes) {
+    const index = pickArbitraryLaneIndex(lanes);
+    lanes &= ~(1 << index);
+    holdLane(index);
+  }
+}
+
+export function releaseLanes(lanes: Lanes): void {
+  if (disableClientCache) return;
+  while (lanes !== NoLanes) {
+    const index = pickArbitraryLaneIndex(lanes);
+    lanes &= ~(1 << index);
+    releaseLane(index);
+  }
+}
+
+export function getLanesWithStorage(): Lanes {
+  return lanesWithStorage;
+}
+
+export function peekLaneStorage(index: number): LaneStorage | null {
+  const lane = laneInstances[index];
+  return lane === null ? null : lane.storage;
+}
+
+export function getLaneStorage(index: number): LaneStorage {
+  // The caller already holds this lane.
+  const lane: LaneInstance = laneInstances[index] as any;
+  if (lane.storage === null) {
+    lane.storage = new WeakMap();
+    lanesWithStorage |= 1 << index;
+  }
+  return lane.storage;
+}
+
 export function markRootUpdated(root: FiberRoot, updateLane: Lane) {
+  holdRootLanes(root, updateLane);
   root.pendingLanes |= updateLane;
   if (enableDefaultTransitionIndicator) {
     // Mark that this lane might need a loading indicator to be shown.
@@ -895,6 +983,13 @@ export function markRootPinged(root: FiberRoot, pingedLanes: Lanes) {
   root.warmLanes &= ~pingedLanes;
 }
 
+export function markRootGestureFinished(root: FiberRoot) {
+  if ((root.pendingLanes & GestureLane) !== NoLanes) {
+    root.pendingLanes &= ~GestureLane;
+    releaseRootLane(pickArbitraryLaneIndex(GestureLane));
+  }
+}
+
 export function markRootFinished(
   root: FiberRoot,
   finishedLanes: Lanes,
@@ -907,6 +1002,7 @@ export function markRootFinished(
   const previouslyPendingLanes = root.pendingLanes;
   const noLongerPendingLanes = previouslyPendingLanes & ~remainingLanes;
 
+  holdRootLanes(root, remainingLanes);
   root.pendingLanes = remainingLanes;
 
   // Let's try everything again
@@ -937,6 +1033,7 @@ export function markRootFinished(
     const lane = 1 << index;
 
     if ((noLongerPendingLanes & lane) !== NoLanes) {
+      releaseRootLane(index);
       entanglements[index] = NoLanes;
       expirationTimes[index] = NoTimestamp;
     }
@@ -1011,6 +1108,7 @@ function markSpawnedDeferredLane(
   entangledLanes: Lanes,
 ) {
   // This render spawned a deferred task. Mark it as pending.
+  holdRootLanes(root, spawnedLane);
   root.pendingLanes |= spawnedLane;
   root.suspendedLanes &= ~spawnedLane;
 
@@ -1073,6 +1171,7 @@ export function upgradePendingLanesToSync(
 ) {
   // Same as upgradePendingLaneToSync but accepts multiple lanes, so it's a
   // bit slower.
+  holdRootLanes(root, SyncLane);
   root.pendingLanes |= SyncLane;
   root.entangledLanes |= SyncLane;
   let lanes = lanesToUpgrade;
