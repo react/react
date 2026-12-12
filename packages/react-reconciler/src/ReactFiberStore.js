@@ -51,6 +51,7 @@ import is from 'shared/objectIs';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {getLaneStorage} from './ReactFiberLaneStorage';
 import {
+  peekTransitionLane,
   requestTransitionLane,
   ensureScheduleIsScheduled,
 } from './ReactFiberRootScheduler';
@@ -106,19 +107,21 @@ function saveUnreadStore(store: ReactStore<any, any>, lanes: Lanes): void {
   }
 }
 
-function requestStoreLane(): Lane {
+function getStoreLane(peek: boolean): Lane {
   const transition = ReactSharedInternals.T;
   // An explicit startTransition inside flushSync still wins.
   return transition === null && ReactSharedInternals.isFlushingSync
     ? SyncLane
-    : requestTransitionLane(transition);
+    : peek
+      ? peekTransitionLane()
+      : requestTransitionLane(transition);
 }
 
 if (enableStore) {
   const previous = ReactSharedInternals.onStoreWrite;
   ReactSharedInternals.onStoreWrite = store => {
     if (previous !== undefined) previous(store);
-    const lane = requestStoreLane();
+    const lane = getStoreLane(false);
     interleavedUnreadLanes |= lane;
     saveUnreadStore(store, lane);
     ensureScheduleIsScheduled();
@@ -468,10 +471,6 @@ function updateObservedStore<T, A>(
   const root = store._owner;
   if (root === null) return;
   const isRenderPhaseUpdate = isStoreUpdateDuringRender(root);
-  const lane =
-    isRenderPhaseUpdate && includesOnlyTransitions(currentStoreLanes)
-      ? pickArbitraryLane(currentStoreLanes)
-      : requestStoreLane();
   if (__DEV__ && isRenderPhaseUpdate) {
     // Unlike the state of a component, a store is shared, so updating it
     // during render is a side effect.
@@ -496,16 +495,25 @@ function updateObservedStore<T, A>(
   }
   const work: StoreWork = storeWork.get(root) as any;
   const writes = work.stores.get(store) || NoLanes;
-  const alreadyPending = (writes & lane) !== NoLanes;
-  if (
-    (writes === NoLanes ||
-      (alreadyPending &&
-        (isRenderPhaseUpdate || !(work.renderLanes & lane)))) &&
-    is(nextTransition, store._transition)
-  ) {
-    return;
+  const renderLane =
+    isRenderPhaseUpdate && includesOnlyTransitions(currentStoreLanes)
+      ? pickArbitraryLane(currentStoreLanes)
+      : NoLanes;
+  if (is(nextTransition, store._transition)) {
+    if (writes === NoLanes) return;
+    // Equal writes can still tie pending work to a companion update.
+    // Peeking avoids marking an event as a transition if we bail out.
+    const pendingLane = renderLane || getStoreLane(true);
+    if (
+      (writes & pendingLane) !== NoLanes &&
+      (isRenderPhaseUpdate || !(work.renderLanes & pendingLane))
+    ) {
+      return;
+    }
   }
   checkForStoreUpdateLoop(root);
+  const lane = renderLane || getStoreLane(false);
+  const alreadyPending = (writes & lane) !== NoLanes;
 
   // Restart if this attempt includes the old or new lane, even if
   // the event reused the lane while React was yielded.

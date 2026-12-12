@@ -61,6 +61,38 @@ describe('ReactDOMStore', () => {
   }
 
   // @gate enableStore
+  it('does not make an unrelated form pending after an equal store write', async () => {
+    const {useFormStatus} = require('react-dom');
+    const count = createStore(0);
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    const commits = [];
+    function Status() {
+      const {pending} = useFormStatus();
+      React.useLayoutEffect(() => {
+        commits.push(pending);
+      }, [pending]);
+      return null;
+    }
+    function App() {
+      return (
+        <form onSubmit={event => event.preventDefault()}>
+          {use(count)}
+          <Status />
+        </form>
+      );
+    }
+    await act(() => root.render(<App />));
+    await act(() => count.update(0));
+    await act(() => {
+      container.firstChild.dispatchEvent(
+        new Event('submit', {bubbles: true, cancelable: true}),
+      );
+    });
+    expect(commits).toEqual([false]);
+  });
+
+  // @gate enableStore
   it('flushes a store write before flushSync returns', async () => {
     const {flushSync} = require('react-dom');
     const count = createStore(0, (n, delta) => n + delta);
