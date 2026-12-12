@@ -19,6 +19,7 @@ export function toTree(flat) {
   const build = parent =>
     (byParent.get(parent) || []).map(b => ({
       id: b.id,
+      throttle: parseMs(b.throttle),
       resolveAt: Number(b.resolveAt) || 0,
       children: byParent.has(b.id) ? build(b.id) : null,
     }));

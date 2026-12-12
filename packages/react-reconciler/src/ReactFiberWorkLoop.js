@@ -26,7 +26,11 @@ import type {
   TransitionAbort,
 } from './ReactFiberTracingMarkerComponent';
 import type {OffscreenInstance} from './ReactFiberOffscreenComponent';
-import {DEFAULT_SUSPENSE_THROTTLE_MS} from 'shared/ReactSuspenseThrottle';
+import type {SuspenseProps} from 'shared/ReactTypes';
+import {
+  DEFAULT_SUSPENSE_THROTTLE_MS,
+  getValidSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 import type {
   Resource,
   ViewTransitionInstance,
@@ -521,6 +525,12 @@ let globalMostRecentFallbackTime: number = 0;
 let globalMostRecentTransitionTime: number = 0;
 
 const FALLBACK_THROTTLE_MS: number = DEFAULT_SUSPENSE_THROTTLE_MS;
+
+// Range of deadlines for boundaries revealing in this render.
+let workInProgressRootPrewarmTime = 0;
+let workInProgressRootFirstReveal = Infinity;
+let workInProgressRootLastReveal = -1;
+let workInProgressRootRevealThrottleCutoff = -1;
 
 // The absolute time for when we should start giving up on rendering
 // more and prefer CPU suspense heuristics instead.
@@ -1485,16 +1495,14 @@ function finishConcurrentRender(
   } else {
     if (
       includesOnlyRetries(lanes) &&
-      (alwaysThrottleRetries || exitStatus === RootSuspended)
+      (alwaysThrottleRetries ||
+        exitStatus === RootSuspended ||
+        (enableSuspenseThrottleConfig && workInProgressRootLastReveal >= 0))
     ) {
-      // This render only included retries, no updates. Throttle committing
-      // retries so that we don't show too many loading states too quickly.
-      const msUntilTimeout =
-        globalMostRecentFallbackTime +
-        (enableSuspenseThrottleConfig
-          ? root.suspenseThrottle
-          : FALLBACK_THROTTLE_MS) -
-        now();
+      const currentTime = enableSuspenseThrottleConfig ? now() : 0;
+      const msUntilTimeout = enableSuspenseThrottleConfig
+        ? getRetryTime() - currentTime
+        : globalMostRecentFallbackTime + FALLBACK_THROTTLE_MS - now();
 
       // Don't bother with a very short suspense time.
       if (msUntilTimeout > 10) {
@@ -1507,8 +1515,29 @@ function finishConcurrentRender(
           didAttemptEntireTree,
         );
 
-        const nextLanes = getNextLanes(root, NoLanes, true);
-        if (nextLanes !== NoLanes) {
+        const mixed =
+          enableSuspenseThrottleConfig &&
+          workInProgressRootLastReveal - workInProgressRootFirstReveal > 10;
+        const wait = mixed
+          ? workInProgressRootFirstReveal - currentTime
+          : msUntilTimeout;
+        if (enableProfilerTimer && enableComponentPerformanceTrack && mixed) {
+          // This tree won't commit. Record the render now, even if another
+          // update cancels the wait for the selective retry.
+          setCurrentTrackFromLanes(lanes);
+          logRenderPhase(
+            renderStartTime,
+            renderEndTime,
+            lanes,
+            workInProgressUpdateTask,
+          );
+          finalizeRender(lanes, renderEndTime);
+        }
+
+        if (
+          (!enableSuspenseThrottleConfig || wait > 10) &&
+          getNextLanes(root, NoLanes, true) !== NoLanes
+        ) {
           // There's additional work we can do on this root. We might as well
           // attempt to work on that while we're suspended.
           //
@@ -1517,6 +1546,25 @@ function finishConcurrentRender(
           // else will ping it. Ping it now so that it renders again after
           // the other work.
           markRootPinged(root, lanes);
+          return;
+        }
+
+        if (mixed) {
+          // Retry just the boundaries due in the first batch. Use the same
+          // cancellation and ping path as a throttled commit.
+          const first = workInProgressRootFirstReveal;
+          const retry = () => {
+            root.timeoutHandle = noTimeout;
+            root.pendingRevealThrottleCutoff = Math.max(first, now());
+            markRootPinged(root, lanes);
+            ensureRootIsScheduled(root);
+          };
+          if (wait > 10) {
+            root.suspendedCommitLanes = lanes;
+            root.timeoutHandle = scheduleTimeout(retry, wait);
+          } else {
+            retry();
+          }
           return;
         }
 
@@ -2251,6 +2299,15 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   workInProgressSuspendedReason = NotSuspended;
   workInProgressThrownValue = null;
   workInProgressRootDidSkipSuspendedSiblings = false;
+  if (enableSuspenseThrottleConfig) {
+    workInProgressRootPrewarmTime = 0;
+    workInProgressRootFirstReveal = Infinity;
+    workInProgressRootLastReveal = -1;
+    workInProgressRootRevealThrottleCutoff = includesOnlyRetries(lanes)
+      ? root.pendingRevealThrottleCutoff
+      : -1;
+    root.pendingRevealThrottleCutoff = -1;
+  }
   workInProgressRootIsPrerendering = checkIfRootIsPrerendering(root, lanes);
   workInProgressRootDidAttachPingListener = false;
   workInProgressRootExitStatus = RootInProgress;
@@ -5094,10 +5151,9 @@ function pingSuspendedRoot(
       workInProgressRootExitStatus === RootSuspendedWithDelay ||
       (workInProgressRootExitStatus === RootSuspended &&
         includesOnlyRetries(workInProgressRootRenderLanes) &&
-        now() - globalMostRecentFallbackTime <
-          (enableSuspenseThrottleConfig
-            ? root.suspenseThrottle
-            : FALLBACK_THROTTLE_MS))
+        (enableSuspenseThrottleConfig
+          ? now() < getRetryTime()
+          : now() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS))
     ) {
       // Force a restart from the root by unwinding the stack. Unless this is
       // being called from the render phase, because that would cause a crash.
@@ -5575,6 +5631,65 @@ function scheduleCallback(priorityLevel: any, callback) {
     // In production, always call Scheduler. This function will be stripped out.
     return Scheduler_scheduleCallback(priorityLevel, callback);
   }
+}
+
+function getRetryTime(): number {
+  return workInProgressRootLastReveal >= 0
+    ? workInProgressRootLastReveal
+    : workInProgressRootPrewarmTime;
+}
+
+export function markBoundaryFallback(instance: OffscreenInstance): void {
+  instance._mostRecentFallbackTime = now();
+}
+
+function getSuspenseRevealTime(boundary: Fiber): number {
+  // Both callers are updating a boundary that was showing a fallback.
+  const current: Fiber = boundary.alternate as any;
+  const primary = current.child;
+  const root: FiberRoot = workInProgressRoot as any;
+  const instance: ?OffscreenInstance =
+    primary === null ? null : primary.stateNode;
+  if (instance == null || instance._mostRecentFallbackTime === undefined) {
+    // No client fallback has been committed yet.
+    return 0;
+  }
+  const fallbackTime = instance._mostRecentFallbackTime;
+  const props: SuspenseProps = boundary.pendingProps;
+  const throttle =
+    getValidSuspenseThrottle(props.unstable_throttle) ?? root.suspenseThrottle;
+  return fallbackTime + throttle;
+}
+
+export function trackSuspenseBoundaryRetry(
+  boundary: Fiber,
+  stillSuspended: boolean,
+): void {
+  const time = getSuspenseRevealTime(boundary);
+  if (stillSuspended) {
+    // Prewarming can suspend again without revealing anything. Such a
+    // boundary must never hold back another boundary that's ready.
+    workInProgressRootPrewarmTime = Math.max(
+      workInProgressRootPrewarmTime,
+      time,
+    );
+  } else {
+    workInProgressRootFirstReveal = Math.min(
+      workInProgressRootFirstReveal,
+      time,
+    );
+    workInProgressRootLastReveal = Math.max(workInProgressRootLastReveal, time);
+  }
+}
+
+export function shouldThrottleSuspenseReveal(boundary: Fiber): boolean {
+  return (
+    workInProgressRootRevealThrottleCutoff !== -1 &&
+    !workInProgressRootIsPrerendering &&
+    !shouldForceFlushFallbacksInDEV() &&
+    getSuspenseRevealTime(boundary) >
+      workInProgressRootRevealThrottleCutoff + 10
+  );
 }
 
 function shouldForceFlushFallbacksInDEV() {
