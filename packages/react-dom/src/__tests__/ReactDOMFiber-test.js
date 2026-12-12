@@ -425,6 +425,68 @@ describe('ReactDOMFiber', () => {
     expect(container.innerHTML).toBe('<div></div>');
   });
 
+  // Falsy numbers are renderable children; portal updates must not drop
+  // them (https://github.com/facebook/react/issues/38481).
+  it('should update portal children from and to falsy numbers', async () => {
+    const portalContainer = document.createElement('div');
+
+    await act(() => {
+      root.render(<div>{ReactDOM.createPortal(0, portalContainer)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('0');
+
+    await act(() => {
+      root.render(<div>{ReactDOM.createPortal(1, portalContainer)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('1');
+
+    await act(() => {
+      root.render(<div>{ReactDOM.createPortal(0, portalContainer)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('0');
+
+    await act(() => {
+      root.render(<div>{ReactDOM.createPortal(0n, portalContainer)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('0');
+
+    await act(() => {
+      root.render(<div>{ReactDOM.createPortal(NaN, portalContainer)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('NaN');
+
+    // Array children exercise the multi-child portal update path.
+    const siblings = val => [
+      ReactDOM.createPortal(val, portalContainer),
+      <span key="sibling">sibling</span>,
+    ];
+
+    await act(() => {
+      root.render(<div>{siblings(0)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('0');
+
+    await act(() => {
+      root.render(<div>{siblings(1)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('1');
+
+    await act(() => {
+      root.render(<div>{siblings(0)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('0');
+
+    await act(() => {
+      root.render(<div>{siblings(0n)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('0');
+
+    await act(() => {
+      root.render(<div>{siblings(NaN)}</div>);
+    });
+    expect(portalContainer.innerHTML).toBe('NaN');
+  });
+
   it('should unmount empty portal component wherever it appears', async () => {
     const portalContainer = document.createElement('div');
     let instance;
