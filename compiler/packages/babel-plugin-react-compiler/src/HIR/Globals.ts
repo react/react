@@ -397,6 +397,23 @@ const TYPED_GLOBALS: Array<[string, BuiltInType]> = [
       ],
     ]),
   ],
+  [
+    'crypto',
+    addObject(DEFAULT_SHAPES, 'crypto', [
+      [
+        'randomUUID',
+        addFunction(DEFAULT_SHAPES, [], {
+          positionalParams: [],
+          restParam: Effect.Read,
+          returnType: {kind: 'Poly'},
+          calleeEffect: Effect.Read,
+          returnValueKind: ValueKind.Mutable,
+          impure: true,
+          canonicalName: 'crypto.randomUUID',
+        }),
+      ],
+    ]),
+  ],
   ['Infinity', {kind: 'Primitive'}],
   ['NaN', {kind: 'Primitive'}],
   [
