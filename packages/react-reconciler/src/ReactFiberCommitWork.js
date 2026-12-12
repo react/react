@@ -382,11 +382,18 @@ function commitBeforeMutationEffects_begin(isViewTransitionEligible: boolean) {
       // TODO: Should wrap this in flags check, too, as optimization
       const deletions = fiber.deletions;
       if (deletions !== null) {
+        // The children of an Offscreen that was hidden were not on the screen,
+        // so a boundary in them does not exit when it is deleted. This is so
+        // even if this commit reveals the Offscreen.
+        const wasHidden =
+          fiber.tag === OffscreenComponent &&
+          fiber.alternate !== null &&
+          fiber.alternate.memoizedState !== null;
         for (let i = 0; i < deletions.length; i++) {
           const deletion = deletions[i];
           commitBeforeMutationEffectsDeletion(
             deletion,
-            isViewTransitionEligible,
+            isViewTransitionEligible && !wasHidden,
           );
         }
       }
