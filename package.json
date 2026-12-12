@@ -77,7 +77,7 @@
     "flow-bin": "^0.317.0",
     "flow-remove-types": "^2.317.0",
     "flow-typed": "^4.1.1",
-    "glob": "^7.1.6",
+    "glob": "^14.0.6",
     "glob-stream": "^6.1.0",
     "google-closure-compiler": "^20230206.0.0",
     "gzip-size": "^5.1.1",
