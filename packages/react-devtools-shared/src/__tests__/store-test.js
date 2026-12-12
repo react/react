@@ -4152,4 +4152,175 @@ describe('Store', () => {
     styleID = agent.getIDForHostInstance(style).id;
     expect(store.containsElement(styleID)).toBe(true);
   });
+
+  // @reactVersion >= 19
+  it('does not return stale element IDs for unmounted filtered host instances', async () => {
+    function Child({forwardedRef}) {
+      return <div ref={forwardedRef}>hello</div>;
+    }
+
+    const ref = React.createRef();
+    await actAsync(() => {
+      render(<Child forwardedRef={ref} />);
+    });
+
+    const div = ref.current;
+    expect(div).not.toBeNull();
+    const match = agent.getIDForHostInstance(div);
+    expect(match).not.toBeNull();
+    expect(store.containsElement(match.id)).toBe(true);
+
+    await actAsync(() => {
+      render(null);
+    });
+
+    expect(agent.getIDForHostInstance(div)).toBeNull();
+  });
+
+  // @reactVersion >= 19
+  it('releases Fabric host instances when canonical.publicInstance is populated after mount and handles numeric Paper tags', () => {
+    const {
+      attach,
+    } = require('react-devtools-shared/src/backend/fiber/renderer');
+    const hook = {
+      emit: jest.fn(),
+      rendererInterfaces: new Map(),
+      renderers: new Map(),
+    };
+
+    const HostRoot = 3;
+    const FunctionComponent = 0;
+    const HostComponent = 5;
+
+    const renderer = {
+      version: '19.0.0',
+      rendererPackageName: 'react-native-renderer',
+      overrideHookState: null,
+      overrideHookStateDeletePath: null,
+      overrideHookStateRenamePath: null,
+      overrideProps: null,
+      overridePropsDeletePath: null,
+      overridePropsRenamePath: null,
+      setErrorHandler: null,
+      setSuspenseHandler: null,
+      scheduleUpdate: null,
+      currentDispatcherRef: null,
+      findHostInstanceByFiber: () => null,
+      findFiberByHostInstance: () => null,
+      getCurrentFiber: () => null,
+    };
+
+    const rendererInterface = attach(hook, 99, renderer, global, false, {}, [
+      {type: 1, value: 7, isEnabled: true}, // ElementTypeHostComponent filter
+    ]);
+
+    function View() {}
+    const fabricStateNode = {
+      node: {tag: 'shadow-node'},
+      canonical: {publicInstance: null},
+    };
+    const paperStateNode = {_nativeTag: 42};
+
+    const fabricHostFiber = {
+      tag: HostComponent,
+      type: 'RCTView',
+      elementType: 'RCTView',
+      key: null,
+      stateNode: fabricStateNode,
+      child: null,
+      sibling: null,
+      return: null,
+      alternate: null,
+      flags: 0,
+      subtreeFlags: 0,
+      memoizedProps: {},
+      memoizedState: null,
+      _debugOwner: null,
+      _debugStack: null,
+      _debugTask: null,
+    };
+    const paperHostFiber = {
+      ...fabricHostFiber,
+      stateNode: paperStateNode,
+    };
+    const fabricWrapperFiber = {
+      tag: FunctionComponent,
+      type: View,
+      elementType: View,
+      key: 'fabric',
+      stateNode: null,
+      child: fabricHostFiber,
+      sibling: null,
+      return: null,
+      alternate: null,
+      flags: 0,
+      subtreeFlags: 0,
+      memoizedProps: {},
+      memoizedState: null,
+      _debugOwner: null,
+      _debugStack: null,
+      _debugTask: null,
+    };
+    const paperWrapperFiber = {
+      ...fabricWrapperFiber,
+      key: 'paper',
+      child: paperHostFiber,
+    };
+    fabricWrapperFiber.sibling = paperWrapperFiber;
+    fabricHostFiber.return = fabricWrapperFiber;
+    paperHostFiber.return = paperWrapperFiber;
+
+    const rootFiber = {
+      tag: HostRoot,
+      type: null,
+      elementType: null,
+      key: null,
+      stateNode: {current: null},
+      child: fabricWrapperFiber,
+      sibling: null,
+      return: null,
+      alternate: null,
+      flags: 0,
+      subtreeFlags: 0,
+      memoizedProps: null,
+      memoizedState: null,
+      _debugOwner: null,
+      _debugStack: null,
+      _debugTask: null,
+    };
+    fabricWrapperFiber.return = rootFiber;
+    paperWrapperFiber.return = rootFiber;
+    const fiberRoot = {current: rootFiber};
+    rootFiber.stateNode = fiberRoot;
+
+    rendererInterface.handleCommitFiberRoot(fiberRoot);
+
+    const fabricID =
+      rendererInterface.getElementIDForHostInstance(fabricStateNode);
+    const paperID = rendererInterface.getElementIDForHostInstance(42);
+    expect(fabricID).not.toBeNull();
+    expect(paperID).not.toBeNull();
+
+    // Simulate Fabric lazily creating canonical.publicInstance after mount,
+    // and React 19 detaching child fibers before onCommitFiberRoot on unmount.
+    const lazyPublicInstance = {nativeTag: 7};
+    fabricStateNode.canonical.publicInstance = lazyPublicInstance;
+    fabricWrapperFiber.child = null;
+
+    const emptyRootFiber = {
+      ...rootFiber,
+      child: null,
+      alternate: rootFiber,
+    };
+    fiberRoot.current = emptyRootFiber;
+    rendererInterface.handleCommitFiberRoot(fiberRoot);
+
+    expect(
+      rendererInterface.getElementIDForHostInstance(fabricStateNode),
+    ).toBeNull();
+    expect(
+      rendererInterface.getElementIDForHostInstance(lazyPublicInstance),
+    ).toBeNull();
+    expect(rendererInterface.getElementIDForHostInstance(42)).toBeNull();
+  });
 });
