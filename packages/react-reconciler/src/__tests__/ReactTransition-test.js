@@ -1262,4 +1262,61 @@ describe('ReactTransition', () => {
     assertLog([0, 'A true', 'B true', 1, 'A false', 'B false']);
     expect(root).toMatchRenderedOutput('1, A false, B false');
   });
+
+  it('transitions that update the same queue entangle when one is dispatched during a render', async () => {
+    const promise = new Promise(() => {});
+
+    let setStep;
+    function Counter() {
+      const [step, _setStep] = useState(1);
+      setStep = _setStep;
+      if (step === 2) {
+        Scheduler.log('Suspend!');
+        React.use(promise);
+      }
+      return <Text text={'Step ' + step} />;
+    }
+
+    function App({label}) {
+      return (
+        <>
+          <Text text={label} />
+          <Counter />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App label="A" />);
+    });
+    assertLog(['A', 'Step 1']);
+    expect(root).toMatchRenderedOutput('AStep 1');
+
+    await act(async () => {
+      // A transition renders App, and yields before it gets to Counter.
+      startTransition(() => {
+        root.render(<App label="B" />);
+      });
+      await waitFor(['B']);
+
+      // While that render is in progress, a second transition updates
+      // Counter. It will suspend.
+      startTransition(() => {
+        setStep(n => n + 1);
+      });
+    });
+    assertLog(['Step 1', 'Suspend!']);
+    expect(root).toMatchRenderedOutput('BStep 1');
+
+    // A third transition updates the same state. It is entangled with the
+    // second one, so it does not commit without it.
+    await act(() => {
+      startTransition(() => {
+        setStep(n => n * 10);
+      });
+    });
+    assertLog(['Step 20']);
+    expect(root).toMatchRenderedOutput('BStep 20');
+  });
 });
