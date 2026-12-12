@@ -1449,9 +1449,7 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
       }),
     );
 
-    // The reply host fails this until consumed values keep their part.
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip.each(['stream', 'iterable'])('%s in repeated stream items', type =>
+    it.each(['stream', 'iterable'])('%s in repeated stream items', type =>
       runGraph({
         nodes: {
           inner: {[type]: []},
@@ -1462,9 +1460,7 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
       }),
     );
 
-    // The reply host fails this until consumed values keep their part.
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip.each(['stream', 'iterable'])(
+    it.each(['stream', 'iterable'])(
       '%s shared between different stream items',
       type =>
         runGraph({
@@ -1494,9 +1490,7 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
         }));
     }
 
-    // The reply host fails this until consumed values keep their part.
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('an iterator reused in later stream items', () =>
+    it('an iterator reused in later stream items', () =>
       runGraph({
         nodes: {
           value: {value: 'first'},
@@ -1508,9 +1502,7 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'stream', other: 'stream'},
       }));
 
-    // The reply host fails this until stream items get parts of their own.
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('streamed array containing itself', () =>
+    it('streamed array containing itself', () =>
       runGraph({
         nodes: {
           item: {array: ['item']},
@@ -1614,9 +1606,7 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'array', other: 'array'},
       }));
 
-    // The reply host fails this until stream items get parts of their own.
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('async iterator with cyclic items and a return value', () =>
+    it('async iterator with cyclic items and a return value', () =>
       runGraph({
         nodes: {
           ready: {module: 'export-0'},
@@ -1660,9 +1650,7 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'first', other: 'second'},
       }));
 
-    // The reply host fails this until consumed values keep their part.
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('bytes in repeated stream items', () =>
+    it('bytes in repeated stream items', () =>
       runGraph({
         nodes: {
           inner: {bytes: 2},
@@ -1672,9 +1660,7 @@ describe.each(hosts)('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'outer', other: 'outer'},
       }));
 
-    // The reply host fails this until consumed values keep their part.
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('bytes shared between different stream items', () =>
+    it('bytes shared between different stream items', () =>
       runGraph({
         nodes: {
           inner: {bytes: 2},
@@ -2674,7 +2660,6 @@ describe('ReactFlightFuzz (reply-temporary)', () => {
 
     // An element, function or symbol inside a stream item must not leave a
     // reference the server cannot resolve.
-    // @gate FIXME
     it('opaque leaves inside a stream item', () =>
       runGraph({
         nodes: {
@@ -2689,7 +2674,6 @@ describe('ReactFlightFuzz (reply-temporary)', () => {
         roots: {entry: 'stream', other: 'stream'},
       }));
 
-    // @gate FIXME
     it('opaque leaf inside an async iterable return value', () =>
       runGraph({
         nodes: {
