@@ -54,6 +54,7 @@ import {
 import {
   ElementTypeRoot,
   ElementTypeClass,
+  ElementTypeContext,
   ElementTypeForwardRef,
   ElementTypeFunction,
   ElementTypeMemo,
@@ -591,6 +592,22 @@ export function parseElementDisplayNameFromBackend(
         }
       }
       break;
+    case ElementTypeContext: {
+      // Context display names have a ".Provider" or ".Consumer" suffix,
+      // e.g. "overlay(MyContext).Provider". Split the HOC names off the
+      // context's own name, then put the suffix back.
+      const match = displayName.match(/^(.*)(\.Provider|\.Consumer)$/);
+      const contextName = match !== null ? match[1] : displayName;
+      const suffix = match !== null ? match[2] : '';
+      if (contextName.indexOf('(') >= 0) {
+        const matches = contextName.match(/[^()]+/g);
+        if (matches != null) {
+          displayName = matches.pop() + suffix;
+          hocDisplayNames = matches;
+        }
+      }
+      break;
+    }
     default:
       break;
   }
