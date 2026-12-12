@@ -1350,23 +1350,39 @@ function hideOrUnhideDehydratedBoundary(
   do {
     const nextNode = node.nextSibling;
     if (node.nodeType === ELEMENT_NODE) {
-      const instance = node as any as HTMLElement & {_stashedDisplay?: string};
+      const instance = node as any as HTMLElement & {
+        _stashedStyle?: null | string,
+      };
+      // A boundary can be hidden more than once before it is revealed, for
+      // example when something else in the hidden tree updates. Only stash
+      // the first time, so that what we stash is what the server sent. We
+      // stash the whole attribute instead of the display, so that revealing
+      // brings back the exact string. Hydration compares against it.
+      const stashedStyle = instance._stashedStyle;
       if (isHidden) {
-        instance._stashedDisplay = instance.style.display;
-        instance.style.display = 'none';
-      } else {
-        instance.style.display = instance._stashedDisplay || '';
-        if (instance.getAttribute('style') === '') {
+        if (stashedStyle === undefined) {
+          instance._stashedStyle = instance.getAttribute('style');
+          instance.style.display = 'none';
+        }
+      } else if (stashedStyle !== undefined) {
+        instance._stashedStyle = undefined;
+        if (stashedStyle === null) {
           instance.removeAttribute('style');
+        } else {
+          instance.setAttribute('style', stashedStyle);
         }
       }
     } else if (node.nodeType === TEXT_NODE) {
       const textNode = node as any as Text & {_stashedText?: string};
+      const stashedText = textNode._stashedText;
       if (isHidden) {
-        textNode._stashedText = textNode.nodeValue;
-        textNode.nodeValue = '';
-      } else {
-        textNode.nodeValue = textNode._stashedText || '';
+        if (stashedText === undefined) {
+          textNode._stashedText = textNode.nodeValue;
+          textNode.nodeValue = '';
+        }
+      } else if (stashedText !== undefined) {
+        textNode._stashedText = undefined;
+        textNode.nodeValue = stashedText;
       }
     }
     if (nextNode && nextNode.nodeType === COMMENT_NODE) {
