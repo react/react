@@ -301,9 +301,12 @@ export function processReply(
 
     function progress(entry: {done: boolean, value: ReactServerValue, ...}) {
       if (entry.done) {
-        const blobId = nextPartId++;
-        data.append(formFieldPrefix + blobId, new Blob(buffer));
-        data.append(streamPrefix, '"$o' + blobId.toString(16) + '"');
+        const blob = new Blob(buffer);
+        if (blob.size > 0) {
+          const blobId = nextPartId++;
+          data.append(formFieldPrefix + blobId, blob);
+          data.append(streamPrefix, '"$o' + blobId.toString(16) + '"');
+        }
         data.append(streamPrefix, 'C'); // Close signal
         pendingParts--;
         if (pendingParts === 0) {
