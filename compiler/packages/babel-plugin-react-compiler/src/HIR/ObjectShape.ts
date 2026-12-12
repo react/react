@@ -432,6 +432,17 @@ addObject(BUILTIN_SHAPES, BuiltInArrayId, [
       returnType: {kind: 'Poly'},
       calleeEffect: Effect.Store,
       returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: [],
+        rest: null,
+        returns: '@returns',
+        temporaries: [],
+        effects: [
+          {kind: 'Mutate', value: '@receiver'},
+          {kind: 'CreateFrom', from: '@receiver', into: '@returns'},
+        ],
+      },
     }),
   ],
   [
@@ -442,6 +453,14 @@ addObject(BUILTIN_SHAPES, BuiltInArrayId, [
       returnType: {kind: 'Poly'},
       calleeEffect: Effect.Capture,
       returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: ['@index'],
+        rest: null,
+        returns: '@returns',
+        temporaries: [],
+        effects: [{kind: 'CreateFrom', from: '@receiver', into: '@returns'}],
+      },
     }),
   ],
   [
@@ -654,6 +673,43 @@ addObject(BUILTIN_SHAPES, BuiltInArrayId, [
       returnValueKind: ValueKind.Mutable,
       noAlias: true,
       mutableOnlyIfOperandsAreMutable: true,
+      aliasing: {
+        receiver: '@receiver',
+        params: ['@callback'],
+        rest: '@rest',
+        returns: '@returns',
+        temporaries: ['@item', '@callbackReturn', '@thisArg'],
+        effects: [
+          {
+            kind: 'MutateTransitiveConditionally',
+            value: '@rest',
+          },
+          {
+            kind: 'CreateFrom',
+            from: '@receiver',
+            into: '@item',
+          },
+          {
+            kind: 'Create',
+            into: '@thisArg',
+            value: ValueKind.Primitive,
+            reason: ValueReason.KnownReturnSignature,
+          },
+          {
+            kind: 'Apply',
+            receiver: '@thisArg',
+            args: ['@item', {kind: 'Hole'}, '@receiver'],
+            function: '@callback',
+            into: '@callbackReturn',
+            mutatesFunction: false,
+          },
+          {
+            kind: 'CreateFrom',
+            from: '@receiver',
+            into: '@returns',
+          },
+        ],
+      },
     }),
   ],
   [
@@ -956,6 +1012,14 @@ addObject(BUILTIN_SHAPES, BuiltInMapId, [
       returnType: {kind: 'Poly'},
       calleeEffect: Effect.Capture,
       returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: ['@key'],
+        rest: null,
+        returns: '@returns',
+        temporaries: [],
+        effects: [{kind: 'CreateFrom', from: '@receiver', into: '@returns'}],
+      },
     }),
   ],
   [
@@ -1100,6 +1164,14 @@ addObject(BUILTIN_SHAPES, BuiltInWeakMapId, [
       returnType: {kind: 'Poly'},
       calleeEffect: Effect.Capture,
       returnValueKind: ValueKind.Mutable,
+      aliasing: {
+        receiver: '@receiver',
+        params: ['@key'],
+        rest: null,
+        returns: '@returns',
+        temporaries: [],
+        effects: [{kind: 'CreateFrom', from: '@receiver', into: '@returns'}],
+      },
     }),
   ],
   [
