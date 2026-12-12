@@ -106,7 +106,7 @@ function Component(props) {
   } else {
     t0 = $[1];
   }
-  const a = t0;  // a is memoized even though it doesn't escape directly
+  const a = t0;  // an is memoized even though it doesn't escape directly
 
   let b;
   if ($[2] !== a || $[3] !== props.b) {
