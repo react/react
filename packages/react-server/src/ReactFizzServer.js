@@ -40,6 +40,8 @@ import type {
 import type {ContextSnapshot} from './ReactFizzNewContext';
 import type {ComponentStackNode} from './ReactFizzComponentStack';
 import type {TreeContext} from './ReactFizzTreeContext';
+import type {AsyncDispatcher} from 'react-reconciler/src/ReactInternalTypes';
+import type {CacheRoot} from 'shared/ReactCacheNode';
 import type {ThenableState} from './ReactFizzThenable';
 
 import {describeObjectForErrorMessage} from 'shared/ReactSerializationErrors';
@@ -181,6 +183,7 @@ import {
 } from 'shared/ReactSymbols';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {
+  disableClientCache,
   disableLegacyContext,
   disableLegacyContextForFunctionComponents,
   enableScopeAPI,
@@ -383,6 +386,7 @@ const STALLED_DEV = 14;
 const RENDER_ENDED = 'The render ended.';
 
 export opaque type Request = {
+  dispatcher: AsyncDispatcher,
   destination: null | Destination,
   flushScheduled: boolean,
   +resumableState: ResumableState,
@@ -443,6 +447,7 @@ export opaque type Request = {
   // Runs a callback in the async context the request was created in, with the
   // request's own store set. Null where request storage isn't supported.
   requestContext: null | RequestContext,
+  cache: null | CacheRoot,
   // DEV-only, warning dedupe
   didWarnForKey?: null | WeakSet<ComponentStackNode>,
 };
@@ -596,10 +601,10 @@ function RequestInstance(
   this.onFatalError = onFatalError === undefined ? noop : onFatalError;
   this.renderLifetimeController = null;
   this.formState = formState === undefined ? null : formState;
-  // $FlowFixMe[constant-condition]
-  this.requestContext = supportsRequestStorage
-    ? captureRequestContext(this)
-    : null;
+  this.dispatcher = DefaultAsyncDispatcher;
+  this.cache = null;
+  const context = getRequestContext();
+  this.requestContext = context === null ? null : context.capture(this);
   if (__DEV__) {
     this.didWarnForKey = null;
   }
@@ -843,16 +848,59 @@ export function resumeAndPrerenderRequest(
   return request;
 }
 
+// Share one async context across all Fizz renderers loaded with the same
+// React, so a nested render in another copy shadows the outer request.
+export opaque type FizzAsyncContext: {
+  +getDispatcher: () => AsyncDispatcher | null,
+  ...
+} = {
+  getDispatcher: () => AsyncDispatcher | null,
+  getStore: () => Request | void,
+  capture: (request: Request) => RequestContext,
+};
+
+// $FlowFixMe[constant-condition]
+const localContext: FizzAsyncContext | null = supportsRequestStorage
+  ? {
+      getDispatcher() {
+        const request = requestStorage.getStore();
+        return request === undefined ? null : request.dispatcher;
+      },
+      getStore: () => requestStorage.getStore(),
+      capture: captureRequestContext,
+    }
+  : null;
+if (!disableClientCache && ReactSharedInternals.asyncContext == null) {
+  ReactSharedInternals.asyncContext = localContext;
+}
+
+function getRequestContext(): FizzAsyncContext | null {
+  return disableClientCache ? localContext : ReactSharedInternals.asyncContext;
+}
+
 let currentRequest: null | Request = null;
 
 export function resolveRequest(): null | Request {
   if (currentRequest) return currentRequest;
-  // $FlowFixMe[constant-condition]
-  if (supportsRequestStorage) {
-    const store = requestStorage.getStore();
-    if (store) return store;
+  const context = getRequestContext();
+  if (context !== null) {
+    const request = context.getStore();
+    // Only the renderer that created a request can interpret its private state.
+    if (request && request.dispatcher === DefaultAsyncDispatcher)
+      return request;
   }
   return null;
+}
+
+export function resolveRequestCache(): CacheRoot | null {
+  const request = resolveRequest();
+  if (request === null) {
+    return null;
+  }
+  if (request.cache === null) {
+    request.cache = new WeakMap();
+  }
+  return request.cache;
 }
 
 function pingTask(request: Request, task: Task): void {
@@ -6565,7 +6613,15 @@ function runInRequestContext<T>(
   callback: (request: Request, arg: T) => void,
   arg: T,
 ): void {
-  const requestContext = request.requestContext;
+  let requestContext = request.requestContext;
+  if (requestContext === null && !disableClientCache) {
+    // A renderer with async storage may have loaded since the request
+    // started. Bind this retry to its own request, not the one that pinged it.
+    const context = getRequestContext();
+    if (context !== null) {
+      requestContext = request.requestContext = context.capture(request);
+    }
+  }
   if (requestContext !== null) {
     requestContext(callback, request, arg);
   } else {
