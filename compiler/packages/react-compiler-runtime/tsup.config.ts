@@ -30,8 +30,6 @@ export default defineConfig({
  * @nolint
  * @preventMunge
  * @preserve-invariant-messages
- */
-
-"use no memo";`,
+ */`,
   },
 });
