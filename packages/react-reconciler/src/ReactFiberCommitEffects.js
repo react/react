@@ -781,6 +781,12 @@ function commitAttachRef(finishedWork: Fiber) {
         const instance: null | FragmentInstanceType = finishedWork.stateNode;
         if (instance === null) {
           finishedWork.stateNode = createFragmentInstance(finishedWork);
+          const alternate = finishedWork.alternate;
+          if (alternate !== null) {
+            // A ref can first attach after the Fragment has already mounted.
+            // Reusing the alternate does not copy stateNode.
+            alternate.stateNode = finishedWork.stateNode;
+          }
         }
         instanceToUse = finishedWork.stateNode;
         break;
