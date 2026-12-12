@@ -5595,10 +5595,12 @@ function serializeDebugErrorValue(
       errorInfo.errors = serializeByValueID(errorsId);
     }
     // +1 compared to the stack alone since errorInfo itself also counts
-    // against the limit.
+    // against the limit. Another +1 since a large message is also counted
+    // towards the limit. Without it an Error with no stack frames and a large
+    // message would have no budget left for the stack itself.
     const id = outlineDebugModel(
       request,
-      {objectLimit: stack.length * 2 + 2},
+      {objectLimit: stack.length * 2 + 3},
       errorInfo,
     );
     return '$Z' + id.toString(16);
