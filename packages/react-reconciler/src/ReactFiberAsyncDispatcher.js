@@ -11,15 +11,7 @@ import type {AsyncDispatcher, Fiber} from './ReactInternalTypes';
 
 import {current as currentOwner} from './ReactCurrentFiber';
 
-function cacheSignal(): null | AbortSignal {
-  // Not supported on the client.
-  return null;
-}
-
-export const DefaultAsyncDispatcher: AsyncDispatcher = {
-  cacheSignal,
-  units: null,
-} as any;
+export const DefaultAsyncDispatcher: AsyncDispatcher = {} as any;
 
 if (__DEV__) {
   DefaultAsyncDispatcher.getOwner = (): null | Fiber => {
