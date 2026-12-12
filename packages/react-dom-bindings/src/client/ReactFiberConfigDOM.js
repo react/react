@@ -4758,8 +4758,29 @@ export function flushHydrationEvents(): void {
 
 export function shouldDeleteUnhydratedTailInstances(
   parentType: string,
+  nextInstance: null | HydratableInstance,
 ): boolean {
-  return parentType !== 'form' && parentType !== 'button';
+  if (parentType === 'form' || parentType === 'button') {
+    return false;
+  }
+  // Extra hidden inputs don't count as a mismatch, since they might be form
+  // data that was embedded by the server. For example, an <input> with a form
+  // action is followed by hidden inputs for the action's extra fields, which
+  // are the tail of its parent if it's the last child.
+  for (
+    let instance = nextInstance;
+    instance !== null;
+    instance = getNextHydratableSibling(instance)
+  ) {
+    if (
+      instance.nodeType !== ELEMENT_NODE ||
+      instance.nodeName !== 'INPUT' ||
+      (instance as any).type !== 'hidden'
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // -------------------

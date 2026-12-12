@@ -57,6 +57,74 @@ describe('ReactDOMFizzForm', () => {
     document.body.removeChild(container);
   });
 
+  it('can hydrate an input formAction with extra fields as the last child of a wrapper element', async () => {
+    const inputRef = React.createRef();
+    let foo;
+
+    function action(formData) {
+      foo = formData.get('foo');
+    }
+    action.$$FORM_ACTION = function (identifierPrefix) {
+      const extraFields = new FormData();
+      extraFields.append(identifierPrefix + 'hello', 'world');
+      return {
+        action: this.name,
+        name: identifierPrefix,
+        method: 'POST',
+        encType: 'multipart/form-data',
+        target: 'self',
+        data: extraFields,
+      };
+    };
+    function App() {
+      return (
+        <form>
+          <input type="hidden" name="foo" value="bar" />
+          <div>
+            <input
+              type="submit"
+              formAction={action}
+              method={null}
+              ref={inputRef}
+            />
+          </div>
+        </form>
+      );
+    }
+
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App />),
+    );
+    await readIntoContainer(stream);
+
+    const input = container.getElementsByTagName('input')[1];
+    const inputName = input.getAttribute('name');
+    const extraField = container.querySelector(
+      'input[name="' + inputName + 'hello"]',
+    );
+    expect(extraField.getAttribute('value')).toBe('world');
+
+    const recoverableErrors = [];
+    await act(async () => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {
+          recoverableErrors.push(error.message);
+        },
+      });
+    });
+    expect(recoverableErrors).toEqual([]);
+
+    // The server rendered nodes were hydrated, not replaced.
+    expect(container.getElementsByTagName('input')[1]).toBe(input);
+    expect(
+      container.querySelector('input[name="' + inputName + 'hello"]'),
+    ).toBe(extraField);
+
+    submit(inputRef.current);
+
+    expect(foo).toBe('bar');
+  });
+
   function submit(submitter) {
     const form = submitter.form || submitter;
     if (!submitter.form) {
