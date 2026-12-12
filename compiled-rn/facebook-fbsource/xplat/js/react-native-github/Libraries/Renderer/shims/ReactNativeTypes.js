@@ -7,7 +7,7 @@
  * @noformat
  * @nolint
  * @flow strict
- * @generated SignedSource<<32401a8b5121a0972a11d32474e47418>>
+ * @generated SignedSource<<e1b46695f59d1470f7991b337a8228fa>>
  */
 
 import type {
@@ -135,6 +135,7 @@ export type RenderRootOptions = {
     errorInfo: {readonly componentStack?: ?string},
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
+  unstable_suspenseThrottle?: number,
 };
 
 export opaque type Node = unknown;

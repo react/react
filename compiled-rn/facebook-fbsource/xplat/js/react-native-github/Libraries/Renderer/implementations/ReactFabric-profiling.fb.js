@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<66740208739f4a4f9678edb467af88b7>>
+ * @generated SignedSource<<c0fd7bf13edaadfa263ed6aedf97056f>>
  */
 
 "use strict";
@@ -13523,10 +13523,10 @@ batchedUpdatesImpl = function (fn, a) {
 var roots = new Map(),
   internals$jscomp$inline_1549 = {
     bundleType: 0,
-    version: "19.3.0-native-fb-ec57b8ff-20261207",
+    version: "19.3.0-native-fb-bd1b10d8-20261211",
     rendererPackageName: "react-native-renderer",
     currentDispatcherRef: ReactSharedInternals,
-    reconcilerVersion: "19.3.0-native-fb-ec57b8ff-20261207"
+    reconcilerVersion: "19.3.0-native-fb-bd1b10d8-20261211"
   };
 null !== extraDevToolsConfig &&
   (internals$jscomp$inline_1549.rendererConfig = extraDevToolsConfig);
