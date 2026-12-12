@@ -4067,6 +4067,18 @@ export function attach(
                   previousSiblingOfBestMatch = bestMatch;
                   bestMatch = bestMatch.nextSibling;
                 }
+              } else {
+                // Without a key, the next virtual instance in the remaining set
+                // is in the same slot. Skip over Fiber instances: instances of
+                // Fibers deleted in this commit (e.g. a sibling that unmounted
+                // before this one) stay in the remaining set until the end.
+                while (
+                  bestMatch !== null &&
+                  bestMatch.kind !== VIRTUAL_INSTANCE
+                ) {
+                  previousSiblingOfBestMatch = bestMatch;
+                  bestMatch = bestMatch.nextSibling;
+                }
               }
               if (
                 bestMatch !== null &&
@@ -4080,6 +4092,17 @@ export function attach(
                 // Update it with the latest entry.
                 bestMatch.data = componentInfo;
                 moveChild(bestMatch, previousSiblingOfBestMatch);
+                // The match isn't necessarily first in the remaining set, so
+                // like with Fibers, compare positions in the previous set of
+                // children to know whether they got reordered.
+                const prevChild =
+                  prevChildAtSameIndex === nextChild
+                    ? nextChild
+                    : nextChild.alternate;
+                if (prevChild !== prevChildAtSameIndex) {
+                  updateFlags |=
+                    ShouldResetChildren | ShouldResetSuspenseChildren;
+                }
                 previousVirtualInstance = bestMatch;
                 previousVirtualInstanceWasMount = false;
               } else {

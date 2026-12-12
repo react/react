@@ -3243,6 +3243,145 @@ describe('Store', () => {
     `);
   });
 
+  // @reactVersion >= 19.0
+  it('does not reset children of a bailed out host when a sibling before a server component unmounts', async () => {
+    function Arrow() {
+      return <span />;
+    }
+    function ClientComponent() {
+      return <div />;
+    }
+    const ServerPromise = Promise.resolve(<ClientComponent />);
+    ServerPromise._debugInfo = [
+      {
+        name: 'ServerComponent',
+        env: 'Server',
+        owner: null,
+      },
+    ];
+    // Created once so that React bails out of this host component on update
+    // while its parent re-renders.
+    const panel = <div>{ServerPromise}</div>;
+    const App = ({open}) => (
+      <>
+        {open && <Arrow />}
+        <div>{panel}</div>
+      </>
+    );
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Arrow>
+          ▾ <ServerComponent> [Server]
+              <ClientComponent>
+    `);
+
+    await actAsync(() => render(<App open={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <ServerComponent> [Server]
+              <ClientComponent>
+    `);
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Arrow>
+          ▾ <ServerComponent> [Server]
+              <ClientComponent>
+    `);
+  });
+
+  // @reactVersion >= 19.0
+  it('can reorder unkeyed server components with different names', async () => {
+    function ClientComponent({text}) {
+      return <div>{text}</div>;
+    }
+    function getServerComponent(name) {
+      const ServerPromise = Promise.resolve(<ClientComponent text={name} />);
+      ServerPromise._debugInfo = [
+        {
+          name,
+          env: 'Server',
+          owner: null,
+        },
+      ];
+      return ServerPromise;
+    }
+    const foo = getServerComponent('Foo');
+    const bar = getServerComponent('Bar');
+
+    const App = ({initial}) => (initial ? [foo, bar] : [bar, foo]);
+
+    await actAsync(() => render(<App initial={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Foo> [Server]
+              <ClientComponent>
+          ▾ <Bar> [Server]
+              <ClientComponent>
+    `);
+
+    await actAsync(() => render(<App initial={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Bar> [Server]
+              <ClientComponent>
+          ▾ <Foo> [Server]
+              <ClientComponent>
+    `);
+  });
+
+  // @reactVersion >= 19.0
+  it('can swap keyed server components', async () => {
+    function ClientComponent({text}) {
+      return <div>{text}</div>;
+    }
+    function getServerComponent(key) {
+      const ServerPromise = Promise.resolve(
+        <ClientComponent key={key} text={key} />,
+      );
+      ServerPromise._debugInfo = [
+        {
+          name: 'ServerComponent',
+          env: 'Server',
+          owner: null,
+          key: key,
+        },
+      ];
+      return ServerPromise;
+    }
+    const [a, b] = ['A', 'B'].map(getServerComponent);
+
+    const App = ({initial}) => (initial ? [a, b] : [b, a]);
+
+    await actAsync(() => render(<App initial={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <ServerComponent key="A"> [Server]
+              <ClientComponent key="A">
+          ▾ <ServerComponent key="B"> [Server]
+              <ClientComponent key="B">
+    `);
+
+    await actAsync(() => render(<App initial={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <ServerComponent key="B"> [Server]
+              <ClientComponent key="B">
+          ▾ <ServerComponent key="A"> [Server]
+              <ClientComponent key="A">
+    `);
+  });
+
   // @reactVersion >= 17.0
   it('can reconcile Suspense in fallback positions', async () => {
     let resolveFallback;
