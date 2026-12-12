@@ -296,6 +296,11 @@ fn evaluate_instruction(
             value: value.clone(),
             loc: *loc,
         }),
+        // Module-level bindings may be reassigned, so a local copy can't be replaced by a re-read.
+        InstructionValue::LoadGlobal {
+            binding: NonLocalBinding::ModuleLocal { .. },
+            ..
+        } => None,
         InstructionValue::LoadGlobal { binding, loc } => Some(Constant::LoadGlobal {
             binding: binding.clone(),
             loc: *loc,

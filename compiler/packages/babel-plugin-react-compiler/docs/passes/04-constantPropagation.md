@@ -42,7 +42,7 @@ The pass uses Sparse Conditional Constant Propagation (SCCP) with fixpoint itera
    - Repeats until no more changes
 
 4. **Instruction Evaluation**: Handles various instruction types:
-   - **Primitives/LoadGlobal**: Directly constant
+   - **Primitives/LoadGlobal**: Directly constant, except `LoadGlobal` of module-level bindings, which may be reassigned
    - **BinaryExpression**: Folds arithmetic (`+`, `-`, `*`, `/`, `%`, `**`), bitwise (`|`, `&`, `^`, `<<`, `>>`, `>>>`), and comparison (`<`, `<=`, `>`, `>=`, `==`, `===`, `!=`, `!==`) operators
    - **UnaryExpression**: Folds `!` (boolean negation) and `-` (numeric negation)
    - **PostfixUpdate/PrefixUpdate**: Folds `++`/`--` on constant numbers
