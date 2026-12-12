@@ -194,7 +194,7 @@ export const disableLegacyContextForFunctionComponents: boolean = true;
 export const enableMoveBefore: boolean = false;
 
 // Disabled caching behavior of `react/cache` in client runtimes.
-export const disableClientCache: boolean = true;
+export const disableClientCache: boolean = !__EXPERIMENTAL__;
 
 // Warn on any usage of ReactTestRenderer
 export const enableReactTestRendererWarning: boolean = true;
