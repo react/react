@@ -66,6 +66,7 @@ import {
   validateHydratableTextInstance,
 } from './ReactFiberConfig';
 import {OffscreenLane} from './ReactFiberLane';
+import {getLaneStorageOfPosition} from './ReactFiberLaneStorage';
 import {
   getSuspendedTreeContext,
   restoreSuspendedTreeContext,
@@ -324,6 +325,9 @@ function tryHydrateActivity(
       treeContext: getSuspendedTreeContext(),
       retryLane: OffscreenLane,
       hydrationErrors: null,
+      // Capture this render's storage so hydrating the boundary later continues
+      // with it. Discarded with the work-in-progress fiber if this render aborts.
+      laneStorage: getLaneStorageOfPosition(),
     };
     fiber.memoizedState = activityState;
     // Store the dehydrated fragment as a child fiber.
@@ -359,6 +363,9 @@ function tryHydrateSuspense(
       treeContext: getSuspendedTreeContext(),
       retryLane: OffscreenLane,
       hydrationErrors: null,
+      // Capture this render's storage so hydrating the boundary later continues
+      // with it. Discarded with the work-in-progress fiber if this render aborts.
+      laneStorage: getLaneStorageOfPosition(),
     };
     fiber.memoizedState = suspenseState;
     // Store the dehydrated fragment as a child fiber.

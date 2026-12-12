@@ -14,6 +14,12 @@ import type {SuspenseState} from './ReactFiberSuspenseComponent';
 
 import {enableSuspenseAvoidThisFallback} from 'shared/ReactFeatureFlags';
 import {createCursor, push, pop} from './ReactFiberStack';
+import {
+  pushHeldLaneStorage,
+  pushHiddenOffscreenLaneStorage,
+  reuseHeldLaneStorageOnStack,
+  popHeldLaneStorage,
+} from './ReactFiberLaneStorage';
 import {isCurrentTreeHidden} from './ReactFiberHiddenContext';
 import {OffscreenComponent} from './ReactWorkTags';
 
@@ -41,6 +47,7 @@ export function getShellBoundary(): Fiber | null {
 }
 
 export function pushPrimaryTreeSuspenseHandler(handler: Fiber): void {
+  pushHeldLaneStorage(handler);
   // TODO: Pass as argument
   const current = handler.alternate;
   const props: SuspenseProps = handler.pendingProps;
@@ -102,6 +109,7 @@ export function pushPrimaryTreeSuspenseHandler(handler: Fiber): void {
 }
 
 export function pushFallbackTreeSuspenseHandler(fiber: Fiber): void {
+  pushHeldLaneStorage(fiber);
   // We're about to render the fallback. If something in the fallback suspends,
   // it's akin to throwing inside of a `catch` block. This boundary should not
   // capture. Reuse the existing handler on the stack.
@@ -109,6 +117,7 @@ export function pushFallbackTreeSuspenseHandler(fiber: Fiber): void {
 }
 
 export function pushDehydratedActivitySuspenseHandler(fiber: Fiber): void {
+  pushHeldLaneStorage(fiber);
   // This is called when hydrating an Activity boundary. We can just leave it
   // dehydrated if it suspends.
   // A SuspenseList context is only pushed here to avoid a push/pop mismatch.
@@ -125,6 +134,7 @@ export function pushDehydratedActivitySuspenseHandler(fiber: Fiber): void {
 
 export function pushOffscreenSuspenseHandler(fiber: Fiber): void {
   if (fiber.tag === OffscreenComponent) {
+    pushHiddenOffscreenLaneStorage(fiber);
     // A SuspenseList context is only pushed here to avoid a push/pop mismatch.
     // Reuse the current value on the stack.
     // TODO: We can avoid needing to push here by by forking popSuspenseHandler
@@ -138,11 +148,22 @@ export function pushOffscreenSuspenseHandler(fiber: Fiber): void {
     }
   } else {
     // This is a LegacyHidden component.
+    reuseHeldLaneStorageOnStack(fiber);
     reuseSuspenseHandlerOnStack(fiber);
   }
 }
 
-export function reuseSuspenseHandlerOnStack(fiber: Fiber) {
+export function pushVisibleOffscreenSuspenseHandler(fiber: Fiber): void {
+  pushHeldLaneStorage(fiber);
+  reuseSuspenseHandlerOnStack(fiber);
+}
+
+export function pushVisibleLegacyHiddenSuspenseHandler(fiber: Fiber): void {
+  reuseHeldLaneStorageOnStack(fiber);
+  reuseSuspenseHandlerOnStack(fiber);
+}
+
+function reuseSuspenseHandlerOnStack(fiber: Fiber) {
   push(suspenseStackCursor, suspenseStackCursor.current, fiber);
   push(suspenseHandlerStackCursor, getSuspenseHandler(), fiber);
 }
@@ -158,6 +179,7 @@ export function popSuspenseHandler(fiber: Fiber): void {
     shellBoundary = null;
   }
   pop(suspenseStackCursor, fiber);
+  popHeldLaneStorage(fiber);
 }
 
 // SuspenseList context
