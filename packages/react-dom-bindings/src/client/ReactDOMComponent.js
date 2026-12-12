@@ -1064,6 +1064,14 @@ function setPropOnCustomElement(
       }
       return;
     }
+    case 'popover': {
+      if (value != null) {
+        listenToNonDelegatedEvent('beforetoggle', domElement);
+        listenToNonDelegatedEvent('toggle', domElement);
+      }
+      setValueForPropertyOnCustomComponent(domElement, key, value);
+      return;
+    }
     case 'suppressContentEditableWarning':
     case 'suppressHydrationWarning':
     case 'innerHTML':
