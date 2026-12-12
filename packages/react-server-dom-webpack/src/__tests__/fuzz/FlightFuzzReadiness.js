@@ -64,11 +64,25 @@ function getValueDependencies(fixture, value) {
     : [];
 }
 
+// The server writes the props of a host or client element inside the row
+// that holds the element. Something else in the props can arrive later, and
+// the element is lazy until then. But if the server fails to write the props,
+// the whole row fails.
+function isWrittenInline(metadata) {
+  return (
+    metadata !== undefined &&
+    metadata.type === 'element' &&
+    metadata.renderEvent === undefined
+  );
+}
+
 // The events a value needs before it can be delivered, not counting values
 // that arrive as separate results.
 function getRequiredEvents(fixture, value) {
   const todo = [value];
   const seen = new Set();
+  // Inside the props of an element, only a failure to write counts.
+  const insideProps = new Set();
   const events = new Set();
   while (todo.length > 0) {
     const current = todo.pop();
@@ -76,14 +90,29 @@ function getRequiredEvents(fixture, value) {
       continue;
     }
     seen.add(current);
+    const onlyWrites = insideProps.has(current);
     const metadata = fixture.valueMetadata.get(current);
-    if (metadata !== undefined && separateResultTypes.includes(metadata.type)) {
+    let dependencies;
+    if (isWrittenInline(metadata)) {
+      dependencies = [current.props];
+      dependencies.forEach(dependency => insideProps.add(dependency));
+    } else if (
+      metadata !== undefined &&
+      separateResultTypes.includes(metadata.type)
+    ) {
       continue;
+    } else {
+      (fixture.requiredEvents.get(current) || []).forEach(event => {
+        if (!onlyWrites || event.isWrite) {
+          events.add(event);
+        }
+      });
+      dependencies = getValueDependencies(fixture, current);
+      if (onlyWrites) {
+        dependencies.forEach(dependency => insideProps.add(dependency));
+      }
     }
-    (fixture.requiredEvents.get(current) || []).forEach(event =>
-      events.add(event),
-    );
-    todo.push(...getValueDependencies(fixture, current));
+    todo.push(...dependencies);
   }
   return Array.from(events);
 }
@@ -273,6 +302,24 @@ function collectModels(fixture) {
       }
     }
   });
+  // A failure to write the props of an element fails the row that holds the
+  // element, and so on up through the elements that row is inside of.
+  let changed = true;
+  while (changed) {
+    changed = false;
+    propsModels.forEach(propsModel => {
+      propsModel.events.forEach(event => {
+        if (event.isWrite) {
+          propsModel.parents.forEach(parent => {
+            if (!parent.events.has(event)) {
+              parent.events.add(event);
+              changed = true;
+            }
+          });
+        }
+      });
+    });
+  }
   boundArgumentModels.forEach((argumentModel, fn) => {
     modelsByValue
       .get(fn)
@@ -513,12 +560,34 @@ function getStreamExpectations(fixture, metadata) {
 function getIterableExpectation(fixture, metadata, i, value, findModels) {
   const events = getRequiredEvents(fixture, value);
   const produced = areAllEventsReleased(metadata.events.slice(0, i + 1));
-  return getResultExpectation(
+  const expectation = getResultExpectation(
     value,
     produced && canSettle(events),
     getReleasedErrors(events),
     produced ? findModels(value) : [],
   );
+  // When the server fails to write an item, it ends the iterable with that
+  // error, and every result from that item on is rejected with it. An earlier
+  // item that holds an unwritable value may have been the one that failed.
+  // It may also have referred to a row that failed before it, and then the
+  // iterable goes on.
+  // A result that was already waiting when the iterable ended is rejected.
+  // One that is read later finds the iterable done, with no value.
+  expectation.mayHaveEnded = false;
+  const written = metadata.items.concat([metadata.returnValue]);
+  for (let j = 0; j < i && j < written.length; j++) {
+    if (!areAllEventsReleased(metadata.events.slice(0, j + 1))) {
+      break;
+    }
+    const writeErrors = getReleasedErrors(
+      getRequiredEvents(fixture, written[j]).filter(event => event.isWrite),
+    );
+    if (writeErrors.length > 0) {
+      expectation.errors = expectation.errors.concat(writeErrors);
+      expectation.mayHaveEnded = true;
+    }
+  }
+  return expectation;
 }
 
 function getCanceledExpectation(fixture, metadata, findModels) {
