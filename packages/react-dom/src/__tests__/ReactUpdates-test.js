@@ -1720,6 +1720,123 @@ describe('ReactUpdates', () => {
     expect(ref.current).toBe(null);
   });
 
+  describe('updates in separate tasks', () => {
+    let waitForMicrotasks;
+    let prevActEnvironment;
+
+    beforeEach(() => {
+      waitForMicrotasks = require('internal-test-utils').waitForMicrotasks;
+      // These tests schedule updates outside of act, like a timer would.
+      prevActEnvironment = global.IS_REACT_ACT_ENVIRONMENT;
+      global.IS_REACT_ACT_ENVIRONMENT = false;
+    });
+
+    afterEach(() => {
+      global.IS_REACT_ACT_ENVIRONMENT = prevActEnvironment;
+    });
+
+    function createStore() {
+      let loaded = false;
+      const listeners = new Set();
+      return {
+        subscribe(listener) {
+          listeners.add(listener);
+          return () => listeners.delete(listener);
+        },
+        getSnapshot: () => loaded,
+        load() {
+          loaded = true;
+          listeners.forEach(listener => listener());
+        },
+      };
+    }
+
+    // Loads each store in its own task. Sync work is flushed in a microtask,
+    // but lower priority work doesn't get to render in between.
+    async function loadEachStoreInItsOwnTask(Row, count) {
+      const stores = Array.from({length: count}, createStore);
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      root.render(stores.map((store, i) => <Row key={i} store={store} />));
+      await waitForAll([]);
+
+      for (let i = 0; i < stores.length; i++) {
+        stores[i].load();
+        await waitForMicrotasks();
+      }
+      await waitForAll([]);
+      return container;
+    }
+
+    // Each store causes two commits: its update, then the layout effect.
+    function Content({store, onStatusChange}) {
+      const loaded = React.useSyncExternalStore(
+        store.subscribe,
+        store.getSnapshot,
+      );
+      React.useLayoutEffect(() => {
+        if (loaded) {
+          onStatusChange('loaded');
+        }
+      }, [loaded, onStatusChange]);
+      return loaded ? 'content' : null;
+    }
+
+    function Placeholder() {
+      const [visible, setVisible] = React.useState(true);
+      React.useEffect(() => {
+        // Bails out but stays queued. A later sync render skips it, which
+        // leaves DefaultLane pending.
+        setVisible(true);
+      }, []);
+      return visible ? 'placeholder' : null;
+    }
+
+    function RowWithSkippedUpdate({store}) {
+      const [, setStatus] = React.useState('loading');
+      return (
+        <div>
+          <Content store={store} onStatusChange={setStatus} />
+          <Placeholder />
+        </div>
+      );
+    }
+
+    it('does not treat unrelated updates as an update loop when each leaves a skipped update pending', async () => {
+      // 30 stores cause 60 commits, which is more than the limit of 50.
+      const container = await loadEachStoreInItsOwnTask(
+        RowWithSkippedUpdate,
+        30,
+      );
+      expect(container.textContent).toBe('contentplaceholder'.repeat(30));
+    });
+
+    it('does not treat unrelated updates as an update loop when each schedules an update in a passive effect', async () => {
+      function Notice({status}) {
+        const [visible, setVisible] = React.useState(true);
+        React.useEffect(() => {
+          // Bails out on mount. When it runs again, it schedules a real
+          // update, which leaves DefaultLane pending.
+          setVisible(true);
+        }, [status]);
+        return visible ? 'notice' : null;
+      }
+
+      function Row({store}) {
+        const [status, setStatus] = React.useState('loading');
+        return (
+          <div>
+            <Content store={store} onStatusChange={setStatus} />
+            <Notice status={status} />
+          </div>
+        );
+      }
+
+      const container = await loadEachStoreInItsOwnTask(Row, 30);
+      expect(container.textContent).toBe('contentnotice'.repeat(30));
+    });
+  });
+
   it('does not fall into an infinite update loop', async () => {
     class NonTerminating extends React.Component {
       state = {step: 0};
@@ -1835,6 +1952,79 @@ describe('ReactUpdates', () => {
 
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
+    await expect(async () => {
+      await act(() => {
+        root.render(<NonTerminating />);
+      });
+    }).rejects.toThrow('Maximum');
+  });
+
+  it('does not fall into an infinite update loop when StrictMode double invokes a layout effect', async () => {
+    // Safety net so the test can't spin if no error is ever reported.
+    let mountCount = 0;
+    const maxMounts = 1000;
+
+    function Child({onMount}) {
+      React.useLayoutEffect(() => {
+        onMount();
+      }, []);
+      return null;
+    }
+
+    function NonTerminating() {
+      const [step, setStep] = React.useState(0);
+      // Every update mounts another child, which updates the parent again.
+      // With no passive effects, the double invoke happens after the commit.
+      return Array.from({length: step + 1}, (_, i) => (
+        <Child
+          key={i}
+          onMount={() => {
+            if (++mountCount < maxMounts) {
+              setStep(step + 1);
+            }
+          }}
+        />
+      ));
+    }
+
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+
+    await expect(async () => {
+      await act(() => {
+        root.render(
+          <React.StrictMode>
+            <NonTerminating />
+          </React.StrictMode>,
+        );
+      });
+    }).rejects.toThrow('Maximum');
+  });
+
+  it('does not fall into an infinite update loop that alternates between useEffect and useLayoutEffect', async () => {
+    // Safety net so the test can't spin if no error is ever reported.
+    let updateCount = 0;
+    const maxUpdates = 1000;
+
+    function NonTerminating() {
+      const [a, setA] = React.useState(0);
+      const [b, setB] = React.useState(0);
+      React.useEffect(() => {
+        if (++updateCount < maxUpdates) {
+          setB(a + 1);
+        }
+      }, [a]);
+      React.useLayoutEffect(() => {
+        if (b !== a) {
+          setA(b);
+        }
+      }, [b]);
+      return a;
+    }
+
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+
     await expect(async () => {
       await act(() => {
         root.render(<NonTerminating />);
