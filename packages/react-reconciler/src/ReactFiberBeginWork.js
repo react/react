@@ -112,12 +112,14 @@ import {
   enableProfilerCommitHooks,
   enableProfilerTimer,
   enableScopeAPI,
+  enableSuspenseThrottleConfig,
   enableSchedulingProfiler,
   enableTransitionTracing,
   enableLegacyHidden,
   enableCPUSuspense,
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
+import {validateSuspenseThrottle} from 'shared/ReactSuspenseThrottle';
 import shallowEqual from 'shared/shallowEqual';
 import getComponentNameFromFiber from 'react-reconciler/src/getComponentNameFromFiber';
 import getComponentNameFromType from 'shared/getComponentNameFromType';
@@ -270,6 +272,7 @@ import {
   getWorkInProgressRoot,
   getLanesOfHiddenUpdatesNotInRender,
   peekDeferredLane,
+  shouldThrottleSuspenseReveal,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
 import {pushCacheProvider, CacheContext} from './ReactFiberCacheComponent';
@@ -2443,6 +2446,12 @@ function updateSuspenseComponent(
     if (shouldSuspend(workInProgress)) {
       workInProgress.flags |= DidCapture;
     }
+    if (enableSuspenseThrottleConfig) {
+      validateSuspenseThrottle(
+        nextProps.unstable_throttle,
+        'The `unstable_throttle` prop on <Suspense>',
+      );
+    }
   }
 
   let showFallback = false;
@@ -2600,6 +2609,22 @@ function updateSuspenseComponent(
           renderLanes,
         );
       }
+    }
+
+    if (
+      enableSuspenseThrottleConfig &&
+      !showFallback &&
+      prevState !== null &&
+      !isCurrentTreeHidden() &&
+      shouldThrottleSuspenseReveal(workInProgress)
+    ) {
+      // Leave work on this boundary so the next retry can prepare its
+      // content while its commit is throttled.
+      workInProgress.lanes = mergeLanes(
+        workInProgress.lanes,
+        pickArbitraryLane(renderLanes),
+      );
+      showFallback = true;
     }
 
     if (showFallback) {
