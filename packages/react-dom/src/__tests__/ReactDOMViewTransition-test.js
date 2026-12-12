@@ -1423,5 +1423,61 @@ describe('ReactDOMViewTransition', () => {
         }
       });
     });
+
+    // @gate enableViewTransition
+    it('clears the suspensey timers once a suspended commit goes through', async () => {
+      // A commit that waits on a suspensey image starts a 60 s stylesheet
+      // timer whose closure holds the suspended state (and the unmounted
+      // DOM it references). Once the commit goes through, that timer has
+      // to be cleared, otherwise the state stays retained for the full
+      // 60 s. Regression test for #38476.
+      const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+      const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+      try {
+        function App({show}) {
+          if (!show) {
+            return null;
+          }
+          return (
+            <ViewTransition>
+              <img src="https://example.com/slow.png" alt="slow" />
+            </ViewTransition>
+          );
+        }
+
+        const root = ReactDOMClient.createRoot(container);
+        await act(() => {
+          root.render(<App show={false} />);
+        });
+
+        await act(() => {
+          startTransition(() => {
+            root.render(<App show={true} />);
+          });
+        });
+
+        // The commit suspends on the image, so the 60 s stylesheet timer
+        // is scheduled. Find its id.
+        const stylesheetTimerCall = setTimeoutSpy.mock.calls.find(
+          call => call[1] === 60000,
+        );
+        expect(stylesheetTimerCall).toBeDefined();
+        const stylesheetTimerId = stylesheetTimerCall[0];
+
+        // Wait for the commit to go through (the image decode rejects in
+        // jsdom, or the 800 ms image timer fires).
+        await act(async () => {
+          await new Promise(resolve => setTimeout(resolve, 1200));
+        });
+        expect(container.querySelector('img')).not.toBe(null);
+
+        // The commit went through, so the pending timers must have been
+        // cleared instead of being left to run out.
+        expect(clearTimeoutSpy).toHaveBeenCalledWith(stylesheetTimerId);
+      } finally {
+        setTimeoutSpy.mockRestore();
+        clearTimeoutSpy.mockRestore();
+      }
+    });
   });
 });
