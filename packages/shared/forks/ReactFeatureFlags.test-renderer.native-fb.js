@@ -64,6 +64,7 @@ export const enableFizzBlockingRender = true;
 export const enableSrcObject = false;
 export const enableHydrationChangeEvent = false;
 export const enableDefaultTransitionIndicator = true;
+export const enableSuspenseThrottleConfig = false;
 export const ownerStackLimit = 1e4;
 export const enableOptimisticKey = false;
 

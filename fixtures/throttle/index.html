@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Suspense throttle fixture</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        margin: 24px;
+        max-width: 960px;
+      }
+      button {
+        margin: 0 8px 8px 0;
+      }
+      .scenario {
+        border: 1px solid #ccc;
+        border-radius: 6px;
+        padding: 12px;
+        margin: 12px 0;
+        min-height: 80px;
+      }
+      .box {
+        display: inline-block;
+        border: 1px solid #999;
+        border-radius: 4px;
+        padding: 8px 12px;
+        margin: 4px;
+      }
+      .fallback {
+        color: #888;
+        border-style: dashed;
+      }
+      table {
+        border-collapse: collapse;
+        font-family: ui-monospace, monospace;
+        font-size: 13px;
+      }
+      td,
+      th {
+        border: 1px solid #ddd;
+        padding: 2px 8px;
+        text-align: left;
+      }
+      .fail {
+        color: #b00;
+      }
+      .pass {
+        color: #070;
+      }
+      .fizz-frame {
+        border: 0;
+        width: 100%;
+        height: 120px;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Suspense throttle</h1>
+    <p>
+      Each scenario mounts a new root, shows fallbacks, and resolves data on a
+      timer. Times are in ms from when the scenario started. Record a
+      performance trace while running a scenario to see the performance
+      tracks.
+    </p>
+    <div id="controls"></div>
+    <div id="build"></div>
+    <div class="scenario" id="root"></div>
+    <div id="results"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

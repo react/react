@@ -26,6 +26,7 @@ import type {
   TransitionAbort,
 } from './ReactFiberTracingMarkerComponent';
 import type {OffscreenInstance} from './ReactFiberOffscreenComponent';
+import {DEFAULT_SUSPENSE_THROTTLE_MS} from 'shared/ReactSuspenseThrottle';
 import type {
   Resource,
   ViewTransitionInstance,
@@ -50,6 +51,7 @@ import {
   enableTransitionTracing,
   disableLegacyContext,
   alwaysThrottleRetries,
+  enableSuspenseThrottleConfig,
   enableInfiniteRenderLoopDetection,
   enableInfiniteRenderLoopDetectionForceThrow,
   enableComponentPerformanceTrack,
@@ -518,7 +520,7 @@ let globalMostRecentFallbackTime: number = 0;
 // already.
 let globalMostRecentTransitionTime: number = 0;
 
-const FALLBACK_THROTTLE_MS: number = 300;
+const FALLBACK_THROTTLE_MS: number = DEFAULT_SUSPENSE_THROTTLE_MS;
 
 // The absolute time for when we should start giving up on rendering
 // more and prefer CPU suspense heuristics instead.
@@ -1488,7 +1490,11 @@ function finishConcurrentRender(
       // This render only included retries, no updates. Throttle committing
       // retries so that we don't show too many loading states too quickly.
       const msUntilTimeout =
-        globalMostRecentFallbackTime + FALLBACK_THROTTLE_MS - now();
+        globalMostRecentFallbackTime +
+        (enableSuspenseThrottleConfig
+          ? root.suspenseThrottle
+          : FALLBACK_THROTTLE_MS) -
+        now();
 
       // Don't bother with a very short suspense time.
       if (msUntilTimeout > 10) {
@@ -5088,7 +5094,10 @@ function pingSuspendedRoot(
       workInProgressRootExitStatus === RootSuspendedWithDelay ||
       (workInProgressRootExitStatus === RootSuspended &&
         includesOnlyRetries(workInProgressRootRenderLanes) &&
-        now() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS)
+        now() - globalMostRecentFallbackTime <
+          (enableSuspenseThrottleConfig
+            ? root.suspenseThrottle
+            : FALLBACK_THROTTLE_MS))
     ) {
       // Force a restart from the root by unwinding the stack. Unless this is
       // being called from the render phase, because that would cause a crash.
