@@ -599,7 +599,15 @@ export function processUpdateQueue<State>(
         // Check if this update is part of a pending async action. If so,
         // we'll need to suspend until the action has finished, so that it's
         // batched together with future updates in the same action.
-        if (updateLane !== NoLane && updateLane === peekEntangledActionLane()) {
+        //
+        // The root has to be rendering the lane. If we only have the lane as
+        // a base lane of a hidden tree, the update is from an earlier
+        // transition that had the same lane and has committed.
+        if (
+          updateLane !== NoLane &&
+          updateLane === peekEntangledActionLane() &&
+          isHiddenUpdateInRender(updateLane)
+        ) {
           didReadFromEntangledAsyncAction = true;
         }
 
