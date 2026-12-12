@@ -2905,12 +2905,12 @@ describe('ReactFlightDOMNode', () => {
     if (ArrayBuffer.prototype.hasOwnProperty('detached')) {
       await expect(result).rejects.toThrow(
         'Cannot transport a detached buffer. ' +
-          'This usually happens when trying to transport multiple buffer-spanning views on the same underyling buffer. ' +
+          'This usually happens when trying to transport multiple buffer-spanning views on the same underlying buffer. ' +
           'Either reuse the exact same view by identity or copy the underlying buffer manually via `view.slice()`.',
       );
       assertConsoleErrorDev([
         'Error: Cannot transport a detached buffer. ' +
-          'This usually happens when trying to transport multiple buffer-spanning views on the same underyling buffer. ' +
+          'This usually happens when trying to transport multiple buffer-spanning views on the same underlying buffer. ' +
           'Either reuse the exact same view by identity or copy the underlying buffer manually via `view.slice()`.' +
           '\n    in <stack>',
       ]);
