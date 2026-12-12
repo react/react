@@ -46,6 +46,23 @@ const allTests = {
       `,
     },
     {
+      syntax: 'class-static-block',
+      code: normalizeIndent`
+        // Valid because a component declared inside a class static block can
+        // use hooks. Only the block itself can't.
+        class Foo {
+          static {
+            function Component() {
+              useState();
+            }
+            const useCustomHook = () => {
+              useState();
+            };
+          }
+        }
+      `,
+    },
+    {
       syntax: 'flow',
       code: normalizeIndent`
         // Component syntax
@@ -1544,6 +1561,55 @@ const allTests = {
       errors: [classError('useState')],
     },
     {
+      syntax: 'class-static-block',
+      code: normalizeIndent`
+        class Foo {
+          static {
+            useState();
+          }
+        }
+      `,
+      errors: [classStaticBlockError('useState')],
+    },
+    {
+      syntax: 'class-static-block',
+      code: normalizeIndent`
+        (class {
+          static {
+            React.useState();
+          }
+        });
+      `,
+      errors: [classStaticBlockError('React.useState')],
+    },
+    {
+      syntax: 'class-static-block',
+      code: normalizeIndent`
+        class Foo {
+          static {
+            if (cond) {
+              useState();
+            }
+          }
+        }
+      `,
+      errors: [classStaticBlockError('useState')],
+    },
+    {
+      syntax: 'class-static-block',
+      code: normalizeIndent`
+        function Component() {
+          class Foo {
+            static {
+              useState();
+            }
+          }
+          return null;
+        }
+      `,
+      errors: [classStaticBlockError('useState')],
+    },
+    {
       code: normalizeIndent`
         (class {useHook() { useState(); }});
       `,
@@ -2080,6 +2146,15 @@ function classError(hook) {
   };
 }
 
+function classStaticBlockError(hook) {
+  return {
+    message:
+      `React Hook "${hook}" cannot be called in a class static block. React ` +
+      'Hooks must be called in a React function component or a custom React ' +
+      'Hook function.',
+  };
+}
+
 function useEffectEventError(fn, called) {
   if (fn === null) {
     return {
@@ -2144,7 +2219,13 @@ function filteredTests(predicate) {
 }
 
 const flowTests = filteredTests(t => t.syntax == null || t.syntax === 'flow');
-const tests = filteredTests(t => t.syntax !== 'flow');
+const tests = filteredTests(
+  t => t.syntax !== 'flow' && t.syntax !== 'class-static-block'
+);
+// Class static blocks are ES2022 syntax that older parsers can't parse.
+const classStaticBlockTests = filteredTests(
+  t => t.syntax === 'class-static-block'
+);
 
 allTests.valid.forEach(t => delete t.syntax);
 allTests.invalid.forEach(t => delete t.syntax);
@@ -2281,5 +2362,32 @@ describe('rules-of-hooks/rules-of-hooks', () => {
     'eslint: v9, parser: @typescript-eslint/parser@^5.0.0',
     ReactHooksESLintRule,
     tests
+  );
+
+  const languageOptionsV9Static = {
+    ...languageOptionsV9,
+    ecmaVersion: 2022,
+  };
+
+  new ESLintTesterV9({
+    languageOptions: {
+      ...languageOptionsV9Static,
+      parser: require('@babel/eslint-parser'),
+    },
+  }).run(
+    'eslint: v9, parser: @babel/eslint-parser (class static blocks)',
+    ReactHooksESLintRule,
+    classStaticBlockTests
+  );
+
+  new ESLintTesterV9({
+    languageOptions: {
+      ...languageOptionsV9Static,
+      parser: require('@typescript-eslint/parser'),
+    },
+  }).run(
+    'eslint: v9, parser: @typescript-eslint/parser@^6.0.0 (class static blocks)',
+    ReactHooksESLintRule,
+    classStaticBlockTests
   );
 });
