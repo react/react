@@ -38,6 +38,7 @@ import {
   enableTransitionTracing,
   passChildrenWhenCloningPersistedNodes,
   enableViewTransition,
+  disableClientCache,
   enableViewTransitionParentEnterExit,
   enableSuspenseyImages,
   enableSuspenseThrottleConfig,
@@ -138,6 +139,7 @@ import {
   setDefaultShallowSuspenseListContext,
 } from './ReactFiberSuspenseContext';
 import {isCurrentTreeHidden, popHiddenContext} from './ReactFiberHiddenContext';
+import {getLaneStorageOfPosition} from './ReactFiberLaneStorage';
 import {findFirstSuspended} from './ReactFiberSuspenseComponent';
 import {
   isContextProvider as isLegacyContextProvider,
@@ -697,6 +699,36 @@ function updateHostText(
       workInProgress.stateNode = current.stateNode;
     }
   }
+}
+
+function completeSuspenseList(
+  workInProgress: Fiber,
+  renderState: SuspenseListRenderState,
+) {
+  if (!disableClientCache) {
+    // A list can discard a suspended row and take over its retry, or catch
+    // the suspension itself. In either case it must hold the storage until
+    // the content is revealed, even if no boundary committed for that row.
+    const laneStorage =
+      (workInProgress.flags & DidCapture) !== NoFlags
+        ? (renderState.laneStorage ?? getLaneStorageOfPosition())
+        : null;
+    if (laneStorage !== renderState.laneStorage) {
+      // The mutable render state may be shared with the current tree.
+      const newRenderState: SuspenseListRenderState = {
+        laneStorage: laneStorage,
+        isBackwards: renderState.isBackwards,
+        rendering: renderState.rendering,
+        renderingStartTime: renderState.renderingStartTime,
+        last: renderState.last,
+        tail: renderState.tail,
+        tailMode: renderState.tailMode,
+        treeForkCount: renderState.treeForkCount,
+      };
+      workInProgress.memoizedState = newRenderState;
+    }
+  }
+  bubbleProperties(workInProgress);
 }
 
 function cutOffTailIfNeeded(
@@ -1802,8 +1834,7 @@ function completeWork(
               !renderedTail.alternate &&
               !getIsHydrating() // We don't cut it if we're hydrating.
             ) {
-              // We're done.
-              bubbleProperties(workInProgress);
+              completeSuspenseList(workInProgress, renderState);
               return null;
             }
           } else if (
@@ -1901,7 +1932,7 @@ function completeWork(
         // Don't bubble properties in this case.
         return next;
       }
-      bubbleProperties(workInProgress);
+      completeSuspenseList(workInProgress, renderState);
       return null;
     }
     case ScopeComponent: {
