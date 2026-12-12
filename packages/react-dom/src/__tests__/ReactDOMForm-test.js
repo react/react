@@ -2143,6 +2143,31 @@ describe('ReactDOMForm', () => {
     },
   );
 
+  it('does not mark a form pending when a transition only reads the cache', async () => {
+    const read = React.cache(() => 'value');
+    function Status() {
+      Scheduler.log(useFormStatus().pending);
+      return null;
+    }
+    function onSubmit(event) {
+      event.preventDefault();
+      startTransition(() => {
+        Scheduler.log(read());
+      });
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <form onSubmit={onSubmit}>
+          <Status />
+        </form>,
+      ),
+    );
+    assertLog([false]);
+    await submit(container.firstChild);
+    assertLog(['value']);
+  });
+
   it('useFormStatus is not activated if startTransition is not called', async () => {
     function Output({value}) {
       const {pending} = useFormStatus();
