@@ -33,6 +33,7 @@ import {
 import {enqueueConcurrentStoreUpdate} from './ReactFiberConcurrentUpdates';
 import {
   scheduleUpdateOnFiber,
+  workInProgressRootEntangledRenderLanes as currentStoreLanes,
   markSkippedUpdateLanes,
   isStoreUpdateDuringRender,
   warnAboutStoreUpdateInRenderDEV,
@@ -46,6 +47,7 @@ import {markStateUpdateScheduled} from './ReactFiberDevToolsHook';
 import {scheduleContextWorkOnParentPath} from './ReactFiberNewContext';
 import {getIsHydrating} from './ReactFiberHydrationContext';
 import {DehydratedFragment} from './ReactWorkTags';
+import {noTimeout} from './ReactFiberConfig';
 import {StrictLegacyMode} from './ReactTypeOfMode';
 import is from 'shared/objectIs';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
@@ -185,9 +187,9 @@ export function retireStoreGroups(lanes: Lanes, root?: FiberRoot): void {
   releaseLanes(finished);
 }
 
+// The owning root committed part of an unread group. Until this store
+// publishes or loses that owner, the old base cannot match its screen.
 const needsLatest = new WeakSet<ReactStore<any, any>>();
-
-export let didReadStores: boolean = false;
 
 function observeStore<T, A>(
   store: ReactStore<T, A>,
@@ -199,7 +201,6 @@ function observeStore<T, A>(
     );
   }
   // The first read claims the store, even if the component later suspends.
-  didReadStores = true;
   store._owner = root;
   store._notify = updateObservedStore;
   const work = trackStore(root, store);
@@ -242,7 +243,7 @@ function observeStore<T, A>(
       (lanes & currentStoreLanes) !== NoLanes &&
       (lanes & (interleavedUnreadLanes | peekEntangledActionLane())) !== NoLanes
     ) {
-      work.invalidated = true;
+      work.invalidated |= currentStoreLanes;
     }
     work.stores.set(store, lanes);
     const skipped = lanes & ~currentStoreLanes;
@@ -267,8 +268,11 @@ function observeStore<T, A>(
 // or last unsubscribe until the root finishes installing subscriptions.
 type StoreWork = {
   stores: Map<ReactStore<any, any>, Lanes>,
-  renderLanes: Lanes,
-  invalidated: boolean,
+  // Reset on each attempt. A write to a selected slot can invalidate a
+  // partial tree even when Fiber would otherwise finish interleaved work.
+  invalidated: Lanes,
+  // Hidden work may apply a companion update outside the root's lanes.
+  // Retry if it consumed a lane whose store value this attempt skipped.
   skipped: Lanes,
   consumed: Lanes,
   // A server boundary can contain a reader even before its first client
@@ -277,16 +281,13 @@ type StoreWork = {
   hydrationLanes: Lanes,
 };
 const storeWork = new WeakMap<FiberRoot, StoreWork>();
-// Fixed for the root attempt, even inside a hidden subtree.
-let currentStoreLanes: Lanes = NoLanes;
 
 function getStoreWork(root: FiberRoot): StoreWork {
   let work = storeWork.get(root);
   if (work === undefined) {
     work = {
       stores: new Map(),
-      renderLanes: currentStoreLanes,
-      invalidated: false,
+      invalidated: NoLanes,
       skipped: NoLanes,
       consumed: NoLanes,
       dehydrated: null,
@@ -374,30 +375,36 @@ export function retryFirstStoreReads(root: FiberRoot, lanes: Lanes): void {
   if (work !== undefined) markRootStoreRetry(root, lanes, work.skipped);
 }
 
-export function isStoreRenderInvalid(root: FiberRoot): boolean {
+export function isStoreRenderInvalid(
+  root: FiberRoot,
+  lanes: Lanes = currentStoreLanes,
+): boolean {
   const work = storeWork.get(root);
   if (!work) return false;
   const missing = work.consumed & work.skipped;
-  if (missing) markRootEntangled(root, work.renderLanes | missing);
-  return !!missing || work.invalidated;
+  if (missing) markRootEntangled(root, lanes | missing);
+  return !!missing || (work.invalidated & lanes) !== NoLanes;
 }
 
 let didReadEntangledStoreAction = false;
 let renderWork: StoreWork | void;
+
+export function hasStoreWork(): boolean {
+  return renderWork !== undefined;
+}
+
 export function recordStoreCompanionLane(lane: Lanes): void {
   if (renderWork) renderWork.consumed |= lane;
 }
 
 export function prepareStoreRender(root: FiberRoot, lanes: Lanes): void {
-  currentStoreLanes = lanes;
   interleavedUnreadLanes = NoLanes;
   didReadEntangledStoreAction = false;
   const work = storeWork.get(root);
   renderWork = work;
   if (work === undefined) return;
   work.consumed = NoLanes;
-  work.renderLanes = lanes;
-  work.invalidated = false;
+  work.invalidated = NoLanes;
   const action = peekEntangledActionLane();
   let skipped = NoLanes;
   // A sibling's state update may be the only scheduled work for a write
@@ -440,7 +447,7 @@ export function suspendIfStoreActionPending(): void {
     if (action !== null) throw action;
     // The Action settled after the stack was prepared. Its final updates
     // may still be in the concurrent queue.
-    if (renderWork) renderWork.invalidated = true;
+    if (renderWork) renderWork.invalidated |= currentStoreLanes;
   }
 }
 
@@ -475,19 +482,18 @@ export function readStore<T, A>(
     !is(value, store._initial)
   ) {
     work.hydrationLanes |= currentStoreLanes;
-    work.invalidated = true;
+    work.invalidated |= currentStoreLanes;
   }
   return value;
 }
 
-// Publish before commit callbacks can dispatch into the next batch.
-export function publishStores(root: FiberRoot): Lanes {
-  renderWork = undefined;
+// A resource can delay this commit while another root renders. Use the
+// entangled lanes captured by completeRoot for this particular tree.
+export function publishStores(root: FiberRoot, lanes: Lanes): Lanes {
   let remaining = NoLanes;
   const work = storeWork.get(root);
   if (work !== undefined) {
-    const lanes = work.renderLanes;
-    work.renderLanes = NoLanes;
+    if (renderWork === work) renderWork = undefined;
     work.hydrationLanes &= ~lanes;
     work.stores.forEach((writes, store) => {
       const included = writes & lanes;
@@ -534,6 +540,7 @@ function updateObservedStore<T, A>(
   }
   const work: StoreWork = storeWork.get(root) as any;
   const writes = work.stores.get(store) || NoLanes;
+  const activeLanes = renderWork === work ? currentStoreLanes : NoLanes;
   const renderLane =
     isRenderPhaseUpdate && includesOnlyTransitions(currentStoreLanes)
       ? pickArbitraryLane(currentStoreLanes)
@@ -545,7 +552,10 @@ function updateObservedStore<T, A>(
     const pendingLane = renderLane || getStoreLane(true);
     if (
       (writes & pendingLane) !== NoLanes &&
-      (isRenderPhaseUpdate || !(work.renderLanes & pendingLane))
+      (isRenderPhaseUpdate ||
+        (!(activeLanes & pendingLane) &&
+          root.cancelPendingCommit === null &&
+          root.timeoutHandle === noTimeout))
     ) {
       return;
     }
@@ -556,9 +566,7 @@ function updateObservedStore<T, A>(
 
   // Restart if this attempt includes the old or new lane, even if
   // the event reused the lane while React was yielded.
-  if (((writes | lane) & work.renderLanes) !== NoLanes) {
-    work.invalidated = true;
-  }
+  work.invalidated |= writes | lane;
   store._transition = nextTransition;
   work.stores.set(store, writes | lane);
 
@@ -610,7 +618,6 @@ export function commitStoreReads(
   current: Fiber | null,
   finished: Fiber | null,
 ): void {
-  if (!didReadStores) return;
   const prev: Reads | null = getStoreReads(current);
   const next: Reads | null = getStoreReads(finished);
   if (prev === next) return;
@@ -661,7 +668,7 @@ export function collectStoreReadsOfSuspendedTree(
   boundary: Fiber,
   stores: Set<ReactStore<any, any>> | null,
 ): Set<ReactStore<any, any>> | null {
-  if (!didReadStores) return stores;
+  if (renderWork === undefined) return stores;
   let fiber: Fiber | null = sourceFiber;
   while (fiber !== null && fiber !== boundary) {
     const reads = getStoreReads(fiber);

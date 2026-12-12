@@ -157,7 +157,7 @@ import {callComponentInDEV} from './ReactFiberCallUserSpace';
 
 import {scheduleGesture} from './ReactFiberGestureScheduler';
 import {
-  didReadStores,
+  hasStoreWork,
   readStore,
   getStoreReads,
   recordStoreCompanionLane,
@@ -661,7 +661,7 @@ function finishRenderingHooks<Props, SecondArg>(
     checkIfUseWasUsedBefore(workInProgress, thenableState);
   }
 
-  if (enableStore && didReadStores) {
+  if (enableStore && hasStoreWork()) {
     finishStoreReads(current, workInProgress);
   }
 
