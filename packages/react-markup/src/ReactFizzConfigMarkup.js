@@ -171,6 +171,7 @@ export function pushSegmentFinale(
 }
 
 export const getStoreMarker = null;
+export const markActivityBoundaryWithStoreReads = null;
 
 export function pushStartActivityBoundary(
   target: Array<Chunk | PrecomputedChunk>,

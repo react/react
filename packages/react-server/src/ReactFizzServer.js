@@ -63,6 +63,7 @@ import {
   writePlaceholder,
   pushStartActivityBoundary,
   getStoreMarker,
+  markActivityBoundaryWithStoreReads,
   pushEndActivityBoundary,
   writeStartCompletedSuspenseBoundary,
   writeStartPendingSuspenseBoundary,
@@ -3169,11 +3170,14 @@ function renderActivity(
       task.keyPath = prevKeyPath;
       if (
         enableStore &&
-        getStoreMarker != null &&
+        markActivityBoundaryWithStoreReads != null &&
         (reads !== request.storeReads || tasks < request.allPendingTasks)
       ) {
-        const marker = getStoreMarker(request.renderState, true);
-        if (marker != null) segment.chunks[start] = marker;
+        markActivityBoundaryWithStoreReads(
+          segment.chunks,
+          request.renderState,
+          start,
+        );
       }
       pushEndActivityBoundary(segment.chunks, request.renderState);
       segment.lastPushedText = false;
@@ -6321,7 +6325,7 @@ function writeStoreMarker(
     getStoreMarker != null &&
     (boundary.hasStoreReads || boundary.pendingTasks > 0)
   ) {
-    const marker = getStoreMarker(request.renderState, false);
+    const marker = getStoreMarker(request.renderState);
     if (marker != null) writeChunk(destination, marker);
   }
 }

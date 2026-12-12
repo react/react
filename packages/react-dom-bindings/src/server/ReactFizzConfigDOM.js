@@ -4681,9 +4681,17 @@ const activityWithStoreMarker = enableStore
 
 export function getStoreMarker(
   renderState: RenderState,
-  activity: boolean,
 ): null | PrecomputedChunk {
-  return activity ? activityWithStoreMarker : storeMarker;
+  return storeMarker;
+}
+
+export function markActivityBoundaryWithStoreReads(
+  target: Array<Chunk | PrecomputedChunk>,
+  renderState: RenderState,
+  start: number,
+): void {
+  // pushStartActivityBoundary emits a single opening comment.
+  if (activityWithStoreMarker !== null) target[start] = activityWithStoreMarker;
 }
 
 // Activity boundaries are encoded as comments.

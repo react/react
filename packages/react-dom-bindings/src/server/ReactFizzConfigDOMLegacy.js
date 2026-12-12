@@ -23,6 +23,7 @@ import {
   pushTextInstance as pushTextInstanceImpl,
   pushSegmentFinale as pushSegmentFinaleImpl,
   getStoreMarker as getStoreMarkerImpl,
+  markActivityBoundaryWithStoreReads as markActivityBoundaryWithStoreReadsImpl,
   pushStartActivityBoundary as pushStartActivityBoundaryImpl,
   pushEndActivityBoundary as pushEndActivityBoundaryImpl,
   writeStartCompletedSuspenseBoundary as writeStartCompletedSuspenseBoundaryImpl,
@@ -244,11 +245,20 @@ export function pushSegmentFinale(
 
 export function getStoreMarker(
   renderState: RenderState,
-  activity: boolean,
 ): null | PrecomputedChunk {
   return renderState.generateStaticMarkup
     ? null
-    : getStoreMarkerImpl(renderState, activity);
+    : getStoreMarkerImpl(renderState);
+}
+
+export function markActivityBoundaryWithStoreReads(
+  target: Array<Chunk | PrecomputedChunk>,
+  renderState: RenderState,
+  start: number,
+): void {
+  if (!renderState.generateStaticMarkup) {
+    markActivityBoundaryWithStoreReadsImpl(target, renderState, start);
+  }
 }
 
 export function pushStartActivityBoundary(

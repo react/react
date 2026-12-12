@@ -70,6 +70,8 @@ export const pushFormStateMarkerIsNotMatching =
 export const writeCompletedRoot = $$$config.writeCompletedRoot;
 export const writePlaceholder = $$$config.writePlaceholder;
 export const getStoreMarker = $$$config.getStoreMarker;
+export const markActivityBoundaryWithStoreReads =
+  $$$config.markActivityBoundaryWithStoreReads;
 export const pushStartActivityBoundary = $$$config.pushStartActivityBoundary;
 export const pushEndActivityBoundary = $$$config.pushEndActivityBoundary;
 export const writeStartCompletedSuspenseBoundary =
