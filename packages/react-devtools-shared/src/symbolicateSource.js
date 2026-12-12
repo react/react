@@ -20,6 +20,7 @@ const symbolicationCache: Map<
 export type SourceMappedLocation = {
   location: ReactFunctionLocation,
   ignored: boolean, // Whether the file for this location was ignore listed
+  sourceMapURL?: string, // Base URL for opening a root-relative browser resource
 };
 
 export function symbolicateSourceWithCache(
@@ -122,22 +123,18 @@ export async function symbolicateSource(
               ignored,
             };
           } catch (e) {
-            // This is not valid URL
-            if (
-              // sourceMapURL = /file
-              possiblyURL.startsWith('/') ||
-              // sourceMapURL = C:\\...
-              possiblyURL.slice(1).startsWith(':\\\\')
-            ) {
-              // This is an absolute path
-              return {
+            const isRootRelative = possiblyURL.startsWith('/');
+            if (isRootRelative || possiblyURL.slice(1).startsWith(':\\\\')) {
+              const result: SourceMappedLocation = {
                 location: [functionName, possiblyURL, line, column],
                 ignored,
               };
+              if (isRootRelative && /^https?:/.test(sourceMapURL)) {
+                result.sourceMapURL = sourceMapURL;
+              }
+              return result;
             }
 
-            // This is a relative path
-            // possiblyURL = x.js.map, sourceMapURL = https://react.dev/script.js.map
             const absoluteSourcePath = new URL(
               possiblyURL,
               sourceMapURL,

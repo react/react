@@ -11,6 +11,7 @@ import {
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
+  normalizeUrlIfValid,
   printOperationsArray,
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
@@ -496,6 +497,42 @@ function f() { }
       await expect(run('http://test/b.mjs')).resolves.toStrictEqual(result);
       await expect(run('http://test/c.mjs')).resolves.toStrictEqual(result);
       await expect(run('http://test/d.mjs')).resolves.toStrictEqual(result);
+    });
+
+    it('should resolve root-relative sources for the browser extension', async () => {
+      const scriptURL = 'https://app.example/bundle.js';
+      const mapURL = 'https://maps.example/assets/bundle.js.map';
+      const files = {
+        [scriptURL]: `${source}${mapURL}`,
+        [mapURL]: JSON.stringify({
+          version: 3,
+          sources: ['/src/Component.js'],
+          names: [],
+          mappings: 'AAAA',
+        }),
+      };
+      const fetchFile = async url => files[url] || null;
+
+      const symbolicatedSource = await symbolicateSource(
+        fetchFile,
+        scriptURL,
+        1,
+        1,
+      );
+      if (symbolicatedSource == null) {
+        throw Error('Expected a mapped source location.');
+      }
+      expect(symbolicatedSource).toStrictEqual({
+        location: ['', '/src/Component.js', 1, 1],
+        ignored: false,
+        sourceMapURL: mapURL,
+      });
+      expect(
+        normalizeUrlIfValid(
+          symbolicatedSource.location[1],
+          symbolicatedSource.sourceMapURL,
+        ),
+      ).toBe('https://maps.example/src/Component.js');
     });
 
     it('should not throw for invalid base URL with relative source map', async () => {

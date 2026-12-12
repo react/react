@@ -295,6 +295,7 @@ function createDevToolsInstance(): DevToolsInstance {
   const viewElementSourceFunction: ViewElementSource = (
     source,
     symbolicatedSource,
+    sourceMapURL,
   ) => {
     const [, sourceURL, line, column] = symbolicatedSource
       ? symbolicatedSource
@@ -302,7 +303,7 @@ function createDevToolsInstance(): DevToolsInstance {
 
     // We use 1-based line and column, Chrome expects them 0-based.
     chrome.devtools.panels.openResource(
-      normalizeUrlIfValid(sourceURL),
+      normalizeUrlIfValid(sourceURL, sourceMapURL),
       line - 1,
       column - 1,
     );
