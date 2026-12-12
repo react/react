@@ -1821,5 +1821,126 @@ describe('ReactDOMViewTransition', () => {
         }
       });
     });
+
+    // @gate enableViewTransition
+    it('does not continue a later commit from a View Transition that was stopped', async () => {
+      const {waitForAll, assertConsoleWarnDev} = require('internal-test-utils');
+      const ReactDOM = require('react-dom');
+
+      // Start View Transitions without calling the update callback, like a
+      // browser does. The test calls it later.
+      const updates = [];
+      document.startViewTransition = function ({update}) {
+        let rejectReady;
+        let resolveFinished;
+        const transition = {
+          ready: new Promise((resolve, reject) => {
+            rejectReady = reject;
+          }),
+          finished: new Promise(resolve => {
+            resolveFinished = resolve;
+          }),
+          skipTransition() {
+            const error = new Error('Skipped');
+            error.name = 'AbortError';
+            rejectReady(error);
+            resolveFinished();
+          },
+        };
+        updates.push(update);
+        return transition;
+      };
+
+      // Every update starts to load a font that never finishes loading, so
+      // each View Transition waits until it times out.
+      const fonts = document.fonts;
+      const originalFontsStatus = fonts.status;
+      const originalFontsReady = fonts.ready;
+      fonts.ready = new Promise(() => {});
+      Object.defineProperty(document.documentElement, 'clientHeight', {
+        configurable: true,
+        get() {
+          fonts.status = 'loading';
+          return 0;
+        },
+      });
+
+      async function waitForMicrotasks() {
+        for (let i = 0; i < 10; i++) {
+          await null;
+        }
+      }
+
+      let setText;
+      function App() {
+        const [text, _setText] = React.useState('A');
+        setText = _setText;
+        React.useLayoutEffect(() => {
+          Scheduler.log('Layout ' + text);
+        });
+        return (
+          <ViewTransition>
+            <div>{text}</div>
+          </ViewTransition>
+        );
+      }
+
+      try {
+        const root = ReactDOMClient.createRoot(container);
+        await act(() => {
+          root.render(<App />);
+        });
+        assertLog(['Layout A']);
+
+        startTransition(() => setText('B'));
+        await waitForAll([]);
+        expect(updates.length).toBe(1);
+
+        // The first View Transition mutates the DOM and waits for the font.
+        fonts.status = 'loaded';
+        updates[0]();
+        await waitForMicrotasks();
+        expect(container.textContent).toBe('B');
+        assertLog([]);
+
+        // A sync update stops it. React finishes the commit itself.
+        ReactDOM.flushSync(() => setText('C'));
+        assertLog(['Layout B', 'Layout C']);
+        assertConsoleWarnDev([
+          'A flushSync update cancelled a View Transition because it was called ' +
+            'while the View Transition was still preparing. To preserve the synchronous ' +
+            'semantics, React had to skip the View Transition. If you can, try to avoid ' +
+            "flushSync() in a scenario that's likely to interfere.",
+        ]);
+        await waitForMicrotasks();
+
+        // A bit later, another View Transition starts and waits for the font.
+        jest.advanceTimersByTime(300);
+        startTransition(() => setText('D'));
+        await waitForAll([]);
+        await waitForMicrotasks();
+        expect(updates.length).toBe(2);
+        fonts.status = 'loaded';
+        updates[1]();
+        await waitForMicrotasks();
+        expect(container.textContent).toBe('D');
+        assertLog([]);
+
+        // The first View Transition would have timed out now. It was stopped,
+        // so this does nothing. The second one is still waiting.
+        jest.advanceTimersByTime(300);
+        await waitForMicrotasks();
+        assertLog([]);
+
+        // The second View Transition times out.
+        jest.advanceTimersByTime(300);
+        await waitForMicrotasks();
+        assertLog(['Layout D']);
+      } finally {
+        fonts.status = originalFontsStatus;
+        fonts.ready = originalFontsReady;
+        delete document.documentElement.clientHeight;
+      }
+    });
   });
 });
