@@ -12,9 +12,8 @@ let ReactNoop;
 let Scheduler;
 let act;
 let Suspense;
-let getCacheForType;
-let caches;
-let seededCache;
+let readText;
+let resolveText;
 let ErrorBoundary;
 let waitForAll;
 let waitFor;
@@ -32,15 +31,15 @@ describe('ReactSuspenseEffectsSemantics', () => {
     act = require('internal-test-utils').act;
     Suspense = React.Suspense;
 
-    getCacheForType = React.unstable_getCacheForType;
+    const {createTextCache} = require('internal-test-utils/createTextCache');
+    ({readText, resolveText} = createTextCache(
+      (event, text) => `${event}:${text}`,
+    ));
 
     const InternalTestUtils = require('internal-test-utils');
     waitForAll = InternalTestUtils.waitForAll;
     waitFor = InternalTestUtils.waitFor;
     assertLog = InternalTestUtils.assertLog;
-
-    caches = [];
-    seededCache = null;
 
     ErrorBoundary = class extends React.Component {
       state = {error: null};
@@ -57,94 +56,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       }
     };
   });
-
-  function createTextCache() {
-    if (seededCache !== null) {
-      // Trick to seed a cache before it exists.
-      // TODO: Need a built-in API to seed data before the initial render (i.e.
-      // not a refresh because nothing has mounted yet).
-      const cache = seededCache;
-      seededCache = null;
-      return cache;
-    }
-
-    const data = new Map();
-    const version = caches.length + 1;
-    const cache = {
-      version,
-      data,
-      resolve(text) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'resolved',
-            value: text,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'resolved';
-          record.value = text;
-          thenable.pings.forEach(t => t());
-        }
-      },
-      reject(text, error) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'rejected',
-            value: error,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'rejected';
-          record.value = error;
-          thenable.pings.forEach(t => t());
-        }
-      },
-    };
-    caches.push(cache);
-    return cache;
-  }
-
-  function readText(text) {
-    const textCache = getCacheForType(createTextCache);
-    const record = textCache.data.get(text);
-    if (record !== undefined) {
-      switch (record.status) {
-        case 'pending':
-          Scheduler.log(`Suspend:${text}`);
-          throw record.value;
-        case 'rejected':
-          Scheduler.log(`Error:${text}`);
-          throw record.value;
-        case 'resolved':
-          return textCache.version;
-      }
-    } else {
-      Scheduler.log(`Suspend:${text}`);
-
-      const thenable = {
-        pings: [],
-        then(resolve) {
-          if (newRecord.status === 'pending') {
-            thenable.pings.push(resolve);
-          } else {
-            Promise.resolve().then(() => resolve(newRecord.value));
-          }
-        },
-      };
-
-      const newRecord = {
-        status: 'pending',
-        value: thenable,
-      };
-      textCache.data.set(text, newRecord);
-
-      throw thenable;
-    }
-  }
 
   function Text({children = null, text}) {
     Scheduler.log(`Text:${text} render`);
@@ -188,18 +99,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
     return <span prop={text}>{children}</span>;
   }
 
-  function resolveMostRecentTextCache(text) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].resolve(text)`.
-      caches[caches.length - 1].resolve(text);
-    }
-  }
-
-  const resolveText = resolveMostRecentTextCache;
-
   function advanceTimers(ms) {
     // Note: This advances Jest's virtual time but not React's. Use
     // ReactNoop.expire for that.
@@ -213,7 +112,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
   }
 
   describe('when a component suspends during initial mount', () => {
-    // @gate enableLegacyCache
     it('should not change behavior in concurrent mode', async () => {
       class ClassText extends React.Component {
         componentDidMount() {
@@ -343,7 +241,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
   });
 
   describe('effects within a tree that re-suspends in an update', () => {
-    // @gate enableLegacyCache
     it('should be destroyed and recreated for function components', async () => {
       function App({children = null}) {
         Scheduler.log('App render');
@@ -479,7 +376,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
     it('should be destroyed and recreated for class components', async () => {
       class ClassText extends React.Component {
         componentDidMount() {
@@ -621,7 +517,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
     it('should be destroyed and recreated when nested below host components', async () => {
       function App({children = null}) {
         Scheduler.log('App render');
@@ -745,7 +640,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
     it('should be destroyed and recreated even if there is a bailout because of memoization', async () => {
       const MemoizedText = React.memo(Text, () => true);
 
@@ -870,7 +764,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
     it('should respect nested suspense boundaries', async () => {
       function App({innerChildren = null, outerChildren = null}) {
         return (
@@ -1137,7 +1030,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
     it('should wait to reveal an inner child when inner one reveals first', async () => {
       function App({outerChildren, innerChildren}) {
         return (
@@ -1236,7 +1128,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
     it('should show nested host nodes if multiple boundaries resolve at the same time', async () => {
       function App({innerChildren = null, outerChildren = null}) {
         return (
@@ -1366,7 +1257,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
     it('should be cleaned up inside of a fallback that suspends', async () => {
       function App({fallbackChildren = null, outerChildren = null}) {
         return (
@@ -1512,7 +1402,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
     it('should be cleaned up inside of a fallback that suspends (alternate)', async () => {
       function App({fallbackChildren = null, outerChildren = null}) {
         return (
@@ -1649,7 +1538,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
     it('should be cleaned up deeper inside of a subtree that suspends', async () => {
       function ConditionalSuspense({shouldSuspend}) {
         if (shouldSuspend) {
@@ -1736,7 +1624,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
     });
 
     describe('that throw errors', () => {
-      // @gate enableLegacyCache
       it('are properly handled for componentDidMount', async () => {
         let componentDidMountShouldThrow = false;
 
@@ -1885,7 +1772,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
         expect(ReactNoop).toMatchRenderedOutput(<span prop="Error" />);
       });
 
-      // @gate enableLegacyCache
       it('are properly handled for componentWillUnmount', async () => {
         class ThrowsInWillUnmount extends React.Component {
           componentDidMount() {
@@ -1999,7 +1885,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
         expect(ReactNoop).toMatchRenderedOutput(<span prop="Error" />);
       });
 
-      // @gate enableLegacyCache
       it('are properly handled for layout effect creation', async () => {
         let useLayoutEffectShouldThrow = false;
 
@@ -2146,7 +2031,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
         expect(ReactNoop).toMatchRenderedOutput(<span prop="Error" />);
       });
 
-      // @gate enableLegacyCache
       it('are properly handled for layout effect destruction', async () => {
         function ThrowsInLayoutEffectDestroy({unused}) {
           Scheduler.log('ThrowsInLayoutEffectDestroy render');
@@ -2261,7 +2145,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       });
     });
 
-    // @gate enableLegacyCache
     it('should be only destroy layout effects once if a tree suspends in multiple places', async () => {
       class ClassText extends React.Component {
         componentDidMount() {
@@ -2407,7 +2290,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
     it('should be only destroy layout effects once if a component suspends multiple times', async () => {
       class ClassText extends React.Component {
         componentDidMount() {
@@ -2614,7 +2496,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       return null;
     }
 
-    // @gate enableLegacyCache
     it('should be cleared and reset for host components', async () => {
       function App({children}) {
         Scheduler.log(`App render`);
@@ -2718,7 +2599,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       expect(ReactNoop).toMatchRenderedOutput(null);
     });
 
-    // @gate enableLegacyCache
     it('should be cleared and reset for class components', async () => {
       class ClassComponent extends React.Component {
         render() {
@@ -2818,7 +2698,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       expect(ReactNoop).toMatchRenderedOutput(null);
     });
 
-    // @gate enableLegacyCache
     it('should be cleared and reset for function components with useImperativeHandle', async () => {
       const FunctionComponent = React.forwardRef((props, ref) => {
         Scheduler.log('FunctionComponent render');
@@ -2924,7 +2803,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
       expect(ReactNoop).toMatchRenderedOutput(null);
     });
 
-    // @gate enableLegacyCache
     it('should not reset for user-managed values', async () => {
       function RefChecker({forwardedRef}) {
         Scheduler.log(`RefChecker render`);
@@ -3020,7 +2898,6 @@ describe('ReactSuspenseEffectsSemantics', () => {
     });
 
     describe('that throw errors', () => {
-      // @gate enableLegacyCache
       it('are properly handled in ref callbacks', async () => {
         let useRefCallbackShouldThrow = false;
 

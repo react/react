@@ -8,9 +8,8 @@ let useContext;
 let Suspense;
 let SuspenseList;
 let Activity;
-let getCacheForType;
-let caches;
-let seededCache;
+let readText;
+let resolveText;
 let assertLog;
 
 describe('ReactLazyContextPropagation', () => {
@@ -33,140 +32,14 @@ describe('ReactLazyContextPropagation', () => {
     const InternalTestUtils = require('internal-test-utils');
     assertLog = InternalTestUtils.assertLog;
 
-    getCacheForType = React.unstable_getCacheForType;
-
-    caches = [];
-    seededCache = null;
+    const {createTextCache} = require('internal-test-utils/createTextCache');
+    ({readText, resolveText} = createTextCache());
   });
-
-  function createTextCache() {
-    if (seededCache !== null) {
-      // Trick to seed a cache before it exists.
-      // TODO: Need a built-in API to seed data before the initial render (i.e.
-      // not a refresh because nothing has mounted yet).
-      const cache = seededCache;
-      seededCache = null;
-      return cache;
-    }
-
-    const data = new Map();
-    const version = caches.length + 1;
-    const cache = {
-      version,
-      data,
-      resolve(text) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'resolved',
-            value: text,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'resolved';
-          record.value = text;
-          thenable.pings.forEach(t => t());
-        }
-      },
-      reject(text, error) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'rejected',
-            value: error,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'rejected';
-          record.value = error;
-          thenable.pings.forEach(t => t());
-        }
-      },
-    };
-    caches.push(cache);
-    return cache;
-  }
-
-  function readText(text) {
-    const textCache = getCacheForType(createTextCache);
-    const record = textCache.data.get(text);
-    if (record !== undefined) {
-      switch (record.status) {
-        case 'pending':
-          Scheduler.log(`Suspend! [${text}]`);
-          throw record.value;
-        case 'rejected':
-          Scheduler.log(`Error! [${text}]`);
-          throw record.value;
-        case 'resolved':
-          return textCache.version;
-      }
-    } else {
-      Scheduler.log(`Suspend! [${text}]`);
-
-      const thenable = {
-        pings: [],
-        then(resolve) {
-          if (newRecord.status === 'pending') {
-            thenable.pings.push(resolve);
-          } else {
-            Promise.resolve().then(() => resolve(newRecord.value));
-          }
-        },
-      };
-
-      const newRecord = {
-        status: 'pending',
-        value: thenable,
-      };
-      textCache.data.set(text, newRecord);
-
-      throw thenable;
-    }
-  }
 
   function Text({text}) {
     Scheduler.log(text);
     return text;
   }
-
-  // function AsyncText({text, showVersion}) {
-  //   const version = readText(text);
-  //   const fullText = showVersion ? `${text} [v${version}]` : text;
-  //   Scheduler.log(fullText);
-  //   return text;
-  // }
-
-  function seedNextTextCache(text) {
-    if (seededCache === null) {
-      seededCache = createTextCache();
-    }
-    seededCache.resolve(text);
-  }
-
-  function resolveMostRecentTextCache(text) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].resolve(text)`.
-      caches[caches.length - 1].resolve(text);
-    }
-  }
-
-  const resolveText = resolveMostRecentTextCache;
-
-  // function rejectMostRecentTextCache(text, error) {
-  //   if (caches.length === 0) {
-  //     throw Error('Cache does not exist.');
-  //   } else {
-  //     // Resolve the most recently created cache. An older cache can by
-  //     // resolved with `caches[index].reject(text, error)`.
-  //     caches[caches.length - 1].reject(text, error);
-  //   }
-  // }
 
   it(
     'context change should prevent bailout of memoized component (useMemo -> ' +
@@ -347,7 +220,6 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('0');
   });
 
-  // @gate enableLegacyCache
   it('context is propagated across retries', async () => {
     const root = ReactNoop.createRoot();
 
@@ -386,7 +258,7 @@ describe('ReactLazyContextPropagation', () => {
       return <Text text={value} />;
     }
 
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -414,7 +286,6 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache
   it('multiple contexts are propagated across retries', async () => {
     // Same as previous test, but with multiple context providers
     const root = ReactNoop.createRoot();
@@ -472,7 +343,7 @@ describe('ReactLazyContextPropagation', () => {
       return <Text text={value} />;
     }
 
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -500,7 +371,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BBB');
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableLegacyHidden
   it('context is propagated through offscreen trees', async () => {
     const LegacyHidden = React.unstable_LegacyHidden;
 
@@ -532,7 +403,7 @@ describe('ReactLazyContextPropagation', () => {
       return <Text text={value} />;
     }
 
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -546,7 +417,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableLegacyHidden
   it('multiple contexts are propagated across through offscreen trees', async () => {
     // Same as previous test, but with multiple context providers
     const LegacyHidden = React.unstable_LegacyHidden;
@@ -593,7 +464,7 @@ describe('ReactLazyContextPropagation', () => {
       return <Text text={value} />;
     }
 
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -703,7 +574,6 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache
   it('nested bailouts across retries', async () => {
     // Lazy context propagation will stop propagating when it hits the first
     // match. If we bail out again inside that tree, we must resume propagating.
@@ -752,7 +622,7 @@ describe('ReactLazyContextPropagation', () => {
     }
 
     const root = ReactNoop.createRoot();
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -777,7 +647,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableLegacyHidden
   it('nested bailouts through offscreen trees', async () => {
     // Lazy context propagation will stop propagating when it hits the first
     // match. If we bail out again inside that tree, we must resume propagating.
@@ -979,7 +849,6 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('Result');
   });
 
-  // @gate enableLegacyCache
   it('context change propagates to Suspense fallback (memo boundary)', async () => {
     // When a context change occurs above a Suspense boundary that is currently
     // showing its fallback, the fallback's context consumers should re-render

@@ -10,10 +10,9 @@ let assertLog;
 let waitForPaint;
 let Suspense;
 let startTransition;
-let getCacheForType;
-
-let caches;
-let seededCache;
+let readText;
+let resolveText;
+let rejectText;
 
 describe('ReactSuspenseWithNoopRenderer', () => {
   beforeEach(() => {
@@ -33,142 +32,20 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     waitForMicrotasks = InternalTestUtils.waitForMicrotasks;
     assertLog = InternalTestUtils.assertLog;
 
-    getCacheForType = React.unstable_getCacheForType;
-
-    caches = [];
-    seededCache = null;
+    const {createTextCache} = require('internal-test-utils/createTextCache');
+    ({readText, resolveText, rejectText} = createTextCache());
   });
-
-  function createTextCache() {
-    if (seededCache !== null) {
-      // Trick to seed a cache before it exists.
-      // TODO: Need a built-in API to seed data before the initial render (i.e.
-      // not a refresh because nothing has mounted yet).
-      const cache = seededCache;
-      seededCache = null;
-      return cache;
-    }
-
-    const data = new Map();
-    const version = caches.length + 1;
-    const cache = {
-      version,
-      data,
-      resolve(text) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'resolved',
-            value: text,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'resolved';
-          record.value = text;
-          thenable.pings.forEach(t => t());
-        }
-      },
-      reject(text, error) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'rejected',
-            value: error,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'rejected';
-          record.value = error;
-          thenable.pings.forEach(t => t());
-        }
-      },
-    };
-    caches.push(cache);
-    return cache;
-  }
-
-  function readText(text) {
-    const textCache = getCacheForType(createTextCache);
-    const record = textCache.data.get(text);
-    if (record !== undefined) {
-      switch (record.status) {
-        case 'pending':
-          Scheduler.log(`Suspend! [${text}]`);
-          throw record.value;
-        case 'rejected':
-          Scheduler.log(`Error! [${text}]`);
-          throw record.value;
-        case 'resolved':
-          return textCache.version;
-      }
-    } else {
-      Scheduler.log(`Suspend! [${text}]`);
-
-      const thenable = {
-        pings: [],
-        then(resolve) {
-          if (newRecord.status === 'pending') {
-            thenable.pings.push(resolve);
-          } else {
-            Promise.resolve().then(() => resolve(newRecord.value));
-          }
-        },
-      };
-
-      const newRecord = {
-        status: 'pending',
-        value: thenable,
-      };
-      textCache.data.set(text, newRecord);
-
-      throw thenable;
-    }
-  }
 
   function Text({text}) {
     Scheduler.log(text);
     return <span prop={text} />;
   }
 
-  function AsyncText({text, showVersion}) {
-    const version = readText(text);
-    const fullText = showVersion ? `${text} [v${version}]` : text;
-    Scheduler.log(fullText);
-    return <span prop={fullText} />;
+  function AsyncText({text}) {
+    readText(text);
+    Scheduler.log(text);
+    return <span prop={text} />;
   }
-
-  function seedNextTextCache(text) {
-    if (seededCache === null) {
-      seededCache = createTextCache();
-    }
-    seededCache.resolve(text);
-  }
-
-  function resolveMostRecentTextCache(text) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].resolve(text)`.
-      caches[caches.length - 1].resolve(text);
-    }
-  }
-
-  const resolveText = resolveMostRecentTextCache;
-
-  function rejectMostRecentTextCache(text, error) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].reject(text, error)`.
-      caches[caches.length - 1].reject(text, error);
-    }
-  }
-
-  const rejectText = rejectMostRecentTextCache;
 
   function advanceTimers(ms) {
     // Note: This advances Jest's virtual time but not React's. Use
@@ -195,7 +72,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   }
 
-  // @gate enableLegacyCache
   it("does not restart if there's a ping during initial render", async () => {
     function Bar(props) {
       Scheduler.log('Bar');
@@ -261,7 +137,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('suspends rendering and continues later', async () => {
     function Bar(props) {
       Scheduler.log('Bar');
@@ -318,7 +193,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('suspends siblings and later recovers each independently', async () => {
     // Render two sibling Suspense components
     ReactNoop.render(
@@ -375,7 +249,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('when something suspends, unwinds immediately without rendering siblings', async () => {
     // A shell is needed. The update cause it to suspend.
     ReactNoop.render(<Suspense fallback={<Text text="Loading..." />} />);
@@ -419,7 +292,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   // Second condition is redundant but guarantees that the test runs in prod.
-  // @gate enableLegacyCache
   it('retries on error', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
@@ -477,7 +349,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   // Second condition is redundant but guarantees that the test runs in prod.
-  // @gate enableLegacyCache
   it('retries on error after falling back to a placeholder', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
@@ -530,7 +401,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('can update at a higher priority while in a suspended state', async () => {
     let setHighPri;
     function HighPri() {
@@ -606,7 +476,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('keeps working on lower priority work after being pinged', async () => {
     function App(props) {
       return (
@@ -649,7 +518,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('tries rendering a lower priority pending update even if a higher priority one suspends', async () => {
     function App(props) {
       if (props.hide) {
@@ -744,7 +612,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     assertLog(['Sibling', 'Step 4']);
   });
 
-  // @gate enableLegacyCache
   it('switches to an inner fallback after suspending for a while', async () => {
     // Advance the virtual time so that we're closer to the edge of a bucket.
     ReactNoop.expire(200);
@@ -819,7 +686,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('renders an Suspense boundary synchronously', async () => {
     spyOnDev(console, 'error');
     // Synchronously render a tree that suspends
@@ -860,7 +726,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('suspending inside an expired expiration boundary will bubble to the next one', async () => {
     ReactNoop.flushSync(() =>
       ReactNoop.render(
@@ -883,7 +748,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     expect(ReactNoop).toMatchRenderedOutput(<span prop="Loading (outer)..." />);
   });
 
-  // @gate enableLegacyCache
   it('resolves successfully even if fallback render is pending', async () => {
     const root = ReactNoop.createRoot();
     root.render(
@@ -918,7 +782,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('in concurrent mode, does not error when an update suspends without a Suspense boundary during a sync update', () => {
     // NOTE: We may change this to be a warning in the future.
     expect(() => {
@@ -928,7 +791,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     }).not.toThrow();
   });
 
-  // @gate enableLegacyCache
   it('a Suspense component correctly handles more than one suspended child', async () => {
     ReactNoop.render(
       <Suspense fallback={<Text text="Loading..." />}>
@@ -958,7 +820,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('can resume rendering earlier than a timeout', async () => {
     ReactNoop.render(<Suspense fallback={<Text text="Loading..." />} />);
     await waitForAll([]);
@@ -980,7 +841,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     expect(ReactNoop).toMatchRenderedOutput(<span prop="Async" />);
   });
 
-  // @gate enableLegacyCache
   it('starts working on an update even if its priority falls between two suspended levels', async () => {
     function App(props) {
       return (
@@ -1031,7 +891,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     expect(ReactNoop).toMatchRenderedOutput(<span prop="C" />);
   });
 
-  // @gate enableLegacyCache
   it('a suspended update that expires', async () => {
     // Regression test. This test used to fall into an infinite loop.
     function ExpensiveText({text}) {
@@ -1075,7 +934,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('hides/unhides suspended children before layout effects fire', async () => {
     const {useLayoutEffect} = React;
 
@@ -1120,7 +978,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       );
     }
 
-    seedNextTextCache('A');
+    resolveText('A');
     await act(() => {
       ReactNoop.render(<App text="A" />);
     });
@@ -1176,7 +1034,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('does not suspends if a fallback has been shown for a long time', async () => {
     function Foo() {
       Scheduler.log('Foo');
@@ -1240,7 +1097,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('throttles content from appearing if a fallback was shown recently', async () => {
     function Foo() {
       Scheduler.log('Foo');
@@ -1319,7 +1175,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('throttles content from appearing if a fallback was filled in recently', async () => {
     function Foo() {
       Scheduler.log('Foo');
@@ -1423,7 +1278,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   // TODO: flip to "warns" when this is implemented again.
-  // @gate enableLegacyCache
   it('does not warn when a low priority update suspends inside a high priority update for functional components', async () => {
     let _setShow;
     function App() {
@@ -1447,7 +1301,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   // TODO: flip to "warns" when this is implemented again.
-  // @gate enableLegacyCache
   it('does not warn when a low priority update suspends inside a high priority update for class components', async () => {
     let show;
     class App extends React.Component {
@@ -1473,7 +1326,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     });
   });
 
-  // @gate enableLegacyCache
   it('does not warn about wrong Suspense priority if no new fallbacks are shown', async () => {
     let showB;
     class App extends React.Component {
@@ -1514,7 +1366,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   // TODO: flip to "warns" when this is implemented again.
-  // @gate enableLegacyCache
   it(
     'does not warn when component that triggered user-blocking update is between Suspense boundary ' +
       'and component that suspended',
@@ -1543,7 +1394,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it('normal priority updates suspending do not warn for class components', async () => {
     let show;
     class App extends React.Component {
@@ -1576,7 +1426,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     expect(ReactNoop).toMatchRenderedOutput('Loading...');
   });
 
-  // @gate enableLegacyCache
   it('normal priority updates suspending do not warn for functional components', async () => {
     let _setShow;
     function App() {
@@ -1606,7 +1455,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     expect(ReactNoop).toMatchRenderedOutput('Loading...');
   });
 
-  // @gate enableLegacyCache && enableSuspenseAvoidThisFallback
+  // @gate enableSuspenseAvoidThisFallback
   it('shows the parent fallback if the inner fallback should be avoided', async () => {
     function Foo({showC}) {
       Scheduler.log('Foo');
@@ -1681,7 +1530,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('does not show the parent fallback if the inner fallback is not defined', async () => {
     function Foo({showC}) {
       Scheduler.log('Foo');
@@ -1751,7 +1599,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('favors showing the inner fallback for nested top level avoided fallback', async () => {
     function Foo({showB}) {
       Scheduler.log('Foo');
@@ -1790,7 +1637,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache && enableSuspenseAvoidThisFallback
+  // @gate enableSuspenseAvoidThisFallback
   it('keeps showing an avoided parent fallback if it is already showing', async () => {
     function Foo({showB}) {
       Scheduler.log('Foo');
@@ -1826,7 +1673,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     expect(ReactNoop).toMatchRenderedOutput(<span prop="A" />);
   });
 
-  // @gate enableLegacyCache
   it('keeps showing an undefined fallback if it is already showing', async () => {
     function Foo({showB}) {
       Scheduler.log('Foo');
@@ -1871,7 +1717,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   describe('startTransition', () => {
-    // @gate enableLegacyCache
     it('top level render', async () => {
       function App({page}) {
         return (
@@ -1915,7 +1760,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       expect(ReactNoop).toMatchRenderedOutput(<span prop="B" />);
     });
 
-    // @gate enableLegacyCache
     it('hooks', async () => {
       let transitionToPage;
       function App() {
@@ -1972,7 +1816,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       expect(ReactNoop).toMatchRenderedOutput(<span prop="B" />);
     });
 
-    // @gate enableLegacyCache
     it('classes', async () => {
       let transitionToPage;
       class App extends React.Component {
@@ -2034,7 +1877,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   describe('delays transitions when using React.startTransition', () => {
-    // @gate enableLegacyCache
     it('top level render', async () => {
       function App({page}) {
         return (
@@ -2089,7 +1931,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       expect(ReactNoop).toMatchRenderedOutput(<span prop="B" />);
     });
 
-    // @gate enableLegacyCache
     it('hooks', async () => {
       let transitionToPage;
       function App() {
@@ -2161,7 +2002,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       });
     });
 
-    // @gate enableLegacyCache
     it('classes', async () => {
       let transitionToPage;
       class App extends React.Component {
@@ -2236,7 +2076,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     });
   });
 
-  // @gate enableLegacyCache && enableSuspenseAvoidThisFallback
+  // @gate enableSuspenseAvoidThisFallback
   it('do not show placeholder when updating an avoided boundary with startTransition', async () => {
     function App({page}) {
       return (
@@ -2302,7 +2142,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache && enableSuspenseAvoidThisFallback
+  // @gate enableSuspenseAvoidThisFallback
   it('do not show placeholder when mounting an avoided boundary with startTransition', async () => {
     function App({page}) {
       return (
@@ -2416,7 +2256,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     expect(root).toMatchRenderedOutput(<span prop="Foo" />);
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableLegacyHidden
   it('should not render hidden content while suspended on higher pri', async () => {
     function Offscreen() {
       Scheduler.log('Offscreen');
@@ -2466,7 +2306,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableLegacyHidden
   it('should be able to unblock higher pri content before suspended hidden', async () => {
     function Offscreen() {
       Scheduler.log('Offscreen');
@@ -2521,7 +2361,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it(
     'multiple updates originating inside a Suspense boundary at different ' +
       'priority levels are not dropped',
@@ -2546,7 +2385,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
         return <AsyncText text={text} />;
       }
 
-      await seedNextTextCache('A');
+      await resolveText('A');
       await act(() => {
         root.render(<Parent />);
       });
@@ -2581,7 +2420,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it(
     'fallback component can update itself even after a high pri update to ' +
       'the primary tree suspends',
@@ -2610,7 +2448,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       }
 
       // Resolve the initial tree
-      await seedNextTextCache('A');
+      await resolveText('A');
       await act(() => {
         root.render(<App />);
       });
@@ -2672,7 +2510,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it(
     'regression: primary fragment fiber is not always part of setState ' +
       'return path',
@@ -2701,7 +2538,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       }
 
       // Mount an initial tree. Resolve A so that it doesn't suspend.
-      await seedNextTextCache('A');
+      await resolveText('A');
       await act(() => {
         root.render(<Parent />);
       });
@@ -2751,7 +2588,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it(
     'regression: primary fragment fiber is not always part of setState ' +
       'return path (another case)',
@@ -2778,7 +2614,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       }
 
       // Mount an initial tree. Resolve A so that it doesn't suspend.
-      await seedNextTextCache('A');
+      await resolveText('A');
       await act(() => {
         root.render(<Parent />);
       });
@@ -2844,7 +2680,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it(
     'after showing fallback, should not flip back to primary content until ' +
       'the update that suspended finishes',
@@ -2896,7 +2731,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       }
 
       // Mount an initial tree. Resolve A so that it doesn't suspend.
-      await seedNextTextCache('Inner text: A');
+      await resolveText('Inner text: A');
       await act(() => {
         root.render(<Parent step={0} />);
       });
@@ -2986,7 +2821,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it('a high pri update can unhide a boundary that suspended at a different level', async () => {
     const {useState, useEffect} = React;
     const root = ReactNoop.createRoot();
@@ -3033,7 +2867,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     }
 
     // Mount an initial tree. Resolve A so that it doesn't suspend.
-    await seedNextTextCache('Inner: A0');
+    await resolveText('Inner: A0');
     await act(() => {
       root.render(<Parent step={0} />);
     });
@@ -3083,7 +2917,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('regression: ping at high priority causes update to be dropped', async () => {
     const {useState, useTransition} = React;
 
@@ -3124,8 +2957,8 @@ describe('ReactSuspenseWithNoopRenderer', () => {
 
     const root = ReactNoop.createRoot();
     await act(async () => {
-      await seedNextTextCache('A');
-      await seedNextTextCache('B');
+      await resolveText('A');
+      await resolveText('B');
       root.render(<App />);
     });
     assertLog(['A', 'B']);
@@ -3191,7 +3024,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   // Regression: https://github.com/react/react/issues/18486
-  // @gate enableLegacyCache
   it('does not get stuck in pending state with render phase updates', async () => {
     let setTextWithShortTransition;
     let setTextWithLongTransition;
@@ -3296,7 +3128,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     });
   });
 
-  // @gate enableLegacyCache
   it('retries have lower priority than normal updates', async () => {
     const {useState} = React;
 
@@ -3357,7 +3188,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('should fire effect clean-up when deleting suspended tree', async () => {
     const {useEffect} = React;
 
@@ -3410,7 +3240,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     assertLog(['Unmount Child']);
   });
 
-  // @gate enableLegacyCache
   it(
     'regression test: pinging synchronously within the render phase ' +
       'does not unwind the stack',
@@ -3490,7 +3319,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     },
   );
 
-  // @gate enableLegacyCache && enableRetryLaneExpiration
+  // @gate enableRetryLaneExpiration
   it('recurring updates in siblings should not block expensive content in suspense boundary from committing', async () => {
     const {useState} = React;
 
@@ -3569,7 +3398,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('update behind a fallback is not dropped when a render that skipped it is thrown away', async () => {
     let setA;
     function A() {
@@ -3649,7 +3477,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('update that was committed is not rolled back when a render that applied it was thrown away', async () => {
     let setA;
     function A() {
@@ -3719,7 +3546,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     assertLog([]);
   });
 
-  // @gate enableLegacyCache
   it('update that was committed is not rolled back when a render that applied every update was thrown away', async () => {
     let setA;
     function A({label}) {
@@ -3808,7 +3634,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('update that was committed is shown when a render that cancelled it out was thrown away', async () => {
     let setChild;
     function Child() {
@@ -3887,7 +3712,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('update that was committed is shown when an update in the same lane cancelled it out in a render that was thrown away', async () => {
     let setChild;
     function Child() {
@@ -4067,7 +3891,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('update is not lost when it is dispatched after a paused render bailed out with another update waiting', async () => {
     let setOuter;
     function Outer() {
@@ -4151,7 +3974,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('update is not lost when it is dispatched after a paused render applied a no-op with another update waiting', async () => {
     let setOuter;
     function Outer() {
@@ -4239,7 +4061,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('action that did not change the state is not applied with a later reducer when the render that applied it was thrown away', async () => {
     let dispatch;
     const Child = React.memo(function Child({value}) {
@@ -4307,7 +4128,6 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('update that did not change the state is not rendered again when the render that applied it was thrown away', async () => {
     let setState;
     const Child = React.memo(function Child({value}) {
