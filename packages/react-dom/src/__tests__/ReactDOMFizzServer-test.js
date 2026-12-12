@@ -2110,6 +2110,40 @@ describe('ReactDOMFizzServer', () => {
     expect(h1.textContent).toBe('Hello');
   });
 
+  it('hydrates text around a title', async () => {
+    function Greeting() {
+      return (
+        <>
+          Hello
+          <title>Hello</title>
+        </>
+      );
+    }
+    function App() {
+      return (
+        <p>
+          <Greeting />, welcome
+        </p>
+      );
+    }
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+    const p = container.querySelector('p');
+    const errors = [];
+    ReactDOMClient.hydrateRoot(container, <App />, {
+      onRecoverableError(error) {
+        errors.push(error.message);
+      },
+    });
+    await waitForAll([]);
+    expect(errors).toEqual([]);
+    expect(container.querySelector('p').textContent).toBe('Hello, welcome');
+    expect(container.querySelector('p')).toBe(p);
+  });
+
   it('waits for pending content to come in from the server and then hydrates it', async () => {
     const ref = React.createRef();
 
