@@ -27,7 +27,7 @@ Analysis of 141 Claude Code sessions from 2026-03-13 to 2026-04-10, totaling ~17
 
 ## 2. Custom Skills (Claude Code)
 
-Seven custom skills were created in `compiler/.claude/skills/`. These are critical to the workflow and should be loaded at the start of each session:
+Seven custom skills were created in `compiler/.agents/skills/`. These are critical to the workflow and should be loaded at the start of each session:
 
 | Skill | Usage Count | Purpose |
 |-------|-------------|---------|
@@ -61,7 +61,7 @@ Seven custom skills were created in `compiler/.claude/skills/`. These are critic
 The `/compiler-orchestrator` skill sometimes fails to auto-load. The workaround is:
 
 ```
-> load the skill compiler/.claude/skills/compiler-orchestrator/SKILL.md
+> load the skill compiler/.agents/skills/compiler-orchestrator/SKILL.md
 ```
 
 This happened multiple times in the trajectory history and your team should be aware of it.
@@ -228,7 +228,7 @@ For large implementation tasks:
 For autonomous progress:
 ```
 > /compiler-orchestrator
-  (or: load the skill compiler/.claude/skills/compiler-orchestrator/SKILL.md)
+  (or: load the skill compiler/.agents/skills/compiler-orchestrator/SKILL.md)
 ```
 
 ### Pattern 5: "Debug CI"
@@ -305,7 +305,7 @@ These came up repeatedly in prompts and are important context:
 ### Essential Skill Loading
 At the start of each Claude session:
 ```
-> load the skill compiler/.claude/skills/compiler-orchestrator/SKILL.md
+> load the skill compiler/.agents/skills/compiler-orchestrator/SKILL.md
 ```
 This ensures all six custom skills are available. If a skill isn't recognized, load it explicitly.
 

@@ -485,7 +485,7 @@ This avoids borrow checker issues with in-place mutation while iterating.
 
 ## 8. Skill Updates
 
-### `compiler/.claude/skills/compiler-orchestrator/SKILL.md`
+### `compiler/.agents/skills/compiler-orchestrator/SKILL.md`
 
 Expand pass table rows #32-#49:
 
@@ -512,7 +512,7 @@ Expand pass table rows #32-#49:
 
 Remove "BLOCKED" status from #32. Add crate mapping: `src/ReactiveScopes/` -> `react_compiler_reactive_scopes`.
 
-### `compiler/.claude/skills/compiler-port/SKILL.md`
+### `compiler/.agents/skills/compiler-port/SKILL.md`
 
 - **Step 0**: Remove the block on `kind: 'reactive'` passes (currently says "report that test-rust-port only supports `hir` kind passes currently and stop")
 - **Step 1**: Add `src/ReactiveScopes/` -> `react_compiler_reactive_scopes` to the TS-to-Rust crate mapping table
@@ -537,8 +537,8 @@ Remove "BLOCKED" status from #32. Add crate mapping: `src/ReactiveScopes/` -> `r
 | `compiler/packages/.../src/HIR/DebugPrintReactiveFunction.ts` | Create: verbose debug printer |
 | `compiler/packages/.../src/HIR/index.ts` | Edit: export |
 | `compiler/scripts/test-rust-port.ts` | Edit: handle `kind: 'reactive'` |
-| `compiler/.claude/skills/compiler-orchestrator/SKILL.md` | Edit: expand pass table |
-| `compiler/.claude/skills/compiler-port/SKILL.md` | Edit: remove reactive block, add crate mapping |
+| `compiler/.agents/skills/compiler-orchestrator/SKILL.md` | Edit: expand pass table |
+| `compiler/.agents/skills/compiler-port/SKILL.md` | Edit: remove reactive block, add crate mapping |
 | `compiler/.claude/agents/port-pass.md` | Edit: add reactive pass patterns |
 
 ## 10. TS Source Files Reference

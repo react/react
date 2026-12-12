@@ -1,10 +1,29 @@
-# React Compiler Knowledge Base
+# React Compiler
 
-This document contains knowledge about the React Compiler gathered during development sessions. It serves as a reference for understanding the codebase architecture and key concepts.
+These instructions apply to `compiler/`. Run Yarn commands from this
+directory unless a command specifies the repository root.
+
+For multi-step requests, keep a checklist. Re-read the request and check
+each step before reporting completion. If interrupted, list the remaining steps.
+
+## Workflows
+
+Use the [compiler skills](.agents/skills/) for this subtree. If your tool
+doesn't support skills, read `.agents/skills/<name>/SKILL.md` here and follow
+its steps. In a reference like `/compiler-port SSA`, the skill name is
+`compiler-port` and `$ARGUMENTS` is `SSA`.
+
+Named subagent instructions are in [.claude/agents/](.claude/agents/).
+If your tool can't delegate, follow the relevant instructions yourself.
+The [compiler orchestrator](.agents/skills/compiler-orchestrator/SKILL.md)
+requires delegation. Without it, use the individual workflows.
 
 ## Project Structure
 
-When modifying the compiler, you MUST read the documentation about that pass in `compiler/packages/babel-plugin-react-compiler/docs/passes/` to learn more about the role of that pass within the compiler.
+Before changing a compiler pass, read its [pass documentation](packages/babel-plugin-react-compiler/docs/passes/)
+for inputs, outputs and invariants. The documents are numbered in pipeline
+order. Check `src/Entrypoint/Pipeline.ts` in the compiler package to match
+a pass to its document.
 
 - `packages/babel-plugin-react-compiler/` - Main compiler package
   - `src/HIR/` - High-level Intermediate Representation types and utilities
@@ -76,7 +95,15 @@ yarn snap minimize --update <path>
 
 ## Version Control
 
-This repository uses Sapling (`sl`) for version control. Sapling is similar to Mercurial: there is not staging area, but new/deleted files must be explicitly added/removed.
+Before committing, follow [compiler-verify](.agents/skills/compiler-verify/SKILL.md).
+Prefix the title with `[rust-compiler]` for work in `crates/` or `docs/rust-port/`
+and `[compiler]` for work in `packages/`. Leave a blank line before a
+one- to three-sentence summary.
+
+In a Git checkout, follow [compiler-commit](.agents/skills/compiler-commit/SKILL.md)
+when asked to commit. In a Sapling checkout, explicitly add or remove files.
+Use the following commands only when the working copy contains just the
+changes you intend to commit.
 
 ```bash
 # Check status
@@ -236,20 +263,26 @@ Feature flags are configured in `src/HIR/Environment.ts`, for example `enableJsx
 
 Would enable the `enableJsxOutlining` feature and disable the `enableNameAnonymousFunctions` feature.
 
-## Rust Port (Active)
+## Rust Port
 
-Work is tracked in `compiler/docs/rust-port/` with numbered plan docs.
-Rust crates live in `compiler/crates/`.
+Plans live in [docs/rust-port/](docs/rust-port/) and Rust code lives in
+[crates/](crates/). Read the [architecture guide](docs/rust-port/rust-port-architecture.md)
+before editing either.
 
-### Before implementing from a plan:
-- Run `git log --oneline --grep="<plan-name>"` to see what's already done
-- Read the plan doc's Remaining Work / Status section
-- Only implement what's actually remaining
+### Plan documents
 
-### After implementing:
-- Update the plan doc's status
-- Run `/compiler-verify`
-- Ensure `compiler/scripts/test-babel-ast.sh` passes
+- Before implementing, run `git log --oneline --grep="<plan-name>"` and read the plan's status and remaining work. Implement only what remains.
+- Before a significant plan update, follow [plan-update](.agents/skills/plan-update/SKILL.md) with the document path and topic. Cite the relevant pass docs when describing behavior.
+- Keep the plan consistent with the implementation. Update its current status and check remaining work before reporting completion.
+
+### Rust code
+
+- Follow [compiler-port](.agents/skills/compiler-port/SKILL.md) and the [port-pass instructions](.claude/agents/port-pass.md) for a new pass.
+- Keep the Rust structure close to the TypeScript implementation (roughly 85–95% correspondence).
+- Use arenas and copyable IDs such as `IdentifierId`, `ScopeId`, `FunctionId` and `TypeId`.
+- Pass `env: &mut Environment` separately from `func: &mut HirFunction`.
+- When stored references prevent mutation, collect changes first and apply them in a second phase.
+- After implementation, follow [compiler-verify](.agents/skills/compiler-verify/SKILL.md) and run `bash compiler/scripts/test-babel-ast.sh` from the repository root. Check that AST round-tripping passes with the expected fixture count.
 
 ## Debugging Tips
 
