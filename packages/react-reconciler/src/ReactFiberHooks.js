@@ -274,6 +274,21 @@ let didScheduleRenderPhaseUpdate: boolean = false;
 // Whether the component being rendered skipped an update, or applied one that
 // changed the state. Used by bailoutHooks.
 let didSkipUpdateOrChangeState: boolean = false;
+// Effect hooks whose dependencies changed during the current render, each one
+// followed by its current hook. If the render bails out, its effects are not
+// scheduled, so bailoutHooks gives these hooks back their previous effect.
+// Otherwise the work-in-progress hooks would commit the new dependencies
+// without running the effect, and the next render would compare against them
+// and skip it.
+const effectHooksWithChangedDeps: Array<Hook> = [];
+let effectHooksWithChangedDepsLength: number = 0;
+
+function resetEffectHooksWithChangedDeps(): void {
+  for (let i = 0; i < effectHooksWithChangedDepsLength; i++) {
+    effectHooksWithChangedDeps[i] = null as any;
+  }
+  effectHooksWithChangedDepsLength = 0;
+}
 // Where an update was scheduled only during the current render pass. This
 // gets reset after each attempt.
 // TODO: Maybe there's some way to consolidate this with
@@ -512,6 +527,7 @@ export function renderWithHooks<Props, SecondArg>(
   renderLanes = nextRenderLanes;
   currentlyRenderingFiber = workInProgress;
   didSkipUpdateOrChangeState = false;
+  resetEffectHooksWithChangedDeps();
 
   if (__DEV__) {
     hookTypesDev =
@@ -912,6 +928,15 @@ export function bailoutHooks(
   lanes: Lanes,
 ): void {
   workInProgress.updateQueue = current.updateQueue;
+  // The effects of this render are thrown away with its update queue. Throw
+  // away the new dependencies of those effects too, so that the next render
+  // compares against the dependencies of the effect that last ran.
+  for (let i = 0; i < effectHooksWithChangedDepsLength; i += 2) {
+    const hook: Hook = effectHooksWithChangedDeps[i] as any;
+    const prevHook: Hook = effectHooksWithChangedDeps[i + 1] as any;
+    hook.memoizedState = prevHook.memoizedState;
+  }
+  resetEffectHooksWithChangedDeps();
   // TODO: Don't need to reset the flags here, because they're reset in the
   // complete phase (bubbleProperties).
   if (__DEV__ && (workInProgress.mode & StrictEffectsMode) !== NoMode) {
@@ -2728,9 +2753,10 @@ function updateEffectImpl(
 
   // currentHook is null on initial mount when rerendering after a render phase
   // state update or for strict mode.
-  if (currentHook !== null) {
+  const prevHook = currentHook;
+  if (prevHook !== null) {
     if (nextDeps !== null) {
-      const prevEffect: Effect = currentHook.memoizedState;
+      const prevEffect: Effect = prevHook.memoizedState;
       const prevDeps = prevEffect.deps;
       // $FlowFixMe[incompatible-type] (@poteto)
       if (areHookInputsEqual(nextDeps, prevDeps)) {
@@ -2743,6 +2769,8 @@ function updateEffectImpl(
         return;
       }
     }
+    effectHooksWithChangedDeps[effectHooksWithChangedDepsLength++] = hook;
+    effectHooksWithChangedDeps[effectHooksWithChangedDepsLength++] = prevHook;
   }
 
   currentlyRenderingFiber.flags |= fiberFlags;

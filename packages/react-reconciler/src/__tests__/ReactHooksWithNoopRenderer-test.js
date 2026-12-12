@@ -2574,6 +2574,35 @@ describe('ReactHooksWithNoopRenderer', () => {
         await waitForThrow('is not a function');
       });
     });
+
+    it('runs an effect whose deps changed in a render that bailed out', async () => {
+      let externalValue = 0;
+      let setSignal;
+      let setOther;
+      function App() {
+        const value = externalValue;
+        const [, _setSignal] = useState(value);
+        const [other, _setOther] = useState(0);
+        setSignal = _setSignal;
+        setOther = _setOther;
+        Scheduler.log('Render ' + value + ' ' + other);
+        useEffect(() => {
+          Scheduler.log('Effect ' + value);
+        }, [value]);
+        return value;
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+      assertLog(['Render 0 0', 'Effect 0']);
+
+      await act(() => {
+        externalValue = 1;
+        React.startTransition(() => setSignal(1));
+        setOther(0);
+      });
+      assertLog(['Render 1 0', 'Render 1 0', 'Effect 1']);
+    });
   });
 
   describe('useInsertionEffect', () => {
