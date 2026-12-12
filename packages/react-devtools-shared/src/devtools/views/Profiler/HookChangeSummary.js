@@ -63,7 +63,7 @@ const Hook: component(...props: HookProps) = memo(
             {hookName && <span className={styles.HookName}>({hookName})</span>}
           </span>
           {hook.subHooks?.map((subHook, index) => (
-            <Hook key={index} hook={subHook} hookNames={hookNames} />
+            <Hook key={hook.id} hook={subHook} hookNames={hookNames} />
           ))}
         </li>
       </ul>
@@ -74,15 +74,8 @@ const Hook: component(...props: HookProps) = memo(
 const shouldKeepHook = (
   hook: HooksNode,
   hooksArray: Array<number>,
-  storeReads: ChangeDescription['storeReads'],
 ): boolean => {
   if (hook.id !== null && hooksArray.includes(hook.id)) {
-    return true;
-  }
-  if (
-    hook.storeReadID !== undefined &&
-    storeReads?.includes(hook.storeReadID)
-  ) {
     return true;
   }
   const subHooks = hook.subHooks;
@@ -90,17 +83,14 @@ const shouldKeepHook = (
     return false;
   }
 
-  return subHooks.some(subHook =>
-    shouldKeepHook(subHook, hooksArray, storeReads),
-  );
+  return subHooks.some(subHook => shouldKeepHook(subHook, hooksArray));
 };
 
 const filterHooks = (
   hook: HooksNode,
   hooksArray: Array<number>,
-  storeReads: ChangeDescription['storeReads'],
 ): HooksNode | null => {
-  if (!shouldKeepHook(hook, hooksArray, storeReads)) {
+  if (!shouldKeepHook(hook, hooksArray)) {
     return null;
   }
 
@@ -110,22 +100,12 @@ const filterHooks = (
   }
 
   const filteredSubHooks = subHooks
-    .map(subHook => filterHooks(subHook, hooksArray, storeReads))
+    .map(subHook => filterHooks(subHook, hooksArray))
     .filter(Boolean);
   return filteredSubHooks.length > 0
     ? {...hook, subHooks: filteredSubHooks}
     : hook;
 };
-
-// Multiple changed reads can belong to the same custom hook.
-function countChangedLeaves(hooks: Array<HooksNode>): number {
-  let count = 0;
-  for (let i = 0; i < hooks.length; i++) {
-    const children = hooks[i].subHooks;
-    count += children?.length ? countChangedLeaves(children) : 1;
-  }
-  return count;
-}
 
 type Props = {|
   fiberID: number,
@@ -162,38 +142,36 @@ const HookChangeSummary: component(...props: Props) = memo(
     const filteredHooks = useMemo(() => {
       if (!hooks || !inspectedElement?.hooks) return null;
       return inspectedElement.hooks
-        .map(hook => filterHooks(hook, hooks, storeReads))
+        .map(hook => filterHooks(hook, hooks))
         .filter(Boolean);
-    }, [inspectedElement?.hooks, hooks, storeReads]);
+    }, [inspectedElement?.hooks, hooks]);
 
     const hookParsingFailed = parseHookNames && hookNames === null;
 
+    // A conditional read can move between custom Hooks. The inspected
+    // tree cannot tell us where a store was read in an earlier commit.
     const storeCount = storeReads?.length ?? 0;
-    if (hooks == null || (hooks.length === 0 && storeCount === 0)) {
-      return <span>No hooks changed</span>;
+    const storeSummary =
+      storeCount > 0 ? (
+        <div>{storeCount === 1 ? '• Store changed' : '• Stores changed'}</div>
+      ) : null;
+    if (!hooks?.length) {
+      return storeSummary ?? <span>No hooks changed</span>;
     }
 
-    const matchCount =
-      storeCount > 0 && filteredHooks != null
-        ? countChangedLeaves(filteredHooks)
-        : filteredHooks?.length;
     if (
       inspectedElement?.id !== element?.id ||
-      matchCount !== hooks.length + storeCount ||
+      filteredHooks?.length !== hooks.length ||
       displayMode === 'compact'
     ) {
       const hookIds = hooks.map(hookId => String(hookId + 1));
       const hookWord = hookIds.length === 1 ? '• Hook' : '• Hooks';
-      const hookSummary = (
-        <span>
-          {hookWord} {hookListFormatter.format(hookIds)} changed
-        </span>
-      );
-      if (storeCount === 0) return hookSummary;
       return (
         <>
-          {hooks.length > 0 && hookSummary}
-          <div>{storeCount === 1 ? '• Store changed' : '• Stores changed'}</div>
+          <span>
+            {hookWord} {hookListFormatter.format(hookIds)} changed
+          </span>
+          {storeSummary}
         </>
       );
     }
@@ -213,7 +191,7 @@ const HookChangeSummary: component(...props: Props) = memo(
 
     return (
       <div>
-        {hooks.length + storeCount > 1 ? '• Hooks changed:' : '• Hook changed:'}
+        {filteredHooks.length > 1 ? '• Hooks changed:' : '• Hook changed:'}
         {(!parseHookNames || hookParsingFailed) && (
           <Toggle
             className={
@@ -228,13 +206,14 @@ const HookChangeSummary: component(...props: Props) = memo(
             <ButtonIcon type="parse-hook-names" />
           </Toggle>
         )}
-        {filteredHooks.map((hook, index) => (
+        {filteredHooks.map(hook => (
           <Hook
-            key={`${inspectedElement?.id ?? 'unknown'}-${hook.id ?? `read-${index}`}`}
+            key={`${inspectedElement?.id ?? 'unknown'}-${hook.id}`}
             hook={hook}
             hookNames={hookNames}
           />
         ))}
+        {storeSummary}
       </div>
     );
   },

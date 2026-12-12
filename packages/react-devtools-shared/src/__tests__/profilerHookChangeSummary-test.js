@@ -7,9 +7,8 @@
  * @flow
  */
 
-// The "Why did this render?" list of changed hooks. The backend reports the
-// ids of the changed hooks, and the positions of the changed store reads among
-// the store reads, and the list shows the matching inspected hooks.
+// Historical store changes have no stable Hook index. Only numbered
+// Hooks can be matched against the tree inspected after profiling.
 
 import typeof ReactTestRenderer from 'react-test-renderer';
 import type {FrontendBridge} from 'react-devtools-shared/src/bridge';
@@ -195,7 +194,7 @@ describe('HookChangeSummary', () => {
   });
 
   // @reactVersion >= 19.3
-  it('names the store read or the state hook that changed', async () => {
+  it('distinguishes a store change from a state Hook change', async () => {
     const countStore = React.unstable_createStore(1);
     let setState = null;
     function Component() {
@@ -215,8 +214,7 @@ describe('HookChangeSummary', () => {
 
     const [storeChange, stateChange] = getChangeDescriptions();
     expect(getLines(await renderSummary(storeChange))).toEqual([
-      '• Hook changed:',
-      'Store',
+      '• Store changed',
     ]);
     expect(getText(await renderSummary(storeChange, 'compact'))).toBe(
       '• Store changed',
@@ -250,7 +248,30 @@ describe('HookChangeSummary', () => {
   });
 
   // @reactVersion >= 19.3
-  it('names a store read in a custom hook', async () => {
+  it('does not attribute a past change to another Hook reading the same store', async () => {
+    const source = React.unstable_createStore(0);
+    function useFirst(enabled) {
+      return enabled ? React.use(source) : null;
+    }
+    function useSecond(enabled) {
+      return enabled ? React.use(source) : null;
+    }
+    function Component({first}) {
+      const a = useFirst(first);
+      const b = useSecond(!first);
+      return a ?? b;
+    }
+    await utils.actAsync(() => render(<Component first={true} />));
+    utils.act(() => store.profilerStore.startProfiling());
+    utils.act(() => source.update(1));
+    utils.act(() => store.profilerStore.stopProfiling());
+    const [change] = getChangeDescriptions();
+    await utils.actAsync(() => render(<Component first={false} />));
+    expect(getText(await renderSummary(change))).toBe('• Store changed');
+  });
+
+  // @reactVersion >= 19.3
+  it('reports a store change inside a custom Hook', async () => {
     const countStore = React.unstable_createStore(1);
     function useCount() {
       return React.use(countStore);
@@ -272,42 +293,11 @@ describe('HookChangeSummary', () => {
 
     const [storeChange, stateChange] = getChangeDescriptions();
     expect(getLines(await renderSummary(storeChange))).toEqual([
-      '• Hook changed:',
-      'Count',
-      '  Store',
+      '• Store changed',
     ]);
     expect(getLines(await renderSummary(stateChange))).toEqual([
       '• Hook changed:',
       '1 State',
     ]);
-  });
-
-  // @reactVersion >= 19.3
-  it('names the store read that changed among reads of other stores', async () => {
-    const storeA = React.unstable_createStore(1);
-    const storeB = React.unstable_createStore(2);
-    function Component() {
-      return React.use(storeA) + React.use(storeB);
-    }
-
-    await utils.actAsync(() => render(<Component />));
-
-    utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => storeB.update(3));
-    utils.act(() => store.profilerStore.stopProfiling());
-
-    const [[fiberID, description]] = getChangeDescriptions();
-    expect(description.storeReads).toEqual([1]);
-    expect(getLines(await renderSummary([fiberID, description]))).toEqual([
-      '• Hook changed:',
-      'Store',
-    ]);
-    // A change that isn't in the inspected hooks shows the summary instead of
-    // naming a hook.
-    expect(
-      getText(
-        await renderSummary([fiberID, {...description, storeReads: [2]}]),
-      ),
-    ).toBe('• Store changed');
   });
 });
