@@ -2753,6 +2753,18 @@ function renderFragment(
   return children;
 }
 
+// Whether a value is written by renderFragment or renderAsyncFragment as
+// itself, which is where the key of a Server Component around it is consumed.
+function isFragmentLike(value: Object): boolean {
+  if (isArray(value)) {
+    return true;
+  }
+  if (typeof ReadableStream === 'function' && value instanceof ReadableStream) {
+    return false;
+  }
+  return typeof value[ASYNC_ITERATOR] === 'function';
+}
+
 function renderAsyncFragment(
   request: Request,
   task: Task,
@@ -5182,11 +5194,23 @@ function renderModelDestructive(
         enableFlightWeakThenables && (value as any).status === 'pending_weak'
           ? serializeWeakPromiseID(promiseId)
           : serializePromiseID(promiseId);
-      writeToDedupeMap(request, value, promiseId, promiseReference);
+      if (task.keyPath === null && !task.implicitSlot) {
+        // What this row resolves to depends on the context it was written in,
+        // so it is only remembered when there is none. This is the same rule
+        // as for an element.
+        writeToDedupeMap(request, value, promiseId, promiseReference);
+      }
       return promiseReference;
     }
 
-    if (
+    if (task.keyPath !== null && isFragmentLike(value)) {
+      // A keyed Server Component that renders an array is written as a
+      // Fragment with that key around the array. A reference to the array has
+      // no key, so it can't be written in place of the Fragment, and the
+      // place of the Fragment is not the place of the array. The children of
+      // the Fragment are written without the context, and that is where the
+      // array is referred to or remembered.
+    } else if (
       existingEntry !== undefined &&
       (existingEntry.id >= 0 ||
         tryReferToStreamItemEntry(request, task, existingEntry, value))
