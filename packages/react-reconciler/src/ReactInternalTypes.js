@@ -35,7 +35,6 @@ import type {
   SuspenseInstance,
   TransitionStatus,
 } from './ReactFiberConfig';
-import type {Cache} from './ReactFiberCacheComponent';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
@@ -61,7 +60,6 @@ export type HookType =
   | 'useTransition'
   | 'useSyncExternalStore'
   | 'useId'
-  | 'useCacheRefresh'
   | 'useOptimistic'
   | 'useFormState'
   | 'useActionState';
@@ -260,9 +258,6 @@ type BaseFiberRootProperties = {
   entangledLanes: Lanes,
   entanglements: LaneMap<Lanes>,
 
-  pooledCache: Cache | null,
-  pooledCacheLanes: Lanes,
-
   // TODO: In Fizz, id generation is specific to each server config. Maybe we
   // should do this in Fiber, too? Deferring this decision for now because
   // there's no other place to store the prefix except for an internal field on
@@ -441,7 +436,6 @@ export type Dispatcher = {
     getServerSnapshot?: () => T,
   ): T,
   useId(): string,
-  useCacheRefresh: () => <T>(?() => T, ?T) => void,
   useMemoCache: (size: number) => Array<any>,
   useHostTransitionStatus: () => TransitionStatus,
   useOptimistic: <S, A>(
@@ -472,7 +466,8 @@ export type UnitCacheHooks = {
 };
 
 export type AsyncDispatcher = {
-  getCacheForType: <T>(resourceType: () => T) => T,
+  // Server cache storage. Absent on the client.
+  getCacheForType?: <T>(resourceType: () => T) => T,
   cacheSignal: () => null | AbortSignal,
   // Installed by Flight when the host supports async context.
   units: null | UnitCacheHooks,

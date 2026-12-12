@@ -58,6 +58,20 @@ describe('ReactHooksInspection', () => {
     `);
   });
 
+  it('should inspect useCacheRefresh from older versions of React', () => {
+    const internals = {H: null};
+    function Foo() {
+      internals.H.useCacheRefresh();
+      internals.H.useState('after');
+      return null;
+    }
+    const tree = ReactDebugTools.inspectHooks(Foo, {}, internals);
+    expect(tree).toMatchObject([
+      {id: 0, name: 'CacheRefresh'},
+      {id: 1, name: 'State', value: 'after'},
+    ]);
+  });
+
   it('should inspect a simple custom hook', () => {
     function useCustom(value) {
       const [state] = React.useState(value);

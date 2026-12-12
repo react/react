@@ -43,7 +43,7 @@ function resolveDispatcher() {
 
 export function getCacheForType<T>(resourceType: () => T): T {
   const dispatcher = ReactSharedInternals.A;
-  if (!dispatcher) {
+  if (!dispatcher || !dispatcher.getCacheForType) {
     // If there is no dispatcher, then we treat this as not being cached.
     return resourceType();
   }
@@ -196,12 +196,6 @@ export function useSyncExternalStore<T>(
     getSnapshot,
     getServerSnapshot,
   );
-}
-
-export function useCacheRefresh(): <T>(?() => T, ?T) => void {
-  const dispatcher = resolveDispatcher();
-  // $FlowFixMe[not-a-function] This is unstable, thus optional
-  return dispatcher.useCacheRefresh();
 }
 
 export function use<T>(usable: Usable<T>): T {
