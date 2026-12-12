@@ -349,8 +349,9 @@ function parseSourceAST(
         try {
           // TypeScript is the most commonly used typed JS variant so let's default to it
           // unless we detect explicit Flow usage via the "@flow" pragma.
-          const plugin =
-            originalSourceCode.indexOf('@flow') > 0 ? 'flow' : 'typescript';
+          const plugin = hasFlowPragma(originalSourceCode)
+            ? 'flow'
+            : 'typescript';
 
           // TODO (named hooks) This is probably where we should check max source length,
           // rather than in loadSourceAndMetatada -> loadSourceFiles().
@@ -385,6 +386,17 @@ function parseSourceAST(
       }
     },
   );
+}
+
+// The comments at the top of a file, before any code.
+const LEADING_COMMENTS_REGEX = /^(?:\s*(?:\/\/[^\n]*|\/\*[\s\S]*?\*\/))*/;
+
+// Flow reads the "@flow" pragma only from the comments at the top of a file.
+// Searching the whole file would also match TypeScript sources that merely
+// mention "@flow", e.g. `import {Button} from '@flowbite/react'`.
+function hasFlowPragma(sourceCode: string): boolean {
+  const leadingComments = sourceCode.match(LEADING_COMMENTS_REGEX);
+  return leadingComments !== null && /@flow\b/.test(leadingComments[0]);
 }
 
 function parseSourceMaps(
