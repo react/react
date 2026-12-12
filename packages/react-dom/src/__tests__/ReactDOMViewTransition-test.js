@@ -1423,5 +1423,79 @@ describe('ReactDOMViewTransition', () => {
         }
       });
     });
+
+    // @gate enableViewTransition
+    it('clears the pending commit timers once a commit that waited on an image goes through', async () => {
+      // When a commit waits on a suspensey image, React schedules timers that
+      // capture the suspended state, which references the image elements and
+      // through them the DOM tree. Those timers need to be cleared once the
+      // commit goes through. Otherwise the longest one (60s) keeps the
+      // detached DOM alive long after the commit.
+      const SUSPENSEY_STYLESHEET_TIMEOUT = 60000;
+
+      const originalDecode = HTMLImageElement.prototype.decode;
+      const originalComplete = Object.getOwnPropertyDescriptor(
+        HTMLImageElement.prototype,
+        'complete',
+      );
+      // The image never finishes loading, so the commit is only released by
+      // React's own image timeout.
+      HTMLImageElement.prototype.decode = function () {
+        return new Promise(() => {});
+      };
+      Object.defineProperty(HTMLImageElement.prototype, 'complete', {
+        configurable: true,
+        get() {
+          return false;
+        },
+      });
+
+      function App({show}) {
+        return show ? (
+          <ViewTransition>
+            <img src="slow.png" />
+          </ViewTransition>
+        ) : null;
+      }
+
+      const setTimeoutSpy = jest.spyOn(global, 'setTimeout');
+      const clearTimeoutSpy = jest.spyOn(global, 'clearTimeout');
+      try {
+        const root = ReactDOMClient.createRoot(container);
+        await act(() => {
+          root.render(<App show={false} />);
+        });
+
+        await act(() => {
+          startTransition(() => {
+            root.render(<App show={true} />);
+          });
+        });
+        expect(container.querySelector('img')).not.toBe(null);
+
+        const callIndex = setTimeoutSpy.mock.calls.findIndex(
+          call => call[1] >= SUSPENSEY_STYLESHEET_TIMEOUT - 1000,
+        );
+        expect(callIndex).not.toBe(-1);
+        const stylesheetTimer = setTimeoutSpy.mock.results[callIndex].value;
+
+        // The commit went through, so the timer must have been cleared rather
+        // than left to run out.
+        expect(clearTimeoutSpy).toHaveBeenCalledWith(stylesheetTimer);
+      } finally {
+        setTimeoutSpy.mockRestore();
+        clearTimeoutSpy.mockRestore();
+        HTMLImageElement.prototype.decode = originalDecode;
+        if (originalComplete) {
+          Object.defineProperty(
+            HTMLImageElement.prototype,
+            'complete',
+            originalComplete,
+          );
+        } else {
+          delete HTMLImageElement.prototype.complete;
+        }
+      }
+    });
   });
 });
