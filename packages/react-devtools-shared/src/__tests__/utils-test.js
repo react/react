@@ -12,10 +12,12 @@ import {
   getDisplayNameForReactElement,
   isPlainObject,
   printOperationsArray,
+  renamePathInObject,
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
 import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
 import {
+  copyWithRename,
   formatConsoleArguments,
   formatConsoleArgumentsToSingleString,
   formatWithStyles,
@@ -340,6 +342,39 @@ describe('utils', () => {
       expect(gt('1.2.1', '1.2.1')).toBe(false);
       expect(gt('1.2.1', '1.2.2')).toBe(false);
       expect(gte('10.0.0', '9.0.0')).toBe(true);
+    });
+  });
+
+  describe('renaming paths', () => {
+    it('renamePathInObject should rename object keys', () => {
+      const object = {a: {b: 1, c: 2}, list: [1, 2, 3]};
+      renamePathInObject(object, ['a', 'b'], ['a', 'd']);
+      expect(object).toEqual({a: {c: 2, d: 1}, list: [1, 2, 3]});
+    });
+
+    it('renamePathInObject should be a no-op when the key is unchanged', () => {
+      const object = {a: {b: 1, c: 2}, list: [1, 2, 3]};
+      renamePathInObject(object, ['a', 'b'], ['a', 'b']);
+      renamePathInObject(object, ['list', 0], ['list', 0]);
+      renamePathInObject(object, ['list', 1], ['list', '1']);
+      expect(object).toEqual({a: {b: 1, c: 2}, list: [1, 2, 3]});
+    });
+
+    it('copyWithRename should rename object keys', () => {
+      const object = {a: {b: 1, c: 2}};
+      expect(copyWithRename(object, ['a', 'b'], ['a', 'd'])).toEqual({
+        a: {c: 2, d: 1},
+      });
+      expect(object).toEqual({a: {b: 1, c: 2}});
+    });
+
+    it('copyWithRename should be a no-op when the key is unchanged', () => {
+      const object = {a: {b: 1, c: 2}, list: [1, 2, 3]};
+      expect(copyWithRename(object, ['a', 'b'], ['a', 'b'])).toEqual(object);
+      expect(copyWithRename(object, ['list', 0], ['list', 0])).toEqual(object);
+      expect(copyWithRename(object, ['list', 1], ['list', '1'])).toEqual(
+        object,
+      );
     });
   });
 

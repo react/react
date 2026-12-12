@@ -274,6 +274,65 @@ describe('editing interface', () => {
       });
     });
 
+    // @reactVersion >= 19.3
+    it('should not delete a path when renaming it to the same name', async () => {
+      await mountTestApp();
+
+      function renamePath(id, oldPath, newPath) {
+        const rendererID = utils.getRendererID();
+        bridge.send('renamePath', {
+          id,
+          oldPath,
+          newPath,
+          rendererID,
+          type: 'props',
+        });
+        flushPendingUpdates();
+      }
+
+      const expected = {
+        array: [1, 2, 3],
+        object: {
+          nested: 'initial',
+        },
+        shallow: 'initial',
+      };
+
+      renamePath(classID, ['shallow'], ['shallow']);
+      renamePath(classID, ['object', 'nested'], ['object', 'nested']);
+      renamePath(classID, ['array', 0], ['array', '0']);
+      expect(committedClassProps).toStrictEqual(expected);
+
+      renamePath(functionID, ['shallow'], ['shallow']);
+      renamePath(functionID, ['object', 'nested'], ['object', 'nested']);
+      renamePath(functionID, ['array', 0], ['array', '0']);
+      expect(committedFunctionProps).toStrictEqual(expected);
+    });
+
+    // @reactVersion >= 19.3
+    it('should not wipe props when renaming with mismatched paths', async () => {
+      await mountTestApp();
+
+      const rendererID = utils.getRendererID();
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      bridge.send('renamePath', {
+        id: functionID,
+        oldPath: ['shallow'],
+        newPath: ['object', 'after'],
+        rendererID,
+        type: 'props',
+      });
+      flushPendingUpdates();
+
+      expect(committedFunctionProps).toStrictEqual({
+        array: [1, 2, 3],
+        object: {
+          nested: 'initial',
+        },
+        shallow: 'initial',
+      });
+    });
+
     // @reactVersion >= 16.9
     it('should enable adding new object properties and array values', async () => {
       await mountTestApp();
@@ -567,6 +626,34 @@ describe('editing interface', () => {
     });
 
     // @reactVersion >= 16.9
+    it('should not delete a path when renaming it to the same name', async () => {
+      await mountTestApp();
+
+      function renamePath(oldPath, newPath) {
+        const rendererID = utils.getRendererID();
+        bridge.send('renamePath', {
+          id,
+          oldPath,
+          newPath,
+          rendererID,
+          type: 'state',
+        });
+        flushPendingUpdates();
+      }
+
+      renamePath(['shallow'], ['shallow']);
+      renamePath(['object', 'nested'], ['object', 'nested']);
+      renamePath(['array', 0], ['array', '0']);
+      expect(committedState).toStrictEqual({
+        array: [1, 2, 3],
+        object: {
+          nested: 'initial',
+        },
+        shallow: 'initial',
+      });
+    });
+
+    // @reactVersion >= 16.9
     it('should enable adding new object properties and array values', async () => {
       await mountTestApp();
 
@@ -791,6 +878,60 @@ describe('editing interface', () => {
           after: 'initial',
         },
         after: 'initial',
+      });
+    });
+
+    // @reactVersion >= 19.3
+    it('should not delete a path when renaming it to the same name', async () => {
+      await mountTestApp();
+
+      function renamePath(oldPath, newPath) {
+        const rendererID = utils.getRendererID();
+        bridge.send('renamePath', {
+          id,
+          hookID,
+          oldPath,
+          newPath,
+          rendererID,
+          type: 'hooks',
+        });
+        flushPendingUpdates();
+      }
+
+      renamePath(['shallow'], ['shallow']);
+      renamePath(['object', 'nested'], ['object', 'nested']);
+      renamePath(['array', 0], ['array', '0']);
+      expect(committedState).toStrictEqual({
+        array: [1, 2, 3],
+        object: {
+          nested: 'initial',
+        },
+        shallow: 'initial',
+      });
+    });
+
+    // @reactVersion >= 19.3
+    it('should not wipe hook state when renaming with mismatched paths', async () => {
+      await mountTestApp();
+
+      const rendererID = utils.getRendererID();
+      jest.spyOn(console, 'warn').mockImplementation(() => {});
+      bridge.send('renamePath', {
+        id,
+        hookID,
+        oldPath: ['shallow'],
+        newPath: ['object', 'after'],
+        rendererID,
+        type: 'hooks',
+      });
+      flushPendingUpdates();
+
+      expect(committedState).toStrictEqual({
+        array: [1, 2, 3],
+        object: {
+          nested: 'initial',
+        },
+        shallow: 'initial',
       });
     });
 
