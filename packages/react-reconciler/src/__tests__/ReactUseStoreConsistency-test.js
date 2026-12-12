@@ -1279,6 +1279,68 @@ it('waits for the latest pair if a peer root still holds an older base', async (
 });
 
 // @gate enableStore
+it('keeps the base of a store that joins after an earlier commit', async () => {
+  await checkLateJoin(false);
+});
+
+// @gate enableStore
+it('keeps the same base if the shared unread write comes first', async () => {
+  await checkLateJoin(true);
+});
+
+async function checkLateJoin(sharedFirst) {
+  const summary = React.unstable_createStore(0);
+  const shared = React.unstable_createStore(0);
+  const detail = React.unstable_createStore(1);
+  const peer = noop.createRoot();
+  let reveal, resolve;
+  const pending = new Promise(r => (resolve = r));
+  function App() {
+    const [show, setShow] = React.useState(false);
+    reveal = () => setShow(true);
+    const a = React.use(summary);
+    const b = show ? React.use(detail) : '-';
+    if (a === 2) React.use(pending);
+    React.useLayoutEffect(() => {
+      commits.push([a, b]);
+    });
+    return a + '/' + b;
+  }
+  function Other() {
+    React.use(pending);
+    return 'ready';
+  }
+  await act(() => {
+    root.render(<App />);
+    peer.render('waiting');
+  });
+  await act(() => {
+    summary.update(1);
+    shared.update(1);
+    React.startTransition(() => peer.render(<Other />));
+  });
+  // The peer still holds the lane, but never reads any of these stores.
+  expect(root).toMatchRenderedOutput('1/-');
+  await act(() => {
+    summary.update(2);
+    if (sharedFirst) shared.update(2);
+    detail.update(2);
+    if (!sharedFirst) shared.update(2);
+  });
+  // Detail was first written after revision 1 committed. Unlike shared,
+  // it still has a valid base for the urgent reveal.
+  await act(() => noop.flushSync(reveal));
+  expect(root).toMatchRenderedOutput('1/1');
+  await act(() => resolve());
+  expect(commits).toEqual([
+    [0, '-'],
+    [1, '-'],
+    [1, 1],
+    [2, 2],
+  ]);
+}
+
+// @gate enableStore
 it('a pending store write can unblock a first read that suspended at the shell', async () => {
   const initial = new Promise(() => {});
   store = React.unstable_createStore(initial);
@@ -1567,6 +1629,46 @@ if (gate(flags => flags.source)) {
     await act(() => noop.resolveSuspenseyThing('waiting'));
     expect(commits).toEqual([
       [1, 1],
+      [2, 2],
+    ]);
+  });
+
+  // @gate enableStore
+  it('rechecks a delayed commit after flushing a passive write from another root', async () => {
+    const {waitForPaint} = require('internal-test-utils');
+    store = React.unstable_createStore(0);
+    const peer = noop.createRoot();
+    let update;
+    function App() {
+      const [revision, setRevision] = React.useState(0);
+      update = n =>
+        React.startTransition(() => {
+          setRevision(n);
+          store.update(n);
+        });
+      const value = React.use(store);
+      React.useLayoutEffect(() => {
+        commits.push([revision, value]);
+      });
+      return revision === 0 ? null : <suspensey-thing src="pending" />;
+    }
+    function Other() {
+      React.useEffect(() => {
+        update(2);
+      }, []);
+      return 'peer';
+    }
+    await act(() => root.render(<App />));
+    await act(() => update(1));
+    expect(commits).toEqual([[0, 0]]);
+    await act(async () => {
+      peer.render(<Other />);
+      await waitForPaint([]);
+      // Starting the delayed commit flushes the peer's pending effect.
+      noop.resolveSuspenseyThing('pending');
+    });
+    expect(commits).toEqual([
+      [0, 0],
       [2, 2],
     ]);
   });

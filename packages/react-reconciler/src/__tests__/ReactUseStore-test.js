@@ -4037,6 +4037,44 @@ describe('lifetime', () => {
   });
 
   // @gate enableStore
+  it('releases a merged base after the last lane finishes even if the store stays alive', async () => {
+    const root = ReactNoop.createRoot();
+    const shared = createStore(0);
+    const detail = createStore(null);
+    // Avoid the initial value, which the store keeps for hydration.
+    let previous = {text: 'old'};
+    const ref = new WeakRef(previous);
+    await act(() => detail.update(previous));
+    previous = null;
+    let finish;
+    const pending = new Promise(resolve => (finish = resolve));
+    function Block() {
+      use(pending);
+      return 'done';
+    }
+    await act(() => root.render('ready'));
+    await act(() =>
+      startTransition(() => {
+        shared.update(1);
+        root.render(<Block />);
+      }),
+    );
+    await act(() => {
+      detail.update({text: 'new'});
+      shared.update(2);
+    });
+    expect(root).toMatchRenderedOutput('ready');
+    await act(() => finish());
+    expect(root).toMatchRenderedOutput('done');
+    expect(await isCollected(ref)).toBe(true);
+    function Reader() {
+      return use(detail).text;
+    }
+    await act(() => root.render(<Reader />));
+    expect(root).toMatchRenderedOutput('new');
+  });
+
+  // @gate enableStore
   it('state survives remounting, unlike component state', async () => {
     const store = createStore(0);
 
