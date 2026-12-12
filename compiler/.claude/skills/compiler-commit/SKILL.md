@@ -17,7 +17,7 @@ Arguments:
 2. **Run `/compiler-review`** on the uncommitted changes. Report the findings to the user. If any issues are found, stop and do NOT commit — let the user decide how to proceed.
 
 3. **Detect commit prefix** from changed files:
-   - If any files in `compiler/crates/` changed: use `[rust-compiler]`
+   - If any files in `compiler/crates/` or `compiler/docs/rust-port/` changed: use `[rust-compiler]`
    - Otherwise: use `[compiler]`
 
 4. **Update orchestrator log**: If `compiler/docs/rust-port/rust-port-orchestrator-log.md` exists and the commit includes Rust changes (`compiler/crates/`):
