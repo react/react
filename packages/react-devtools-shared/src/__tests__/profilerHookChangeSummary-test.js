@@ -146,7 +146,7 @@ describe('HookChangeSummary', () => {
                     <HookChangeSummary
                       fiberID={fiberID}
                       hooks={changeDescription.hooks}
-                      storeReads={changeDescription.storeReads}
+                      storeCount={changeDescription.storeCount}
                       state={changeDescription.state}
                       displayMode={displayMode}
                     />
@@ -298,6 +298,39 @@ describe('HookChangeSummary', () => {
     expect(getLines(await renderSummary(stateChange))).toEqual([
       '• Hook changed:',
       '1 State',
+    ]);
+  });
+
+  // @reactVersion >= 19.3
+  it('reports distinct stores alongside a numbered Hook', async () => {
+    const a = React.unstable_createStore(0);
+    const b = React.unstable_createStore(0);
+    let update;
+    function Component() {
+      const sum = React.use(a) + React.use(b) + React.use(a);
+      const [value, setValue] = React.useState(0);
+      update = setValue;
+      return sum + value;
+    }
+    await utils.actAsync(() => render(<Component />));
+    const set = update;
+    utils.act(() => store.profilerStore.startProfiling());
+    utils.act(() => a.update(1));
+    utils.act(() =>
+      React.startTransition(() => {
+        set(2);
+        a.update(2);
+        b.update(2);
+      }),
+    );
+    utils.act(() => store.profilerStore.stopProfiling());
+
+    const [one, both] = getChangeDescriptions();
+    expect(getText(await renderSummary(one))).toBe('• Store changed');
+    expect(getLines(await renderSummary(both))).toEqual([
+      '• Hook changed:',
+      '1 State',
+      '• Stores changed',
     ]);
   });
 });

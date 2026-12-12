@@ -132,7 +132,8 @@ import {
   didFiberRender,
   getContextChanged,
   getChangedHooksIndices,
-  getChangedHooksWithStoreReads,
+  getChangedNumberedHooks,
+  getChangedStoreCount,
   getChangedKeys,
 } from './shared/DevToolsFiberChangeDetection';
 import {getInternalReactConstants} from './shared/DevToolsFiberInternalReactConstants';
@@ -1332,16 +1333,18 @@ export function attach(
             state: null,
           };
         } else {
-          const prevHooks = inspectHooks(prevFiber);
-          const nextHooks = inspectHooks(nextFiber);
-          const changes =
-            readsStore(prevFiber) || readsStore(nextFiber)
-              ? getChangedHooksWithStoreReads(prevHooks, nextHooks)
-              : null;
-          const indices =
-            changes === null
-              ? getChangedHooksIndices(prevHooks, nextHooks)
-              : changes.hooks;
+          const hasStoreReads = readsStore(prevFiber) || readsStore(nextFiber);
+          const storeCount = hasStoreReads
+            ? getChangedStoreCount(prevFiber, nextFiber)
+            : 0;
+          const compareHooks = hasStoreReads
+            ? getChangedNumberedHooks
+            : getChangedHooksIndices;
+          // With only store reads we don't have to replay the component.
+          const indices: Array<number> | null =
+            hasStoreReads && nextFiber.memoizedState === null
+              ? []
+              : compareHooks(inspectHooks(prevFiber), inspectHooks(nextFiber));
           const data: ChangeDescription = {
             context: getContextChanged(prevFiber, nextFiber),
             didHooksChange: indices !== null && indices.length > 0,
@@ -1353,9 +1356,9 @@ export function attach(
             state: null,
             hooks: indices,
           };
-          if (changes !== null && changes.storeReads.length > 0) {
+          if (storeCount > 0) {
             data.didHooksChange = true;
-            data.storeReads = changes.storeReads;
+            data.storeCount = storeCount;
           }
           // Only traverse the hooks list once, depending on what info we're returning.
           return data;

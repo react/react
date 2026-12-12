@@ -1439,11 +1439,7 @@ describe('ProfilingCache', () => {
       use = React.use;
     });
 
-    // Store reads are stateful, so a store update is reported as a changed
-    // hook. Store reads have no id, so they're reported by their position among
-    // the store reads, and the ids of the other hooks don't count them. It has a reactVersion pragma rather than a gate pragma, so
-    // DevTools regression runs against older versions of React skip it. A gate
-    // pragma would override the reactVersion one.
+    // Store changes are recorded separately from numbered Hooks.
     // @reactVersion >= 19.3
     it('should properly detect changed hooks', () => {
       const Context = React.createContext(0);
@@ -1598,9 +1594,7 @@ describe('ProfilingCache', () => {
             "isFirstMount": false,
             "props": [],
             "state": null,
-            "storeReads": [
-              1,
-            ],
+            "storeCount": 1,
           },
         }
       `);
@@ -1615,9 +1609,7 @@ describe('ProfilingCache', () => {
             "isFirstMount": false,
             "props": [],
             "state": null,
-            "storeReads": [
-              0,
-            ],
+            "storeCount": 1,
           },
         }
       `);

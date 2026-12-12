@@ -52,8 +52,6 @@ type HookLogEntry = {
   value: mixed,
   debugInfo: ReactDebugInfo | null,
   dispatcherHookName: string,
-  // The store that a use(store) entry read.
-  store?: ReactStore<any, any>,
 };
 
 let hookLog: Array<HookLogEntry> = [];
@@ -311,7 +309,6 @@ function use<T>(usable: Usable<T>): T {
         value,
         debugInfo: null,
         dispatcherHookName: 'Use',
-        store,
       });
 
       return value;
@@ -900,7 +897,6 @@ export type HookSource = {
 };
 
 export type HooksNode = {
-  storeReadID?: number,
   id: number | null,
   isStateEditable: boolean,
   name: string,
@@ -1075,12 +1071,6 @@ function parseHookName(functionName: void | string): string {
   return functionName.slice(startIndex);
 }
 
-// The profiler may inspect a later render to describe an earlier commit.
-// Match by store and occurrence across inspections. Only numeric IDs travel
-// with the hook nodes, so retaining an inspection doesn't retain the store.
-const storeReadIDs = new WeakMap<ReactStore<any, any>, Array<number>>();
-let nextStoreReadID = 0;
-
 function buildTree(
   rootStack: ParsedStackFrame[],
   readHookLog: Array<HookLogEntry>,
@@ -1089,7 +1079,6 @@ function buildTree(
   let prevStack = null;
   let levelChildren = rootChildren;
   let nativeHookID = 0;
-  let occurrences: Map<ReactStore<any, any>, number> | null = null;
   const stackOfChildren = [];
   for (let i = 0; i < readHookLog.length; i++) {
     const hook = readHookLog[i];
@@ -1211,20 +1200,6 @@ function buildTree(
     }
 
     levelChild.hookSource = hookSource;
-
-    const store = hook.store;
-    if (store !== undefined) {
-      if (occurrences === null) occurrences = new Map();
-      const index = occurrences.get(store) || 0;
-      occurrences.set(store, index + 1);
-      let ids = storeReadIDs.get(store);
-      if (ids === undefined) {
-        ids = [];
-        storeReadIDs.set(store, ids);
-      }
-      if (index === ids.length) ids.push(nextStoreReadID++);
-      levelChild.storeReadID = ids[index];
-    }
 
     levelChildren.push(levelChild);
   }

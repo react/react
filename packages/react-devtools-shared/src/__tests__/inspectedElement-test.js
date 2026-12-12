@@ -3347,7 +3347,6 @@ describe('InspectedElement', () => {
               "id": null,
               "isStateEditable": false,
               "name": "Store",
-              "storeReadID": 0,
               "subHooks": [],
               "value": 1,
             },

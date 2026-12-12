@@ -110,13 +110,19 @@ const filterHooks = (
 type Props = {|
   fiberID: number,
   hooks: ChangeDescription['hooks'],
-  storeReads?: ChangeDescription['storeReads'],
+  storeCount?: ChangeDescription['storeCount'],
   state: ChangeDescription['state'],
   displayMode?: 'detailed' | 'compact',
 |};
 
 const HookChangeSummary: component(...props: Props) = memo(
-  ({hooks, storeReads, fiberID, state, displayMode = 'detailed'}: Props) => {
+  ({
+    hooks,
+    storeCount = 0,
+    fiberID,
+    state,
+    displayMode = 'detailed',
+  }: Props) => {
     const {parseHookNames, toggleParseHookNames, inspectedElement} = useContext(
       InspectedElementContext,
     );
@@ -150,7 +156,6 @@ const HookChangeSummary: component(...props: Props) = memo(
 
     // A conditional read can move between custom Hooks. The inspected
     // tree cannot tell us where a store was read in an earlier commit.
-    const storeCount = storeReads?.length ?? 0;
     const storeSummary =
       storeCount > 0 ? (
         <div>{storeCount === 1 ? '• Store changed' : '• Stores changed'}</div>

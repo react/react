@@ -45,8 +45,8 @@ describe('profiling store change detection', () => {
       .commitData.map(commitData => {
         const descriptions = Array.from(commitData.changeDescriptions.values());
         expect(descriptions).toHaveLength(1);
-        const {hooks, storeReads} = descriptions[0];
-        return {hooks, storeReads: storeReads ?? []};
+        const {hooks, storeCount} = descriptions[0];
+        return {hooks, storeCount: storeCount ?? 0};
       });
   }
 
@@ -85,7 +85,7 @@ describe('profiling store change detection', () => {
     utils.act(() => store.profilerStore.startProfiling());
     utils.act(() => changed.update(-0));
     utils.act(() => store.profilerStore.stopProfiling());
-    expect(getChangedHooks()).toEqual([{hooks: [], storeReads: [1]}]);
+    expect(getChangedHooks()).toEqual([{hooks: [], storeCount: 1}]);
   });
 
   // @reactVersion >= 19.3
@@ -102,7 +102,7 @@ describe('profiling store change detection', () => {
     utils.act(() => setState('def'));
     utils.act(() => store.profilerStore.stopProfiling());
 
-    expect(getChangedHooks()).toEqual([{hooks: [0], storeReads: []}]);
+    expect(getChangedHooks()).toEqual([{hooks: [0], storeCount: 0}]);
   });
 
   // @reactVersion >= 19.3
@@ -120,11 +120,11 @@ describe('profiling store change detection', () => {
     utils.act(() => setState('abc'));
     utils.act(() => store.profilerStore.stopProfiling());
 
-    expect(getChangedHooks()).toEqual([{hooks: [0], storeReads: []}]);
+    expect(getChangedHooks()).toEqual([{hooks: [0], storeCount: 0}]);
   });
 
   // @reactVersion >= 19.3
-  it('retains the store read ID when another read is inserted before it', () => {
+  it('detects a changed store when another read is inserted before it', () => {
     const storeA = createStore(1);
     const storeB = createStore(2);
     const {Component, getSetState} = createComponent(storeA, storeB);
@@ -146,8 +146,8 @@ describe('profiling store change detection', () => {
     utils.act(() => store.profilerStore.stopProfiling());
 
     expect(getChangedHooks()).toEqual([
-      {hooks: [0], storeReads: [0]},
-      {hooks: [0], storeReads: []},
+      {hooks: [0], storeCount: 1},
+      {hooks: [0], storeCount: 0},
     ]);
   });
 
@@ -167,13 +167,13 @@ describe('profiling store change detection', () => {
     });
     utils.act(() => store.profilerStore.stopProfiling());
     expect(getChangedHooks()).toEqual([
-      {hooks: [0], storeReads: []},
-      {hooks: [], storeReads: [0]},
+      {hooks: [0], storeCount: 0},
+      {hooks: [], storeCount: 1},
     ]);
   });
 
   // @reactVersion >= 19.3
-  it('matches repeated reads of the same store in order', () => {
+  it('counts distinct stores even when a component reads a store twice', () => {
     const storeA = createStore(1);
     const storeB = createStore(2);
     function Component() {
@@ -184,12 +184,15 @@ describe('profiling store change detection', () => {
 
     utils.act(() => store.profilerStore.startProfiling());
     utils.act(() => storeA.update(4));
-    utils.act(() => storeB.update(5));
+    utils.act(() => {
+      storeB.update(5);
+      storeA.update(6);
+    });
     utils.act(() => store.profilerStore.stopProfiling());
 
     expect(getChangedHooks()).toEqual([
-      {hooks: [], storeReads: [0, 2]},
-      {hooks: [], storeReads: [1]},
+      {hooks: [], storeCount: 1},
+      {hooks: [], storeCount: 2},
     ]);
   });
 
@@ -215,8 +218,8 @@ describe('profiling store change detection', () => {
     utils.act(() => store.profilerStore.stopProfiling());
 
     expect(getChangedHooks()).toEqual([
-      {hooks: [], storeReads: [0]},
-      {hooks: [0], storeReads: []},
+      {hooks: [], storeCount: 1},
+      {hooks: [0], storeCount: 0},
     ]);
   });
 
@@ -242,8 +245,8 @@ describe('profiling store change detection', () => {
     utils.act(() => store.profilerStore.stopProfiling());
 
     expect(getChangedHooks()).toEqual([
-      {hooks: [], storeReads: [0]},
-      {hooks: [0], storeReads: []},
+      {hooks: [], storeCount: 1},
+      {hooks: [0], storeCount: 0},
     ]);
   });
 });

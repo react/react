@@ -59,7 +59,7 @@ describe('ReactDebugHooks stores', () => {
   });
 
   // @gate enableStore
-  it('identifies the store each Store node read, without putting it on the node', async () => {
+  it('shows each value without putting the store on the inspected node', async () => {
     const storeA = createStore('a');
     const storeB = createStore('b');
     const Context = React.createContext('c');
@@ -82,19 +82,6 @@ describe('ReactDebugHooks stores', () => {
       ['Store', 'b'],
       ['Store', 'a'],
     ]);
-
-    const keys = tree.map(node => node.storeReadID ?? null);
-    expect(keys[0]).toBe(null);
-    expect(keys[1]).not.toBe(null);
-    expect(keys[2]).toBe(null);
-    expect(keys[3]).not.toBe(null);
-    expect(keys[3]).not.toBe(keys[1]);
-    expect(keys[4]).not.toBe(keys[1]);
-
-    // A second inspection gives new nodes with the same keys.
-    const nextTree = inspect(root, Foo);
-    expect(nextTree[1]).not.toBe(tree[1]);
-    expect(nextTree.map(node => node.storeReadID ?? null)).toEqual(keys);
 
     // The store isn't reachable from the node, which DevTools serializes.
     tree.forEach(node => {
@@ -182,7 +169,6 @@ describe('ReactDebugHooks stores', () => {
       id: null,
       isStateEditable: false,
       name: 'Store',
-      storeReadID: expect.any(Number),
       value: 'hello',
       debugInfo: null,
       subHooks: [],

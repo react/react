@@ -51,8 +51,8 @@ export type ChangeDescription = {
   state: Array<string> | null,
   // The ids of the changed hooks that take a slot in the list of Hooks.
   hooks?: Array<number> | null,
-  // The IDs of the changed store reads.
-  storeReads?: Array<number>,
+  // Number of distinct stores whose recorded values changed.
+  storeCount?: number,
 };
 
 export type CommitDataFrontend = {

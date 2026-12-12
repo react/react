@@ -95,7 +95,7 @@ export default function WhatChanged({
         <div key="hooks" className={styles.Item}>
           <HookChangeSummary
             hooks={hooks}
-            storeReads={changeDescription.storeReads}
+            storeCount={changeDescription.storeCount}
             fiberID={fiberID}
             state={state}
             displayMode={displayMode}
