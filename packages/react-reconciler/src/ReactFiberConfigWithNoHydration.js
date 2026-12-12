@@ -56,6 +56,7 @@ export const clearSuspenseBoundary = shim;
 export const clearActivityBoundaryFromContainer = shim;
 export const clearSuspenseBoundaryFromContainer = shim;
 export const hideDehydratedBoundary = shim;
+export const insertDehydratedBoundaryBefore = shim;
 export const unhideDehydratedBoundary = shim;
 export const shouldDeleteUnhydratedTailInstances = shim;
 export const diffHydratedPropsForDevWarnings = shim;
