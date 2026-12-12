@@ -481,7 +481,10 @@ function isScriptDataBlock(props: Props): boolean {
   if (typeof scriptType !== 'string' || scriptType === '') {
     return false;
   }
-  const lower = scriptType.toLowerCase();
+  // Script MIME types are matched after stripping surrounding ASCII
+  // whitespace. Keep those values on the parser-created path so they retain
+  // the same inertness as other executable script types.
+  const lower = scriptType.trim().toLowerCase();
   // Special non-MIME keywords recognized by the HTML spec
   // TODO: May be fine to also not warn about having these types be parsed as "parser-inserted"
   if (
@@ -492,7 +495,7 @@ function isScriptDataBlock(props: Props): boolean {
     return false;
   }
   // JavaScript MIME types per https://mimesniff.spec.whatwg.org/#javascript-mime-type
-  switch (lower) {
+  switch (lower.split(';', 1)[0].trim()) {
     case 'application/ecmascript':
     case 'application/javascript':
     case 'application/x-ecmascript':
@@ -567,6 +570,21 @@ export function createInstance(
           break;
         }
         case 'script': {
+          if (isScriptDataBlock(props)) {
+            // Data block scripts are inert by type. Creating the element
+            // directly avoids assigning to innerHTML, which requires
+            // TrustedHTML under strict Trusted Types enforcement. Once the
+            // script is inserted with its data block type, the browser marks
+            // it as already started, so later type changes remain inert.
+            if (typeof props.is === 'string') {
+              domElement = ownerDocument.createElement('script', {
+                is: props.is,
+              });
+            } else {
+              domElement = ownerDocument.createElement('script');
+            }
+            break;
+          }
           // Create the script via .innerHTML so its "parser-inserted" flag is
           // set to true and it does not execute
           const div = ownerDocument.createElement('div');
