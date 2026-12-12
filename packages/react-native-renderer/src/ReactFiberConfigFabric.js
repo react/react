@@ -357,6 +357,14 @@ export function getPublicInstanceFromInternalInstanceHandle(
 }
 
 function getPublicInstanceFromHostFiber(fiber: Fiber): PublicInstance {
+  if (fiber.tag === HostText) {
+    // Text nodes have a public text instance (not a public element instance).
+    // It supports position queries like compareDocumentPosition.
+    return getPublicTextInstance(
+      fiber.stateNode,
+      fiber,
+    ) as any as PublicInstance;
+  }
   const publicInstance = getPublicInstance(fiber.stateNode);
   if (publicInstance === null) {
     throw new Error('Expected to find a host node. This is a bug in React.');
@@ -748,6 +756,10 @@ FragmentInstance.prototype.observeUsing = function (
   );
 };
 function observeChild(child: Fiber, observer: IntersectionObserver) {
+  // Text nodes are not observable
+  if (child.tag === HostText) {
+    return false;
+  }
   // $FlowFixMe[incompatible-type]
   const publicInstance = getPublicInstanceFromHostFiber(child);
   // $FlowFixMe[incompatible-type] DOM types expect Element
@@ -777,6 +789,10 @@ FragmentInstance.prototype.unobserveUsing = function (
   }
 };
 function unobserveChild(child: Fiber, observer: IntersectionObserver) {
+  // Text nodes are not observable
+  if (child.tag === HostText) {
+    return false;
+  }
   // $FlowFixMe[incompatible-type]
   const publicInstance = getPublicInstanceFromHostFiber(child);
   // $FlowFixMe[incompatible-type] DOM types expect Element
@@ -880,6 +896,10 @@ FragmentInstance.prototype.getClientRects = function (
   return rects;
 };
 function collectClientRects(child: Fiber, rects: Array<DOMRect>): boolean {
+  // Text nodes do not expose getBoundingClientRect
+  if (child.tag === HostText) {
+    return false;
+  }
   const instance = getPublicInstanceFromHostFiber(child);
 
   // getBoundingClientRect is available on Fabric instances while getClientRects is not.
@@ -896,6 +916,10 @@ function addFragmentHandleToFiber(
   child: Fiber,
   fragmentInstance: FragmentInstanceType,
 ): boolean {
+  // Text nodes do not track fragment handles
+  if (child.tag === HostText) {
+    return false;
+  }
   const instance = getPublicInstanceFromHostFiber(
     child,
   ) as any as PublicInstanceWithFragmentHandles;
