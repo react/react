@@ -71,6 +71,7 @@ import {
   writeEndSegment,
   writeClientRenderBoundaryInstruction,
   writeCompletedBoundaryInstruction,
+  writeSuspenseThrottleInstruction,
   writeCompletedSegmentInstruction,
   writeHoistablesForBoundary,
   pushTextInstance,
@@ -189,6 +190,7 @@ import {
   enableViewTransitionParentEnterExit,
   enableFizzBlockingRender,
   enableCPUSuspense,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
 
 import assign from 'shared/assign';
@@ -6235,6 +6237,13 @@ function flushCompletedBoundary(
     boundary.contentState,
     request.renderState,
   );
+  if (enableSuspenseThrottleConfig) {
+    writeSuspenseThrottleInstruction(
+      destination,
+      request.resumableState,
+      request.renderState,
+    );
+  }
   return writeCompletedBoundaryInstruction(
     destination,
     request.resumableState,

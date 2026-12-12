@@ -290,6 +290,10 @@ type BaseFiberRootProperties = {
   onDefaultTransitionIndicator: () => void | (() => void),
   pendingIndicator: null | (() => void),
 
+  // enableSuspenseThrottleConfig only. The throttle (in ms) for Suspense
+  // boundaries in this root.
+  suspenseThrottle: number,
+
   formState: ReactFormState<any, any> | null,
 
   // enableViewTransition only
