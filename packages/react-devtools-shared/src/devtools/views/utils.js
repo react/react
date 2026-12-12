@@ -104,59 +104,59 @@ export function getMetaValueLabel(data: Object): string | null {
   }
 }
 
-function sanitize(data: Object): void {
-  for (const key in data) {
-    const value = data[key];
-
-    if (value && value[meta.type]) {
-      data[key] = getMetaValueLabel(value);
-    } else if (value != null) {
-      if (isArray(value)) {
-        sanitize(value);
-      } else if (typeof value === 'object') {
-        sanitize(value);
-      }
-    }
+// Returns a sanitized copy of the data without mutating the original,
+// since it may be the live inspected element that DevTools is still rendering.
+function sanitize(data: any): any {
+  if (data == null || typeof data !== 'object') {
+    return data;
   }
+
+  if (data[meta.type]) {
+    return getMetaValueLabel(data);
+  }
+
+  if (isArray(data)) {
+    return data.map(sanitize);
+  }
+
+  const cloned: {[string]: any} = {};
+  for (const key in data) {
+    cloned[key] = sanitize(data[key]);
+  }
+  return cloned;
 }
 
 export function serializeDataForCopy(props: Object): string {
-  const cloned = isArray(props) ? props.slice(0) : Object.assign({}, props);
-
-  sanitize(cloned);
-
   try {
+    const cloned = isArray(props)
+      ? props.map(sanitize)
+      : sanitize(Object.assign({}, props));
+
     return JSON.stringify(cloned, null, 2);
   } catch (error) {
     return '';
   }
 }
 
-export function serializeHooksForCopy(hooks: HooksTree | null): string {
-  // $FlowFixMe[not-an-object] "HooksTree is not an object"
-  const cloned = Object.assign([] as Array<any>, hooks);
-
-  const queue = [...cloned];
-
-  while (queue.length > 0) {
-    const current = queue.pop();
-
-    // These aren't meaningful
-    // $FlowFixMe[incompatible-use]
-    delete current.id;
-    // $FlowFixMe[incompatible-use]
-    delete current.isStateEditable;
-
-    // $FlowFixMe[incompatible-use]
-    if (current.subHooks.length > 0) {
-      // $FlowFixMe[incompatible-use]
-      queue.push(...current.subHooks);
+function sanitizeHookForCopy(hook: any): Object {
+  const cloned: {[string]: any} = {};
+  for (const key in hook) {
+    if (key === 'id' || key === 'isStateEditable') {
+      // These aren't meaningful
+      continue;
     }
+    cloned[key] =
+      key === 'subHooks' && isArray(hook[key])
+        ? hook[key].map(sanitizeHookForCopy)
+        : sanitize(hook[key]);
   }
+  return cloned;
+}
 
-  sanitize(cloned);
-
+export function serializeHooksForCopy(hooks: HooksTree | null): string {
   try {
+    const cloned = hooks == null ? [] : hooks.map(sanitizeHookForCopy);
+
     return JSON.stringify(cloned, null, 2);
   } catch (error) {
     return '';

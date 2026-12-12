@@ -30,10 +30,94 @@ import {
   REACT_SUSPENSE_LIST_TYPE as SuspenseList,
   REACT_STRICT_MODE_TYPE as StrictMode,
 } from 'shared/ReactSymbols';
+import {
+  serializeDataForCopy,
+  serializeHooksForCopy,
+} from 'react-devtools-shared/src/devtools/views/utils';
+import {meta} from 'react-devtools-shared/src/hydration';
 import {createElement} from 'react';
 import {symbolicateSource} from '../symbolicateSource';
 
 describe('utils', () => {
+  describe('serializeDataForCopy', () => {
+    it('should not mutate the inspected data', () => {
+      const dehydrated = {
+        [meta.type]: 'object',
+        [meta.preview_long]: 'Map(1) {"k" => "v"}',
+      };
+      const nested = {map: dehydrated, list: [dehydrated]};
+      const props = {nested};
+
+      expect(JSON.parse(serializeDataForCopy(props))).toEqual({
+        nested: {
+          map: 'Map(1) {"k" => "v"}',
+          list: ['Map(1) {"k" => "v"}'],
+        },
+      });
+
+      expect(props.nested).toBe(nested);
+      expect(nested.map).toBe(dehydrated);
+      expect(nested.list[0]).toBe(dehydrated);
+
+      expect(JSON.parse(serializeDataForCopy([nested]))).toEqual([
+        {
+          map: 'Map(1) {"k" => "v"}',
+          list: ['Map(1) {"k" => "v"}'],
+        },
+      ]);
+      expect(nested.map).toBe(dehydrated);
+    });
+
+    it('should return an empty string for circular data', () => {
+      const circular: any = {};
+      circular.self = circular;
+
+      expect(serializeDataForCopy(circular)).toBe('');
+    });
+  });
+
+  describe('serializeHooksForCopy', () => {
+    it('should not mutate the inspected hooks tree', () => {
+      const dehydrated = {
+        [meta.type]: 'object',
+        [meta.preview_long]: 'Map(1) {"a" => 1}',
+      };
+      const subHook = {
+        id: null,
+        isStateEditable: false,
+        name: 'State',
+        value: 'Alice',
+        subHooks: [],
+      };
+      const hook = {
+        id: 0,
+        isStateEditable: true,
+        name: 'Custom',
+        value: {extra: dehydrated},
+        subHooks: [subHook],
+      };
+
+      expect(JSON.parse(serializeHooksForCopy([hook]))).toEqual([
+        {
+          name: 'Custom',
+          value: {extra: 'Map(1) {"a" => 1}'},
+          subHooks: [{name: 'State', value: 'Alice', subHooks: []}],
+        },
+      ]);
+
+      expect(hook.id).toBe(0);
+      expect(hook.isStateEditable).toBe(true);
+      expect(hook.value.extra).toBe(dehydrated);
+      expect(hook.subHooks[0]).toBe(subHook);
+      expect(subHook.id).toBe(null);
+      expect(subHook.isStateEditable).toBe(false);
+    });
+
+    it('should return an empty array for null hooks', () => {
+      expect(serializeHooksForCopy(null)).toBe('[]');
+    });
+  });
+
   describe('getDisplayName', () => {
     // @reactVersion >= 16.0
     it('should return a function name', () => {
