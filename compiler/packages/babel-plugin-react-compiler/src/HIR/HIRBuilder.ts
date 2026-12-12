@@ -378,8 +378,14 @@ export default class HIRBuilder {
     };
     const rpoBlocks = getReversePostorderedBlocks(ir);
     for (const [id, block] of ir.blocks) {
+      /*
+       * A block is dropped if it is not in the reverse postorder at all, or if it is only
+       * retained as an empty fallthrough placeholder (in which case its instructions are
+       * replaced). Either way, a function declaration in it would silently disappear.
+       */
+      const isDropped = rpoBlocks.get(id) !== block;
       if (
-        !rpoBlocks.has(id) &&
+        isDropped &&
         block.instructions.some(
           instr => instr.value.kind === 'FunctionExpression',
         )
