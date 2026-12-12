@@ -1063,4 +1063,25 @@ describe('ReactFlightDOMReply', () => {
     expect(response.sym).toBe(sym);
     expect(response.item).toBe(item);
   });
+
+  it('describes a value that cannot be encoded inside an object that contains itself', async () => {
+    const model = {name: 'cyclic', unsupported: Symbol('local')};
+    model.self = model;
+    let error;
+    try {
+      await ReactServerDOMClient.encodeReply(model);
+    } catch (x) {
+      error = x;
+    }
+    expect(error).toBeInstanceOf(Error);
+    expect(error.message).toBe(
+      'Symbols cannot be passed to a Server Function without a temporary reference set. ' +
+        'Pass a TemporaryReferenceSet to the options.' +
+        (__DEV__
+          ? '\n' +
+            '  {name: "cyclic", unsupported: Symbol(local), self: ...}\n' +
+            '                                ^^^^^^^^^^^^^'
+          : ''),
+    );
+  });
 });
