@@ -3381,6 +3381,58 @@ describe('Store', () => {
     expect(store.getElementIDAtIndex(4)).toBe(firstID);
   });
 
+  // @reactVersion >= 19.0
+  it('preserves server IDs across filtered hosts and nested sibling lists after a deletion', async () => {
+    const item = Promise.resolve(<span />);
+    item._debugInfo = [{name: 'Item', env: 'Server', owner: null}];
+    const left = <div>{item}</div>;
+    const right = <div>{item}</div>;
+
+    function Icon() {
+      return null;
+    }
+    function Group({open, children}) {
+      return (
+        <>
+          {open && <Icon />}
+          {left}
+          {children}
+          {right}
+        </>
+      );
+    }
+    const App = ({open}) => (
+      <Group open={open}>
+        <Group open={open} />
+      </Group>
+    );
+
+    function getRetainedIDs() {
+      const ids = [];
+      for (let i = 0; i < store.numElements; i++) {
+        const element = store.getElementAtIndex(i);
+        if (element.displayName !== 'Icon') {
+          ids.push(element.id);
+        }
+      }
+      return ids;
+    }
+
+    await actAsync(() => render(<App open={true} />));
+    const ids = getRetainedIDs();
+    expect(ids).toHaveLength(7);
+
+    // Both groups skip a removed Icon. Moving the nested group also
+    // changes the preceding sibling of the outer group's last Item.
+    await actAsync(() => render(<App open={false} />));
+    expect(store.numElements).toBe(7);
+    expect(getRetainedIDs()).toEqual(ids);
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store.numElements).toBe(9);
+    expect(getRetainedIDs()).toEqual(ids);
+  });
+
   // @reactVersion >= 17.0
   it('can reconcile Suspense in fallback positions', async () => {
     let resolveFallback;

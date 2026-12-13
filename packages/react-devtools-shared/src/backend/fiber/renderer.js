@@ -2169,6 +2169,9 @@ export function attach(
   // we haven't yet added back. This should be reset anytime we change parent.
   // Any remaining ones at the end will be deleted.
   let remainingReconcilingChildren: null | DevToolsInstance = null;
+  // Built lazily when an unkeyed virtual child isn't first in the remaining
+  // list. Filtered Fibers share this list and its index with their parent.
+  let previousSiblingByFiber: null | Map<Fiber, DevToolsInstance> = null;
   // The previously placed child.
   let previouslyReconciledSibling: null | DevToolsInstance = null;
   // To save on stack allocation and ensure that they are updated as a pair, we also store
@@ -2463,10 +2466,45 @@ export function attach(
     }
   }
 
+  function mapRemainingChildren(
+    firstChild: DevToolsInstance,
+  ): Map<Fiber, DevToolsInstance> {
+    // Store the predecessor so we can unlink a match in constant time. The
+    // first child is always checked directly and doesn't need an entry.
+    const siblings = new Map<Fiber, DevToolsInstance>();
+    let previous = firstChild;
+    while (previous.nextSibling !== null) {
+      const child = previous.nextSibling;
+      const fiber = getFirstFiber(child);
+      if (fiber !== null) {
+        siblings.set(fiber, previous);
+      }
+      previous = child;
+    }
+    return siblings;
+  }
+
   function moveChild(
     instance: DevToolsInstance,
     previousSibling: null | DevToolsInstance,
   ): void {
+    const siblings = previousSiblingByFiber;
+    if (siblings !== null) {
+      const fiber = getFirstFiber(instance);
+      if (fiber !== null) {
+        siblings.delete(fiber);
+      }
+      if (instance.nextSibling !== null) {
+        const nextFiber = getFirstFiber(instance.nextSibling);
+        if (nextFiber !== null) {
+          if (previousSibling === null) {
+            siblings.delete(nextFiber);
+          } else {
+            siblings.set(nextFiber, previousSibling);
+          }
+        }
+      }
+    }
     removeChild(instance, previousSibling);
     insertChild(instance);
   }
@@ -3919,6 +3957,7 @@ export function attach(
     const stashedParent = reconcilingParent;
     const stashedPrevious = previouslyReconciledSibling;
     const stashedRemaining = remainingReconcilingChildren;
+    const stashedSiblings = previousSiblingByFiber;
     const previousSuspendedBy = virtualInstance.suspendedBy;
     // Push a new DevTools instance parent while reconciling this subtree.
     reconcilingParent = virtualInstance;
@@ -3926,6 +3965,7 @@ export function attach(
     // Move all the children of this instance to the remaining set.
     // We'll move them back one by one, and anything that remains is deleted.
     remainingReconcilingChildren = virtualInstance.firstChild;
+    previousSiblingByFiber = null;
     virtualInstance.firstChild = null;
     virtualInstance.suspendedBy = null;
     try {
@@ -3965,6 +4005,7 @@ export function attach(
       reconcilingParent = stashedParent;
       previouslyReconciledSibling = stashedPrevious;
       remainingReconcilingChildren = stashedRemaining;
+      previousSiblingByFiber = stashedSiblings;
     }
   }
 
@@ -4086,17 +4127,21 @@ export function attach(
                   prevUnkeyedChild._debugInfo == null
                 ) {
                   bestMatch = null;
-                } else {
-                  // A deleted sibling can still be at the head of the list.
-                  // Even the same debug info can appear more than once.
-                  while (
-                    bestMatch !== null &&
-                    (bestMatch.kind !== VIRTUAL_INSTANCE ||
-                      getFirstFiber(bestMatch) !== prevUnkeyedChild)
-                  ) {
-                    previousSiblingOfBestMatch = bestMatch;
-                    bestMatch = bestMatch.nextSibling;
+                } else if (
+                  bestMatch.kind !== VIRTUAL_INSTANCE ||
+                  getFirstFiber(bestMatch) !== prevUnkeyedChild
+                ) {
+                  // Deleted siblings can stay at the head until the end of
+                  // this update. Avoid scanning them again for every child.
+                  if (previousSiblingByFiber === null) {
+                    previousSiblingByFiber = mapRemainingChildren(bestMatch);
                   }
+                  previousSiblingOfBestMatch =
+                    previousSiblingByFiber.get(prevUnkeyedChild) ?? null;
+                  bestMatch =
+                    previousSiblingOfBestMatch === null
+                      ? null
+                      : previousSiblingOfBestMatch.nextSibling;
                 }
               }
               if (
@@ -4177,9 +4222,6 @@ export function attach(
         // We've reached the end of the virtual levels, but not beyond,
         // and now continue with the regular fiber.
 
-        // Do a fast pass over the remaining children to find the previous instance.
-        // TODO: This doesn't have the best O(n) for a large set of children that are
-        // reordered. Consider using a temporary map if it's not the very next one.
         let prevChild;
         if (prevChildAtSameIndex === nextChild) {
           // This set is unchanged. We're just going through it to place all the
@@ -4195,12 +4237,30 @@ export function attach(
         let existingInstance = null;
         if (prevChild !== null) {
           existingInstance = remainingReconcilingChildren;
-          while (existingInstance !== null) {
-            if (existingInstance.data === prevChild) {
-              break;
+          // Reuse the index if a virtual child already needed one. A filtered
+          // Fiber may have no instance, so a miss here is common even when
+          // all the children are in order.
+          if (
+            previousSiblingByFiber !== null &&
+            existingInstance?.data !== prevChild
+          ) {
+            previousSiblingOfExistingInstance =
+              previousSiblingByFiber.get(prevChild) ?? null;
+            existingInstance =
+              previousSiblingOfExistingInstance?.nextSibling ?? null;
+            // The same Fiber can now be a direct child of this parent
+            // instead of being wrapped in a virtual instance.
+            if (existingInstance?.kind === VIRTUAL_INSTANCE) {
+              existingInstance = null;
             }
-            previousSiblingOfExistingInstance = existingInstance;
-            existingInstance = existingInstance.nextSibling;
+          } else {
+            while (
+              existingInstance !== null &&
+              existingInstance.data !== prevChild
+            ) {
+              previousSiblingOfExistingInstance = existingInstance;
+              existingInstance = existingInstance.nextSibling;
+            }
           }
         }
         if (existingInstance !== null) {
@@ -4420,6 +4480,7 @@ export function attach(
     const stashedSuspensePrevious = previouslyReconciledSiblingSuspenseNode;
     const stashedSuspenseRemaining = remainingReconcilingChildrenSuspenseNodes;
     const stashedIsInActivitySlice = isInFocusedActivity;
+    const stashedSiblings = previousSiblingByFiber;
     let updateFlags = NoUpdate;
     let shouldMeasureSuspenseNode = false;
     let shouldPopSuspenseNode = false;
@@ -4449,6 +4510,7 @@ export function attach(
       // Move all the children of this instance to the remaining set.
       // We'll move them back one by one, and anything that remains is deleted.
       remainingReconcilingChildren = fiberInstance.firstChild;
+      previousSiblingByFiber = null;
       fiberInstance.firstChild = null;
       fiberInstance.suspendedBy = null;
 
@@ -4924,6 +4986,7 @@ export function attach(
         reconcilingParent = stashedParent;
         previouslyReconciledSibling = stashedPrevious;
         remainingReconcilingChildren = stashedRemaining;
+        previousSiblingByFiber = stashedSiblings;
         if (shouldMeasureSuspenseNode) {
           if (!isInDisconnectedSubtree) {
             // Measure this Suspense node in case it changed. We don't update the rect
