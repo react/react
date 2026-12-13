@@ -3205,7 +3205,7 @@ export function attach(
       mountVirtualInstanceRecursively(
         previousVirtualInstance,
         previousVirtualInstanceFirstFiber,
-        null,
+        lastChild,
         traceNearestHostComponentUpdate,
         virtualLevel,
       );
@@ -4079,16 +4079,14 @@ export function attach(
                     }
                     if (
                       fallback === null &&
-                      (firstFiber === null ||
-                        isDeletedFiber(firstFiber) ||
-                        (prevFiber !== null &&
-                          isFiberChildOfInstance(prevFiber, bestMatch)) ||
-                        isFiberInSequence(
-                          firstFiber,
-                          nextChild.sibling,
-                          nextLastChild,
-                          componentInfo,
-                        ))
+                      canClaimInstance(
+                        bestMatch,
+                        prevFiber,
+                        nextChild,
+                        nextLastChild,
+                        componentInfo,
+                        virtualLevel,
+                      )
                     ) {
                       fallback = bestMatch;
                       previousSiblingOfFallback = previousSiblingOfBestMatch;
@@ -4144,25 +4142,18 @@ export function attach(
                     previousSiblingOfBestMatch = candidate;
                     candidate = candidate.nextSibling;
                   }
-                  if (candidate !== null) {
-                    // Only claim it if its previous output is gone or if it
-                    // continues in this same sequence of children. Otherwise
-                    // it belongs to a Fiber that's still mounted elsewhere.
-                    const firstFiber = getFirstFiberOfInstance(candidate);
-                    if (
-                      firstFiber === null ||
-                      isDeletedFiber(firstFiber) ||
-                      (prevFiber !== null &&
-                        isFiberChildOfInstance(prevFiber, candidate)) ||
-                      isFiberInSequence(
-                        firstFiber,
-                        nextChild.sibling,
-                        nextLastChild,
-                        componentInfo,
-                      )
-                    ) {
-                      bestMatch = candidate;
-                    }
+                  if (
+                    candidate !== null &&
+                    canClaimInstance(
+                      candidate,
+                      prevFiber,
+                      nextChild,
+                      nextLastChild,
+                      componentInfo,
+                      virtualLevel,
+                    )
+                  ) {
+                    bestMatch = candidate;
                   }
                 }
               }
@@ -4185,7 +4176,13 @@ export function attach(
                   prevChildAtSameIndex === nextChild
                     ? nextChild
                     : nextChild.alternate;
-                if (prevChild !== prevChildAtSameIndex) {
+                if (
+                  prevChild !== prevChildAtSameIndex ||
+                  // Outside of a bailout, a match that wasn't first in the
+                  // remaining set has moved in front of another instance.
+                  (prevChildAtSameIndex !== nextChild &&
+                    previousSiblingOfBestMatch !== null)
+                ) {
                   updateFlags |=
                     ShouldResetChildren | ShouldResetSuspenseChildren;
                 }
@@ -4341,7 +4338,7 @@ export function attach(
         mountVirtualInstanceRecursively(
           previousVirtualInstance,
           previousVirtualInstanceNextFirstFiber,
-          null,
+          nextLastChild,
           traceNearestHostComponentUpdate,
           virtualLevel,
         );
@@ -4350,7 +4347,7 @@ export function attach(
         updateFlags |= updateVirtualInstanceRecursively(
           previousVirtualInstance,
           previousVirtualInstanceNextFirstFiber,
-          null,
+          nextLastChild,
           previousVirtualInstancePrevFirstFiber,
           traceNearestHostComponentUpdate,
           virtualLevel,
@@ -7590,24 +7587,77 @@ export function attach(
     return false;
   }
 
-  function isFiberInSequence(
-    fiber: Fiber,
-    firstChild: null | Fiber,
+  function canClaimInstance(
+    instance: DevToolsInstance,
+    prevFiber: null | Fiber,
+    nextChild: Fiber,
     lastChild: null | Fiber, // non-inclusive
     componentInfo: ReactComponentInfo,
+    virtualLevel: number,
   ): boolean {
-    // Consecutive children with the same debug entry share a virtual instance.
-    let child = firstChild;
-    while (
-      child !== null &&
-      child !== lastChild &&
-      child._debugInfo != null &&
-      child._debugInfo.indexOf(componentInfo) !== -1
+    // An instance that didn't render into the previous Fiber of this child can
+    // only be claimed if no other mounted Fiber is going to ask for it.
+    const fiber = getFirstFiberOfInstance(instance);
+    if (
+      fiber === null ||
+      isDeletedFiber(fiber) ||
+      (prevFiber !== null && isFiberChildOfInstance(prevFiber, instance))
     ) {
+      return true;
+    }
+    const hasKey =
+      componentInfo.key != null && componentInfo.key !== REACT_OPTIMISTIC_KEY;
+    let isSameSequence = true;
+    let child = nextChild.sibling;
+    while (child !== null && child !== lastChild) {
+      const debugInfo = child._debugInfo;
+      if (debugInfo == null || debugInfo.indexOf(componentInfo) === -1) {
+        isSameSequence = false;
+      }
+      if (child === fiber || child.alternate === fiber) {
+        if (isSameSequence) {
+          // Consecutive children with the same debug entry share a virtual
+          // instance.
+          return true;
+        }
+        // React can reuse a Fiber by position for another keyed component.
+        // Then the instance that rendered into it is free.
+        return hasKey && !hasSameComponent(debugInfo, componentInfo);
+      }
+      child = child.sibling;
+    }
+    if (!hasKey) {
+      // A nested virtual instance has its own set of children. Outside of it
+      // the Fiber can still come up in another filtered parent.
+      return virtualLevel > 0;
+    }
+    // An earlier sibling that got this Fiber already passed on the instance.
+    const parent = nextChild.return;
+    child = parent === null ? null : parent.child;
+    while (child !== null && child !== nextChild) {
       if (child === fiber || child.alternate === fiber) {
         return true;
       }
       child = child.sibling;
+    }
+    return false;
+  }
+
+  function hasSameComponent(
+    debugInfo: void | null | ReactDebugInfo,
+    componentInfo: ReactComponentInfo,
+  ): boolean {
+    if (debugInfo != null) {
+      for (let i = 0; i < debugInfo.length; i++) {
+        const entry: any = debugInfo[i];
+        if (
+          entry.key === componentInfo.key &&
+          entry.name === componentInfo.name &&
+          entry.env === componentInfo.env
+        ) {
+          return true;
+        }
+      }
     }
     return false;
   }

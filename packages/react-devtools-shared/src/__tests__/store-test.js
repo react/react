@@ -3854,6 +3854,93 @@ describe('Store', () => {
     expect(getElementIDs('Row')).toEqual([rowID]);
   });
 
+  // @reactVersion >= 19.0
+  it('does not mount the children of the next server component into a nested one', async () => {
+    function Row() {
+      return null;
+    }
+    const App = ({loading}) => [
+      getServerContent(
+        ['Panel', loading ? 'Loading' : 'Body'],
+        <Row key="first" />,
+      ),
+      getServerContent(['Footer', 'Link'], <Row key="second" />),
+    ];
+
+    await actAsync(() => render(<App loading={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Panel> [Server]
+            ▾ <Loading> [Server]
+                <Row key="first">
+          ▾ <Footer> [Server]
+            ▾ <Link> [Server]
+                <Row key="second">
+    `);
+    const ids = [getElementIDs('Footer'), getElementIDs('Link')];
+
+    await actAsync(() => render(<App loading={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Panel> [Server]
+            ▾ <Body> [Server]
+                <Row key="first">
+          ▾ <Footer> [Server]
+            ▾ <Link> [Server]
+                <Row key="second">
+    `);
+    expect([getElementIDs('Footer'), getElementIDs('Link')]).toEqual(ids);
+  });
+
+  // @reactVersion >= 19.0
+  it('moves keyed server components with their nested ones when React reuses the hosts by position', async () => {
+    function getPanel(key) {
+      return getServerContent(
+        [{name: 'Panel', env: 'Server', key, owner: null}, 'Content'],
+        <span />,
+      );
+    }
+    const App = ({order}) => order.map(getPanel);
+
+    await actAsync(() => render(<App order={['a', 'b']} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Panel key="a"> [Server]
+              <Content> [Server]
+          ▾ <Panel key="b"> [Server]
+              <Content> [Server]
+    `);
+    const [panelA, panelB] = getElementIDs('Panel');
+    const [contentA, contentB] = getElementIDs('Content');
+
+    await actAsync(() => render(<App order={['b', 'a']} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Panel key="b"> [Server]
+              <Content> [Server]
+          ▾ <Panel key="a"> [Server]
+              <Content> [Server]
+    `);
+    expect(getElementIDs('Panel')).toEqual([panelB, panelA]);
+    expect(getElementIDs('Content')).toEqual([contentB, contentA]);
+
+    await actAsync(() => render(<App order={['a', 'b']} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Panel key="a"> [Server]
+              <Content> [Server]
+          ▾ <Panel key="b"> [Server]
+              <Content> [Server]
+    `);
+    expect(getElementIDs('Panel')).toEqual([panelA, panelB]);
+    expect(getElementIDs('Content')).toEqual([contentA, contentB]);
+  });
+
   // @reactVersion >= 17.0
   it('can reconcile Suspense in fallback positions', async () => {
     let resolveFallback;
