@@ -25,6 +25,7 @@ export const {
   enableObjectFiber,
   enableRetryLaneExpiration,
   enableTransitionTracing,
+  enableSuspenseThrottleConfig,
   retryLaneExpirationMs,
   syncLaneExpirationMs,
   transitionLaneExpirationMs,
