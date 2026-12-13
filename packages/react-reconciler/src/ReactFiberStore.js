@@ -160,12 +160,14 @@ export function retireStoreGroups(lanes: Lanes, root?: FiberRoot): void {
   if (!finished) return;
   finished &= ~getLanesWithPendingRoots(finished);
   if (root !== undefined) {
-    // A different root can keep this lane alive after this root commits.
-    // Its cached base then predates the screen in this root.
-    let partial = lanes & unreadLanes & ~finished & ~root.pendingLanes;
+    // Another root can keep the group alive through a different lane
+    // even if the lane we just committed is finished. A first read on
+    // this root must not use a value from before this commit.
+    let partial = lanes & unreadLanes & ~root.pendingLanes;
     while (partial !== NoLanes) {
       const group = getGroup(partial);
       partial &= ~group.lanes;
+      if ((group.lanes & ~finished) === NoLanes) continue;
       if (group.partial === null) group.partial = new WeakMap();
       group.partial.set(root, ++partialCommits);
     }

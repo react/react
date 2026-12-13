@@ -1234,6 +1234,56 @@ it('applies the optimistic update to the committed value on the first store read
 });
 
 // @gate enableStore
+it('keeps a first store read consistent with state when another root holds an earlier transition', async () => {
+  const detail = React.unstable_createStore(0);
+  const peer = noop.createRoot();
+  const pending = new Promise(() => {});
+  let setSummary, reveal;
+  function App() {
+    const [summary, set] = React.useState(0);
+    const [show, setShow] = React.useState(false);
+    setSummary = set;
+    reveal = () => setShow(true);
+    const value = show ? React.use(detail) : '-';
+    React.useLayoutEffect(() => {
+      commits.push([summary, value]);
+    });
+    return summary + '/' + value;
+  }
+  function Other() {
+    React.use(pending);
+    return null;
+  }
+  await act(() => {
+    root.render(<App />);
+    peer.render('ready');
+  });
+  // The other root keeps the first transition pending without reading detail.
+  await act(() =>
+    React.startTransition(() => {
+      detail.update(1);
+      peer.render(<Other />);
+    }),
+  );
+  // Writing detail again links the two transitions. Only the second one
+  // has work on this root, so it can commit while the first is suspended.
+  await act(() =>
+    React.startTransition(() => {
+      setSummary(2);
+      detail.update(2);
+    }),
+  );
+  expect(root).toMatchRenderedOutput('2/-');
+  await act(() => noop.flushSync(reveal));
+  // A final output check alone would miss a commit of 2/0 before 2/2.
+  expect(commits).toEqual([
+    [0, '-'],
+    [2, '-'],
+    [2, 2],
+  ]);
+});
+
+// @gate enableStore
 it('waits for the latest pair if a peer root still holds an older base', async () => {
   const summary = React.unstable_createStore(0);
   const detail = React.unstable_createStore(0);
