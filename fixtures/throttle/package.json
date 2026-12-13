@@ -1,0 +1,21 @@
+{
+  "name": "react-fixtures-throttle",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "vite": "5.4.11"
+  },
+  "dependencies": {
+    "react": "experimental",
+    "react-dom": "experimental",
+    "scheduler": "experimental"
+  },
+  "scripts": {
+    "copy-build": "if [ -d ../../build/oss-experimental ]; then cp -a ../../build/oss-experimental/. node_modules; else cp -a ../../build/node_modules/react ../../build/node_modules/react-dom ../../build/node_modules/scheduler node_modules; fi && rm -rf node_modules/.vite",
+    "predev": "yarn copy-build",
+    "dev": "vite --port 5174",
+    "preprofile": "yarn copy-build",
+    "profile": "PROFILE=1 vite build && vite preview --port 5175"
+  }
+}
