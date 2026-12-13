@@ -62,7 +62,26 @@ pub(crate) fn is_always_reserved_word(s: &str) -> bool {
     )
 }
 
-pub(crate) fn reserved_identifier_diagnostic(name: &str) -> CompilerDiagnostic {
+/// Matches TS `isReservedWord`, which also rejects strict mode reserved and
+/// restricted words.
+pub fn is_reserved_word(s: &str) -> bool {
+    is_always_reserved_word(s)
+        || matches!(
+            s,
+            "let"
+                | "static"
+                | "implements"
+                | "interface"
+                | "package"
+                | "private"
+                | "protected"
+                | "public"
+                | "eval"
+                | "arguments"
+        )
+}
+
+pub fn reserved_identifier_diagnostic(name: &str) -> CompilerDiagnostic {
     CompilerDiagnostic::new(
         ErrorCategory::Syntax,
         "Expected a non-reserved identifier name",
