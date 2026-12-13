@@ -3722,6 +3722,138 @@ describe('Store', () => {
     expect(getElementIDs('Card')).toEqual(id);
   });
 
+  // @reactVersion >= 19.0
+  it('preserves a keyed server component in a bailed out host when another server component with the same key unmounts', async () => {
+    function Icon() {
+      return <i />;
+    }
+    const toast = getServerContent(
+      [{name: 'Toast', env: 'Server', key: '1', owner: null}],
+      <Icon />,
+    );
+    const panel = (
+      <ul>
+        {getServerContent(
+          [{name: 'Row', env: 'Server', key: '1', owner: null}],
+          <li />,
+        )}
+      </ul>
+    );
+    const App = ({open}) => (
+      <>
+        {open && toast}
+        {panel}
+      </>
+    );
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Toast key="1"> [Server]
+              <Icon>
+            <Row key="1"> [Server]
+    `);
+    const id = getElementIDs('Row');
+
+    await actAsync(() => render(<App open={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Row key="1"> [Server]
+    `);
+    expect(getElementIDs('Row')).toEqual(id);
+
+    await actAsync(() => render(<App open={true} />));
+    expect(getElementIDs('Row')).toEqual(id);
+  });
+
+  // @reactVersion >= 19.0
+  it('preserves a keyed server component in a bailed out host when one with the same name and key unmounts in another list', async () => {
+    function getRow(text) {
+      return getServerContent(
+        [{name: 'Row', env: 'Server', key: '1', owner: null}],
+        <li>{text}</li>,
+      );
+    }
+    const first = getRow('first');
+    const second = <ul>{getRow('second')}</ul>;
+    const App = ({open}) => (
+      <>
+        <ul>{open && first}</ul>
+        {second}
+      </>
+    );
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Row key="1"> [Server]
+            <Row key="1"> [Server]
+    `);
+    const id = getElementIDs('Row')[1];
+
+    await actAsync(() => render(<App open={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Row key="1"> [Server]
+    `);
+    expect(getElementIDs('Row')).toEqual([id]);
+
+    await actAsync(() => render(<App open={true} />));
+    expect(getElementIDs('Row')[1]).toBe(id);
+
+    await actAsync(() => render(<App open={false} />));
+    expect(getElementIDs('Row')).toEqual([id]);
+  });
+
+  // @reactVersion >= 19.0
+  it('does not claim a keyed server component of a bailed out host when one with the same name and key mounts before it', async () => {
+    function getKeyed(name, children) {
+      return getServerContent(
+        [{name, env: 'Server', key: '1', owner: null}],
+        children,
+      );
+    }
+    const added = getKeyed('Row', <li />);
+    const toast = <div>{getKeyed('Toast', <i />)}</div>;
+    const list = <ul>{getKeyed('Row', <li />)}</ul>;
+    const App = ({open}) => (
+      <>
+        {open && added}
+        {toast}
+        {list}
+      </>
+    );
+
+    await actAsync(() => render(<App open={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Toast key="1"> [Server]
+            <Row key="1"> [Server]
+    `);
+    const toastID = getElementIDs('Toast');
+    const rowID = getElementIDs('Row')[0];
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Row key="1"> [Server]
+            <Toast key="1"> [Server]
+            <Row key="1"> [Server]
+    `);
+    expect(getElementIDs('Toast')).toEqual(toastID);
+    expect(getElementIDs('Row')[1]).toBe(rowID);
+
+    await actAsync(() => render(<App open={false} />));
+    expect(getElementIDs('Toast')).toEqual(toastID);
+    expect(getElementIDs('Row')).toEqual([rowID]);
+  });
+
   // @reactVersion >= 17.0
   it('can reconcile Suspense in fallback positions', async () => {
     let resolveFallback;

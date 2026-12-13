@@ -4051,31 +4051,61 @@ export function attach(
               }
               let previousSiblingOfBestMatch = null;
               let bestMatch = remainingReconcilingChildren;
+              const prevFiber =
+                prevChildAtSameIndex === nextChild
+                  ? nextChild
+                  : nextChild.alternate;
               if (
                 componentInfo.key != null &&
                 componentInfo.key !== REACT_OPTIMISTIC_KEY
               ) {
-                // If there is a key try to find a matching key in the set.
-                bestMatch = remainingReconcilingChildren;
+                // With a key, look for an instance of the same component with
+                // that key. Filtered parents share this set, so there can be
+                // more than one. Prefer the one that rendered into the previous
+                // Fiber. Otherwise take the first one that isn't still claimed
+                // by a Fiber that's mounted elsewhere.
+                let fallback = null;
+                let previousSiblingOfFallback = null;
                 while (bestMatch !== null) {
                   if (
                     bestMatch.kind === VIRTUAL_INSTANCE &&
-                    bestMatch.data.key === componentInfo.key
+                    bestMatch.data.key === componentInfo.key &&
+                    bestMatch.data.name === componentInfo.name &&
+                    bestMatch.data.env === componentInfo.env
                   ) {
-                    break;
+                    const firstFiber = getFirstFiberOfInstance(bestMatch);
+                    if (prevFiber !== null && firstFiber === prevFiber) {
+                      break;
+                    }
+                    if (
+                      fallback === null &&
+                      (firstFiber === null ||
+                        isDeletedFiber(firstFiber) ||
+                        (prevFiber !== null &&
+                          isFiberChildOfInstance(prevFiber, bestMatch)) ||
+                        isFiberInSequence(
+                          firstFiber,
+                          nextChild.sibling,
+                          nextLastChild,
+                          componentInfo,
+                        ))
+                    ) {
+                      fallback = bestMatch;
+                      previousSiblingOfFallback = previousSiblingOfBestMatch;
+                    }
                   }
                   previousSiblingOfBestMatch = bestMatch;
                   bestMatch = bestMatch.nextSibling;
+                }
+                if (bestMatch === null) {
+                  bestMatch = fallback;
+                  previousSiblingOfBestMatch = previousSiblingOfFallback;
                 }
               } else {
                 // Without a key, a virtual instance is identified by the Fiber
                 // it rendered into last time. It isn't necessarily first in the
                 // remaining set: instances of siblings deleted in this commit
                 // stay there until the end.
-                const prevFiber =
-                  prevChildAtSameIndex === nextChild
-                    ? nextChild
-                    : nextChild.alternate;
                 if (prevFiber === null) {
                   bestMatch = null;
                 } else {
