@@ -3606,6 +3606,56 @@ describe('Store', () => {
   });
 
   // @reactVersion >= 19.0
+  it('preserves a server component that loses its first child when a server sibling unmounts', async () => {
+    function First() {
+      return <i />;
+    }
+    function Second() {
+      return <b />;
+    }
+    const icon = getServerContent(['Icon'], <i />);
+    const info = {name: 'ServerComponent', env: 'Server', owner: null};
+    const App = ({open}) => (
+      <>
+        {open && icon}
+        <div>
+          {getServerContent(
+            [info],
+            [open ? <First key="first" /> : null, <Second key="second" />],
+          )}
+        </div>
+      </>
+    );
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Icon> [Server]
+          ▾ <ServerComponent> [Server]
+              <First key="first">
+              <Second key="second">
+    `);
+    const ids = [getElementIDs('ServerComponent'), getElementIDs('Second')];
+
+    await actAsync(() => render(<App open={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <ServerComponent> [Server]
+              <Second key="second">
+    `);
+    expect([getElementIDs('ServerComponent'), getElementIDs('Second')]).toEqual(
+      ids,
+    );
+
+    await actAsync(() => render(<App open={true} />));
+    expect([getElementIDs('ServerComponent'), getElementIDs('Second')]).toEqual(
+      ids,
+    );
+  });
+
+  // @reactVersion >= 19.0
   it('preserves a server component in a bailed out host after it stops rendering a nested server component', async () => {
     const loadingPanel = (
       <div>{getServerContent(['Card', 'Skeleton'], <span />)}</div>
