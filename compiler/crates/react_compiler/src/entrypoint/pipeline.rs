@@ -541,7 +541,7 @@ pub fn compile_fn(
         && env.output_mode == OutputMode::Lint
     {
         context.timing.start("ValidateStaticComponents");
-        let errors = react_compiler_validation::validate_static_components(&hir);
+        let errors = react_compiler_validation::validate_static_components(&hir, &env.functions);
         log_errors_as_events(&errors, context);
         if context.debug_enabled {
             context.log_debug(DebugLogEntry::new(
