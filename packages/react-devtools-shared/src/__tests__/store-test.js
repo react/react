@@ -3243,6 +3243,144 @@ describe('Store', () => {
     `);
   });
 
+  // @reactVersion >= 19.0
+  it('preserves a server component under a bailed out host when an earlier sibling unmounts', async () => {
+    function Icon() {
+      return <i />;
+    }
+    const content = Promise.resolve(<span />);
+    content._debugInfo = [{name: 'Content', env: 'Server', owner: null}];
+    // Keep the element stable so React reuses the host's child Fiber.
+    const panel = <div>{content}</div>;
+    const App = ({open}) => (
+      <>
+        <button>{open && <Icon />}</button>
+        {panel}
+      </>
+    );
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Icon>
+            <Content> [Server]
+    `);
+    const contentID = store.getElementIDAtIndex(2);
+
+    await actAsync(() => render(<App open={false} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+            <Content> [Server]
+    `);
+    expect(store.getElementIDAtIndex(1)).toBe(contentID);
+
+    await actAsync(() => render(<App open={true} />));
+    expect(store.getElementIDAtIndex(2)).toBe(contentID);
+  });
+
+  // @reactVersion >= 19.0
+  it('distinguishes two instances of the same server content across a host bailout', async () => {
+    const item = Promise.resolve(<span />);
+    item._debugInfo = [{name: 'Item', env: 'Server', owner: null}];
+    const panel = <div>{item}</div>;
+    const App = ({showFirst}) => (
+      <>
+        {showFirst && item}
+        {panel}
+      </>
+    );
+
+    await actAsync(() => render(<App showFirst={true} />));
+    const secondID = store.getElementIDAtIndex(2);
+    expect(store.getElementIDAtIndex(1)).not.toBe(secondID);
+
+    await actAsync(() => render(<App showFirst={false} />));
+    expect(store.numElements).toBe(2);
+    expect(store.getElementIDAtIndex(1)).toBe(secondID);
+
+    await actAsync(() => render(<App showFirst={true} />));
+    expect(store.numElements).toBe(3);
+    expect(store.getElementIDAtIndex(2)).toBe(secondID);
+  });
+
+  // @reactVersion >= 19.0
+  it('does not claim a later server component when inserting before a mounted sibling', async () => {
+    function Separator() {
+      return <hr />;
+    }
+    const item = Promise.resolve(<span />);
+    item._debugInfo = [{name: 'Item', env: 'Server', owner: null}];
+    const panel = <div>{item}</div>;
+    const App = ({showFirst}) => (
+      <>
+        {showFirst && item}
+        <Separator />
+        {panel}
+      </>
+    );
+
+    await actAsync(() => render(<App showFirst={false} />));
+    const separatorID = store.getElementIDAtIndex(1);
+    const itemID = store.getElementIDAtIndex(2);
+    await actAsync(() => render(<App showFirst={true} />));
+    expect(store.getElementIDAtIndex(2)).toBe(separatorID);
+    expect(store.getElementIDAtIndex(3)).toBe(itemID);
+  });
+
+  // @reactVersion >= 19.0
+  it('preserves unkeyed server component IDs when their host output changes after an insertion', async () => {
+    function Icon() {
+      return <i />;
+    }
+    function item(child) {
+      const result = Promise.resolve(child);
+      result._debugInfo = [{name: 'Item', env: 'Server', owner: null}];
+      return result;
+    }
+    const App = ({open, first, second}) => (
+      <>
+        {open && <Icon />}
+        {first}
+        {second}
+      </>
+    );
+
+    await actAsync(() =>
+      render(<App open={false} first={item(<div />)} second={item(<div />)} />),
+    );
+    const firstID = store.getElementIDAtIndex(1);
+    const secondID = store.getElementIDAtIndex(2);
+    await actAsync(() =>
+      render(<App open={true} first={item(<p />)} second={item(<p />)} />),
+    );
+    expect(store.getElementIDAtIndex(2)).toBe(firstID);
+    expect(store.getElementIDAtIndex(3)).toBe(secondID);
+  });
+
+  // @reactVersion >= 19.0
+  it('keeps unkeyed children with their keyed server parents when they swap', async () => {
+    function section(key) {
+      const child = Promise.resolve(<span key={key} />);
+      child._debugInfo = [
+        {name: 'Section', env: 'Server', owner: null, key},
+        {name: 'Item', env: 'Server', owner: null},
+      ];
+      return child;
+    }
+    const a = section('a');
+    const b = section('b');
+    const App = ({children}) => children;
+
+    await actAsync(() => render(<App>{[a, b]}</App>));
+    const firstID = store.getElementIDAtIndex(2);
+    const secondID = store.getElementIDAtIndex(4);
+    await actAsync(() => render(<App>{[b, a]}</App>));
+    expect(store.getElementIDAtIndex(2)).toBe(secondID);
+    expect(store.getElementIDAtIndex(4)).toBe(firstID);
+  });
+
   // @reactVersion >= 17.0
   it('can reconcile Suspense in fallback positions', async () => {
     let resolveFallback;
