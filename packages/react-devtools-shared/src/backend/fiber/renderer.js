@@ -4068,16 +4068,60 @@ export function attach(
                   bestMatch = bestMatch.nextSibling;
                 }
               } else {
-                // Without a key, the next virtual instance in the remaining set
-                // is in the same slot. Skip over Fiber instances: instances of
-                // Fibers deleted in this commit (e.g. a sibling that unmounted
-                // before this one) stay in the remaining set until the end.
-                while (
-                  bestMatch !== null &&
-                  bestMatch.kind !== VIRTUAL_INSTANCE
-                ) {
-                  previousSiblingOfBestMatch = bestMatch;
-                  bestMatch = bestMatch.nextSibling;
+                // Without a key, a virtual instance is identified by the Fiber
+                // it rendered into last time. It isn't necessarily first in the
+                // remaining set: instances of siblings deleted in this commit
+                // stay there until the end.
+                const prevFiber =
+                  prevChildAtSameIndex === nextChild
+                    ? nextChild
+                    : nextChild.alternate;
+                if (prevFiber === null) {
+                  bestMatch = null;
+                } else {
+                  while (
+                    bestMatch !== null &&
+                    (bestMatch.kind !== VIRTUAL_INSTANCE ||
+                      getFirstFiberOfInstance(bestMatch) !== prevFiber)
+                  ) {
+                    previousSiblingOfBestMatch = bestMatch;
+                    bestMatch = bestMatch.nextSibling;
+                  }
+                }
+                if (bestMatch === null) {
+                  // This Fiber is new, or it wasn't the first Fiber of its
+                  // virtual instance. Fall back to the next instance in the
+                  // set, past the Fibers that were deleted in this commit.
+                  previousSiblingOfBestMatch = null;
+                  let candidate = remainingReconcilingChildren;
+                  while (
+                    candidate !== null &&
+                    candidate.kind !== VIRTUAL_INSTANCE &&
+                    isDeletedFiber(candidate.data)
+                  ) {
+                    previousSiblingOfBestMatch = candidate;
+                    candidate = candidate.nextSibling;
+                  }
+                  if (candidate !== null) {
+                    // Only claim it if its previous output is gone or if it
+                    // continues in this same sequence of children. Otherwise
+                    // it belongs to a Fiber that's still mounted elsewhere.
+                    const firstFiber = getFirstFiberOfInstance(candidate);
+                    if (
+                      firstFiber === null ||
+                      isDeletedFiber(firstFiber) ||
+                      (prevFiber !== null &&
+                        isFiberChildOfInstance(prevFiber, candidate)) ||
+                      isFiberInSequence(
+                        firstFiber,
+                        nextChild.sibling,
+                        nextLastChild,
+                        componentInfo,
+                      )
+                    ) {
+                      bestMatch = candidate;
+                    }
+                  }
                 }
               }
               if (
@@ -7432,6 +7476,63 @@ export function attach(
   // Automatically start profiling so that we don't miss timing info from initial "mount".
   if (shouldStartProfilingNow) {
     startProfiling(profilingSettings.recordChangeDescriptions);
+  }
+
+  function getFirstFiberOfInstance(instance: DevToolsInstance): null | Fiber {
+    while (instance.kind === VIRTUAL_INSTANCE) {
+      if (instance.firstChild === null) {
+        return null;
+      }
+      instance = instance.firstChild;
+    }
+    return instance.data;
+  }
+
+  function isDeletedFiber(fiber: Fiber): boolean {
+    // React detaches the root of a deleted subtree in the mutation phase,
+    // before DevTools sees the commit. Live Fibers, current or alternate,
+    // lead up to a HostRoot.
+    let node = fiber;
+    while (node.return !== null) {
+      node = node.return;
+    }
+    return node.tag !== HostRoot;
+  }
+
+  function isFiberChildOfInstance(
+    fiber: Fiber,
+    instance: DevToolsInstance,
+  ): boolean {
+    let child = instance.firstChild;
+    while (child !== null) {
+      if (getFirstFiberOfInstance(child) === fiber) {
+        return true;
+      }
+      child = child.nextSibling;
+    }
+    return false;
+  }
+
+  function isFiberInSequence(
+    fiber: Fiber,
+    firstChild: null | Fiber,
+    lastChild: null | Fiber, // non-inclusive
+    componentInfo: ReactComponentInfo,
+  ): boolean {
+    // Consecutive children with the same debug entry share a virtual instance.
+    let child = firstChild;
+    while (
+      child !== null &&
+      child !== lastChild &&
+      child._debugInfo != null &&
+      child._debugInfo.indexOf(componentInfo) !== -1
+    ) {
+      if (child === fiber || child.alternate === fiber) {
+        return true;
+      }
+      child = child.sibling;
+    }
+    return false;
   }
 
   function getNearestFiber(devtoolsInstance: DevToolsInstance): null | Fiber {
