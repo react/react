@@ -1600,7 +1600,14 @@ function lowerObjectPropertyKey(
   property: NodePath<t.ObjectProperty | t.ObjectMethod>,
 ): ObjectPropertyKey | null {
   const key = property.get('key');
-  if (key.isStringLiteral()) {
+  /*
+   * A computed `['__proto__']` key creates an own property, while a non-computed
+   * `__proto__` key sets the prototype, so it has to stay computed.
+   */
+  if (
+    key.isStringLiteral() &&
+    !(property.node.computed && key.node.value === '__proto__')
+  ) {
     return {
       kind: 'string',
       name: key.node.value,
