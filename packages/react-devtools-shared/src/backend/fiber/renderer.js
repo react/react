@@ -241,6 +241,8 @@ function createVirtualInstance(
     suspendedBy: null,
     suspenseNode: null,
     data: debugEntry,
+    firstFiber: null,
+    lastFiber: null,
   };
 }
 
@@ -2782,6 +2784,8 @@ export function attach(
     const stashedParent = reconcilingParent;
     const stashedPrevious = previouslyReconciledSibling;
     const stashedRemaining = remainingReconcilingChildren;
+    virtualInstance.firstFiber = firstChild;
+    virtualInstance.lastFiber = lastChild;
     // Push a new DevTools instance parent while reconciling this subtree.
     reconcilingParent = virtualInstance;
     previouslyReconciledSibling = null;
@@ -3924,6 +3928,8 @@ export function attach(
     const stashedPrevious = previouslyReconciledSibling;
     const stashedRemaining = remainingReconcilingChildren;
     const previousSuspendedBy = virtualInstance.suspendedBy;
+    virtualInstance.firstFiber = nextFirstChild;
+    virtualInstance.lastFiber = nextLastChild;
     // Push a new DevTools instance parent while reconciling this subtree.
     reconcilingParent = virtualInstance;
     previouslyReconciledSibling = null;
@@ -4128,6 +4134,7 @@ export function attach(
                 }
                 if (
                   candidate !== null &&
+                  candidate.kind === VIRTUAL_INSTANCE &&
                   (isKeyed ||
                     canClaimInstance(
                       candidate,
@@ -7500,16 +7507,6 @@ export function attach(
     startProfiling(profilingSettings.recordChangeDescriptions);
   }
 
-  function getFirstFiberOfInstance(instance: DevToolsInstance): null | Fiber {
-    while (instance.kind === VIRTUAL_INSTANCE) {
-      if (instance.firstChild === null) {
-        return null;
-      }
-      instance = instance.firstChild;
-    }
-    return instance.data;
-  }
-
   function isDeletedFiber(fiber: Fiber): boolean {
     // React detaches the root of a deleted subtree in the mutation phase,
     // before DevTools sees the commit. Live Fibers, current or alternate,
@@ -7525,15 +7522,13 @@ export function attach(
     if (instance.kind !== VIRTUAL_INSTANCE) {
       return isDeletedFiber(instance.data);
     }
-    let child = instance.firstChild;
-    if (child === null) {
-      return false;
-    }
-    while (child !== null) {
-      if (!isDeletedInstance(child)) {
+    const lastFiber = instance.lastFiber;
+    let fiber = instance.firstFiber;
+    while (fiber !== null && fiber !== lastFiber) {
+      if (!isDeletedFiber(fiber)) {
         return false;
       }
-      child = child.nextSibling;
+      fiber = fiber.sibling;
     }
     return true;
   }
@@ -7550,30 +7545,14 @@ export function attach(
     }
   }
 
-  function didRenderInto(instance: DevToolsInstance, fiber: Fiber): boolean {
-    // The first Fiber of an instance can be below the one that carries its
-    // debug info, because a filtered Fiber doesn't always have an instance.
-    let node = getFirstFiberOfInstance(instance);
-    if (node === null || node === fiber || node.alternate === fiber) {
-      return node !== null;
-    }
-    if (fiber.child === null) {
-      return false;
-    }
-    const parent = fiber.return;
-    while (node !== null) {
-      if (node === fiber || node.alternate === fiber) {
+  function didRenderInto(instance: VirtualInstance, fiber: Fiber): boolean {
+    const lastFiber = instance.lastFiber;
+    let node = instance.firstFiber;
+    while (node !== null && node !== lastFiber) {
+      if (node === fiber) {
         return true;
       }
-      const nodeParent: null | Fiber = node.return;
-      if (
-        nodeParent === null ||
-        nodeParent === parent ||
-        (parent !== null && nodeParent === parent.alternate)
-      ) {
-        return false;
-      }
-      node = nodeParent;
+      node = node.sibling;
     }
     return false;
   }
@@ -7586,63 +7565,42 @@ export function attach(
   }
 
   function canClaimInstance(
-    instance: DevToolsInstance,
+    instance: VirtualInstance,
     nextChild: Fiber,
     lastChild: null | Fiber, // non-inclusive
     componentInfo: ReactComponentInfo,
     virtualLevel: number,
   ): boolean {
-    // An instance is free unless the Fiber it rendered into is still mounted
+    // An instance is free unless a Fiber it rendered into is still mounted
     // and is going to ask for it.
-    const firstFiber = getFirstFiberOfInstance(instance);
-    if (firstFiber === null || isDeletedFiber(firstFiber)) {
-      return true;
-    }
-    let fiber: null | Fiber = firstFiber;
-    // Find the sibling of this child that it's in.
     const parent = nextChild.return;
-    while (
-      fiber !== null &&
-      fiber.return !== parent &&
-      (parent === null || fiber.return !== parent.alternate)
-    ) {
-      fiber = fiber.return;
-    }
-    if (
-      fiber === null ||
-      (fiber !== firstFiber &&
-        (instance.kind !== VIRTUAL_INSTANCE ||
-          !hasSameComponent(fiber._debugInfo, instance.data)))
-    ) {
-      // It's under another parent. Filtered parents share the set, a virtual
-      // parent has its own.
-      return virtualLevel > 0;
-    }
-    let child = parent === null ? null : parent.child;
-    while (child !== null && child !== nextChild) {
-      if (child === fiber || child.alternate === fiber) {
-        // It came earlier and didn't take it.
-        return true;
-      }
-      child = child.sibling;
-    }
-    let isInRange = true;
-    child = nextChild.sibling;
-    while (child !== null) {
-      if (child === lastChild) {
-        isInRange = false;
-      }
-      if (child === fiber || child.alternate === fiber) {
-        if (!isInRange && virtualLevel > 0) {
-          // It's outside of the virtual parent that owns this set.
-          return true;
+    const lastFiber = instance.lastFiber;
+    let fiber = instance.firstFiber;
+    while (fiber !== null && fiber !== lastFiber) {
+      if (!isDeletedFiber(fiber)) {
+        if (
+          fiber.return !== parent &&
+          (parent === null || fiber.return !== parent.alternate)
+        ) {
+          // It's under another parent. Filtered parents share the set, a
+          // virtual parent has its own.
+          return virtualLevel > 0;
         }
-        // It asks for it if it still renders this component.
-        return !hasSameComponent(child._debugInfo, componentInfo);
+        let child = nextChild.sibling;
+        while (child !== null && (child !== lastChild || virtualLevel === 0)) {
+          if (child === fiber || child.alternate === fiber) {
+            if (hasSameComponent(child._debugInfo, componentInfo)) {
+              // It still renders this component, so it asks for it.
+              return false;
+            }
+            break;
+          }
+          child = child.sibling;
+        }
       }
-      child = child.sibling;
+      fiber = fiber.sibling;
     }
-    return virtualLevel > 0;
+    return true;
   }
 
   function hasSameComponent(

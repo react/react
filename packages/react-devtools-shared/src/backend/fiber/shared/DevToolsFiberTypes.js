@@ -72,6 +72,11 @@ export type VirtualInstance = {
   // The latest info for this instance. This can be updated over time and the
   // same info can appear in more than once ServerComponentInstance.
   data: ReactComponentInfo,
+  // The sequence of sibling Fibers that this instance was last reconciled
+  // with. A virtual instance has no Fiber of its own and its children might
+  // all be filtered, so this is how to tell where it rendered.
+  firstFiber: null | Fiber,
+  lastFiber: null | Fiber, // non-inclusive
 };
 
 export type DevToolsInstance =
