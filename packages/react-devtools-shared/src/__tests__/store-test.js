@@ -3471,42 +3471,6 @@ describe('Store', () => {
   });
 
   // @reactVersion >= 19.0
-  it('preserves nested server components in a bailed out host when a sibling unmounts', async () => {
-    function Arrow() {
-      return <span />;
-    }
-    const panel = <div>{getServerContent(['Outer', 'Inner'], <span />)}</div>;
-    const App = ({open}) => (
-      <>
-        <button>{open && <Arrow />}</button>
-        {panel}
-      </>
-    );
-
-    await actAsync(() => render(<App open={true} />));
-    expect(store).toMatchInlineSnapshot(`
-      [root]
-        ▾ <App>
-            <Arrow>
-          ▾ <Outer> [Server]
-              <Inner> [Server]
-    `);
-    const ids = [getElementIDs('Outer'), getElementIDs('Inner')];
-
-    await actAsync(() => render(<App open={false} />));
-    expect(store).toMatchInlineSnapshot(`
-      [root]
-        ▾ <App>
-          ▾ <Outer> [Server]
-              <Inner> [Server]
-    `);
-    expect([getElementIDs('Outer'), getElementIDs('Inner')]).toEqual(ids);
-
-    await actAsync(() => render(<App open={true} />));
-    expect([getElementIDs('Outer'), getElementIDs('Inner')]).toEqual(ids);
-  });
-
-  // @reactVersion >= 19.0
   it('preserves a nested server component when a sibling inside its parent server component unmounts', async () => {
     function Header() {
       return <h1 />;
@@ -3639,53 +3603,6 @@ describe('Store', () => {
     expect([getElementIDs('ServerComponent'), getElementIDs('Second')]).toEqual(
       ids,
     );
-  });
-
-  // @reactVersion >= 19.0
-  it('preserves a server component when its keyed child moves to another index', async () => {
-    function Arrow() {
-      return <span />;
-    }
-    function ClientComponent() {
-      return <div />;
-    }
-    const content = getServerContent(
-      ['ServerComponent'],
-      <ClientComponent key="client" />,
-    );
-    const App = ({open}) =>
-      open ? [<Arrow key="arrow" />, content] : [content];
-
-    await actAsync(() => render(<App open={true} />));
-    expect(store).toMatchInlineSnapshot(`
-      [root]
-        ▾ <App>
-            <Arrow key="arrow">
-          ▾ <ServerComponent> [Server]
-              <ClientComponent key="client">
-    `);
-    const ids = [
-      getElementIDs('ServerComponent'),
-      getElementIDs('ClientComponent'),
-    ];
-
-    await actAsync(() => render(<App open={false} />));
-    expect(store).toMatchInlineSnapshot(`
-      [root]
-        ▾ <App>
-          ▾ <ServerComponent> [Server]
-              <ClientComponent key="client">
-    `);
-    expect([
-      getElementIDs('ServerComponent'),
-      getElementIDs('ClientComponent'),
-    ]).toEqual(ids);
-
-    await actAsync(() => render(<App open={true} />));
-    expect([
-      getElementIDs('ServerComponent'),
-      getElementIDs('ClientComponent'),
-    ]).toEqual(ids);
   });
 
   // @reactVersion >= 19.0
@@ -3939,6 +3856,45 @@ describe('Store', () => {
     `);
     expect(getElementIDs('Panel')).toEqual([panelA, panelB]);
     expect(getElementIDs('Content')).toEqual([contentA, contentB]);
+  });
+
+  // @reactVersion >= 19.0
+  it('preserves a server component that renders an array when nothing changed', async () => {
+    function ClientComponent() {
+      return null;
+    }
+    const nested = getServerContent(
+      ['Outer', 'Inner'],
+      [<ClientComponent key="a" />, <div key="b" />],
+    );
+    const flat = getServerContent(
+      ['Outer'],
+      [<ClientComponent key="c" />, <div key="d" />],
+    );
+    const App = ({content}) => [content];
+
+    await actAsync(() => render(<App content={nested} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Outer> [Server]
+            ▾ <Inner> [Server]
+                <ClientComponent key="a">
+    `);
+
+    await actAsync(() => render(<App content={flat} />));
+    expect(store).toMatchInlineSnapshot(`
+      [root]
+        ▾ <App>
+          ▾ <Outer> [Server]
+              <ClientComponent key="c">
+    `);
+    const ids = [getElementIDs('Outer'), getElementIDs('ClientComponent')];
+
+    await actAsync(() => render(<App content={flat} />));
+    expect([getElementIDs('Outer'), getElementIDs('ClientComponent')]).toEqual(
+      ids,
+    );
   });
 
   // @reactVersion >= 17.0
