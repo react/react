@@ -2169,9 +2169,13 @@ export function attach(
   // we haven't yet added back. This should be reset anytime we change parent.
   // Any remaining ones at the end will be deleted.
   let remainingReconcilingChildren: null | DevToolsInstance = null;
-  // Built lazily when an unkeyed virtual child isn't first in the remaining
-  // list. Filtered Fibers share this list and its index with their parent.
-  let previousSiblingByFiber: null | Map<Fiber, DevToolsInstance> = null;
+  // Filtered Fibers share their parent's remaining children and lookup table.
+  // All outputs of one child share an entry so moving its predecessor
+  // doesn't require walking the whole group again. null means the child
+  // is first, undefined means it is no longer in the remaining list.
+  type SiblingEntry = {previous: DevToolsInstance | null | void};
+  type SiblingMap = Map<Fiber, SiblingEntry>;
+  let previousSiblingByFiber: null | SiblingMap = null;
   // The previously placed child.
   let previouslyReconciledSibling: null | DevToolsInstance = null;
   // To save on stack allocation and ensure that they are updated as a pair, we also store
@@ -2466,22 +2470,54 @@ export function attach(
     }
   }
 
-  function mapRemainingChildren(
-    firstChild: DevToolsInstance,
-  ): Map<Fiber, DevToolsInstance> {
-    // Store the predecessor so we can unlink a match in constant time. The
-    // first child is always checked directly and doesn't need an entry.
-    const siblings = new Map<Fiber, DevToolsInstance>();
-    let previous = firstChild;
-    while (previous.nextSibling !== null) {
-      const child = previous.nextSibling;
-      const fiber = getFirstFiber(child);
-      if (fiber !== null) {
-        siblings.set(fiber, previous);
+  function indexChild(
+    siblings: SiblingMap,
+    child: DevToolsInstance,
+    entry: SiblingEntry,
+  ): void {
+    // Any of a virtual child's output Fibers may survive an update, even
+    // when the first one is removed. Stop at the first real Fiber per branch.
+    if (child.kind === VIRTUAL_INSTANCE) {
+      let output = child.firstChild;
+      while (output !== null) {
+        indexChild(siblings, output, entry);
+        output = output.nextSibling;
       }
-      previous = child;
+    } else {
+      siblings.set(child.data, entry);
     }
-    return siblings;
+  }
+
+  function findPreviousSibling(fiber: Fiber): DevToolsInstance | null | void {
+    // Index all remaining outputs on the first mismatch so a
+    // deleted prefix doesn't get scanned again for each surviving sibling.
+    if (previousSiblingByFiber !== null) {
+      return previousSiblingByFiber.get(fiber)?.previous;
+    }
+    const siblings: SiblingMap = new Map();
+    let child = remainingReconcilingChildren;
+    let previous = null;
+    while (child !== null) {
+      indexChild(siblings, child, {previous});
+      previous = child;
+      child = child.nextSibling;
+    }
+    previousSiblingByFiber = siblings;
+    return siblings.get(fiber)?.previous;
+  }
+
+  function setPreviousSibling(
+    siblings: SiblingMap,
+    child: DevToolsInstance,
+    previous: DevToolsInstance | null | void,
+  ): void {
+    const fiber = getFirstFiber(child);
+    if (fiber !== null) {
+      const entry = siblings.get(fiber);
+      if (entry !== undefined) {
+        entry.previous = previous;
+      }
+    }
   }
 
   function moveChild(
@@ -2490,19 +2526,9 @@ export function attach(
   ): void {
     const siblings = previousSiblingByFiber;
     if (siblings !== null) {
-      const fiber = getFirstFiber(instance);
-      if (fiber !== null) {
-        siblings.delete(fiber);
-      }
+      setPreviousSibling(siblings, instance, undefined);
       if (instance.nextSibling !== null) {
-        const nextFiber = getFirstFiber(instance.nextSibling);
-        if (nextFiber !== null) {
-          if (previousSibling === null) {
-            siblings.delete(nextFiber);
-          } else {
-            siblings.set(nextFiber, previousSibling);
-          }
-        }
+        setPreviousSibling(siblings, instance.nextSibling, previousSibling);
       }
     }
     removeChild(instance, previousSibling);
@@ -3243,7 +3269,7 @@ export function attach(
       mountVirtualInstanceRecursively(
         previousVirtualInstance,
         previousVirtualInstanceFirstFiber,
-        null,
+        lastChild,
         traceNearestHostComponentUpdate,
         virtualLevel,
       );
@@ -3293,6 +3319,17 @@ export function attach(
         0, // first level
       );
     }
+  }
+
+  function shouldTrackFilteredFiber(fiber: Fiber): boolean {
+    return (
+      (reconcilingParent !== null &&
+        reconcilingParent.kind === VIRTUAL_INSTANCE) ||
+      fiber.tag === SuspenseComponent ||
+      // Use to keep resuspended instances alive inside a SuspenseComponent.
+      fiber.tag === OffscreenComponent ||
+      fiber.tag === LegacyHiddenComponent
+    );
   }
 
   function mountFiberRecursively(
@@ -3357,14 +3394,7 @@ export function attach(
       if (__DEBUG__) {
         debug('mountFiberRecursively()', newInstance, reconcilingParent);
       }
-    } else if (
-      (reconcilingParent !== null &&
-        reconcilingParent.kind === VIRTUAL_INSTANCE) ||
-      fiber.tag === SuspenseComponent ||
-      // Use to keep resuspended instances alive inside a SuspenseComponent.
-      fiber.tag === OffscreenComponent ||
-      fiber.tag === LegacyHiddenComponent
-    ) {
+    } else if (shouldTrackFilteredFiber(fiber)) {
       // If the parent is a Virtual Instance and we filtered this Fiber we include a
       // hidden node. We also include this if it's a Suspense boundary so we can track those
       // in the Suspense tree.
@@ -4009,6 +4039,72 @@ export function attach(
     }
   }
 
+  // Consecutive outputs with the same debug entry belong to one virtual
+  // instance. A newly inserted first output may have no alternate yet.
+  function findPreviousOutput(
+    first: Fiber,
+    end: Fiber | null,
+    info: ReactComponentInfo,
+  ): Fiber | null {
+    let child = first;
+    while (child.alternate === null) {
+      const next = child.sibling;
+      if (
+        next === null ||
+        next === end ||
+        next._debugInfo == null ||
+        !next._debugInfo.includes(info)
+      ) {
+        return null;
+      }
+      child = next;
+    }
+    return child.alternate;
+  }
+
+  // A key is local to the original parent. The flattened DevTools list
+  // can also contain children of other filtered parents with the same key.
+  function mapPreviousKeys(
+    first: Fiber | null,
+    end: Fiber | null,
+  ): Map<string, Fiber> {
+    const keys = new Map<string, Fiber>();
+    if (reconcilingParent?.kind === VIRTUAL_INSTANCE) {
+      // A virtual parent has its own list, bounded by its output group.
+      let child = remainingReconcilingChildren;
+      while (child !== null) {
+        if (child.kind === VIRTUAL_INSTANCE) {
+          const key = child.data.key;
+          if (typeof key === 'string') {
+            const output = getFirstFiber(child);
+            if (output !== null) {
+              keys.set(key, output);
+            }
+          }
+        }
+        child = child.nextSibling;
+      }
+    } else {
+      let output = first;
+      while (output !== null && output !== end) {
+        const previous = findPreviousSibling(output);
+        const child =
+          previous === null
+            ? remainingReconcilingChildren
+            : previous?.nextSibling;
+        if (
+          child != null &&
+          child.kind === VIRTUAL_INSTANCE &&
+          typeof child.data.key === 'string'
+        ) {
+          keys.set(child.data.key, output);
+        }
+        output = output.sibling;
+      }
+    }
+    return keys;
+  }
+
   function updateVirtualChildrenRecursively(
     nextFirstChild: Fiber,
     nextLastChild: null | Fiber, // non-inclusive
@@ -4024,6 +4120,7 @@ export function attach(
     let prevChildAtSameIndex = prevFirstChild;
     // Unlike prevChildAtSameIndex, this cursor keeps advancing after a reorder.
     let prevUnkeyedChild = prevFirstChild;
+    let previousKeys: Map<string, Fiber> | null = null;
     let previousVirtualInstance: null | VirtualInstance = null;
     let previousVirtualInstanceWasMount: boolean = false;
     let previousVirtualInstanceNextFirstFiber: Fiber = nextFirstChild;
@@ -4094,54 +4191,79 @@ export function attach(
               }
               let previousSiblingOfBestMatch = null;
               let bestMatch = remainingReconcilingChildren;
-              if (
-                componentInfo.key != null &&
-                componentInfo.key !== REACT_OPTIMISTIC_KEY
-              ) {
-                // If there is a key try to find a matching key in the set.
-                while (bestMatch !== null) {
+              if (bestMatch !== null) {
+                const key = componentInfo.key;
+                const firstOutput = getFirstFiber(bestMatch);
+                let prevOutput =
+                  prevChildAtSameIndex === nextChild
+                    ? nextChild
+                    : findPreviousOutput(
+                        nextChild,
+                        nextLastChild,
+                        componentInfo,
+                      );
+                if (typeof key === 'string') {
+                  // Common case: the first remaining instance still owns this
+                  // output. Only look up keys when it doesn't line up.
                   if (
-                    bestMatch.kind === VIRTUAL_INSTANCE &&
-                    bestMatch.data.key === componentInfo.key
+                    bestMatch.kind !== VIRTUAL_INSTANCE ||
+                    bestMatch.data.key !== key ||
+                    firstOutput !== prevOutput
                   ) {
-                    break;
+                    if (previousKeys === null) {
+                      previousKeys = mapPreviousKeys(
+                        prevFirstChild,
+                        prevLastChild,
+                      );
+                    }
+                    prevOutput = previousKeys.get(key) ?? null;
                   }
-                  previousSiblingOfBestMatch = bestMatch;
-                  bestMatch = bestMatch.nextSibling;
-                }
-              } else if (virtualLevel === 0 && bestMatch !== null) {
-                // Filtered parents share a list of remaining children. Find
-                // the previous slot in this parent's unfiltered Fiber list.
-                // Nested virtual instances already have their own child list.
-                while (
-                  prevUnkeyedChild !== null &&
-                  prevUnkeyedChild !== prevLastChild &&
-                  prevUnkeyedChild.index < nextChild.index
+                } else if (
+                  prevOutput === null ||
+                  (virtualLevel > 0 &&
+                    nextChild.key === null &&
+                    prevOutput !== firstOutput &&
+                    findPreviousSibling(prevOutput) === undefined)
                 ) {
-                  prevUnkeyedChild = prevUnkeyedChild.sibling;
+                  // When keyed virtual parents move, React may reuse an
+                  // unkeyed host from a different group. Match within the
+                  // original group using the position relative to its start.
+                  const index =
+                    virtualLevel > 0 && prevFirstChild !== null
+                      ? prevFirstChild.index +
+                        (nextChild.index - nextFirstChild.index)
+                      : nextChild.index;
+                  while (
+                    prevUnkeyedChild !== null &&
+                    prevUnkeyedChild !== prevLastChild &&
+                    prevUnkeyedChild.index < index
+                  ) {
+                    prevUnkeyedChild = prevUnkeyedChild.sibling;
+                  }
+                  if (
+                    prevUnkeyedChild !== null &&
+                    prevUnkeyedChild !== prevLastChild &&
+                    prevUnkeyedChild.index === index &&
+                    // A new output must not claim a still mounted sibling.
+                    (prevUnkeyedChild.return === null ||
+                      (prevOutput !== null && prevUnkeyedChild.key === null))
+                  ) {
+                    prevOutput = prevUnkeyedChild;
+                  }
                 }
-                if (
-                  prevUnkeyedChild === null ||
-                  prevUnkeyedChild === prevLastChild ||
-                  prevUnkeyedChild.index !== nextChild.index ||
-                  prevUnkeyedChild._debugInfo == null
-                ) {
+                if (prevOutput === null || prevOutput._debugInfo == null) {
                   bestMatch = null;
                 } else if (
                   bestMatch.kind !== VIRTUAL_INSTANCE ||
-                  getFirstFiber(bestMatch) !== prevUnkeyedChild
+                  firstOutput !== prevOutput
                 ) {
-                  // Deleted siblings can stay at the head until the end of
-                  // this update. Avoid scanning them again for every child.
-                  if (previousSiblingByFiber === null) {
-                    previousSiblingByFiber = mapRemainingChildren(bestMatch);
+                  const previous = findPreviousSibling(prevOutput);
+                  if (previous === undefined) {
+                    bestMatch = null;
+                  } else if (previous !== null) {
+                    previousSiblingOfBestMatch = previous;
+                    bestMatch = previous.nextSibling;
                   }
-                  previousSiblingOfBestMatch =
-                    previousSiblingByFiber.get(prevUnkeyedChild) ?? null;
-                  bestMatch =
-                    previousSiblingOfBestMatch === null
-                      ? null
-                      : previousSiblingOfBestMatch.nextSibling;
                 }
               }
               if (
@@ -4183,7 +4305,9 @@ export function attach(
               // Existing children might be reparented into this new virtual instance.
               // TODO: This will cause the front end to error which needs to be fixed.
               previousVirtualInstanceNextFirstFiber = nextChild;
-              previousVirtualInstancePrevFirstFiber = prevChildAtSameIndex;
+              previousVirtualInstancePrevFirstFiber = getFirstFiber(
+                previousVirtualInstance,
+              );
             }
             level++;
             break;
@@ -4235,31 +4359,29 @@ export function attach(
         }
         let previousSiblingOfExistingInstance = null;
         let existingInstance = null;
+        let isFiltered = false;
         if (prevChild !== null) {
           existingInstance = remainingReconcilingChildren;
-          // Reuse the index if a virtual child already needed one. A filtered
-          // Fiber may have no instance, so a miss here is common even when
-          // all the children are in order.
           if (
-            previousSiblingByFiber !== null &&
-            existingInstance?.data !== prevChild
+            existingInstance === null ||
+            existingInstance.data !== prevChild
           ) {
-            previousSiblingOfExistingInstance =
-              previousSiblingByFiber.get(prevChild) ?? null;
-            existingInstance =
-              previousSiblingOfExistingInstance?.nextSibling ?? null;
-            // The same Fiber can now be a direct child of this parent
-            // instead of being wrapped in a virtual instance.
-            if (existingInstance?.kind === VIRTUAL_INSTANCE) {
+            // A filtered host normally has no instance to look up. Under a
+            // virtual parent it must have a hidden instance, even if a
+            // previous virtual wrapper around the host just disappeared.
+            isFiltered =
+              !shouldTrackFilteredFiber(nextChild) &&
+              shouldFilterFiber(nextChild);
+            if (isFiltered || existingInstance === null) {
               existingInstance = null;
-            }
-          } else {
-            while (
-              existingInstance !== null &&
-              existingInstance.data !== prevChild
-            ) {
-              previousSiblingOfExistingInstance = existingInstance;
-              existingInstance = existingInstance.nextSibling;
+            } else {
+              previousSiblingOfExistingInstance =
+                findPreviousSibling(prevChild) ?? null;
+              existingInstance =
+                previousSiblingOfExistingInstance?.nextSibling ?? null;
+              if (existingInstance?.kind === VIRTUAL_INSTANCE) {
+                existingInstance = null;
+              }
             }
           }
         }
@@ -4286,7 +4408,7 @@ export function attach(
             prevChild as any,
             traceNearestHostComponentUpdate,
           );
-        } else if (prevChild !== null && shouldFilterFiber(nextChild)) {
+        } else if (prevChild !== null && isFiltered) {
           // The filtered instance could've reordered.
           if (prevChild !== prevChildAtSameIndex) {
             updateFlags |= ShouldResetChildren | ShouldResetSuspenseChildren;
@@ -4332,7 +4454,7 @@ export function attach(
         mountVirtualInstanceRecursively(
           previousVirtualInstance,
           previousVirtualInstanceNextFirstFiber,
-          null,
+          nextLastChild,
           traceNearestHostComponentUpdate,
           virtualLevel,
         );
@@ -4341,7 +4463,7 @@ export function attach(
         updateFlags |= updateVirtualInstanceRecursively(
           previousVirtualInstance,
           previousVirtualInstanceNextFirstFiber,
-          null,
+          nextLastChild,
           previousVirtualInstancePrevFirstFiber,
           traceNearestHostComponentUpdate,
           virtualLevel,

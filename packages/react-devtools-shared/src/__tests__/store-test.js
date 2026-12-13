@@ -3433,6 +3433,155 @@ describe('Store', () => {
     expect(getRetainedIDs()).toEqual(ids);
   });
 
+  function serverResult(children, ...names) {
+    const result = Promise.resolve(children);
+    result.status = 'fulfilled';
+    result.value = children;
+    result._debugInfo = names.map(name => ({name, env: 'Server', owner: null}));
+    return result;
+  }
+
+  // @reactVersion >= 19.0
+  it('retains the host under a server component when a nested wrapper disappears', async () => {
+    const loading = (
+      <section>{serverResult(<p />, 'Panel', 'Loading')}</section>
+    );
+    const ready = <section>{serverResult(<p />, 'Panel')}</section>;
+    const App = ({children}) => <main>{children}</main>;
+
+    await actAsync(() => render(<App>{loading}</App>));
+    const panel = store.getElementIDAtIndex(1);
+    await actAsync(() => render(<App>{ready}</App>));
+    expect(store.numElements).toBe(2);
+    // The same section now bails out. Its p is still the output of Panel.
+    await actAsync(() => render(<App>{ready}</App>));
+    expect(store.getElementIDAtIndex(1)).toBe(panel);
+  });
+
+  // @reactVersion >= 19.0
+  it('uses a surviving child to identify a server component when its first child changes', async () => {
+    function Row() {
+      return null;
+    }
+    const App = ({showTitle}) =>
+      serverResult(
+        [showTitle && <Row key="title" />, <Row key="body" />],
+        'Article',
+      );
+
+    await actAsync(() => render(<App showTitle={false} />));
+    const article = store.getElementIDAtIndex(1);
+    const body = store.getElementIDAtIndex(2);
+    await actAsync(() => render(<App showTitle={true} />));
+    expect(store.getElementIDAtIndex(1)).toBe(article);
+    expect(store.getElementIDAtIndex(3)).toBe(body);
+    await actAsync(() => render(<App showTitle={false} />));
+    expect(store.getElementIDAtIndex(1)).toBe(article);
+    expect(store.getElementIDAtIndex(2)).toBe(body);
+  });
+
+  // @reactVersion >= 19.0
+  it('follows a keyed output past a removed sibling inside a server component', async () => {
+    function Row() {
+      return null;
+    }
+    const App = ({expanded}) => {
+      const rows = [<Row key="start" />];
+      if (expanded) {
+        rows.push(<Row key="extra" />);
+      }
+      rows.push(serverResult(<Row key="last" />, 'Footer'));
+      return serverResult(rows, 'List');
+    };
+
+    await actAsync(() => render(<App expanded={true} />));
+    const footer = store.getElementIDAtIndex(4);
+    const last = store.getElementIDAtIndex(5);
+    await actAsync(() => render(<App expanded={false} />));
+    expect(store.getElementIDAtIndex(3)).toBe(footer);
+    expect(store.getElementIDAtIndex(4)).toBe(last);
+    await actAsync(() => render(<App expanded={true} />));
+    expect(store.getElementIDAtIndex(4)).toBe(footer);
+    expect(store.getElementIDAtIndex(5)).toBe(last);
+  });
+
+  // @reactVersion >= 19.0
+  it('distinguishes identical server keys under different filtered hosts', async () => {
+    const badge = serverResult(<i />, 'Badge');
+    const text = serverResult(<span />, 'Text');
+    badge._debugInfo[0].key = text._debugInfo[0].key = 'shared';
+    const stable = <div>{text}</div>;
+    const App = ({showBadge}) => (
+      <>
+        <header>{showBadge && badge}</header>
+        {stable}
+      </>
+    );
+
+    await actAsync(() => render(<App showBadge={true} />));
+    const id = store.getElementIDAtIndex(2);
+    await actAsync(() => render(<App showBadge={false} />));
+    expect(store.getElementIDAtIndex(1)).toBe(id);
+    await actAsync(() => render(<App showBadge={true} />));
+    expect(store.getElementIDAtIndex(2)).toBe(id);
+  });
+
+  // @reactVersion >= 19.0
+  it('keeps a server key local to its filtered parent when parents move', async () => {
+    function panel(key) {
+      const content = serverResult(<span />, 'Content');
+      content._debugInfo[0].key = 'shared';
+      return <div key={key}>{content}</div>;
+    }
+    const App = ({order}) => order.map(panel);
+
+    await actAsync(() => render(<App order={['a', 'b']} />));
+    const a = store.getElementIDAtIndex(1);
+    const b = store.getElementIDAtIndex(2);
+    await actAsync(() => render(<App order={['b', 'a']} />));
+    expect(store.getElementIDAtIndex(1)).toBe(b);
+    expect(store.getElementIDAtIndex(2)).toBe(a);
+    await actAsync(() => render(<App order={['a']} />));
+    expect(store.getElementIDAtIndex(1)).toBe(a);
+  });
+
+  // @reactVersion >= 19.0
+  it('keeps the next server sibling outside a nested output group', async () => {
+    function Row() {
+      return null;
+    }
+    const App = ({loading}) => [
+      serverResult(<Row key="first" />, 'Panel', loading ? 'Loading' : 'Body'),
+      serverResult(<Row key="second" />, 'Footer', 'Link'),
+    ];
+
+    await actAsync(() => render(<App loading={true} />));
+    expect(store.numElements).toBe(7);
+    const footer = store.getElementIDAtIndex(4);
+    const row = store.getElementIDAtIndex(6);
+    await actAsync(() => render(<App loading={false} />));
+    expect(store.numElements).toBe(7);
+    expect(store.getElementIDAtIndex(4)).toBe(footer);
+    expect(store.getElementIDAtIndex(6)).toBe(row);
+  });
+
+  // @reactVersion >= 19.0
+  it('keeps a nested server component with its keyed parent when React reuses hosts by position', async () => {
+    function panel(key) {
+      const child = serverResult(<span />, 'Panel', 'Content');
+      child._debugInfo[0].key = key;
+      return child;
+    }
+    const App = ({order}) => order.map(panel);
+
+    await actAsync(() => render(<App order={['a', 'b']} />));
+    const a = store.getElementIDAtIndex(2);
+    const b = store.getElementIDAtIndex(4);
+    await actAsync(() => render(<App order={['b', 'a']} />));
+    expect(store.getElementIDAtIndex(2)).toBe(b);
+    expect(store.getElementIDAtIndex(4)).toBe(a);
+  });
+
   // @reactVersion >= 17.0
   it('can reconcile Suspense in fallback positions', async () => {
     let resolveFallback;
