@@ -4087,6 +4087,18 @@ export function attach(
                     previousSiblingOfBestMatch = bestMatch;
                     bestMatch = bestMatch.nextSibling;
                   }
+                  if (
+                    bestMatch !== null &&
+                    previousSiblingOfBestMatch !== null
+                  ) {
+                    // The instances before the match that were deleted in this
+                    // commit would be unmounted at the end. Do it now so that
+                    // the next children don't have to step over them again.
+                    unmountDeletedRemainingChildren(bestMatch);
+                    if (remainingReconcilingChildren === bestMatch) {
+                      previousSiblingOfBestMatch = null;
+                    }
+                  }
                 }
                 if (bestMatch === null) {
                   // This Fiber is new, or it wasn't the first Fiber of its
@@ -7497,6 +7509,41 @@ export function attach(
       node = node.return;
     }
     return node.tag !== HostRoot;
+  }
+
+  function isDeletedInstance(instance: DevToolsInstance): boolean {
+    if (instance.kind !== VIRTUAL_INSTANCE) {
+      return isDeletedFiber(instance.data);
+    }
+    let child = instance.firstChild;
+    if (child === null) {
+      return false;
+    }
+    while (child !== null) {
+      if (!isDeletedInstance(child)) {
+        return false;
+      }
+      child = child.nextSibling;
+    }
+    return true;
+  }
+
+  function unmountDeletedRemainingChildren(until: DevToolsInstance): void {
+    if (
+      reconcilingParent !== null &&
+      (reconcilingParent.kind === FIBER_INSTANCE ||
+        reconcilingParent.kind === FILTERED_FIBER_INSTANCE) &&
+      isSuspendedOffscreen(reconcilingParent.data) &&
+      !isInDisconnectedSubtree
+    ) {
+      // unmountRemainingChildren() unmounts these as a disconnected subtree.
+      return;
+    }
+    let child = remainingReconcilingChildren;
+    while (child !== null && child !== until && isDeletedInstance(child)) {
+      unmountInstanceRecursively(child);
+      child = remainingReconcilingChildren;
+    }
   }
 
   function isFiberChildOfInstance(
