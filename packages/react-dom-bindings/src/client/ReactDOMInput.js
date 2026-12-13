@@ -117,8 +117,11 @@ export function updateInput(
     node.removeAttribute('type');
   }
 
+  // The DOM lowercases the type attribute, so `type="NUMBER"` behaves like
+  // `type="number"`. Read the type back from the node instead of comparing the
+  // prop, which is not normalized.
   if (value != null) {
-    if (type === 'number') {
+    if (node.type === 'number') {
       if (
         // "" == 0, so a cleared field wouldn't otherwise be restored to 0.
         // $FlowFixMe[incompatible-type]
@@ -135,7 +138,7 @@ export function updateInput(
     } else if (node.value !== toString(getToStringValue(value))) {
       node.value = toString(getToStringValue(value));
     }
-  } else if (type === 'submit' || type === 'reset') {
+  } else if (node.type === 'submit' || node.type === 'reset') {
     // Submit/reset inputs need the attribute removed completely to avoid
     // blank-text buttons.
     node.removeAttribute('value');
@@ -158,7 +161,7 @@ export function updateInput(
     //  3. Otherwise there should be no change
     if (value != null) {
       if (
-        type === 'number' &&
+        node.type === 'number' &&
         // We explicitly want to coerce to number here if possible.
         // eslint-disable-next-line
         node.value == (value as any)
@@ -244,7 +247,7 @@ export function initInput(
   }
 
   if (value != null || defaultValue != null) {
-    const isButton = type === 'submit' || type === 'reset';
+    const isButton = node.type === 'submit' || node.type === 'reset';
 
     // Avoid setting value attribute on submit/reset inputs as it overrides the
     // default value provided by the browser. See: #12872
