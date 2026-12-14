@@ -1139,6 +1139,7 @@ export function retainAsyncOwner(owner: ReactComponentInfo): void {
       request.asyncOwners.add(owner);
     }
   }
+}
 
 export function resolveRequest(): null | Request {
   if (currentRequest) return currentRequest;
