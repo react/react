@@ -1651,6 +1651,11 @@ function codegenInstructionValue(
                   property.key.kind === 'computed',
                   property.key.kind !== 'computed' &&
                     key.type === 'Identifier' &&
+                    /*
+                     * `{__proto__: value}` sets the prototype, but the
+                     * shorthand `{__proto__}` defines an own property.
+                     */
+                    key.name !== '__proto__' &&
                     value.type === 'Identifier' &&
                     value.name === key.name,
                 ),

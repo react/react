@@ -1676,9 +1676,33 @@ function lowerExpression(
       const properties: Array<ObjectProperty | SpreadPattern> = [];
       for (const propertyPath of propertyPaths) {
         if (propertyPath.isObjectProperty()) {
-          const loweredKey = lowerObjectPropertyKey(builder, propertyPath);
+          let loweredKey = lowerObjectPropertyKey(builder, propertyPath);
           if (!loweredKey) {
             continue;
+          }
+          if (
+            propertyPath.node.shorthand &&
+            loweredKey.kind === 'identifier' &&
+            loweredKey.name === '__proto__'
+          ) {
+            /**
+             * `{__proto__}` defines an own property named "__proto__" while
+             * `{__proto__: value}` sets the prototype. Object property keys
+             * don't record whether they were written in shorthand form, and
+             * codegen prints the shorthand form whenever the key and the value
+             * are identifiers with the same name, so the explicit form would
+             * start setting an own property instead. Lower the shorthand form
+             * as a computed key so that codegen keeps it an own property.
+             */
+            const keyLoc = getSourceLocation(propertyPath.node.key);
+            loweredKey = {
+              kind: 'computed',
+              name: lowerValueToTemporary(
+                builder,
+                {kind: 'Primitive', value: '__proto__', loc: keyLoc},
+                keyLoc,
+              ),
+            };
           }
           const valuePath = propertyPath.get('value');
           if (!valuePath.isExpression()) {
