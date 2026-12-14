@@ -161,7 +161,7 @@ describe('ReactConcurrentErrorRecovery', () => {
 
   const rejectText = rejectMostRecentTextCache;
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('errors during a refresh transition should not force fallbacks to display (suspend then error)', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
@@ -233,7 +233,7 @@ describe('ReactConcurrentErrorRecovery', () => {
     expect(root).toMatchRenderedOutput('A2Oops!');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('errors during a refresh transition should not force fallbacks to display (error then suspend)', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
@@ -305,7 +305,7 @@ describe('ReactConcurrentErrorRecovery', () => {
     expect(root).toMatchRenderedOutput('Oops!B2');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('suspending in the shell (outside a Suspense boundary) should not throw, warn, or log during a transition', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
@@ -355,7 +355,7 @@ describe('ReactConcurrentErrorRecovery', () => {
     expect(root).toMatchRenderedOutput('Async');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it(
     'errors during a suspended transition at the shell should not force ' +
       'fallbacks to display (error then suspend)',

@@ -131,7 +131,7 @@ describe('ReactSuspenseFallback', () => {
     return <span prop={fullText} />;
   }
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('suspends and shows fallback', async () => {
     ReactNoop.render(
       <Suspense fallback={<Text text="Loading..." />}>
@@ -148,7 +148,7 @@ describe('ReactSuspenseFallback', () => {
     expect(ReactNoop).toMatchRenderedOutput(<span prop="Loading..." />);
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('suspends and shows null fallback', async () => {
     ReactNoop.render(
       <Suspense fallback={null}>
@@ -165,7 +165,7 @@ describe('ReactSuspenseFallback', () => {
     expect(ReactNoop).toMatchRenderedOutput(null);
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('suspends and shows undefined fallback', async () => {
     ReactNoop.render(
       <Suspense>
@@ -182,7 +182,7 @@ describe('ReactSuspenseFallback', () => {
     expect(ReactNoop).toMatchRenderedOutput(null);
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('suspends and shows inner fallback', async () => {
     ReactNoop.render(
       <Suspense fallback={<Text text="Should not show..." />}>
@@ -201,7 +201,7 @@ describe('ReactSuspenseFallback', () => {
     expect(ReactNoop).toMatchRenderedOutput(<span prop="Loading..." />);
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('suspends and shows inner undefined fallback', async () => {
     ReactNoop.render(
       <Suspense fallback={<Text text="Should not show..." />}>
@@ -220,7 +220,7 @@ describe('ReactSuspenseFallback', () => {
     expect(ReactNoop).toMatchRenderedOutput(null);
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('suspends and shows inner null fallback', async () => {
     ReactNoop.render(
       <Suspense fallback={<Text text="Should not show..." />}>

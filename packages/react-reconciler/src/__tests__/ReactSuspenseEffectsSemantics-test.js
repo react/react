@@ -213,7 +213,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
   }
 
   describe('when a component suspends during initial mount', () => {
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should not change behavior in concurrent mode', async () => {
       class ClassText extends React.Component {
         componentDidMount() {
@@ -343,7 +343,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
   });
 
   describe('effects within a tree that re-suspends in an update', () => {
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be destroyed and recreated for function components', async () => {
       function App({children = null}) {
         Scheduler.log('App render');
@@ -479,7 +479,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be destroyed and recreated for class components', async () => {
       class ClassText extends React.Component {
         componentDidMount() {
@@ -621,7 +621,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be destroyed and recreated when nested below host components', async () => {
       function App({children = null}) {
         Scheduler.log('App render');
@@ -745,7 +745,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be destroyed and recreated even if there is a bailout because of memoization', async () => {
       const MemoizedText = React.memo(Text, () => true);
 
@@ -870,7 +870,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should respect nested suspense boundaries', async () => {
       function App({innerChildren = null, outerChildren = null}) {
         return (
@@ -1137,7 +1137,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should wait to reveal an inner child when inner one reveals first', async () => {
       function App({outerChildren, innerChildren}) {
         return (
@@ -1236,7 +1236,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should show nested host nodes if multiple boundaries resolve at the same time', async () => {
       function App({innerChildren = null, outerChildren = null}) {
         return (
@@ -1366,7 +1366,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be cleaned up inside of a fallback that suspends', async () => {
       function App({fallbackChildren = null, outerChildren = null}) {
         return (
@@ -1512,7 +1512,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be cleaned up inside of a fallback that suspends (alternate)', async () => {
       function App({fallbackChildren = null, outerChildren = null}) {
         return (
@@ -1649,7 +1649,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       );
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be cleaned up deeper inside of a subtree that suspends', async () => {
       function ConditionalSuspense({shouldSuspend}) {
         if (shouldSuspend) {
@@ -1736,7 +1736,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
     });
 
     describe('that throw errors', () => {
-      // @gate enableLegacyCache
+      // @gate enableGetCacheForType
       it('are properly handled for componentDidMount', async () => {
         let componentDidMountShouldThrow = false;
 
@@ -1885,7 +1885,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
         expect(ReactNoop).toMatchRenderedOutput(<span prop="Error" />);
       });
 
-      // @gate enableLegacyCache
+      // @gate enableGetCacheForType
       it('are properly handled for componentWillUnmount', async () => {
         class ThrowsInWillUnmount extends React.Component {
           componentDidMount() {
@@ -1999,7 +1999,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
         expect(ReactNoop).toMatchRenderedOutput(<span prop="Error" />);
       });
 
-      // @gate enableLegacyCache
+      // @gate enableGetCacheForType
       it('are properly handled for layout effect creation', async () => {
         let useLayoutEffectShouldThrow = false;
 
@@ -2146,7 +2146,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
         expect(ReactNoop).toMatchRenderedOutput(<span prop="Error" />);
       });
 
-      // @gate enableLegacyCache
+      // @gate enableGetCacheForType
       it('are properly handled for layout effect destruction', async () => {
         function ThrowsInLayoutEffectDestroy({unused}) {
           Scheduler.log('ThrowsInLayoutEffectDestroy render');
@@ -2261,7 +2261,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       });
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be only destroy layout effects once if a tree suspends in multiple places', async () => {
       class ClassText extends React.Component {
         componentDidMount() {
@@ -2407,7 +2407,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       ]);
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be only destroy layout effects once if a component suspends multiple times', async () => {
       class ClassText extends React.Component {
         componentDidMount() {
@@ -2614,7 +2614,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       return null;
     }
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be cleared and reset for host components', async () => {
       function App({children}) {
         Scheduler.log(`App render`);
@@ -2718,7 +2718,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       expect(ReactNoop).toMatchRenderedOutput(null);
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be cleared and reset for class components', async () => {
       class ClassComponent extends React.Component {
         render() {
@@ -2818,7 +2818,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       expect(ReactNoop).toMatchRenderedOutput(null);
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should be cleared and reset for function components with useImperativeHandle', async () => {
       const FunctionComponent = React.forwardRef((props, ref) => {
         Scheduler.log('FunctionComponent render');
@@ -2924,7 +2924,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
       expect(ReactNoop).toMatchRenderedOutput(null);
     });
 
-    // @gate enableLegacyCache
+    // @gate enableGetCacheForType
     it('should not reset for user-managed values', async () => {
       function RefChecker({forwardedRef}) {
         Scheduler.log(`RefChecker render`);
@@ -3020,7 +3020,7 @@ describe('ReactSuspenseEffectsSemantics', () => {
     });
 
     describe('that throw errors', () => {
-      // @gate enableLegacyCache
+      // @gate enableGetCacheForType
       it('are properly handled in ref callbacks', async () => {
         let useRefCallbackShouldThrow = false;
 

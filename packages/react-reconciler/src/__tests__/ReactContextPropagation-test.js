@@ -347,7 +347,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('0');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('context is propagated across retries', async () => {
     const root = ReactNoop.createRoot();
 
@@ -414,7 +414,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('multiple contexts are propagated across retries', async () => {
     // Same as previous test, but with multiple context providers
     const root = ReactNoop.createRoot();
@@ -500,7 +500,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BBB');
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableGetCacheForType && enableLegacyHidden
   it('context is propagated through offscreen trees', async () => {
     const LegacyHidden = React.unstable_LegacyHidden;
 
@@ -546,7 +546,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableGetCacheForType && enableLegacyHidden
   it('multiple contexts are propagated across through offscreen trees', async () => {
     // Same as previous test, but with multiple context providers
     const LegacyHidden = React.unstable_LegacyHidden;
@@ -703,7 +703,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('nested bailouts across retries', async () => {
     // Lazy context propagation will stop propagating when it hits the first
     // match. If we bail out again inside that tree, we must resume propagating.
@@ -777,7 +777,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableGetCacheForType && enableLegacyHidden
   it('nested bailouts through offscreen trees', async () => {
     // Lazy context propagation will stop propagating when it hits the first
     // match. If we bail out again inside that tree, we must resume propagating.
@@ -979,7 +979,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('Result');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('context change propagates to Suspense fallback (memo boundary)', async () => {
     // When a context change occurs above a Suspense boundary that is currently
     // showing its fallback, the fallback's context consumers should re-render

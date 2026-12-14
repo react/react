@@ -168,7 +168,7 @@ describe('ReactTransition', () => {
     }
   }
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('isPending works even if called from outside an input event', async () => {
     let start;
     function App() {
@@ -209,7 +209,7 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Async');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('when multiple transitions update different queues, they entangle', async () => {
     let setA;
     let startTransitionA;
@@ -355,7 +355,7 @@ describe('ReactTransition', () => {
     );
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('when multiple transitions update different queues, but suspend the same boundary, they do entangle', async () => {
     let setA;
     let startTransitionA;
@@ -492,7 +492,7 @@ describe('ReactTransition', () => {
     );
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it(
     'when multiple transitions update the same queue, only the most recent ' +
       'one is allowed to finish (no intermediate states)',
@@ -611,7 +611,7 @@ describe('ReactTransition', () => {
   );
 
   // Same as previous test, but for class update queue.
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it(
     'when multiple transitions update the same queue, only the most recent ' +
       'one is allowed to finish (no intermediate states) (classes)',
@@ -735,7 +735,7 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it(
     'when multiple transitions update overlapping queues, all the transitions ' +
       'across all the queues are entangled',
@@ -840,7 +840,7 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('interrupt a refresh transition if a new transition is scheduled', async () => {
     const root = ReactNoop.createRoot();
 
@@ -895,7 +895,7 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Updated');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it(
     "interrupt a refresh transition when something suspends and we've " +
       'already bailed out on another transition in a parent',
@@ -987,7 +987,7 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it(
     'interrupt a refresh transition when something suspends and a parent ' +
       'component received an interleaved update after its queue was processed',
@@ -1103,7 +1103,7 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Transition pri: 1, Normal pri: 1');
   });
 
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('should render normal pri updates before transition suspense retries', async () => {
     let updateTransitionPri;
     let updateNormalPri;

@@ -342,7 +342,7 @@ describe('act warnings', () => {
   });
 
   // @gate __DEV__
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('warns if Suspense retry is not wrapped', async () => {
     function App() {
       return (
@@ -398,7 +398,7 @@ describe('act warnings', () => {
   });
 
   // @gate __DEV__
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('does not warn if Suspense retry is wrapped in sync act', async () => {
     function App() {
       return (
@@ -427,7 +427,7 @@ describe('act warnings', () => {
   });
 
   // @gate __DEV__
-  // @gate enableLegacyCache
+  // @gate enableGetCacheForType
   it('warns if Suspense ping is not wrapped', async () => {
     function App({showMore}) {
       return (
