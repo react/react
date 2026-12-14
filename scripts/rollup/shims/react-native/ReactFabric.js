@@ -11,8 +11,6 @@
 
 'use strict';
 
-import {BatchedBridge} from 'react-native/react-private-interface';
-
 import type {ReactFabricType} from './ReactNativeTypes';
 
 let ReactFabric: ReactFabricType;
@@ -26,7 +24,8 @@ if (__DEV__) {
 global.RN$stopSurface = ReactFabric.stopSurface;
 
 if (global.RN$Bridgeless !== true) {
-  BatchedBridge.registerCallableModule('ReactFabric', ReactFabric);
+  const {registerCallableModule} = require('react-native');
+  registerCallableModule('ReactFabric', ReactFabric);
 }
 
 export default ReactFabric;

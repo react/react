@@ -4,6 +4,30 @@
 
 ---
 
+### 8.0.1
+December 14, 2026
+
+#### Features
+
+* Use the root's `unstable_suspenseThrottle` option when showing Suspense reveal times ([rickhanlonii](https://github.com/rickhanlonii) in [#38688](https://github.com/react/react/pull/38688))
+* Add Suspense tab entry point to react-devtools-fusebox ([huntie](https://github.com/huntie) in [#38167](https://github.com/react/react/pull/38167))
+
+#### Bugfixes
+
+* Harden React Native environment detection so "Select an element" keeps working when the global object is an `EventTarget` ([rubennorte](https://github.com/rubennorte) in [#38716](https://github.com/react/react/pull/38716))
+* Fix empty file names in stack frames under Hermes ([huntie](https://github.com/huntie) in [#38168](https://github.com/react/react/pull/38168))
+* Don't remount the extension on same-document navigations ([hoxyq](https://github.com/hoxyq) in [#37780](https://github.com/react/react/pull/37780))
+* Strip the whole "async " prefix from V8 stack frame names ([Dev-next-gen](https://github.com/Dev-next-gen) in [#37608](https://github.com/react/react/pull/37608))
+* Keep unmatched console specifiers literal in single-string formatter ([hoxyq](https://github.com/hoxyq) in [#38069](https://github.com/react/react/pull/38069))
+* Use Node's process in the standalone editor launcher ([hoxyq](https://github.com/hoxyq) in [#38228](https://github.com/react/react/pull/38228))
+
+#### Others
+
+* Upgrade Electron to 39 in react-devtools ([hoxyq](https://github.com/hoxyq) in [#38204](https://github.com/react/react/pull/38204))
+* Upgrade update-notifier, cross-spawn and minimist in react-devtools, and ws and shell-quote in react-devtools-core ([hoxyq](https://github.com/hoxyq) in [#38206](https://github.com/react/react/pull/38206), [#38205](https://github.com/react/react/pull/38205), [#38207](https://github.com/react/react/pull/38207), [#38202](https://github.com/react/react/pull/38202), [#38203](https://github.com/react/react/pull/38203))
+
+---
+
 ### 8.0.0
 September 8, 2026
 
