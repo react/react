@@ -12,7 +12,7 @@
  * @lightSyntaxTransform
  * @preventMunge
  * @oncall react_core
- * @generated SignedSource<<7584796ac7f57d5af5260ae32a4c2003>>
+ * @generated SignedSource<<a2d0772e558bdfb3061ad5d6d24e31bf>>
  */
 
 'use strict';
@@ -20607,6 +20607,17 @@ function terminalFallthrough(terminal) {
     else {
         return null;
     }
+}
+function hasNonVoidReturn(func) {
+    for (const [, block] of func.body.blocks) {
+        if (block.terminal.kind === 'return') {
+            if (block.terminal.returnVariant === 'Explicit' ||
+                block.terminal.returnVariant === 'Implicit') {
+                return true;
+            }
+        }
+    }
+    return false;
 }
 function* eachTerminalSuccessor(terminal) {
     switch (terminal.kind) {
@@ -46445,17 +46456,6 @@ function validateNoContextVariableAssignment(fn, env) {
         }
     }
 }
-function hasNonVoidReturn(func) {
-    for (const [, block] of func.body.blocks) {
-        if (block.terminal.kind === 'return') {
-            if (block.terminal.returnVariant === 'Explicit' ||
-                block.terminal.returnVariant === 'Implicit') {
-                return true;
-            }
-        }
-    }
-    return false;
-}
 
 function validateLocalsNotReassignedAfterRender(fn) {
     const contextVariables = new Set();
@@ -48500,6 +48500,7 @@ function optimizePropsMethodCalls(fn) {
 function validateStaticComponents(fn) {
     const error = new CompilerError();
     const knownDynamicComponents = new Map();
+    const functionExpressions = new Map();
     for (const block of fn.body.blocks.values()) {
         phis: for (const phi of block.phis) {
             for (const operand of phi.operands.values()) {
@@ -48513,10 +48514,24 @@ function validateStaticComponents(fn) {
         for (const instr of block.instructions) {
             const { lvalue, value } = instr;
             switch (value.kind) {
-                case 'FunctionExpression':
-                case 'NewExpression':
-                case 'MethodCall':
+                case 'FunctionExpression': {
+                    functionExpressions.set(lvalue.identifier.id, value);
+                    knownDynamicComponents.set(lvalue.identifier.id, value.loc);
+                    break;
+                }
                 case 'CallExpression': {
+                    const callee = functionExpressions.get(value.callee.identifier.id);
+                    if (callee !== undefined &&
+                        !callee.loweredFunc.func.async &&
+                        !callee.loweredFunc.func.generator &&
+                        !hasNonVoidReturn(callee.loweredFunc.func)) {
+                        break;
+                    }
+                    knownDynamicComponents.set(lvalue.identifier.id, value.loc);
+                    break;
+                }
+                case 'NewExpression':
+                case 'MethodCall': {
                     knownDynamicComponents.set(lvalue.identifier.id, value.loc);
                     break;
                 }

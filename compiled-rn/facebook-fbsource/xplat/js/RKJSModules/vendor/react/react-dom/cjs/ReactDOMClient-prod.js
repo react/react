@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<b393b3cd06ef7ea8b821478d832ecef4>>
+ * @generated SignedSource<<2eec0771434af329583ce5356b86d98d>>
  */
 
 /*
@@ -19609,14 +19609,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2147 = React.version;
 if (
-  "19.3.0-native-fb-7e9ed6ee-20261214" !==
+  "19.3.0-native-fb-29a68421-20261214" !==
   isomorphicReactPackageVersion$jscomp$inline_2147
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2147,
-      "19.3.0-native-fb-7e9ed6ee-20261214"
+      "19.3.0-native-fb-29a68421-20261214"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -19638,10 +19638,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2740 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-7e9ed6ee-20261214",
+  version: "19.3.0-native-fb-29a68421-20261214",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-7e9ed6ee-20261214"
+  reconcilerVersion: "19.3.0-native-fb-29a68421-20261214"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2741 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -19746,4 +19746,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-7e9ed6ee-20261214";
+exports.version = "19.3.0-native-fb-29a68421-20261214";
