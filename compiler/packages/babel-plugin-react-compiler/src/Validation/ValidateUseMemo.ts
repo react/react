@@ -20,6 +20,7 @@ import {Environment} from '../HIR/Environment';
 import {
   eachInstructionValueOperand,
   eachTerminalOperand,
+  hasNonVoidReturn,
 } from '../HIR/visitors';
 
 export function validateUseMemo(fn: HIRFunction): void {
@@ -209,18 +210,4 @@ function validateNoContextVariableAssignment(
       }
     }
   }
-}
-
-function hasNonVoidReturn(func: HIRFunction): boolean {
-  for (const [, block] of func.body.blocks) {
-    if (block.terminal.kind === 'return') {
-      if (
-        block.terminal.returnVariant === 'Explicit' ||
-        block.terminal.returnVariant === 'Implicit'
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
 }
