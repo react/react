@@ -2,9 +2,10 @@
 import {StaticText1, StaticText2} from 'shared-runtime';
 
 /**
- * This `match` on an array is lowered to an IIFE that takes the array as an
- * argument and returns an arm's value. That IIFE returns, so `Icon` is still
- * treated as a component created during render.
+ * Records a known false positive. This `match` on an array is lowered to an
+ * IIFE that takes the array as an argument and returns an imported component,
+ * but the call's result is still marked as created during render, and the
+ * "created here" location is the generated 1:0.
  */
 component Picker(isFirst: boolean, isSecond: boolean) {
   const Icon = match ([isFirst, isSecond]) {

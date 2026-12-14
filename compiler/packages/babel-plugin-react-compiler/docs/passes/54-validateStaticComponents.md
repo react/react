@@ -27,7 +27,7 @@ The following instruction kinds mark a value as dynamically created:
 - `FunctionExpression` - An inline function definition
 - `NewExpression` - A `new` constructor call
 - `MethodCall` - A method call that returns a value
-- `CallExpression` - A function call that returns a value
+- `CallExpression` - A function call that returns a value, except an IIFE that is neither async nor a generator and has no non-void return (see step 4)
 
 ## Algorithm
 
@@ -40,7 +40,7 @@ The following instruction kinds mark a value as dynamically created:
    - This propagates dynamic-ness through control flow joins
 
 4. For each instruction in the block:
-   - **FunctionExpression, NewExpression, MethodCall, CallExpression**: Add the lvalue to `knownDynamicComponents` with its source location, except for a call of a function expression written in place (an IIFE) that is neither async nor a generator and has no non-void return (`hasNonVoidReturn`): the call produces no value or `undefined`
+   - **FunctionExpression, NewExpression, MethodCall, CallExpression**: Add the lvalue to `knownDynamicComponents` with its source location, except for a call of a function expression written in place (an IIFE) that is neither async nor a generator and has no non-void return (`hasNonVoidReturn`): if the call returns, its value is `undefined`
    - **LoadLocal**: If the loaded value is dynamic, mark the lvalue as dynamic
    - **StoreLocal**: If the stored value is dynamic, mark both the lvalue and the store target as dynamic
    - **JsxExpression**: If the JSX tag is an identifier that is in `knownDynamicComponents`, push a diagnostic error
