@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<32e80af2ff65bab5aaa36c40383dc9be>>
+ * @generated SignedSource<<f09e79d31d7d3b9504acd2269d9e9cbf>>
  */
 
 "use strict";
@@ -11172,10 +11172,10 @@ function wrapFiber(fiber) {
 }
 var internals$jscomp$inline_1572 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-bd1b10d8-20261211",
+  version: "19.3.0-native-fb-7e9ed6ee-20261214",
   rendererPackageName: "react-test-renderer",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-bd1b10d8-20261211"
+  reconcilerVersion: "19.3.0-native-fb-7e9ed6ee-20261214"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_1573 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -11303,4 +11303,4 @@ exports.create = function (element, options) {
 exports.unstable_batchedUpdates = function (fn, a) {
   return fn(a);
 };
-exports.version = "19.3.0-native-fb-bd1b10d8-20261211";
+exports.version = "19.3.0-native-fb-7e9ed6ee-20261214";
