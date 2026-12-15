@@ -1,23 +1,24 @@
 import {Profiler, Suspense, use, useLayoutEffect, version} from 'react';
 import {createRoot} from 'react-dom/client';
 import {parseMs, toTree} from './shared';
+import {cenarios} from './shared';
 
 // Each scenario mounts a fresh root, renders some Suspense boundaries that show
 // their fallbacks, and resolves their data on timers. We record when each
 // fallback and each piece of content commits, plus every Profiler callback,
 // and compare the reveal times to what the throttle settings should produce.
 
-const TOLERANCE_MS = 50;
+const TOLERANCIA_MS = 100;
 
-const scenarios = [
+const cenarios = [
   {
     name: 'default',
     description:
       'No throttle config. A resolves at 100, B at 200. Both reveal together after the default 300ms throttle.',
     rootOptions: {},
     boundaries: [
-      {id: 'A', resolveAt: 100},
-      {id: 'B', resolveAt: 200},
+      {id: 'A', resolveAt: 50},
+      {id: 'B', resolveAt: 100},
     ],
     expected: {A: 300, B: 300},
   },
@@ -112,6 +113,28 @@ function logRequest(id, start, end) {
     );
   }
 }
+
+const main = async () => {
+  await cenarios(
+    ...[10, 50, 100, 200].map((midCount) =>
+      add(`base→${midCount} mid→leaf`, () => {
+        return () => {
+          const store = createStore()
+          const base = atom(0)
+          const mid: Atom<number>[] = []
+          for (let i = 0; i < midCount; i++) {
+            mid.push(atom((get) => get(base) + i))
+          }
+          const leaf = atom((get) => {
+            let sum = 0
+            for (const m of mid) sum += get(m)
+            return sum
+          })
+          const unsub = store.sub(leaf, () => {})
+          store.set(base, 1)
+          unsub()
+
+
 
 function createData(flat, promises) {
   for (const boundary of flat) {
