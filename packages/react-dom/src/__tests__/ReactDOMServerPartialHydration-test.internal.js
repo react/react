@@ -4407,6 +4407,14 @@ describe('ReactDOMServerPartialHydration', () => {
   });
 
   it('recovers when an update changes a dehydrated boundary inside a suspended parent boundary', async () => {
+    await recoverDehydratedChild(undefined);
+  });
+
+  it('does not count a dehydrated child as a faster reveal than its parent', async () => {
+    await recoverDehydratedChild(0);
+  });
+
+  async function recoverDehydratedChild(throttle) {
     let suspend = false;
     let resolve;
     const promise = new Promise(resolvePromise => (resolve = resolvePromise));
@@ -4431,7 +4439,7 @@ describe('ReactDOMServerPartialHydration', () => {
         <div>
           <Suspense fallback={null}>
             {showSibling ? <Sibling /> : null}
-            <Suspense fallback={null}>
+            <Suspense fallback={null} unstable_throttle={throttle}>
               <span id="content">{showSibling ? 'b' : 'a'}</span>
             </Suspense>
           </Suspense>
@@ -4473,7 +4481,7 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(content).not.toBe(null);
     expect(content.style.display).not.toBe('none');
     expect(content.textContent).toBe('b');
-  });
+  }
 
   it('recovers when a transition changes a dehydrated boundary inside a suspended parent boundary', async () => {
     // Same as the previous test, except the update is wrapped
