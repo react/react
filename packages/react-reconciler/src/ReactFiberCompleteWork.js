@@ -132,7 +132,6 @@ import {
 import {
   suspenseStackCursor,
   popSuspenseListContext,
-  suspenseListRevealTime,
   popSuspenseHandler,
   pushSuspenseListContext,
   pushSuspenseListCatch,
@@ -1689,11 +1688,7 @@ function completeWork(
       bubbleProperties(workInProgress);
       return null;
     case SuspenseListComponent: {
-      const revealTime =
-        enableSuspenseThrottleConfig && newProps.revealOrder === 'together'
-          ? suspenseListRevealTime.current
-          : null;
-      popSuspenseListContext(workInProgress);
+      const revealTime = popSuspenseListContext(workInProgress);
 
       const renderState: null | SuspenseListRenderState =
         workInProgress.memoizedState;
@@ -1939,7 +1934,6 @@ function completeWork(
       if (
         enableSuspenseThrottleConfig &&
         !didSuspendAlready &&
-        revealTime !== null &&
         revealTime >= 0
       ) {
         // All rows must reveal in the same commit, at the latest deadline.

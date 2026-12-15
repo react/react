@@ -393,8 +393,7 @@ import {schedulePostPaintCallback} from './ReactPostPaintCallback';
 import {
   getSuspenseHandler,
   getShellBoundary,
-  isRevealTogether,
-  suspenseListRevealTime,
+  tryTrackSuspenseListReveal,
 } from './ReactFiberSuspenseContext';
 import {resetChildReconcilerOnUnwind} from './ReactChildFiber';
 import {
@@ -5681,10 +5680,7 @@ export function trackSuspenseBoundaryRetry(
 }
 
 export function trackSuspenseReveal(time: number): void {
-  const listTime = suspenseListRevealTime.current;
-  if (listTime !== null && isRevealTogether()) {
-    suspenseListRevealTime.current = Math.max(listTime, time);
-  } else {
+  if (!tryTrackSuspenseListReveal(time)) {
     workInProgressRootFirstReveal = Math.min(
       workInProgressRootFirstReveal,
       time,

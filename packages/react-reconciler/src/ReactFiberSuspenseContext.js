@@ -205,13 +205,22 @@ export function setShallowSuspenseListContext(
   return (parentContext & SubtreeSuspenseContextMask) | shallowContext;
 }
 
-// A "together" list contributes one deadline to its parent. null means
-// we're outside such a list and -1 means no row is ready to reveal.
-export const suspenseListRevealTime: StackCursor<number | null> =
-  enableSuspenseThrottleConfig ? createCursor(null) : (null as any);
+// A "together" list contributes one deadline to its parent. A value of -1
+// means no row is ready to reveal.
+let suspenseListRevealTime: StackCursor<number>;
+if (enableSuspenseThrottleConfig) {
+  suspenseListRevealTime = createCursor(-1);
+}
 
-export function isRevealTogether(): boolean {
-  return hasSuspenseListContext(suspenseStackCursor.current, RevealTogether);
+export function tryTrackSuspenseListReveal(time: number): boolean {
+  if (hasSuspenseListContext(suspenseStackCursor.current, RevealTogether)) {
+    suspenseListRevealTime.current = Math.max(
+      suspenseListRevealTime.current,
+      time,
+    );
+    return true;
+  }
+  return false;
 }
 
 export function pushSuspenseListContext(
@@ -249,12 +258,14 @@ export function pushSuspenseListCatch(
   }
 }
 
-export function popSuspenseListContext(fiber: Fiber): void {
+export function popSuspenseListContext(fiber: Fiber): number {
   pop(suspenseStackCursor, fiber);
+  let revealTime = -1;
   if (
     enableSuspenseThrottleConfig &&
     fiber.pendingProps.revealOrder === 'together'
   ) {
+    revealTime = suspenseListRevealTime.current;
     pop(suspenseListRevealTime, fiber);
   }
   pop(suspenseHandlerStackCursor, fiber);
@@ -262,4 +273,5 @@ export function popSuspenseListContext(fiber: Fiber): void {
     // Popping back into the shell.
     shellBoundary = null;
   }
+  return revealTime;
 }
