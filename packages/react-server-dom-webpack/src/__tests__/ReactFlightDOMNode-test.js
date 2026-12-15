@@ -2429,34 +2429,64 @@ describe('ReactFlightDOMNode', () => {
     expect(result.font).toEqual({type: 'Buffer', data: [1, 2, 3, 4]});
   });
 
-  it('does not warn about abort listeners for concurrent async iterables', async () => {
-    const events = require('node:events');
-    const setMaxListeners = jest.spyOn(events, 'setMaxListeners');
+  it('does not add cache signal listeners for concurrent async iterables', async () => {
+    const {getEventListeners} = require('node:events');
     let signal;
+    let peak = 0;
     let completed = 0;
 
     function App() {
       signal = ReactServer.cacheSignal();
       return Array.from({length: 11}, () => ({
         async *[Symbol.asyncIterator]() {
+          peak = Math.max(peak, getEventListeners(signal, 'abort').length);
           yield 1;
           completed++;
         },
       }));
     }
 
-    try {
-      const stream = await serverAct(() =>
-        ReactServerDOMServer.renderToReadableStream(<App />, webpackMap),
-      );
-      await serverAct(() => readWebResult(stream));
-      expect(completed).toBe(11);
-      expect(setMaxListeners).toHaveBeenCalledTimes(1);
-      expect(setMaxListeners).toHaveBeenCalledWith(0, signal);
-      expect(events.getEventListeners(signal, 'abort')).toHaveLength(0);
-    } finally {
-      setMaxListeners.mockRestore();
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(<App />, webpackMap),
+    );
+    await serverAct(() => readWebResult(stream));
+    expect(completed).toBe(11);
+    expect(peak).toBe(0);
+    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
+  });
+
+  it('cancels every concurrent async iterable when aborted', async () => {
+    const reason = new Error('aborted');
+    const thrown = [];
+
+    function App() {
+      return Array.from({length: 11}, () => ({
+        [Symbol.asyncIterator]() {
+          return {
+            next() {
+              return new Promise(() => {});
+            },
+            throw(error) {
+              thrown.push(error);
+              return Promise.resolve({done: true, value: undefined});
+            },
+          };
+        },
+      }));
     }
+
+    const controller = new AbortController();
+    await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(<App />, webpackMap, {
+        signal: controller.signal,
+        onError() {},
+      }),
+    );
+    await serverAct(() => {
+      controller.abort(reason);
+    });
+
+    expect(thrown).toEqual(Array.from({length: 11}, () => reason));
   });
 
   it('detaches the abort listener from a composite signal once the prerender completes', async () => {

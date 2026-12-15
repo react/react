@@ -28,6 +28,7 @@ import {ASYNC_ITERATOR} from 'shared/ReactSymbols';
 import {
   createRequest,
   createPrerenderRequest,
+  startWork,
   startFlowing,
   startFlowingDebug,
   stopFlowing,
@@ -36,7 +37,6 @@ import {
   resolveDebugMessage,
   closeDebugChannel,
 } from 'react-server/src/ReactFlightServer';
-import {startWork} from 'react-server/src/ReactFlightServerNode';
 
 import {
   createResponse,
