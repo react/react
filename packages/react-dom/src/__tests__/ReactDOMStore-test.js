@@ -979,6 +979,28 @@ describe('ReactDOMStore', () => {
     });
 
     // @gate enableStore
+    it('uses the visible server value on an urgent first read between two writes', async () => {
+      const {store, container, button, reveal, select, resolve} =
+        await hydrateWithBlockedReader({firstRead: true, beforeHydration: 1});
+      // The transition replaces 1, but this root has only ever shown 0.
+      await act(() => {
+        startTransition(() => {
+          store.set(2);
+          select();
+        });
+      });
+      expect(container.textContent).toBe('-0');
+      await act(() => require('react-dom').flushSync(reveal));
+      expect(container.textContent).toBe('00');
+      expect(container.querySelector('span').dataset.selected).toBe('false');
+      expect(container.querySelector('button')).toBe(button);
+      await act(() => resolve());
+      expect(container.textContent).toBe('22');
+      expect(container.querySelector('span').dataset.selected).toBe('true');
+      expect(container.querySelector('button')).toBe(button);
+    });
+
+    // @gate enableStore
     it('handles repeated store updates during selective hydration', async () => {
       const {store, container, resolve} = await hydrateWithBlockedReader();
       for (let i = 1; i < 4; i++) {

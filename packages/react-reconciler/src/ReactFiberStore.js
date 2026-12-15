@@ -412,12 +412,16 @@ export function readStore<T>(
       renderDidSuspendDelayIfPossible();
       throw waitForEntangledWork;
     }
+  } else if (
+    dehydrated.has(root) &&
+    (open === null ||
+      !includesOpenWrite ||
+      !open.roots.has(getRootStores(root)))
+  ) {
+    // The visible HTML may predate even the value the write replaced.
+    return store._initial;
   } else if (pending !== undefined) {
     return pending.committed;
-  } else if (dehydrated.has(root)) {
-    // An urgent first reader must match visible HTML, even for a write
-    // that finished before the first client subscription.
-    return store._initial;
   }
   if (open !== null && !includesOpenWrite) {
     return open.writes.get(store) as any;
@@ -627,6 +631,12 @@ export function prepareStoreHydration(root: FiberRoot, lanes: Lanes): void {
   const state = roots.get(root);
   if (state === undefined) return;
   let writes = NoLanes;
+  // A mount effect's transition can render before finishStoreEvent
+  // moves its writes into state.pending.
+  const event = currentEvent;
+  if (event !== null && event.writes.size !== 0) {
+    writes |= (event.roots.get(state) || NoLanes) & lanes;
+  }
   state.pending.forEach(pending => {
     writes |= pending.lane & lanes;
   });
