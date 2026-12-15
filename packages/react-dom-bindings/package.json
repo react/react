@@ -1,7 +1,7 @@
 {
   "name": "react-dom-bindings",
   "description": "React implementation details for react-dom.",
-  "version": "19.3.1",
+  "version": "19.3.0",
   "private": true,
   "main": "index.js",
   "repository": {
