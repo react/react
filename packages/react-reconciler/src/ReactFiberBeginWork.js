@@ -3163,6 +3163,25 @@ function updateDehydratedSuspenseComponent(
       // but the normal suspense pass doesn't.
       workInProgress.flags |= DidCapture;
       return null;
+    } else if (
+      !didReceiveUpdate &&
+      isSuspenseInstanceFallback(suspenseInstance) &&
+      // $FlowFixMe[invalid-compare]
+      getSuspenseInstanceFallbackErrorDetails(suspenseInstance).digest ===
+        REACT_RECOVERABLE_DIGEST
+    ) {
+      // This boundary is in a recoverable server fallback state (e.g. `use(browser())`)
+      // and suspended again on the client without receiving updated props.
+      // Keep the existing server-rendered fallback DOM in place instead of
+      // deleting and remounting it.
+      pushFallbackTreeSuspenseHandler(workInProgress);
+
+      workInProgress.memoizedState = suspenseState;
+      workInProgress.child = current.child;
+      workInProgress.deletions = null;
+      workInProgress.flags &= ~ChildDeletion;
+      workInProgress.flags |= DidCapture;
+      return null;
     } else {
       // Suspended but we should no longer be in dehydrated mode.
       // Therefore we now have to render the fallback.
