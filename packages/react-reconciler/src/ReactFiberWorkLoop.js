@@ -528,6 +528,7 @@ const FALLBACK_THROTTLE_MS: number = DEFAULT_SUSPENSE_THROTTLE_MS;
 
 // Range of deadlines for boundaries revealing in this render.
 let workInProgressRootPrewarmTime = 0;
+let workInProgressRootHasSuspenseListRetry = false;
 let workInProgressRootFirstReveal = Infinity;
 let workInProgressRootLastReveal = -1;
 let workInProgressRootRevealThrottleCutoff = -1;
@@ -1515,8 +1516,12 @@ function finishConcurrentRender(
           didAttemptEntireTree,
         );
 
+        // Splitting a "together" list can force every row back to its
+        // fallback after its data has resolved. Nothing will ping it again.
+        // Keep the finished tree and commit at the latest deadline instead.
         const mixed =
           enableSuspenseThrottleConfig &&
+          !workInProgressRootHasSuspenseListRetry &&
           workInProgressRootLastReveal - workInProgressRootFirstReveal > 10;
         const wait = mixed
           ? workInProgressRootFirstReveal - currentTime
@@ -2301,6 +2306,7 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   workInProgressRootDidSkipSuspendedSiblings = false;
   if (enableSuspenseThrottleConfig) {
     workInProgressRootPrewarmTime = 0;
+    workInProgressRootHasSuspenseListRetry = false;
     workInProgressRootFirstReveal = Infinity;
     workInProgressRootLastReveal = -1;
     workInProgressRootRevealThrottleCutoff = includesOnlyRetries(lanes)
@@ -5637,6 +5643,12 @@ function getRetryTime(): number {
   return workInProgressRootLastReveal >= 0
     ? workInProgressRootLastReveal
     : workInProgressRootPrewarmTime;
+}
+
+export function markSuspenseListRetry(): void {
+  workInProgressRootHasSuspenseListRetry = true;
+  // This list may have joined a retry that was already split.
+  workInProgressRootRevealThrottleCutoff = -1;
 }
 
 export function markBoundaryFallback(instance: OffscreenInstance): void {

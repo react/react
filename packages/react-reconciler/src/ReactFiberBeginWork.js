@@ -272,6 +272,7 @@ import {
   getWorkInProgressRoot,
   getLanesOfHiddenUpdatesNotInRender,
   peekDeferredLane,
+  markSuspenseListRetry,
   shouldThrottleSuspenseReveal,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
@@ -3499,6 +3500,9 @@ function updateSuspenseListComponent(
     const didSuspendBefore =
       current !== null && (current.flags & DidCapture) !== NoFlags;
     if (didSuspendBefore) {
+      if (enableSuspenseThrottleConfig && revealOrder === 'together') {
+        markSuspenseListRetry();
+      }
       // If we previously forced a fallback, we need to schedule work
       // on any nested boundaries to let them know to try to render
       // again. This is the same as context updating.

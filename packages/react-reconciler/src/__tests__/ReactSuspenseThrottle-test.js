@@ -308,6 +308,51 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('AB');
   });
 
+  // @gate enableSuspenseList
+  it('reveals a "together" list whose fallbacks appeared at different times', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const root = ReactNoop.createRoot();
+    let resolve;
+    const data = new Promise(r => (resolve = r));
+
+    const a = data.then(() => 'A');
+    const b = data.then(() => 'B');
+
+    function List({showB}) {
+      return (
+        <SuspenseList revealOrder="together">
+          <Suspense fallback="a">{a}</Suspense>
+          {showB && <Suspense fallback="b">{b}</Suspense>}
+        </SuspenseList>
+      );
+    }
+
+    root.render(<List showB={false} />);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('a');
+
+    advanceTimers(100);
+    root.render(<List showB={true} />);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('ab');
+
+    advanceTimers(50);
+    resolve();
+    await waitForAll([]);
+
+    // A's default throttle expires at 300ms, B's at 400ms. Neither
+    // boundary will ping the list again after the first deadline.
+    advanceTimers(150);
+    await waitForAll([]);
+    if (gate(flags => flags.enableSuspenseThrottleConfig)) {
+      expect(root).toMatchRenderedOutput('ab');
+    }
+
+    advanceTimers(100);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('AB');
+  });
+
   // @gate enableSuspenseThrottleConfig
   it('ignores the deadline of a fallback hidden by a revealing parent', async () => {
     let resolveOuter;
