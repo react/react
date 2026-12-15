@@ -165,6 +165,7 @@ import {
   shouldRemainOnPreviousScreen,
   markSpawnedRetryLane,
   trackSuspenseBoundaryRetry,
+  trackSuspenseReveal,
 } from './ReactFiberWorkLoop';
 import {
   OffscreenLane,
@@ -1687,7 +1688,7 @@ function completeWork(
       bubbleProperties(workInProgress);
       return null;
     case SuspenseListComponent: {
-      popSuspenseListContext(workInProgress);
+      const revealTime = popSuspenseListContext(workInProgress);
 
       const renderState: null | SuspenseListRenderState =
         workInProgress.memoizedState;
@@ -1929,6 +1930,14 @@ function completeWork(
         }
         // Don't bubble properties in this case.
         return next;
+      }
+      if (
+        enableSuspenseThrottleConfig &&
+        !didSuspendAlready &&
+        revealTime >= 0
+      ) {
+        // All rows must reveal in the same commit, at the latest deadline.
+        trackSuspenseReveal(revealTime);
       }
       bubbleProperties(workInProgress);
       return null;
