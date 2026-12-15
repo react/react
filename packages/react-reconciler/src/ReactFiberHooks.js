@@ -143,7 +143,7 @@ import {
   checkIfUseWasUsedBefore,
   createThenableState,
   SuspenseException,
-  SuspenseActionException,
+  getSuspenseActionException,
 } from './ReactFiberThenable';
 import type {ThenableState} from './ReactFiberThenable';
 import type {Transition} from 'react/src/ReactStartTransition';
@@ -2569,7 +2569,7 @@ function updateActionStateImpl<S, P>(
       if (x === SuspenseException) {
         // If we Suspend here, mark this separately so that we can track this
         // as an Action in Profiling tools.
-        throw SuspenseActionException;
+        throw getSuspenseActionException();
       } else {
         throw x;
       }

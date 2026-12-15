@@ -49,31 +49,57 @@ function getThenablesFromState(state: ThenableState): Array<Thenable<any>> {
   }
 }
 
+// Capturing stacks during module initialization can force the engine to
+// reparse the bundle for source positions. Use distinct placeholders until
+// the first throw so user-thrown values like null can't match by identity.
+
 // An error that is thrown (e.g. by `use`) to trigger Suspense. If we
 // detect this is caught by userspace, we'll log a warning in development.
-export const SuspenseException: mixed = new Error(
-  "Suspense Exception: This is not a real error! It's an implementation " +
-    'detail of `use` to interrupt the current render. You must either ' +
-    'rethrow it immediately, or move the `use` call outside of the ' +
-    '`try/catch` block. Capturing without rethrowing will lead to ' +
-    'unexpected behavior.\n\n' +
-    'To handle async errors, wrap your component in an error boundary, or ' +
-    "call the promise's `.catch` method and pass the result to `use`.",
-);
+export let SuspenseException: mixed = {};
 
-export const SuspenseyCommitException: mixed = new Error(
-  'Suspense Exception: This is not a real error, and should not leak into ' +
-    "userspace. If you're seeing this, it's likely a bug in React.",
-);
+function getSuspenseException(): mixed {
+  if (!(SuspenseException instanceof Error)) {
+    SuspenseException = new Error(
+      "Suspense Exception: This is not a real error! It's an implementation " +
+        'detail of `use` to interrupt the current render. You must either ' +
+        'rethrow it immediately, or move the `use` call outside of the ' +
+        '`try/catch` block. Capturing without rethrowing will lead to ' +
+        'unexpected behavior.\n\n' +
+        'To handle async errors, wrap your component in an error boundary, or ' +
+        "call the promise's `.catch` method and pass the result to `use`.",
+    );
+  }
+  return SuspenseException;
+}
 
-export const SuspenseActionException: mixed = new Error(
-  "Suspense Exception: This is not a real error! It's an implementation " +
-    'detail of `useActionState` to interrupt the current render. You must either ' +
-    'rethrow it immediately, or move the `useActionState` call outside of the ' +
-    '`try/catch` block. Capturing without rethrowing will lead to ' +
-    'unexpected behavior.\n\n' +
-    'To handle async errors, wrap your component in an error boundary.',
-);
+export let SuspenseyCommitException: mixed = {};
+
+function getSuspenseyCommitException(): mixed {
+  if (!(SuspenseyCommitException instanceof Error)) {
+    SuspenseyCommitException = new Error(
+      'Suspense Exception: This is not a real error, and should not leak into ' +
+        "userspace. If you're seeing this, it's likely a bug in React.",
+    );
+  }
+  return SuspenseyCommitException;
+}
+
+export let SuspenseActionException: mixed = {};
+
+export function getSuspenseActionException(): mixed {
+  if (!(SuspenseActionException instanceof Error)) {
+    SuspenseActionException = new Error(
+      "Suspense Exception: This is not a real error! It's an implementation " +
+        'detail of `useActionState` to interrupt the current render. You must either ' +
+        'rethrow it immediately, or move the `useActionState` call outside of the ' +
+        '`try/catch` block. Capturing without rethrowing will lead to ' +
+        'unexpected behavior.\n\n' +
+        'To handle async errors, wrap your component in an error boundary.',
+    );
+  }
+  return SuspenseActionException;
+}
+
 // This is a noop thenable that we use to trigger a fallback in throwException.
 // TODO: It would be better to refactor throwException into multiple functions
 // so we can trigger a fallback directly without having to check the type. But
@@ -339,7 +365,7 @@ export function trackUsedThenable<T>(
           );
         }
       }
-      throw SuspenseException;
+      throw getSuspenseException();
     }
   }
 }
@@ -350,7 +376,7 @@ export function suspendCommit(): void {
   // TODO: Factor the thenable check out of throwException
   // $FlowFixMe[incompatible-type]
   suspendedThenable = noopSuspenseyCommitThenable;
-  throw SuspenseyCommitException;
+  throw getSuspenseyCommitException();
 }
 
 export function resolveLazy<T>(lazyType: LazyComponentType<T, any>): T {
@@ -368,7 +394,7 @@ export function resolveLazy<T>(lazyType: LazyComponentType<T, any>): T {
       if (__DEV__) {
         needsToResetSuspendedThenableDEV = true;
       }
-      throw SuspenseException;
+      throw getSuspenseException();
     }
     throw x;
   }
