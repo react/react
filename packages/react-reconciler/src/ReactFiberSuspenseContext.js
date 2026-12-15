@@ -12,7 +12,10 @@ import type {Fiber} from './ReactInternalTypes';
 import type {StackCursor} from './ReactFiberStack';
 import type {SuspenseState} from './ReactFiberSuspenseComponent';
 
-import {enableSuspenseAvoidThisFallback} from 'shared/ReactFeatureFlags';
+import {
+  enableSuspenseAvoidThisFallback,
+  enableSuspenseThrottleConfig,
+} from 'shared/ReactFeatureFlags';
 import {createCursor, push, pop} from './ReactFiberStack';
 import {isCurrentTreeHidden} from './ReactFiberHiddenContext';
 import {OffscreenComponent} from './ReactWorkTags';
@@ -175,6 +178,9 @@ const SubtreeSuspenseContextMask: SuspenseContext = 0b01;
 // items into their fallback state during one of the render passes.
 export const ForceSuspenseFallback: ShallowSuspenseContext = 0b10;
 
+// Only the nearest Suspense boundaries share the list's deadline.
+const RevealTogether: ShallowSuspenseContext = 0b100;
+
 export const suspenseStackCursor: StackCursor<SuspenseContext> = createCursor(
   DefaultSuspenseContext,
 );
@@ -199,6 +205,15 @@ export function setShallowSuspenseListContext(
   return (parentContext & SubtreeSuspenseContextMask) | shallowContext;
 }
 
+// A "together" list contributes one deadline to its parent. null means
+// we're outside such a list and -1 means no row is ready to reveal.
+export const suspenseListRevealTime: StackCursor<number | null> =
+  enableSuspenseThrottleConfig ? createCursor(null) : (null as any);
+
+export function isRevealTogether(): boolean {
+  return hasSuspenseListContext(suspenseStackCursor.current, RevealTogether);
+}
+
 export function pushSuspenseListContext(
   fiber: Fiber,
   newContext: SuspenseContext,
@@ -207,6 +222,16 @@ export function pushSuspenseListContext(
   // for typical rows.
   const handlerOnStack = suspenseHandlerStackCursor.current;
   push(suspenseHandlerStackCursor, handlerOnStack, fiber);
+  if (enableSuspenseThrottleConfig) {
+    if (fiber.pendingProps.revealOrder === 'together') {
+      newContext |= RevealTogether;
+      push(suspenseListRevealTime, -1, fiber);
+    } else {
+      // Keep the outer list's deadline through intervening lists until
+      // we enter a Suspense boundary's primary tree.
+      newContext |= suspenseStackCursor.current & RevealTogether;
+    }
+  }
   push(suspenseStackCursor, newContext, fiber);
 }
 
@@ -226,6 +251,12 @@ export function pushSuspenseListCatch(
 
 export function popSuspenseListContext(fiber: Fiber): void {
   pop(suspenseStackCursor, fiber);
+  if (
+    enableSuspenseThrottleConfig &&
+    fiber.pendingProps.revealOrder === 'together'
+  ) {
+    pop(suspenseListRevealTime, fiber);
+  }
   pop(suspenseHandlerStackCursor, fiber);
   if (shellBoundary === fiber) {
     // Popping back into the shell.

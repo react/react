@@ -393,6 +393,8 @@ import {schedulePostPaintCallback} from './ReactPostPaintCallback';
 import {
   getSuspenseHandler,
   getShellBoundary,
+  isRevealTogether,
+  suspenseListRevealTime,
 } from './ReactFiberSuspenseContext';
 import {resetChildReconcilerOnUnwind} from './ReactChildFiber';
 import {
@@ -528,7 +530,6 @@ const FALLBACK_THROTTLE_MS: number = DEFAULT_SUSPENSE_THROTTLE_MS;
 
 // Range of deadlines for boundaries revealing in this render.
 let workInProgressRootPrewarmTime = 0;
-let workInProgressRootHasSuspenseListRetry = false;
 let workInProgressRootFirstReveal = Infinity;
 let workInProgressRootLastReveal = -1;
 let workInProgressRootRevealThrottleCutoff = -1;
@@ -1516,12 +1517,8 @@ function finishConcurrentRender(
           didAttemptEntireTree,
         );
 
-        // Splitting a "together" list can force every row back to its
-        // fallback after its data has resolved. Nothing will ping it again.
-        // Keep the finished tree and commit at the latest deadline instead.
         const mixed =
           enableSuspenseThrottleConfig &&
-          !workInProgressRootHasSuspenseListRetry &&
           workInProgressRootLastReveal - workInProgressRootFirstReveal > 10;
         const wait = mixed
           ? workInProgressRootFirstReveal - currentTime
@@ -2306,7 +2303,6 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   workInProgressRootDidSkipSuspendedSiblings = false;
   if (enableSuspenseThrottleConfig) {
     workInProgressRootPrewarmTime = 0;
-    workInProgressRootHasSuspenseListRetry = false;
     workInProgressRootFirstReveal = Infinity;
     workInProgressRootLastReveal = -1;
     workInProgressRootRevealThrottleCutoff = includesOnlyRetries(lanes)
@@ -5645,12 +5641,6 @@ function getRetryTime(): number {
     : workInProgressRootPrewarmTime;
 }
 
-export function markSuspenseListRetry(): void {
-  workInProgressRootHasSuspenseListRetry = true;
-  // This list may have joined a retry that was already split.
-  workInProgressRootRevealThrottleCutoff = -1;
-}
-
 export function markBoundaryFallback(instance: OffscreenInstance): void {
   instance._mostRecentFallbackTime = now();
 }
@@ -5685,6 +5675,15 @@ export function trackSuspenseBoundaryRetry(
       workInProgressRootPrewarmTime,
       time,
     );
+  } else {
+    trackSuspenseReveal(time);
+  }
+}
+
+export function trackSuspenseReveal(time: number): void {
+  const listTime = suspenseListRevealTime.current;
+  if (listTime !== null && isRevealTogether()) {
+    suspenseListRevealTime.current = Math.max(listTime, time);
   } else {
     workInProgressRootFirstReveal = Math.min(
       workInProgressRootFirstReveal,

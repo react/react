@@ -132,6 +132,7 @@ import {
 import {
   suspenseStackCursor,
   popSuspenseListContext,
+  suspenseListRevealTime,
   popSuspenseHandler,
   pushSuspenseListContext,
   pushSuspenseListCatch,
@@ -165,6 +166,7 @@ import {
   shouldRemainOnPreviousScreen,
   markSpawnedRetryLane,
   trackSuspenseBoundaryRetry,
+  trackSuspenseReveal,
 } from './ReactFiberWorkLoop';
 import {
   OffscreenLane,
@@ -1687,6 +1689,10 @@ function completeWork(
       bubbleProperties(workInProgress);
       return null;
     case SuspenseListComponent: {
+      const revealTime =
+        enableSuspenseThrottleConfig && newProps.revealOrder === 'together'
+          ? suspenseListRevealTime.current
+          : null;
       popSuspenseListContext(workInProgress);
 
       const renderState: null | SuspenseListRenderState =
@@ -1929,6 +1935,15 @@ function completeWork(
         }
         // Don't bubble properties in this case.
         return next;
+      }
+      if (
+        enableSuspenseThrottleConfig &&
+        !didSuspendAlready &&
+        revealTime !== null &&
+        revealTime >= 0
+      ) {
+        // All rows must reveal in the same commit, at the latest deadline.
+        trackSuspenseReveal(revealTime);
       }
       bubbleProperties(workInProgress);
       return null;

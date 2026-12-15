@@ -353,6 +353,123 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('AB');
   });
 
+  // @gate enableSuspenseList && enableSuspenseThrottleConfig
+  it('keeps a "together" list pending while an independent sibling reveals', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const root = ReactNoop.createRoot();
+    let resolve;
+    const data = new Promise(r => (resolve = r));
+
+    root.render(
+      <>
+        <SuspenseList revealOrder="together">
+          <Suspense unstable_throttle={100} fallback="a">
+            {data.then(() => 'A')}
+          </Suspense>
+          <Suspense unstable_throttle={500} fallback="b">
+            {data.then(() => 'B')}
+          </Suspense>
+        </SuspenseList>
+        <Suspense unstable_throttle={200} fallback="c">
+          {data.then(() => 'C')}
+        </Suspense>
+      </>,
+    );
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('abc');
+
+    advanceTimers(50);
+    resolve();
+    await waitForAll([]);
+    advanceTimers(50);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('abc');
+
+    advanceTimers(100);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('abC');
+
+    advanceTimers(300);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('ABC');
+  });
+
+  // @gate enableSuspenseList && enableSuspenseThrottleConfig
+  it('reveals nested content independently inside visible rows of a "together" list', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const root = ReactNoop.createRoot();
+    let resolve;
+    const data = new Promise(r => (resolve = r));
+
+    root.render(
+      <SuspenseList revealOrder="together">
+        <Suspense fallback="Loading row 1">
+          1
+          <Suspense fallback="a" unstable_throttle={100}>
+            {data.then(() => 'A')}
+          </Suspense>
+        </Suspense>
+        <Suspense fallback="Loading row 2">
+          2
+          <Suspense fallback="b" unstable_throttle={500}>
+            {data.then(() => 'B')}
+          </Suspense>
+        </Suspense>
+      </SuspenseList>,
+    );
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('1a2b');
+
+    advanceTimers(50);
+    resolve();
+    await waitForAll([]);
+
+    // Only the outer boundaries participate in the list's reveal.
+    advanceTimers(50);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('1A2b');
+
+    advanceTimers(400);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('1A2B');
+  });
+
+  // @gate enableSuspenseList && enableSuspenseThrottleConfig
+  it('coordinates rows through an intervening "independent" list', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const root = ReactNoop.createRoot();
+    let resolve;
+    const data = new Promise(r => (resolve = r));
+    root.render(
+      <SuspenseList revealOrder="together">
+        <Suspense fallback="a" unstable_throttle={300}>
+          {data.then(() => 'A')}
+        </Suspense>
+        <SuspenseList revealOrder="independent">
+          <Suspense fallback="b" unstable_throttle={0}>
+            {data.then(() => 'B')}
+          </Suspense>
+          <Suspense fallback="c" unstable_throttle={100}>
+            {data.then(() => 'C')}
+          </Suspense>
+        </SuspenseList>
+      </SuspenseList>,
+    );
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('abc');
+
+    advanceTimers(50);
+    resolve();
+    await waitForAll([]);
+    advanceTimers(50);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('abc');
+
+    advanceTimers(200);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('ABC');
+  });
+
   // @gate enableSuspenseThrottleConfig
   it('ignores the deadline of a fallback hidden by a revealing parent', async () => {
     let resolveOuter;
