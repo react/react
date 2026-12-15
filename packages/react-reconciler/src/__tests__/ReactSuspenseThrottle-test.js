@@ -442,7 +442,7 @@ describe('ReactSuspenseThrottle', () => {
     const data = new Promise(r => (resolve = r));
     root.render(
       <SuspenseList revealOrder="together">
-        <Suspense fallback="a" unstable_throttle={300}>
+        <Suspense fallback="a" unstable_throttle={200}>
           {data.then(() => 'A')}
         </Suspense>
         <SuspenseList revealOrder="independent">
@@ -465,7 +465,7 @@ describe('ReactSuspenseThrottle', () => {
     await waitForAll([]);
     expect(root).toMatchRenderedOutput('abc');
 
-    advanceTimers(200);
+    advanceTimers(100);
     await waitForAll([]);
     expect(root).toMatchRenderedOutput('ABC');
   });
