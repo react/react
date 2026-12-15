@@ -7,7 +7,6 @@
 /* eslint-disable no-for-of-loops/no-for-of-loops */
 import type {Rule, Scope} from 'eslint';
 import type {
-  ArrayExpression,
   ArrowFunctionExpression,
   CallExpression,
   Expression,
@@ -751,13 +750,15 @@ const rule = {
 
       const declaredDependencies: Array<DeclaredDependency> = [];
       const externalDependencies = new Set<string>();
-      const isArrayExpression =
-        declaredDependenciesNode.type === 'ArrayExpression';
-      const isTSAsArrayExpression =
-        declaredDependenciesNode.type === 'TSAsExpression' &&
-        declaredDependenciesNode.expression.type === 'ArrayExpression';
+      let dependencyExpression = declaredDependenciesNode;
+      while (
+        dependencyExpression.type === 'TSAsExpression' ||
+        dependencyExpression.type === 'TSSatisfiesExpression'
+      ) {
+        dependencyExpression = dependencyExpression.expression;
+      }
 
-      if (!isArrayExpression && !isTSAsArrayExpression) {
+      if (dependencyExpression.type !== 'ArrayExpression') {
         // If the declared dependencies are not an array expression then we
         // can't verify that the user provided the correct dependencies. Tell
         // the user this in an error.
@@ -770,121 +771,115 @@ const rule = {
             'dependencies.',
         });
       } else {
-        const arrayExpression = isTSAsArrayExpression
-          ? declaredDependenciesNode.expression
-          : declaredDependenciesNode;
-
-        (arrayExpression as ArrayExpression).elements.forEach(
-          declaredDependencyNode => {
-            // Skip elided elements.
-            if (declaredDependencyNode === null) {
-              return;
-            }
-            // If we see a spread element then add a special warning.
-            if (declaredDependencyNode.type === 'SpreadElement') {
-              reportProblem({
-                node: declaredDependencyNode,
-                message:
-                  `React Hook ${getSourceCode().getText(reactiveHook)} has a spread ` +
-                  "element in its dependency array. This means we can't " +
-                  "statically verify whether you've passed the " +
-                  'correct dependencies.',
-              });
-              return;
-            }
-            if (useEffectEventVariables.has(declaredDependencyNode)) {
-              reportProblem({
-                node: declaredDependencyNode,
-                message:
-                  'Functions returned from `useEffectEvent` must not be included in the dependency array. ' +
-                  `Remove \`${getSourceCode().getText(
+        dependencyExpression.elements.forEach(declaredDependencyNode => {
+          // Skip elided elements.
+          if (declaredDependencyNode === null) {
+            return;
+          }
+          // If we see a spread element then add a special warning.
+          if (declaredDependencyNode.type === 'SpreadElement') {
+            reportProblem({
+              node: declaredDependencyNode,
+              message:
+                `React Hook ${getSourceCode().getText(reactiveHook)} has a spread ` +
+                "element in its dependency array. This means we can't " +
+                "statically verify whether you've passed the " +
+                'correct dependencies.',
+            });
+            return;
+          }
+          if (useEffectEventVariables.has(declaredDependencyNode)) {
+            reportProblem({
+              node: declaredDependencyNode,
+              message:
+                'Functions returned from `useEffectEvent` must not be included in the dependency array. ' +
+                `Remove \`${getSourceCode().getText(
+                  declaredDependencyNode,
+                )}\` from the list.`,
+              suggest: [
+                {
+                  desc: `Remove the dependency \`${getSourceCode().getText(
                     declaredDependencyNode,
-                  )}\` from the list.`,
-                suggest: [
-                  {
-                    desc: `Remove the dependency \`${getSourceCode().getText(
-                      declaredDependencyNode,
-                    )}\``,
-                    fix(fixer) {
-                      return fixer.removeRange(declaredDependencyNode.range!);
-                    },
+                  )}\``,
+                  fix(fixer) {
+                    return fixer.removeRange(declaredDependencyNode.range!);
                   },
-                ],
-              });
-            }
-            // Try to normalize the declared dependency. If we can't then an error
-            // will be thrown. We will catch that error and report an error.
-            let declaredDependency;
-            try {
-              declaredDependency = analyzePropertyChain(
-                declaredDependencyNode,
-                null,
-              );
-            } catch (error: unknown) {
-              if (
-                error instanceof Error &&
-                /Unsupported node type/.test(error.message)
-              ) {
-                if (declaredDependencyNode.type === 'Literal') {
-                  if (
-                    declaredDependencyNode.value &&
-                    dependencies.has(declaredDependencyNode.value as string)
-                  ) {
-                    reportProblem({
-                      node: declaredDependencyNode,
-                      message:
-                        `The ${declaredDependencyNode.raw} literal is not a valid dependency ` +
-                        `because it never changes. ` +
-                        `Did you mean to include ${declaredDependencyNode.value} in the array instead?`,
-                    });
-                  } else {
-                    reportProblem({
-                      node: declaredDependencyNode,
-                      message:
-                        `The ${declaredDependencyNode.raw} literal is not a valid dependency ` +
-                        'because it never changes. You can safely remove it.',
-                    });
-                  }
+                },
+              ],
+            });
+          }
+          // Try to normalize the declared dependency. If we can't then an error
+          // will be thrown. We will catch that error and report an error.
+          let declaredDependency;
+          try {
+            declaredDependency = analyzePropertyChain(
+              declaredDependencyNode,
+              null,
+            );
+          } catch (error: unknown) {
+            if (
+              error instanceof Error &&
+              /Unsupported node type/.test(error.message)
+            ) {
+              if (declaredDependencyNode.type === 'Literal') {
+                if (
+                  declaredDependencyNode.value &&
+                  dependencies.has(declaredDependencyNode.value as string)
+                ) {
+                  reportProblem({
+                    node: declaredDependencyNode,
+                    message:
+                      `The ${declaredDependencyNode.raw} literal is not a valid dependency ` +
+                      `because it never changes. ` +
+                      `Did you mean to include ${declaredDependencyNode.value} in the array instead?`,
+                  });
                 } else {
                   reportProblem({
                     node: declaredDependencyNode,
                     message:
-                      `React Hook ${getSourceCode().getText(reactiveHook)} has a ` +
-                      `complex expression in the dependency array. ` +
-                      'Extract it to a separate variable so it can be statically checked.',
+                      `The ${declaredDependencyNode.raw} literal is not a valid dependency ` +
+                      'because it never changes. You can safely remove it.',
                   });
                 }
-
-                return;
               } else {
-                throw error;
+                reportProblem({
+                  node: declaredDependencyNode,
+                  message:
+                    `React Hook ${getSourceCode().getText(reactiveHook)} has a ` +
+                    `complex expression in the dependency array. ` +
+                    'Extract it to a separate variable so it can be statically checked.',
+                });
               }
-            }
 
-            let maybeID = declaredDependencyNode;
-            while (
-              maybeID.type === 'MemberExpression' ||
-              maybeID.type === 'OptionalMemberExpression' ||
-              maybeID.type === 'ChainExpression'
-            ) {
-              // @ts-expect-error This can be done better
-              maybeID = maybeID.object || maybeID.expression.object;
+              return;
+            } else {
+              throw error;
             }
-            const isDeclaredInComponent = !componentScope.through.some(
-              ref => ref.identifier === maybeID,
-            );
+          }
 
-            // Add the dependency to our declared dependency map.
-            declaredDependencies.push({
-              key: declaredDependency,
-              node: declaredDependencyNode,
-            });
+          let maybeID = declaredDependencyNode;
+          while (
+            maybeID.type === 'MemberExpression' ||
+            maybeID.type === 'OptionalMemberExpression' ||
+            maybeID.type === 'ChainExpression'
+          ) {
+            // @ts-expect-error This can be done better
+            maybeID = maybeID.object || maybeID.expression.object;
+          }
+          const isDeclaredInComponent = !componentScope.through.some(
+            ref => ref.identifier === maybeID,
+          );
 
-            if (!isDeclaredInComponent) {
-              externalDependencies.add(declaredDependency);
-            }
-          },
-        );
+          // Add the dependency to our declared dependency map.
+          declaredDependencies.push({
+            key: declaredDependency,
+            node: declaredDependencyNode,
+          });
+
+          if (!isDeclaredInComponent) {
+            externalDependencies.add(declaredDependency);
+          }
+        });
       }
 
       const {
@@ -1314,7 +1309,9 @@ const rule = {
             fix(fixer) {
               // TODO: consider preserving the comments or formatting?
               return fixer.replaceText(
-                declaredDependenciesNode,
+                dependencyExpression.type === 'ArrayExpression'
+                  ? dependencyExpression
+                  : declaredDependenciesNode,
                 `[${suggestedDeps.map(formatDependency).join(', ')}]`,
               );
             },
