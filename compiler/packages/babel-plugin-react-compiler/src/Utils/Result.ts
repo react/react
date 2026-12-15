@@ -89,6 +89,7 @@ export function Ok<T>(val: T): OkImpl<T> {
   return new OkImpl(val);
 }
 
+// Narrower overloads go last: TS infers from the last one, where extra type params become `unknown`.
 class OkImpl<T> implements Result<T, never> {
   #val: T;
   constructor(val: T) {
@@ -111,15 +112,21 @@ class OkImpl<T> implements Result<T, never> {
     return fn(this.#val);
   }
 
-  andThen<U>(fn: (val: T) => Result<U, never>): Result<U, never> {
+  andThen<U, E>(fn: (val: T) => Result<U, E>): Result<U, E>;
+  andThen<U>(fn: (val: T) => Result<U, never>): Result<U, never>;
+  andThen<U, E>(fn: (val: T) => Result<U, E>): Result<U, E> {
     return fn(this.#val);
   }
 
-  and<U>(res: Result<U, never>): Result<U, never> {
+  and<U, E>(res: Result<U, E>): Result<U, E>;
+  and<U>(res: Result<U, never>): Result<U, never>;
+  and<U, E>(res: Result<U, E>): Result<U, E> {
     return res;
   }
 
-  or(_res: Result<T, never>): Result<T, never> {
+  or<E>(_res: Result<T, E>): Result<T, E>;
+  or(_res: Result<T, never>): Result<T, never>;
+  or<E>(_res: Result<T, E>): Result<T, E> {
     return this;
   }
 
@@ -197,11 +204,15 @@ class ErrImpl<E> implements Result<never, E> {
     return this;
   }
 
-  or(res: Result<never, E>): Result<never, E> {
+  or<T, F>(res: Result<T, F>): Result<T, F>;
+  or(res: Result<never, E>): Result<never, E>;
+  or<T, F>(res: Result<T, F>): Result<T, F> {
     return res;
   }
 
-  orElse<F>(fn: (val: E) => ErrImpl<F>): Result<never, F> {
+  orElse<T, F>(fn: (val: E) => Result<T, F>): Result<T, F>;
+  orElse<F>(fn: (val: E) => Result<never, F>): Result<never, F>;
+  orElse<T, F>(fn: (val: E) => Result<T, F>): Result<T, F> {
     return fn(this.#val);
   }
 
@@ -228,10 +239,14 @@ class ErrImpl<E> implements Result<never, E> {
     throw new Error(`Can't unwrap \`Err\` to \`Ok\`: ${this.#val}`);
   }
 
+  unwrapOr<T>(fallback: T): T;
+  unwrapOr(fallback: never): never;
   unwrapOr<T>(fallback: T): T {
     return fallback;
   }
 
+  unwrapOrElse<T>(fallback: (val: E) => T): T;
+  unwrapOrElse(fallback: (val: E) => never): never;
   unwrapOrElse<T>(fallback: (val: E) => T): T {
     return fallback(this.#val);
   }
