@@ -71,7 +71,7 @@ Performance panel while a scenario runs. Throttled commits show up as
 `GET /data/<id>` request in the **Fixture data** track group, from when the
 scenario starts to when the data resolves.
 
-From the console, `await runScenario('own-throttles')`, ` runAll()` or
-` runConfig({name, rootThrottle, boundaries: [{id, parent, throttle,
+From the console, `await runScenario('own-throttles')`, `await runAll()` or
+`await runConfig({name, rootThrottle, boundaries: [{id, parent, throttle,
 resolveAt}]})` return the same reports as data. Each takes an optional mode as
 its last argument: `'client'`, `'fizz'` or `'fizz-external'`.
