@@ -12,56 +12,87 @@
 describe('Reconciler exceptions', () => {
   beforeEach(() => {
     jest.resetModules();
-    require('react-dom/client');
   });
 
-  it('does not capture exception stacks when loading the renderer', () => {
-    const {
-      SuspenseException,
-      SuspenseActionException,
-      SuspenseyCommitException,
-    } = require('react-reconciler/src/ReactFiberThenable');
-    const {
-      HydrationMismatchException,
-    } = require('react-reconciler/src/ReactFiberHydrationContext');
-    const {
-      SelectiveHydrationException,
-    } = require('react-reconciler/src/ReactFiberBeginWork');
-
-    const exceptions = [
-      SuspenseException,
-      SuspenseActionException,
-      SuspenseyCommitException,
-      HydrationMismatchException,
-      SelectiveHydrationException,
-    ];
-    for (let i = 0; i < exceptions.length; i++) {
-      const exception = exceptions[i];
-      expect(exception).not.toBeInstanceOf(Error);
-      expect(exception).not.toBe(null);
-      expect(exception).not.toBe(undefined);
+  function capture(fn) {
+    try {
+      fn();
+    } catch (error) {
+      return error;
     }
-    expect(new Set(exceptions).size).toBe(exceptions.length);
+    throw new Error('Expected an exception.');
+  }
+
+  it('creates each error on first throw and reuses it', () => {
+    const OriginalError = global.Error;
+    const startupErrors = new Set();
+    let exceptions;
+    try {
+      global.Error = new Proxy(OriginalError, {
+        construct(target, args, newTarget) {
+          const error = Reflect.construct(target, args, newTarget);
+          startupErrors.add(error);
+          return error;
+        },
+      });
+      require('react-dom/client');
+      const Thenable = require('react-reconciler/src/ReactFiberThenable');
+      const Hydration = require('react-reconciler/src/ReactFiberHydrationContext');
+      const BeginWork = require('react-reconciler/src/ReactFiberBeginWork');
+      exceptions = [
+        [Thenable.throwSuspenseException, Thenable.isSuspenseException],
+        [
+          Thenable.throwSuspenseActionException,
+          Thenable.isSuspenseActionException,
+        ],
+        [
+          Thenable.throwSuspenseyCommitException,
+          Thenable.isSuspenseyCommitException,
+        ],
+        [
+          Hydration.throwHydrationMismatchException,
+          Hydration.isHydrationMismatchException,
+        ],
+        [
+          BeginWork.throwSelectiveHydrationException,
+          BeginWork.isSelectiveHydrationException,
+        ],
+      ];
+      exceptions.forEach(([, matches]) => {
+        expect(matches(null)).toBe(false);
+        expect(matches(undefined)).toBe(false);
+        expect(matches(new Error())).toBe(false);
+      });
+    } finally {
+      global.Error = OriginalError;
+    }
+
+    const errors = exceptions.map(([raise]) => capture(raise));
+    exceptions.forEach(([raise, matches], i) => {
+      expect(errors[i]).toBeInstanceOf(Error);
+      expect(startupErrors.has(errors[i])).toBe(false);
+      expect(capture(raise)).toBe(errors[i]);
+      errors.forEach((error, j) => {
+        expect(matches(error)).toBe(i === j);
+      });
+    });
   });
 
   it('reuses the same error on subsequent suspensions', () => {
+    require('react-dom/client');
     const React = require('react');
     const Thenable = require('react-reconciler/src/ReactFiberThenable');
     const pending = new Promise(() => {});
     const Lazy = React.lazy(() => pending);
 
     function suspend() {
-      try {
-        Thenable.resolveLazy(Lazy);
-      } catch (error) {
-        expect(Thenable.getSuspendedThenable()).toBe(pending);
-        return error;
-      }
+      const error = capture(() => Thenable.resolveLazy(Lazy));
+      expect(Thenable.getSuspendedThenable()).toBe(pending);
+      return error;
     }
 
     const first = suspend();
-    expect(first).toBeInstanceOf(Error);
-    expect(first).toBe(Thenable.SuspenseException);
+    expect(Thenable.isSuspenseException(first)).toBe(true);
     expect(suspend()).toBe(first);
   });
 });

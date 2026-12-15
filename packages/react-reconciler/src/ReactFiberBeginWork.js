@@ -307,17 +307,24 @@ import {resolveLazy} from './ReactFiberThenable';
 
 // A special exception that's used to unwind the stack when an update flows
 // into a dehydrated boundary.
-export let SelectiveHydrationException: mixed = {};
+let selectiveHydrationException: Error | null = null;
 
-function getSelectiveHydrationException(): mixed {
-  if (!(SelectiveHydrationException instanceof Error)) {
-    SelectiveHydrationException = new Error(
+export function throwSelectiveHydrationException(): empty {
+  if (selectiveHydrationException === null) {
+    selectiveHydrationException = new Error(
       "This is not a real error. It's an implementation detail of React's " +
         "selective hydration feature. If this leaks into userspace, it's a bug in " +
         'React. Please file an issue.',
     );
   }
-  return SelectiveHydrationException;
+  throw selectiveHydrationException;
+}
+
+export function isSelectiveHydrationException(value: mixed): boolean {
+  return (
+    selectiveHydrationException !== null &&
+    value === selectiveHydrationException
+  );
 }
 
 let didReceiveUpdate: boolean = false;
@@ -1179,7 +1186,7 @@ function updateDehydratedActivityComponent(
           // work loop state. But using an exception means we don't need to
           // check for this case on every iteration of the work loop. So doing
           // it this way moves the check out of the fast path.
-          throw getSelectiveHydrationException();
+          return throwSelectiveHydrationException();
         } else {
           // We have already tried to ping at a higher priority than we're rendering with
           // so if we got here, we must have failed to hydrate at those levels. We must
@@ -3074,7 +3081,7 @@ function updateDehydratedSuspenseComponent(
           // work loop state. But using an exception means we don't need to
           // check for this case on every iteration of the work loop. So doing
           // it this way moves the check out of the fast path.
-          throw getSelectiveHydrationException();
+          return throwSelectiveHydrationException();
         } else {
           // We have already tried to ping at a higher priority than we're rendering with
           // so if we got here, we must have failed to hydrate at those levels. We must

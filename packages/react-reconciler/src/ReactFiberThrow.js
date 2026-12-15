@@ -69,7 +69,7 @@ import {
   getIsHydrating,
   markDidThrowWhileHydratingDEV,
   queueHydrationError,
-  HydrationMismatchException,
+  isHydrationMismatchException,
 } from './ReactFiberHydrationContext';
 import {noopSuspenseyCommitThenable} from './ReactFiberThenable';
 import {runWithFiberInDEV} from './ReactCurrentFiber';
@@ -420,7 +420,7 @@ function throwException(
 
       // Even though the user may not be affected by this error, we should
       // still log it so it can be fixed.
-      if (value !== HydrationMismatchException) {
+      if (!isHydrationMismatchException(value)) {
         const wrapperError = new Error(
           'There was an error while hydrating but React was able to recover by ' +
             'instead client rendering from the nearest Suspense boundary.',
@@ -432,7 +432,7 @@ function throwException(
       }
       return false;
     } else {
-      if (value !== HydrationMismatchException) {
+      if (!isHydrationMismatchException(value)) {
         const wrapperError = new Error(
           'There was an error while hydrating but React was able to recover by ' +
             'instead client rendering the entire root.',
