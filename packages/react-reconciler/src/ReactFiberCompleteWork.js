@@ -1064,6 +1064,15 @@ function completeDehydratedSuspenseBoundary(
       const prevState: SuspenseState = current.memoizedState;
       prevState.hydrationErrors = hydrationErrors;
     }
+    // If this boundary hydrated its fallback in place (rather than staying
+    // dehydrated), the hydration state was entered only for the fallback.
+    // Exit it now: the boundary is a normal client-rendered boundary from
+    // here on, and leaving the hydration state active would corrupt later
+    // work in this render (a sibling boundary's first pass asserts that
+    // we're not hydrating).
+    if (getIsHydrating()) {
+      resetHydrationState();
+    }
     // Fall through to normal Suspense path
     return true;
   }

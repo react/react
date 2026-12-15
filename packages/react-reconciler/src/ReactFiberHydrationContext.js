@@ -221,6 +221,94 @@ function reenterHydrationStateFromDehydratedSuspenseInstance(
   return true;
 }
 
+export function skipClientRenderedBoundaryErrorTemplate(): null | HydratableInstance {
+  // When a Suspense boundary errors on the server, Fizz emits a
+  // <template data-dgst="..." data-msg="..." data-stck="..." data-cstck="...">
+  // node as the first child of the boundary (see
+  // writeStartClientRenderedSuspenseBoundary), carrying the error details for
+  // the client. It's metadata, not fallback content. When hydrating the
+  // fallback in place, the fallback children must claim the real DOM nodes,
+  // so skip past this template. Returns the template node, if there was one,
+  // so the caller can delete it at commit time once the fallback is known
+  // to be kept (it is not claimed by any fiber, so nothing else removes it).
+  // Note: the skip itself is not gated on the template being empty — only
+  // the deletion is (see isTemplateEmpty). A user-authored <template
+  // data-dgst|data-msg> as the first fallback child would be skipped from
+  // the hydration cursor (never claimed) even though it is spared from
+  // deletion if non-empty; it stays in the DOM as an inert orphan. That requires those
+  // exact attributes on a user template, so it is contrived and harmless.
+  const nextInstance = nextHydratableInstance;
+  if (
+    nextInstance !== null &&
+    (nextInstance as any).nodeName === 'TEMPLATE' &&
+    (nextInstance as any).dataset !== undefined &&
+    ((nextInstance as any).dataset.dgst !== undefined ||
+      (nextInstance as any).dataset.msg !== undefined)
+  ) {
+    nextHydratableInstance = getNextHydratableSibling(nextInstance);
+    return nextInstance;
+  }
+  return null;
+}
+
+export function isTemplateEmpty(template: HydratableInstance): boolean {
+  // Fizz emits the error template with no children: <template ...></template>.
+  // A template's children live in its .content fragment, not in childNodes,
+  // so that is what we check. Only an empty template is metadata that is
+  // safe to delete; a template with children is user-authored fallback
+  // content that must be left alone. Host configs without a .content
+  // fragment (or without childNodes on it) cannot verify emptiness, so they
+  // fail safe and keep it.
+  const content = (template: any).content;
+  return (
+    content !== null &&
+    content !== undefined &&
+    content.childNodes != null &&
+    content.childNodes.length === 0
+  );
+}
+
+export function getHydratableChildrenWithinSuspenseInstance(
+  suspenseInstance: SuspenseInstance,
+): Array<HydratableInstance> {
+  if (!supportsHydration) {
+    return [];
+  }
+
+  // Collect the hydratable nodes within the Suspense instance, starting from
+  // the current cursor (which the caller has already positioned at the first
+  // real fallback node, past any error template). This does not advance the
+  // cursor; it only reads siblings. Used to check, before hydrating a kept
+  // fallback in place, that the client fallback matches the server-rendered
+  // nodes. See countHydratableChildrenWithinSuspenseInstance.
+  const endInstance: HydratableInstance | null =
+    getNextHydratableInstanceAfterSuspenseInstance(suspenseInstance);
+  const children: Array<HydratableInstance> = [];
+  let instance: HydratableInstance | null = nextHydratableInstance;
+  while (instance !== null && instance !== endInstance) {
+    children.push(instance);
+    instance = getNextHydratableSibling(instance);
+  }
+  return children;
+}
+
+export function countHydratableChildrenWithinSuspenseInstance(
+  suspenseInstance: SuspenseInstance,
+): number {
+  if (!supportsHydration) {
+    return 0;
+  }
+
+  // Count the hydratable nodes within the Suspense instance, starting from
+  // the current cursor (which the caller has already positioned at the first
+  // real fallback node, past any error template). This does not advance the
+  // cursor; it only reads siblings. Used to check, before hydrating a kept
+  // fallback in place, that the client fallback has the same number of
+  // top-level nodes as the server rendered. If the counts differ, the
+  // fallback cannot hydrate and must be recreated instead.
+  return getHydratableChildrenWithinSuspenseInstance(suspenseInstance).length;
+}
+
 function warnNonHydratedInstance(
   fiber: Fiber,
   rejectedCandidate: null | HydratableInstance,
@@ -805,7 +893,18 @@ function popHydrationState(fiber: Fiber): boolean {
   }
   popToNextHostParent(fiber);
   if (tag === SuspenseComponent) {
-    nextHydratableInstance = skipPastDehydratedSuspenseInstance(fiber);
+    // A boundary that is still dehydrated needs to skip past its instance so
+    // the parent resumes hydration after it. A boundary whose fallback was
+    // hydrated in place is no longer dehydrated: its fallback children
+    // already claimed the instance's DOM nodes, so there is nothing to skip
+    // past. (The keep-path pre-check verified the client and server node
+    // counts matched at entry; it does not guarantee nothing remains after
+    // hydration, but any leftover is caught by the usual unhydrated-tail
+    // check in popHydrationState.)
+    const suspenseState: SuspenseState | null = fiber.memoizedState;
+    if (suspenseState !== null && suspenseState.dehydrated !== null) {
+      nextHydratableInstance = skipPastDehydratedSuspenseInstance(fiber);
+    }
   } else if (tag === ActivityComponent) {
     nextHydratableInstance = skipPastDehydratedActivityInstance(fiber);
   } else if (supportsSingletons && tag === HostSingleton) {
