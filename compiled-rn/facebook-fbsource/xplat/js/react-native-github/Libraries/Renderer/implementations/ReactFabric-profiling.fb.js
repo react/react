@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<c595b08612012e80d667cb3f8c676ab9>>
+ * @generated SignedSource<<3afc16bc87f554e6602a92adf5517d31>>
  */
 
 "use strict";
@@ -13521,16 +13521,16 @@ batchedUpdatesImpl = function (fn, a) {
   return fn(a);
 };
 var roots = new Map(),
-  internals$jscomp$inline_1549 = {
+  internals$jscomp$inline_1548 = {
     bundleType: 0,
-    version: "19.3.0-native-fb-fa623797-20261215",
+    version: "19.3.0-native-fb-65d2a639-20261215",
     rendererPackageName: "react-native-renderer",
     currentDispatcherRef: ReactSharedInternals,
-    reconcilerVersion: "19.3.0-native-fb-fa623797-20261215"
+    reconcilerVersion: "19.3.0-native-fb-65d2a639-20261215"
   };
 null !== extraDevToolsConfig &&
-  (internals$jscomp$inline_1549.rendererConfig = extraDevToolsConfig);
-internals$jscomp$inline_1549.getLaneLabelMap = function () {
+  (internals$jscomp$inline_1548.rendererConfig = extraDevToolsConfig);
+internals$jscomp$inline_1548.getLaneLabelMap = function () {
   for (
     var map = new Map(), lane = 1, index$177 = 0;
     31 > index$177;
@@ -13542,20 +13542,20 @@ internals$jscomp$inline_1549.getLaneLabelMap = function () {
   }
   return map;
 };
-internals$jscomp$inline_1549.injectProfilingHooks = function (profilingHooks) {
+internals$jscomp$inline_1548.injectProfilingHooks = function (profilingHooks) {
   injectedProfilingHooks = profilingHooks;
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_1885 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_1884 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_1885.isDisabled &&
-    hook$jscomp$inline_1885.supportsFiber
+    !hook$jscomp$inline_1884.isDisabled &&
+    hook$jscomp$inline_1884.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_1885.inject(
-        internals$jscomp$inline_1549
+      (rendererID = hook$jscomp$inline_1884.inject(
+        internals$jscomp$inline_1548
       )),
-        (injectedHook = hook$jscomp$inline_1885);
+        (injectedHook = hook$jscomp$inline_1884);
     } catch (err) {}
 }
 exports.createPortal = function (children, containerTag) {

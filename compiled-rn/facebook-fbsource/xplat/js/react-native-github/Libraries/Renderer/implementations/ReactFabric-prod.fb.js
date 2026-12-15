@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<cbd13f5c3cf99e253a2efacdca925e45>>
+ * @generated SignedSource<<cc03dc58fe58dd90742cda7e5e13764a>>
  */
 
 "use strict";
@@ -11517,26 +11517,26 @@ batchedUpdatesImpl = function (fn, a) {
   return fn(a);
 };
 var roots = new Map(),
-  internals$jscomp$inline_1226 = {
+  internals$jscomp$inline_1225 = {
     bundleType: 0,
-    version: "19.3.0-native-fb-fa623797-20261215",
+    version: "19.3.0-native-fb-65d2a639-20261215",
     rendererPackageName: "react-native-renderer",
     currentDispatcherRef: ReactSharedInternals,
-    reconcilerVersion: "19.3.0-native-fb-fa623797-20261215"
+    reconcilerVersion: "19.3.0-native-fb-65d2a639-20261215"
   };
 null !== extraDevToolsConfig &&
-  (internals$jscomp$inline_1226.rendererConfig = extraDevToolsConfig);
+  (internals$jscomp$inline_1225.rendererConfig = extraDevToolsConfig);
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_1528 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_1527 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_1528.isDisabled &&
-    hook$jscomp$inline_1528.supportsFiber
+    !hook$jscomp$inline_1527.isDisabled &&
+    hook$jscomp$inline_1527.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_1528.inject(
-        internals$jscomp$inline_1226
+      (rendererID = hook$jscomp$inline_1527.inject(
+        internals$jscomp$inline_1225
       )),
-        (injectedHook = hook$jscomp$inline_1528);
+        (injectedHook = hook$jscomp$inline_1527);
     } catch (err) {}
 }
 exports.createPortal = function (children, containerTag) {

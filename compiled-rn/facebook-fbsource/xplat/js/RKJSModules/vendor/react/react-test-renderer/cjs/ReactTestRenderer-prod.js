@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<cd855ee2a5ba8cfcf2d0e712238dbfeb>>
+ * @generated SignedSource<<e7d30dc187473baea1270814c1c520f0>>
  */
 
 "use strict";
@@ -11170,24 +11170,24 @@ function wrapFiber(fiber) {
     fiberToWrapper.set(fiber, wrapper));
   return wrapper;
 }
-var internals$jscomp$inline_1572 = {
+var internals$jscomp$inline_1571 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-fa623797-20261215",
+  version: "19.3.0-native-fb-65d2a639-20261215",
   rendererPackageName: "react-test-renderer",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-fa623797-20261215"
+  reconcilerVersion: "19.3.0-native-fb-65d2a639-20261215"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_1573 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_1572 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_1573.isDisabled &&
-    hook$jscomp$inline_1573.supportsFiber
+    !hook$jscomp$inline_1572.isDisabled &&
+    hook$jscomp$inline_1572.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_1573.inject(
-        internals$jscomp$inline_1572
+      (rendererID = hook$jscomp$inline_1572.inject(
+        internals$jscomp$inline_1571
       )),
-        (injectedHook = hook$jscomp$inline_1573);
+        (injectedHook = hook$jscomp$inline_1572);
     } catch (err) {}
 }
 exports._Scheduler = Scheduler;
@@ -11303,4 +11303,4 @@ exports.create = function (element, options) {
 exports.unstable_batchedUpdates = function (fn, a) {
   return fn(a);
 };
-exports.version = "19.3.0-native-fb-fa623797-20261215";
+exports.version = "19.3.0-native-fb-65d2a639-20261215";

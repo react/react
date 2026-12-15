@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<64280f1b2b77497c0327c56050163b7a>>
+ * @generated SignedSource<<edcbfcc2402411c5dbbf00771dc74d1d>>
  */
 
 /*
@@ -16619,20 +16619,20 @@ function debounceScrollEnd(targetInst, nativeEvent, nativeEventTarget) {
     (nativeEventTarget[internalScrollTimer] = targetInst));
 }
 for (
-  var i$jscomp$inline_2054 = 0;
-  i$jscomp$inline_2054 < simpleEventPluginEvents.length;
-  i$jscomp$inline_2054++
+  var i$jscomp$inline_2053 = 0;
+  i$jscomp$inline_2053 < simpleEventPluginEvents.length;
+  i$jscomp$inline_2053++
 ) {
-  var eventName$jscomp$inline_2055 =
-      simpleEventPluginEvents[i$jscomp$inline_2054],
-    domEventName$jscomp$inline_2056 =
-      eventName$jscomp$inline_2055.toLowerCase(),
-    capitalizedEvent$jscomp$inline_2057 =
-      eventName$jscomp$inline_2055[0].toUpperCase() +
-      eventName$jscomp$inline_2055.slice(1);
+  var eventName$jscomp$inline_2054 =
+      simpleEventPluginEvents[i$jscomp$inline_2053],
+    domEventName$jscomp$inline_2055 =
+      eventName$jscomp$inline_2054.toLowerCase(),
+    capitalizedEvent$jscomp$inline_2056 =
+      eventName$jscomp$inline_2054[0].toUpperCase() +
+      eventName$jscomp$inline_2054.slice(1);
   registerSimpleEvent(
-    domEventName$jscomp$inline_2056,
-    "on" + capitalizedEvent$jscomp$inline_2057
+    domEventName$jscomp$inline_2055,
+    "on" + capitalizedEvent$jscomp$inline_2056
   );
 }
 registerSimpleEvent(ANIMATION_CANCEL, "onAnimationCancel");
@@ -21653,16 +21653,16 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
     0 === i && attemptExplicitHydrationTarget(target);
   }
 };
-var isomorphicReactPackageVersion$jscomp$inline_2494 = React.version;
+var isomorphicReactPackageVersion$jscomp$inline_2493 = React.version;
 if (
-  "19.3.0-native-fb-fa623797-20261215" !==
-  isomorphicReactPackageVersion$jscomp$inline_2494
+  "19.3.0-native-fb-65d2a639-20261215" !==
+  isomorphicReactPackageVersion$jscomp$inline_2493
 )
   throw Error(
     formatProdErrorMessage(
       527,
-      isomorphicReactPackageVersion$jscomp$inline_2494,
-      "19.3.0-native-fb-fa623797-20261215"
+      isomorphicReactPackageVersion$jscomp$inline_2493,
+      "19.3.0-native-fb-65d2a639-20261215"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -21682,12 +21682,12 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
     null === componentOrElement ? null : componentOrElement.stateNode;
   return componentOrElement;
 };
-var internals$jscomp$inline_2501 = {
+var internals$jscomp$inline_2500 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-fa623797-20261215",
+  version: "19.3.0-native-fb-65d2a639-20261215",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-fa623797-20261215",
+  reconcilerVersion: "19.3.0-native-fb-65d2a639-20261215",
   getLaneLabelMap: function () {
     for (
       var map = new Map(), lane = 1, index$343 = 0;
@@ -21705,16 +21705,16 @@ var internals$jscomp$inline_2501 = {
   }
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_3102 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_3101 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_3102.isDisabled &&
-    hook$jscomp$inline_3102.supportsFiber
+    !hook$jscomp$inline_3101.isDisabled &&
+    hook$jscomp$inline_3101.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_3102.inject(
-        internals$jscomp$inline_2501
+      (rendererID = hook$jscomp$inline_3101.inject(
+        internals$jscomp$inline_2500
       )),
-        (injectedHook = hook$jscomp$inline_3102);
+        (injectedHook = hook$jscomp$inline_3101);
     } catch (err) {}
 }
 exports.createRoot = function (container, options) {
@@ -21808,4 +21808,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-fa623797-20261215";
+exports.version = "19.3.0-native-fb-65d2a639-20261215";

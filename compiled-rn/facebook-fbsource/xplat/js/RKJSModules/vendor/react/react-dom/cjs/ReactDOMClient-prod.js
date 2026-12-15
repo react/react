@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<3cc42343b261ce49b898db539e9ec43f>>
+ * @generated SignedSource<<43390d916cf9d4eda17e29a403aa7e03>>
  */
 
 /*
@@ -14610,20 +14610,20 @@ function debounceScrollEnd(targetInst, nativeEvent, nativeEventTarget) {
     (nativeEventTarget[internalScrollTimer] = targetInst));
 }
 for (
-  var i$jscomp$inline_1709 = 0;
-  i$jscomp$inline_1709 < simpleEventPluginEvents.length;
-  i$jscomp$inline_1709++
+  var i$jscomp$inline_1708 = 0;
+  i$jscomp$inline_1708 < simpleEventPluginEvents.length;
+  i$jscomp$inline_1708++
 ) {
-  var eventName$jscomp$inline_1710 =
-      simpleEventPluginEvents[i$jscomp$inline_1709],
-    domEventName$jscomp$inline_1711 =
-      eventName$jscomp$inline_1710.toLowerCase(),
-    capitalizedEvent$jscomp$inline_1712 =
-      eventName$jscomp$inline_1710[0].toUpperCase() +
-      eventName$jscomp$inline_1710.slice(1);
+  var eventName$jscomp$inline_1709 =
+      simpleEventPluginEvents[i$jscomp$inline_1708],
+    domEventName$jscomp$inline_1710 =
+      eventName$jscomp$inline_1709.toLowerCase(),
+    capitalizedEvent$jscomp$inline_1711 =
+      eventName$jscomp$inline_1709[0].toUpperCase() +
+      eventName$jscomp$inline_1709.slice(1);
   registerSimpleEvent(
-    domEventName$jscomp$inline_1711,
-    "on" + capitalizedEvent$jscomp$inline_1712
+    domEventName$jscomp$inline_1710,
+    "on" + capitalizedEvent$jscomp$inline_1711
   );
 }
 registerSimpleEvent(ANIMATION_CANCEL, "onAnimationCancel");
@@ -19607,16 +19607,16 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
     0 === i && attemptExplicitHydrationTarget(target);
   }
 };
-var isomorphicReactPackageVersion$jscomp$inline_2147 = React.version;
+var isomorphicReactPackageVersion$jscomp$inline_2146 = React.version;
 if (
-  "19.3.0-native-fb-fa623797-20261215" !==
-  isomorphicReactPackageVersion$jscomp$inline_2147
+  "19.3.0-native-fb-65d2a639-20261215" !==
+  isomorphicReactPackageVersion$jscomp$inline_2146
 )
   throw Error(
     formatProdErrorMessage(
       527,
-      isomorphicReactPackageVersion$jscomp$inline_2147,
-      "19.3.0-native-fb-fa623797-20261215"
+      isomorphicReactPackageVersion$jscomp$inline_2146,
+      "19.3.0-native-fb-65d2a639-20261215"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -19636,24 +19636,24 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
     null === componentOrElement ? null : componentOrElement.stateNode;
   return componentOrElement;
 };
-var internals$jscomp$inline_2740 = {
+var internals$jscomp$inline_2739 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-fa623797-20261215",
+  version: "19.3.0-native-fb-65d2a639-20261215",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-fa623797-20261215"
+  reconcilerVersion: "19.3.0-native-fb-65d2a639-20261215"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_2741 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_2740 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_2741.isDisabled &&
-    hook$jscomp$inline_2741.supportsFiber
+    !hook$jscomp$inline_2740.isDisabled &&
+    hook$jscomp$inline_2740.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_2741.inject(
-        internals$jscomp$inline_2740
+      (rendererID = hook$jscomp$inline_2740.inject(
+        internals$jscomp$inline_2739
       )),
-        (injectedHook = hook$jscomp$inline_2741);
+        (injectedHook = hook$jscomp$inline_2740);
     } catch (err) {}
 }
 exports.createRoot = function (container, options) {
@@ -19746,4 +19746,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-fa623797-20261215";
+exports.version = "19.3.0-native-fb-65d2a639-20261215";
