@@ -7,7 +7,7 @@
  * @noformat
  * @nolint
  * @flow strict
- * @generated SignedSource<<e1b46695f59d1470f7991b337a8228fa>>
+ * @generated SignedSource<<192fe0bdcdf24c517a60ca607d75054d>>
  */
 
 import type {
@@ -117,6 +117,7 @@ export type TouchedViewDataAtPoint = Readonly<{
 }>;
 
 export type RenderRootOptions = {
+  identifierPrefix?: string,
   onUncaughtError?: (
     error: unknown,
     errorInfo: {readonly componentStack?: ?string},
