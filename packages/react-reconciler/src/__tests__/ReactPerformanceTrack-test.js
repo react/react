@@ -55,6 +55,38 @@ describe('ReactPerformanceTracks', () => {
     }
   }
 
+  // @gate enableSuspenseThrottleConfig && enableComponentPerformanceTrack && __DEV__
+  it('records the mixed retry render before waiting for the first reveal', async () => {
+    const {waitForAll} = require('internal-test-utils');
+    let resolve;
+    const data = new Promise(r => (resolve = r));
+    function Content() {
+      React.use(data);
+      Scheduler.unstable_advanceTime(5);
+      return 'Ready';
+    }
+    const root = ReactNoop.createRoot();
+    root.render(
+      <>
+        <React.Suspense unstable_throttle={200} fallback="A">
+          <Content />
+        </React.Suspense>
+        <React.Suspense unstable_throttle={500} fallback="B">
+          <Content />
+        </React.Suspense>
+      </>,
+    );
+    await waitForAll([]);
+    getConsoleTimestampEntries();
+    Scheduler.unstable_advanceTime(50);
+    resolve();
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('AB');
+    expect(
+      getConsoleTimestampEntries().filter(([name]) => name === 'Render'),
+    ).toEqual([expect.arrayContaining(['Render', 50, 60])]);
+  });
+
   // @gate __DEV__ && enableComponentPerformanceTrack
   it('shows a hint if an update is triggered by a deeply equal object', async () => {
     const App = function App({items}) {

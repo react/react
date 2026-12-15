@@ -10,9 +10,10 @@
 import {enableSuspenseThrottleConfig} from './ReactFeatureFlags';
 
 // The default amount of time a Suspense boundary waits after its fallback
-// appears or disappears before it's allowed to change again. This can be
-// configured with the `unstable_suspenseThrottle` option when
-// `enableSuspenseThrottleConfig` is on.
+// appears before revealing its content. This can be
+// configured with the `unstable_suspenseThrottle` root option or per boundary
+// with `<Suspense unstable_throttle={ms}>` when `enableSuspenseThrottleConfig`
+// is on.
 export const DEFAULT_SUSPENSE_THROTTLE_MS: number = 300;
 
 const didWarnAboutInvalidThrottle: Set<string> =
