@@ -4997,18 +4997,11 @@ fn lower_assignment_at(
                     react_compiler_ast::patterns::ObjectPatternProperty::ObjectProperty(
                         obj_prop,
                     ) => {
-                        if obj_prop.computed {
-                            builder.record_error(CompilerErrorDetail {
-                                reason: "(BuildHIR::lowerAssignment) Handle computed properties in ObjectPattern".to_string(),
-                                category: ErrorCategory::Todo,
-                                loc: convert_base_loc(&obj_prop.base),
-                                description: None,
-                                suggestions: None,
-                            })?;
-                            continue;
-                        }
-
-                        let key = match lower_object_property_key(builder, &obj_prop.key, false)? {
+                        let key = match lower_object_property_key(
+                            builder,
+                            &obj_prop.key,
+                            obj_prop.computed,
+                        )? {
                             Some(k) => k,
                             None => continue,
                         };

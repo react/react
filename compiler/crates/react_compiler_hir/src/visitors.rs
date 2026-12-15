@@ -220,8 +220,19 @@ pub fn each_instruction_value_operand_with_functions(
         InstructionValue::StoreGlobal { value: val, .. } => {
             result.push(val.clone());
         }
-        InstructionValue::Destructure { value: val, .. } => {
+        InstructionValue::Destructure {
+            lvalue, value: val, ..
+        } => {
             result.push(val.clone());
+            if let Pattern::Object(obj) = &lvalue.pattern {
+                for property in &obj.properties {
+                    if let ObjectPropertyOrSpread::Property(prop) = property {
+                        if let ObjectPropertyKey::Computed { name } = &prop.key {
+                            result.push(name.clone());
+                        }
+                    }
+                }
+            }
         }
         InstructionValue::PropertyLoad { object, .. } => {
             result.push(object.clone());
@@ -686,8 +697,19 @@ pub fn map_instruction_value_operands(
         InstructionValue::StoreGlobal { value: val, .. } => {
             *val = f(val.clone());
         }
-        InstructionValue::Destructure { value: val, .. } => {
+        InstructionValue::Destructure {
+            lvalue, value: val, ..
+        } => {
             *val = f(val.clone());
+            if let Pattern::Object(obj) = &mut lvalue.pattern {
+                for property in obj.properties.iter_mut() {
+                    if let ObjectPropertyOrSpread::Property(prop) = property {
+                        if let ObjectPropertyKey::Computed { name } = &mut prop.key {
+                            *name = f(name.clone());
+                        }
+                    }
+                }
+            }
         }
         InstructionValue::NewExpression { callee, args, .. }
         | InstructionValue::CallExpression { callee, args, .. } => {
@@ -1547,8 +1569,19 @@ pub fn for_each_instruction_value_operand_mut(
         InstructionValue::StoreGlobal { value: val, .. } => {
             f(val);
         }
-        InstructionValue::Destructure { value: val, .. } => {
+        InstructionValue::Destructure {
+            lvalue, value: val, ..
+        } => {
             f(val);
+            if let Pattern::Object(obj) = &mut lvalue.pattern {
+                for property in obj.properties.iter_mut() {
+                    if let ObjectPropertyOrSpread::Property(prop) = property {
+                        if let ObjectPropertyKey::Computed { name } = &mut prop.key {
+                            f(name);
+                        }
+                    }
+                }
+            }
         }
         InstructionValue::NewExpression { callee, args, .. }
         | InstructionValue::CallExpression { callee, args, .. } => {

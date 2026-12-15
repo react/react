@@ -717,7 +717,9 @@ function collectDependencies(
           break;
         }
         case 'Destructure': {
-          visit(value.value);
+          for (const operand of eachInstructionValueOperand(value)) {
+            visit(operand);
+          }
           if (value.lvalue.kind !== InstructionKind.Reassign) {
             for (const lvalue of eachInstructionValueLValue(value)) {
               const local: Temporary = {
