@@ -1083,6 +1083,11 @@ __DEV__ &&
         : pop(didPerformWorkStackCursor, workInProgress);
       push(didPerformWorkStackCursor, didChange, workInProgress);
     }
+    function getValidSuspenseThrottle(value) {
+      return "number" === typeof value && 0 <= value && Infinity !== value
+        ? value
+        : null;
+    }
     function getViewTransitionName(props, instance) {
       if (null != props.name && "auto" !== props.name) return props.name;
       if (null !== instance.autoName) return instance.autoName;
@@ -1777,6 +1782,38 @@ __DEV__ &&
                   errors
                 ));
     }
+    function logRenderPhase(startTime, endTime, lanes, debugTask) {
+      if (supportsUserTiming && !(endTime <= startTime)) {
+        var color =
+          (lanes & 738197653) === lanes ? "tertiary-dark" : "primary-dark";
+        lanes =
+          (lanes & 536870912) === lanes
+            ? "Prepared"
+            : (lanes & 201326741) === lanes
+              ? "Hydrated"
+              : "Render";
+        debugTask
+          ? debugTask.run(
+              console.timeStamp.bind(
+                console,
+                lanes,
+                startTime,
+                endTime,
+                currentTrack,
+                "Scheduler \u269b",
+                color
+              )
+            )
+          : console.timeStamp(
+              lanes,
+              startTime,
+              endTime,
+              currentTrack,
+              "Scheduler \u269b",
+              color
+            );
+      }
+    }
     function logSuspendedRenderPhase(startTime, endTime, lanes, debugTask) {
       !supportsUserTiming ||
         endTime <= startTime ||
@@ -2146,8 +2183,8 @@ __DEV__ &&
                 } else {
                   try {
                     Fake.call();
-                  } catch (x$0) {
-                    control = x$0;
+                  } catch (x$1) {
+                    control = x$1;
                   }
                   Fake = !1;
                   try {
@@ -2177,8 +2214,8 @@ __DEV__ &&
               } else {
                 try {
                   throw Error();
-                } catch (x$1) {
-                  control = x$1;
+                } catch (x$2) {
+                  control = x$2;
                 }
                 (Fake = fn()) &&
                   "function" === typeof Fake.catch &&
@@ -3282,6 +3319,11 @@ __DEV__ &&
         transitionEventTime = -1.1;
         transitionEventType = null;
       }
+    }
+    function trackSuspendedTime(lanes, renderEndTime) {
+      0 !== (lanes & 127)
+        ? (blockingSuspendedTime = renderEndTime)
+        : 0 !== (lanes & 4194048) && (transitionSuspendedTime = renderEndTime);
     }
     function pushNestedEffectDurations() {
       var prevEffectDuration = profilerEffectDuration;
@@ -5436,6 +5478,9 @@ __DEV__ &&
       pop(currentTreeHiddenStackCursor, fiber);
       pop(prevEntangledRenderLanesCursor, fiber);
     }
+    function isCurrentTreeHidden() {
+      return null !== currentTreeHiddenStackCursor.current;
+    }
     function pushPrimaryTreeSuspenseHandler(handler) {
       var current = handler.alternate,
         props = handler.pendingProps;
@@ -5445,10 +5490,10 @@ __DEV__ &&
         handler
       );
       !0 !== props.unstable_avoidThisFallback ||
-      (null !== current && null === currentTreeHiddenStackCursor.current)
+      (null !== current && !isCurrentTreeHidden())
         ? (push(suspenseHandlerStackCursor, handler, handler),
           null === shellBoundary &&
-            (null === current || null !== currentTreeHiddenStackCursor.current
+            (null === current || isCurrentTreeHidden()
               ? (shellBoundary = handler)
               : null !== current.memoizedState && (shellBoundary = handler)))
         : null === shellBoundary
@@ -6408,8 +6453,8 @@ __DEV__ &&
         try {
           (currentTransition = action(prevState, payload)),
             handleActionReturnValue(actionQueue, node, currentTransition);
-        } catch (error$2) {
-          onActionError(actionQueue, node, error$2);
+        } catch (error$3) {
+          onActionError(actionQueue, node, error$3);
         }
     }
     function handleActionReturnValue(actionQueue, node, returnValue) {
@@ -6815,7 +6860,7 @@ __DEV__ &&
           );
       }
       if (objectIs(value, prevValue)) return value;
-      if (null !== currentTreeHiddenStackCursor.current)
+      if (isCurrentTreeHidden())
         return (
           (hook = mountDeferredValueImpl(hook, value, initialValue)),
           objectIs(hook, prevValue) || (didReceiveUpdate = !0),
@@ -7997,7 +8042,7 @@ __DEV__ &&
         if (prevState.deferredAction === action) return action;
         if (0 !== (prevState.baseLanes & currentEntangledLane)) return null;
       }
-      return null !== currentTreeHiddenStackCursor.current
+      return isCurrentTreeHidden()
         ? null
         : 0 !== (renderLanes & currentEntangledLane)
           ? action
@@ -8917,16 +8962,32 @@ __DEV__ &&
     function updateSuspenseComponent(current, workInProgress, renderLanes) {
       var nextProps = workInProgress.pendingProps;
       shouldSuspendImpl(workInProgress) && (workInProgress.flags |= 128);
+      if (enableSuspenseThrottleConfig) {
+        var value = nextProps.unstable_throttle;
+        void 0 === value ||
+          null === value ||
+          null !== getValidSuspenseThrottle(value) ||
+          didWarnAboutInvalidThrottle.has(
+            "The `unstable_throttle` prop on <Suspense>"
+          ) ||
+          (didWarnAboutInvalidThrottle.add(
+            "The `unstable_throttle` prop on <Suspense>"
+          ),
+          console.error(
+            "%s must be a finite number greater than or equal to 0, but received `%s`. The default throttle will be used instead.",
+            "The `unstable_throttle` prop on <Suspense>",
+            "number" === typeof value ? value : typeof value
+          ));
+      }
       var showFallback = !1,
-        didSuspend = 0 !== (workInProgress.flags & 128),
-        JSCompiler_temp;
-      (JSCompiler_temp = didSuspend) ||
-        (JSCompiler_temp =
+        didSuspend = 0 !== (workInProgress.flags & 128);
+      (value = didSuspend) ||
+        (value =
           null !== current && null === current.memoizedState
             ? !1
             : 0 !== (suspenseStackCursor.current & ForceSuspenseFallback));
-      JSCompiler_temp && ((showFallback = !0), (workInProgress.flags &= -129));
-      JSCompiler_temp = 0 !== (workInProgress.flags & 32);
+      value && ((showFallback = !0), (workInProgress.flags &= -129));
+      value = 0 !== (workInProgress.flags & 32);
       workInProgress.flags &= -33;
       if (null === current) {
         didSuspend = nextProps.children;
@@ -8945,7 +9006,7 @@ __DEV__ &&
               mountSuspenseOffscreenState(renderLanes)),
             (nextProps.childLanes = getRemainingWorkInPrimaryTree(
               current,
-              JSCompiler_temp,
+              value,
               renderLanes
             )),
             (workInProgress.memoizedState = SUSPENDED_MARKER),
@@ -8982,7 +9043,7 @@ __DEV__ &&
               mountSuspenseOffscreenState(renderLanes)),
             (nextProps.childLanes = getRemainingWorkInPrimaryTree(
               current,
-              JSCompiler_temp,
+              value,
               renderLanes
             )),
             (workInProgress.memoizedState = SUSPENDED_MARKER),
@@ -9000,13 +9061,29 @@ __DEV__ &&
             current,
             workInProgress,
             didSuspend,
-            JSCompiler_temp,
+            value,
             nextProps,
             _dehydrated2,
             nextFallbackChildren,
             renderLanes
           );
       }
+      if (
+        (didSuspend =
+          enableSuspenseThrottleConfig &&
+          !showFallback &&
+          null !== nextFallbackChildren &&
+          !isCurrentTreeHidden())
+      )
+        didSuspend =
+          -1 !== workInProgressRootRevealThrottleCutoff &&
+          !workInProgressRootIsPrerendering &&
+          null === ReactSharedInternals.actQueue &&
+          getSuspenseRevealTime(workInProgress) >
+            workInProgressRootRevealThrottleCutoff + 10;
+      didSuspend &&
+        ((workInProgress.lanes |= renderLanes & -renderLanes),
+        (showFallback = !0));
       if (showFallback) {
         reuseSuspenseHandlerOnStack(workInProgress);
         showFallback = nextProps.fallback;
@@ -9084,7 +9161,7 @@ __DEV__ &&
         propagateParentContextChanges(showFallback, nextProps, renderLanes, !0);
         nextProps.childLanes = getRemainingWorkInPrimaryTree(
           current,
-          JSCompiler_temp,
+          value,
           renderLanes
         );
         workInProgress.memoizedState = SUSPENDED_MARKER;
@@ -9104,11 +9181,11 @@ __DEV__ &&
       renderLanes.return = workInProgress;
       renderLanes.sibling = null;
       null !== current &&
-        ((JSCompiler_temp = workInProgress.deletions),
-        null === JSCompiler_temp
+        ((value = workInProgress.deletions),
+        null === value
           ? ((workInProgress.deletions = [current]),
             (workInProgress.flags |= 16))
-          : JSCompiler_temp.push(current));
+          : value.push(current));
       workInProgress.child = renderLanes;
       workInProgress.memoizedState = null;
       return renderLanes;
@@ -9259,7 +9336,7 @@ __DEV__ &&
         propagateParentContextChanges(current, workInProgress, renderLanes, !1);
       didPrimaryChildrenDefer = 0 !== (renderLanes & current.childLanes);
       if (didReceiveUpdate || didPrimaryChildrenDefer) {
-        if (null !== currentTreeHiddenStackCursor.current)
+        if (isCurrentTreeHidden())
           return retrySuspenseComponentWithoutHydrating(
             current,
             workInProgress,
@@ -9487,7 +9564,15 @@ __DEV__ &&
         null !== current &&
         0 !== (current.flags & 128)
       )
-        a: for (current = workInProgress.child; null !== current; ) {
+        a: for (
+          enableSuspenseThrottleConfig &&
+            "together" === revealOrder &&
+            ((workInProgressRootHasSuspenseListRetry = !0),
+            (workInProgressRootRevealThrottleCutoff = -1)),
+            current = workInProgress.child;
+          null !== current;
+
+        ) {
           if (13 === current.tag)
             null !== current.memoizedState &&
               scheduleSuspenseWorkOnFiber(current, renderLanes, workInProgress);
@@ -10135,7 +10220,7 @@ __DEV__ &&
                 );
               nextProps = 0 !== (renderLanes & current.childLanes);
               if (didReceiveUpdate || nextProps) {
-                if (null === currentTreeHiddenStackCursor.current) {
+                if (!isCurrentTreeHidden()) {
                   prevSibling = workInProgressRoot;
                   if (
                     null !== prevSibling &&
@@ -10781,23 +10866,43 @@ __DEV__ &&
               workInProgress
             );
           renderLanes = null !== newProps;
-          current = null !== current && null !== current.memoizedState;
+          newProps = null !== current && null !== current.memoizedState;
           if (renderLanes) {
-            newProps = workInProgress.child;
-            instance = null;
-            null !== newProps.alternate &&
-              null !== newProps.alternate.memoizedState &&
-              null !== newProps.alternate.memoizedState.cachePool &&
-              (instance = newProps.alternate.memoizedState.cachePool.pool);
+            instance = workInProgress.child;
+            var _previousCache = null;
+            null !== instance.alternate &&
+              null !== instance.alternate.memoizedState &&
+              null !== instance.alternate.memoizedState.cachePool &&
+              (_previousCache =
+                instance.alternate.memoizedState.cachePool.pool);
             var _cache = null;
-            null !== newProps.memoizedState &&
-              null !== newProps.memoizedState.cachePool &&
-              (_cache = newProps.memoizedState.cachePool.pool);
-            _cache !== instance && (newProps.flags |= 2048);
+            null !== instance.memoizedState &&
+              null !== instance.memoizedState.cachePool &&
+              (_cache = instance.memoizedState.cachePool.pool);
+            _cache !== _previousCache && (instance.flags |= 2048);
           }
-          renderLanes !== current &&
+          renderLanes !== newProps &&
             (enableTransitionTracing && (workInProgress.child.flags |= 2048),
             renderLanes && (workInProgress.child.flags |= 8192));
+          enableSuspenseThrottleConfig &&
+            newProps &&
+            null !== current &&
+            null === current.memoizedState.dehydrated &&
+            !isCurrentTreeHidden() &&
+            ((current = getSuspenseRevealTime(workInProgress)),
+            renderLanes
+              ? (workInProgressRootPrewarmTime = Math.max(
+                  workInProgressRootPrewarmTime,
+                  current
+                ))
+              : ((workInProgressRootFirstReveal = Math.min(
+                  workInProgressRootFirstReveal,
+                  current
+                )),
+                (workInProgressRootLastReveal = Math.max(
+                  workInProgressRootLastReveal,
+                  current
+                ))));
           scheduleRetryEffect(workInProgress, workInProgress.updateQueue);
           null !== workInProgress.updateQueue &&
             null != workInProgress.memoizedProps.suspenseCallback &&
@@ -10833,8 +10938,8 @@ __DEV__ &&
           )
             return bubbleProperties(workInProgress), null;
           instance = 0 !== (workInProgress.flags & 128);
-          _cache = newProps.rendering;
-          if (null === _cache)
+          _previousCache = newProps.rendering;
+          if (null === _previousCache)
             if (instance) cutOffTailIfNeeded(newProps, !1);
             else {
               if (
@@ -10842,11 +10947,11 @@ __DEV__ &&
                 (null !== current && 0 !== (current.flags & 128))
               )
                 for (current = workInProgress.child; null !== current; ) {
-                  _cache = findFirstSuspended(current);
-                  if (null !== _cache) {
+                  _previousCache = findFirstSuspended(current);
+                  if (null !== _previousCache) {
                     workInProgress.flags |= 128;
                     cutOffTailIfNeeded(newProps, !1);
-                    current = _cache.updateQueue;
+                    current = _previousCache.updateQueue;
                     workInProgress.updateQueue = current;
                     scheduleRetryEffect(workInProgress, current);
                     workInProgress.subtreeFlags = 0;
@@ -10877,7 +10982,10 @@ __DEV__ &&
             }
           else {
             if (!instance)
-              if (((current = findFirstSuspended(_cache)), null !== current)) {
+              if (
+                ((current = findFirstSuspended(_previousCache)),
+                null !== current)
+              ) {
                 if (
                   ((workInProgress.flags |= 128),
                   (instance = !0),
@@ -10888,7 +10996,7 @@ __DEV__ &&
                   null === newProps.tail &&
                     "collapsed" !== newProps.tailMode &&
                     "visible" !== newProps.tailMode &&
-                    !_cache.alternate)
+                    !_previousCache.alternate)
                 )
                   return bubbleProperties(workInProgress), null;
               } else
@@ -10900,13 +11008,13 @@ __DEV__ &&
                   cutOffTailIfNeeded(newProps, !1),
                   (workInProgress.lanes = 4194304));
             newProps.isBackwards
-              ? ((_cache.sibling = workInProgress.child),
-                (workInProgress.child = _cache))
+              ? ((_previousCache.sibling = workInProgress.child),
+                (workInProgress.child = _previousCache))
               : ((current = newProps.last),
                 null !== current
-                  ? (current.sibling = _cache)
-                  : (workInProgress.child = _cache),
-                (newProps.last = _cache));
+                  ? (current.sibling = _previousCache)
+                  : (workInProgress.child = _previousCache),
+                (newProps.last = _previousCache));
           }
           if (null !== newProps.tail) {
             current = newProps.tail;
@@ -10924,14 +11032,15 @@ __DEV__ &&
             newProps.tail = current.sibling;
             newProps.renderingStartTime = now$1();
             current.sibling = null;
-            _cache = suspenseStackCursor.current;
-            _cache = instance
-              ? (_cache & SubtreeSuspenseContextMask) | ForceSuspenseFallback
-              : _cache & SubtreeSuspenseContextMask;
+            _previousCache = suspenseStackCursor.current;
+            _previousCache = instance
+              ? (_previousCache & SubtreeSuspenseContextMask) |
+                ForceSuspenseFallback
+              : _previousCache & SubtreeSuspenseContextMask;
             "visible" !== newProps.tailMode &&
             "collapsed" !== newProps.tailMode &&
             renderLanes
-              ? ((renderLanes = _cache),
+              ? ((renderLanes = _previousCache),
                 push(
                   suspenseHandlerStackCursor,
                   workInProgress,
@@ -10939,7 +11048,7 @@ __DEV__ &&
                 ),
                 push(suspenseStackCursor, renderLanes, workInProgress),
                 null === shellBoundary && (shellBoundary = workInProgress))
-              : pushSuspenseListContext(workInProgress, _cache);
+              : pushSuspenseListContext(workInProgress, _previousCache);
             return current;
           }
           bubbleProperties(workInProgress);
@@ -11640,8 +11749,8 @@ __DEV__ &&
                 recordEffectDuration(current);
               }
             else runWithFiberInDEV(current, ref, null);
-          } catch (error$3) {
-            captureCommitPhaseError(current, nearestMountedAncestor, error$3);
+          } catch (error$4) {
+            captureCommitPhaseError(current, nearestMountedAncestor, error$4);
           }
         else ref.current = null;
     }
@@ -13475,12 +13584,17 @@ __DEV__ &&
         case 13:
           recursivelyTraverseMutationEffects(root, finishedWork, lanes);
           commitReconciliationEffects(finishedWork);
-          finishedWork.child.flags & 8192 &&
-            ((root = null !== finishedWork.memoizedState),
-            (lanes = null !== current && null !== current.memoizedState),
+          root = finishedWork.child;
+          root.flags & 8192 &&
+            ((lanes = null !== finishedWork.memoizedState),
+            (current = null !== current && null !== current.memoizedState),
+            enableSuspenseThrottleConfig &&
+              lanes &&
+              !current &&
+              (root.stateNode._mostRecentFallbackTime = now$1()),
             alwaysThrottleRetries
-              ? root !== lanes && (globalMostRecentFallbackTime = now$1())
-              : root && !lanes && (globalMostRecentFallbackTime = now$1()));
+              ? lanes !== current && (globalMostRecentFallbackTime = now$1())
+              : lanes && !current && (globalMostRecentFallbackTime = now$1()));
           if (flags & 4) {
             try {
               null !== finishedWork.memoizedState &&
@@ -15477,16 +15591,16 @@ __DEV__ &&
                 ));
         }
       }
-      startTime = (forceSync =
+      var exitStatus = (forceSync =
         (!forceSync &&
           0 === (lanes & 127) &&
           0 === (lanes & root.expiredLanes)) ||
         checkIfRootIsPrerendering(root, lanes))
         ? renderRootConcurrent(root, lanes)
         : renderRootSync(root, lanes, !0);
-      var renderWasConcurrent = forceSync;
+      startTime = forceSync;
       do {
-        if (startTime === RootInProgress) {
+        if (exitStatus === RootInProgress) {
           workInProgressRootIsPrerendering &&
             !forceSync &&
             markRootSuspended(root, lanes, 0, !1);
@@ -15498,7 +15612,7 @@ __DEV__ &&
           yieldedFiber = now$1();
           yieldEndTime = root.current.alternate;
           if (
-            renderWasConcurrent &&
+            startTime &&
             !isRenderConsistentWithExternalStores(yieldEndTime)
           ) {
             setCurrentTrackFromLanes(lanes);
@@ -15527,22 +15641,22 @@ __DEV__ &&
                     "error"
                   ));
             finalizeRender(lanes, yieldedFiber);
-            startTime = renderRootSync(root, lanes, !1);
-            renderWasConcurrent = !1;
+            exitStatus = renderRootSync(root, lanes, !1);
+            startTime = !1;
             continue;
           }
-          if (startTime === RootErrored) {
+          if (exitStatus === RootErrored) {
             var lanesThatJustErrored = lanes;
             root.errorRecoveryDisabledLanes & lanesThatJustErrored
-              ? (renderWasConcurrent = 0)
-              : ((renderWasConcurrent = root.pendingLanes & -536870913),
-                (renderWasConcurrent =
-                  0 !== renderWasConcurrent
-                    ? renderWasConcurrent
-                    : renderWasConcurrent & 536870912
+              ? (startTime = 0)
+              : ((startTime = root.pendingLanes & -536870913),
+                (startTime =
+                  0 !== startTime
+                    ? startTime
+                    : startTime & 536870912
                       ? 536870912
                       : 0));
-            if (0 !== renderWasConcurrent) {
+            if (0 !== startTime) {
               setCurrentTrackFromLanes(lanes);
               logErroredRenderPhase(
                 renderStartTime,
@@ -15551,31 +15665,27 @@ __DEV__ &&
                 workInProgressUpdateTask
               );
               finalizeRender(lanes, yieldedFiber);
-              lanes = renderWasConcurrent;
+              lanes = startTime;
               a: {
                 yieldedFiber = root;
-                startTime = workInProgressRootConcurrentErrors;
-                renderWasConcurrent = renderRootSync(
-                  yieldedFiber,
-                  renderWasConcurrent,
-                  !1
-                );
-                if (renderWasConcurrent === RootSuspendedAtTheShell)
+                exitStatus = workInProgressRootConcurrentErrors;
+                startTime = renderRootSync(yieldedFiber, startTime, !1);
+                if (startTime === RootSuspendedAtTheShell)
                   yieldedFiber.errorRecoveryDisabledLanes =
                     yieldedFiber.errorRecoveryDisabledLanes |
                     lanesThatJustErrored |
                     workInProgressDeferredLane;
-                else if (renderWasConcurrent !== RootErrored) {
+                else if (startTime !== RootErrored) {
                   if (workInProgressRootDidAttachPingListener) {
                     yieldedFiber.errorRecoveryDisabledLanes |=
                       lanesThatJustErrored;
                     workInProgressRootInterleavedUpdatedLanes |=
                       lanesThatJustErrored;
-                    startTime = RootSuspendedWithDelay;
+                    exitStatus = RootSuspendedWithDelay;
                     break a;
                   }
                   yieldedFiber = workInProgressRootRecoverableErrors;
-                  workInProgressRootRecoverableErrors = startTime;
+                  workInProgressRootRecoverableErrors = exitStatus;
                   null !== yieldedFiber &&
                     (null === workInProgressRootRecoverableErrors
                       ? (workInProgressRootRecoverableErrors = yieldedFiber)
@@ -15584,14 +15694,14 @@ __DEV__ &&
                           yieldedFiber
                         ));
                 }
-                startTime = renderWasConcurrent;
+                exitStatus = startTime;
               }
-              renderWasConcurrent = !1;
-              if (startTime !== RootErrored) continue;
+              startTime = !1;
+              if (exitStatus !== RootErrored) continue;
               else yieldedFiber = now$1();
             }
           }
-          if (startTime === RootFatalErrored) {
+          if (exitStatus === RootFatalErrored) {
             setCurrentTrackFromLanes(lanes);
             logErroredRenderPhase(
               renderStartTime,
@@ -15604,134 +15714,181 @@ __DEV__ &&
             markRootSuspended(root, lanes, 0, !0);
             break;
           }
-          a: {
-            forceSync = root;
-            switch (startTime) {
-              case RootInProgress:
-              case RootFatalErrored:
-                throw Error("Root did not complete. This is a bug in React.");
-              case RootSuspendedWithDelay:
-                if ((lanes & 4194048) !== lanes && (lanes & 62914560) !== lanes)
-                  break;
-              case RootSuspendedAtTheShell:
-                setCurrentTrackFromLanes(lanes);
-                logSuspendedRenderPhase(
-                  renderStartTime,
-                  yieldedFiber,
-                  lanes,
-                  workInProgressUpdateTask
-                );
-                finalizeRender(lanes, yieldedFiber);
-                yieldEndTime = lanes;
-                0 !== (yieldEndTime & 127)
-                  ? (blockingSuspendedTime = yieldedFiber)
-                  : 0 !== (yieldEndTime & 4194048) &&
-                    (transitionSuspendedTime = yieldedFiber);
-                markRootSuspended(
-                  forceSync,
-                  lanes,
-                  workInProgressDeferredLane,
-                  !workInProgressRootDidSkipSuspendedSiblings
-                );
-                break a;
-              case RootErrored:
-                workInProgressRootRecoverableErrors = null;
-                break;
-              case RootSuspended:
-              case RootCompleted:
-                break;
-              default:
-                throw Error("Unknown root exit status.");
-            }
-            if (null !== ReactSharedInternals.actQueue)
-              completeRoot(
-                forceSync,
-                yieldEndTime,
-                lanes,
-                workInProgressRootEntangledRenderLanes,
-                workInProgressRootRecoverableErrors,
-                workInProgressTransitions,
-                workInProgressRootDidIncludeRecursiveRenderUpdate,
-                workInProgressDeferredLane,
-                workInProgressRootInterleavedUpdatedLanes,
-                workInProgressSuspendedRetryLanes,
-                workInProgressRootDidSkipSuspendedSiblings,
-                startTime,
-                null,
-                null,
-                renderStartTime,
-                yieldedFiber
-              );
-            else {
-              if (
-                (lanes & 62914560) === lanes &&
-                (alwaysThrottleRetries || startTime === RootSuspended) &&
-                ((renderWasConcurrent =
-                  globalMostRecentFallbackTime +
-                  (enableSuspenseThrottleConfig
-                    ? forceSync.suspenseThrottle
-                    : FALLBACK_THROTTLE_MS) -
-                  now$1()),
-                10 < renderWasConcurrent)
-              ) {
-                markRootSuspended(
-                  forceSync,
-                  lanes,
-                  workInProgressDeferredLane,
-                  !workInProgressRootDidSkipSuspendedSiblings
-                );
-                if (0 !== getNextLanes(forceSync, 0, !0)) {
-                  markRootPinged(forceSync, lanes);
-                  break a;
-                }
-                pendingEffectsLanes = lanes;
-                forceSync.suspendedCommitLanes = lanes;
-                forceSync.timeoutHandle = scheduleTimeout(
-                  completeRootWhenReady.bind(
-                    null,
-                    forceSync,
-                    yieldEndTime,
-                    workInProgressRootRecoverableErrors,
-                    workInProgressTransitions,
-                    workInProgressRootDidIncludeRecursiveRenderUpdate,
-                    lanes,
-                    workInProgressRootEntangledRenderLanes,
-                    workInProgressDeferredLane,
-                    workInProgressRootInterleavedUpdatedLanes,
-                    workInProgressSuspendedRetryLanes,
-                    workInProgressRootDidSkipSuspendedSiblings,
-                    startTime,
-                    "Throttled",
-                    renderStartTime,
-                    yieldedFiber
-                  ),
-                  renderWasConcurrent
-                );
-                break a;
-              }
-              completeRootWhenReady(
-                forceSync,
-                yieldEndTime,
-                workInProgressRootRecoverableErrors,
-                workInProgressTransitions,
-                workInProgressRootDidIncludeRecursiveRenderUpdate,
-                lanes,
-                workInProgressRootEntangledRenderLanes,
-                workInProgressDeferredLane,
-                workInProgressRootInterleavedUpdatedLanes,
-                workInProgressSuspendedRetryLanes,
-                workInProgressRootDidSkipSuspendedSiblings,
-                startTime,
-                null,
-                renderStartTime,
-                yieldedFiber
-              );
-            }
-          }
+          finishConcurrentRender(
+            root,
+            exitStatus,
+            yieldEndTime,
+            lanes,
+            yieldedFiber
+          );
         }
         break;
       } while (1);
       ensureRootIsScheduled(root);
+    }
+    function finishConcurrentRender(
+      root,
+      exitStatus,
+      finishedWork,
+      lanes,
+      renderEndTime
+    ) {
+      switch (exitStatus) {
+        case RootInProgress:
+        case RootFatalErrored:
+          throw Error("Root did not complete. This is a bug in React.");
+        case RootSuspendedWithDelay:
+          if ((lanes & 4194048) !== lanes && (lanes & 62914560) !== lanes)
+            break;
+        case RootSuspendedAtTheShell:
+          setCurrentTrackFromLanes(lanes);
+          logSuspendedRenderPhase(
+            renderStartTime,
+            renderEndTime,
+            lanes,
+            workInProgressUpdateTask
+          );
+          finalizeRender(lanes, renderEndTime);
+          trackSuspendedTime(lanes, renderEndTime);
+          markRootSuspended(
+            root,
+            lanes,
+            workInProgressDeferredLane,
+            !workInProgressRootDidSkipSuspendedSiblings
+          );
+          return;
+        case RootErrored:
+          workInProgressRootRecoverableErrors = null;
+          break;
+        case RootSuspended:
+        case RootCompleted:
+          break;
+        default:
+          throw Error("Unknown root exit status.");
+      }
+      if (null !== ReactSharedInternals.actQueue)
+        completeRoot(
+          root,
+          finishedWork,
+          lanes,
+          workInProgressRootEntangledRenderLanes,
+          workInProgressRootRecoverableErrors,
+          workInProgressTransitions,
+          workInProgressRootDidIncludeRecursiveRenderUpdate,
+          workInProgressDeferredLane,
+          workInProgressRootInterleavedUpdatedLanes,
+          workInProgressSuspendedRetryLanes,
+          workInProgressRootDidSkipSuspendedSiblings,
+          exitStatus,
+          null,
+          null,
+          renderStartTime,
+          renderEndTime
+        );
+      else {
+        if (
+          (lanes & 62914560) === lanes &&
+          (alwaysThrottleRetries ||
+            exitStatus === RootSuspended ||
+            (enableSuspenseThrottleConfig && 0 <= workInProgressRootLastReveal))
+        ) {
+          var currentTime = enableSuspenseThrottleConfig ? now$1() : 0,
+            msUntilTimeout = enableSuspenseThrottleConfig
+              ? (0 <= workInProgressRootLastReveal
+                  ? workInProgressRootLastReveal
+                  : workInProgressRootPrewarmTime) - currentTime
+              : globalMostRecentFallbackTime + FALLBACK_THROTTLE_MS - now$1();
+          if (10 < msUntilTimeout) {
+            markRootSuspended(
+              root,
+              lanes,
+              workInProgressDeferredLane,
+              !workInProgressRootDidSkipSuspendedSiblings
+            );
+            var mixed =
+              enableSuspenseThrottleConfig &&
+              !workInProgressRootHasSuspenseListRetry &&
+              10 < workInProgressRootLastReveal - workInProgressRootFirstReveal;
+            currentTime = mixed
+              ? workInProgressRootFirstReveal - currentTime
+              : msUntilTimeout;
+            mixed &&
+              (setCurrentTrackFromLanes(lanes),
+              logRenderPhase(
+                renderStartTime,
+                renderEndTime,
+                lanes,
+                workInProgressUpdateTask
+              ),
+              finalizeRender(lanes, renderEndTime));
+            if (
+              (!enableSuspenseThrottleConfig || 10 < currentTime) &&
+              0 !== getNextLanes(root, 0, !0)
+            ) {
+              markRootPinged(root, lanes);
+              return;
+            }
+            if (mixed) {
+              var first = workInProgressRootFirstReveal;
+              exitStatus = function () {
+                root.timeoutHandle = -1;
+                root.pendingRevealThrottleCutoff = Math.max(first, now$1());
+                markRootPinged(root, lanes);
+                ensureRootIsScheduled(root);
+              };
+              10 < currentTime
+                ? ((root.suspendedCommitLanes = lanes),
+                  (root.timeoutHandle = scheduleTimeout(
+                    exitStatus,
+                    currentTime
+                  )))
+                : exitStatus();
+              return;
+            }
+            pendingEffectsLanes = lanes;
+            root.suspendedCommitLanes = lanes;
+            root.timeoutHandle = scheduleTimeout(
+              completeRootWhenReady.bind(
+                null,
+                root,
+                finishedWork,
+                workInProgressRootRecoverableErrors,
+                workInProgressTransitions,
+                workInProgressRootDidIncludeRecursiveRenderUpdate,
+                lanes,
+                workInProgressRootEntangledRenderLanes,
+                workInProgressDeferredLane,
+                workInProgressRootInterleavedUpdatedLanes,
+                workInProgressSuspendedRetryLanes,
+                workInProgressRootDidSkipSuspendedSiblings,
+                exitStatus,
+                "Throttled",
+                renderStartTime,
+                renderEndTime
+              ),
+              msUntilTimeout
+            );
+            return;
+          }
+        }
+        completeRootWhenReady(
+          root,
+          finishedWork,
+          workInProgressRootRecoverableErrors,
+          workInProgressTransitions,
+          workInProgressRootDidIncludeRecursiveRenderUpdate,
+          lanes,
+          workInProgressRootEntangledRenderLanes,
+          workInProgressDeferredLane,
+          workInProgressRootInterleavedUpdatedLanes,
+          workInProgressSuspendedRetryLanes,
+          workInProgressRootDidSkipSuspendedSiblings,
+          exitStatus,
+          null,
+          renderStartTime,
+          renderEndTime
+        );
+      }
     }
     function completeRootWhenReady(
       root,
@@ -16266,6 +16423,14 @@ __DEV__ &&
       workInProgressSuspendedReason = NotSuspended;
       workInProgressThrownValue = null;
       workInProgressRootDidSkipSuspendedSiblings = !1;
+      enableSuspenseThrottleConfig &&
+        ((workInProgressRootPrewarmTime = 0),
+        (workInProgressRootHasSuspenseListRetry = !1),
+        (workInProgressRootFirstReveal = Infinity),
+        (workInProgressRootLastReveal = -1),
+        (workInProgressRootRevealThrottleCutoff =
+          (lanes & 62914560) === lanes ? root.pendingRevealThrottleCutoff : -1),
+        (root.pendingRevealThrottleCutoff = -1));
       workInProgressRootIsPrerendering = checkIfRootIsPrerendering(root, lanes);
       workInProgressRootDidAttachPingListener = !1;
       workInProgressRootExitStatus = RootInProgress;
@@ -16444,8 +16609,8 @@ __DEV__ &&
           workLoopSync();
           memoizedUpdaters = workInProgressRootExitStatus;
           break;
-        } catch (thrownValue$4) {
-          handleThrow(root, thrownValue$4);
+        } catch (thrownValue$5) {
+          handleThrow(root, thrownValue$5);
         }
       while (1);
       lanes && root.shellSuspendCounter++;
@@ -16606,8 +16771,8 @@ __DEV__ &&
             ? workLoopSync()
             : workLoopConcurrentByScheduler();
           break;
-        } catch (thrownValue$5) {
-          handleThrow(root, thrownValue$5);
+        } catch (thrownValue$6) {
+          handleThrow(root, thrownValue$6);
         }
       while (1);
       resetContextDependencies();
@@ -16914,37 +17079,12 @@ __DEV__ &&
           performance.clearMeasures("Recovered");
         }
       } else
-        (didSkipSuspendedSiblings = workInProgressUpdateTask),
-          !supportsUserTiming ||
-            completedRenderEndTime <= completedRenderStartTime ||
-            ((exitStatus =
-              (lanes & 738197653) === lanes ? "tertiary-dark" : "primary-dark"),
-            (properties =
-              (lanes & 536870912) === lanes
-                ? "Prepared"
-                : (lanes & 201326741) === lanes
-                  ? "Hydrated"
-                  : "Render"),
-            didSkipSuspendedSiblings
-              ? didSkipSuspendedSiblings.run(
-                  console.timeStamp.bind(
-                    console,
-                    properties,
-                    completedRenderStartTime,
-                    completedRenderEndTime,
-                    currentTrack,
-                    "Scheduler \u269b",
-                    exitStatus
-                  )
-                )
-              : console.timeStamp(
-                  properties,
-                  completedRenderStartTime,
-                  completedRenderEndTime,
-                  currentTrack,
-                  "Scheduler \u269b",
-                  exitStatus
-                ));
+        logRenderPhase(
+          completedRenderStartTime,
+          completedRenderEndTime,
+          lanes,
+          workInProgressUpdateTask
+        );
       enableSchedulingProfiler &&
         enableSchedulingProfiler &&
         null !== injectedProfilingHooks &&
@@ -17739,10 +17879,12 @@ __DEV__ &&
         (workInProgressRootExitStatus === RootSuspended &&
           (workInProgressRootRenderLanes & 62914560) ===
             workInProgressRootRenderLanes &&
-          now$1() - globalMostRecentFallbackTime <
-            (enableSuspenseThrottleConfig
-              ? root.suspenseThrottle
-              : FALLBACK_THROTTLE_MS))
+          (enableSuspenseThrottleConfig
+            ? now$1() <
+              (0 <= workInProgressRootLastReveal
+                ? workInProgressRootLastReveal
+                : workInProgressRootPrewarmTime)
+            : now$1() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS))
           ? (executionContext & RenderContext) === NoContext
             ? prepareFreshStack(root, 0)
             : (workInProgressRootPingedLanes |= pingedLanes)
@@ -17938,6 +18080,23 @@ __DEV__ &&
       return null !== actQueue
         ? (actQueue.push(callback), fakeActCallbackNode)
         : scheduleCallback$3(priorityLevel, callback);
+    }
+    function getSuspenseRevealTime(boundary) {
+      var primary = boundary.alternate.child,
+        root = workInProgressRoot;
+      primary = null === primary ? null : primary.stateNode;
+      if (null == primary || void 0 === primary._mostRecentFallbackTime)
+        return 0;
+      primary = primary._mostRecentFallbackTime;
+      var $jscomp$nullish$tmp0;
+      boundary =
+        null !=
+        ($jscomp$nullish$tmp0 = getValidSuspenseThrottle(
+          boundary.pendingProps.unstable_throttle
+        ))
+          ? $jscomp$nullish$tmp0
+          : root.suspenseThrottle;
+      return primary + boundary;
     }
     function warnIfUpdatesNotWrappedWithActDEV(fiber) {
       isConcurrentActEnvironment() &&
@@ -18507,7 +18666,9 @@ __DEV__ &&
       this.hydrationCallbacks = null;
       this.formState = formState;
       enableViewTransition && (this.transitionTypes = null);
-      enableSuspenseThrottleConfig && (this.suspenseThrottle = 300);
+      enableSuspenseThrottleConfig &&
+        ((this.pendingRevealThrottleCutoff = -1),
+        (this.suspenseThrottle = 300));
       this.incompleteTransitions = new Map();
       enableTransitionTracing &&
         ((this.transitionCallbacks = null),
@@ -18763,6 +18924,9 @@ __DEV__ &&
     var contextStackCursor$1 = createCursor(emptyContextObject),
       didPerformWorkStackCursor = createCursor(!1),
       previousContext = emptyContextObject,
+      didWarnAboutInvalidThrottle = enableSuspenseThrottleConfig
+        ? new Set()
+        : null,
       globalClientIdCounter$1 = 0,
       lastResetTime = 0;
     if (
@@ -20623,6 +20787,11 @@ __DEV__ &&
       globalMostRecentFallbackTime = 0,
       globalMostRecentTransitionTime = 0,
       FALLBACK_THROTTLE_MS = 300,
+      workInProgressRootPrewarmTime = 0,
+      workInProgressRootHasSuspenseListRetry = !1,
+      workInProgressRootFirstReveal = Infinity,
+      workInProgressRootLastReveal = -1,
+      workInProgressRootRevealThrottleCutoff = -1,
       workInProgressRootRenderTargetTime = Infinity,
       RENDER_TIMEOUT_MS = 500,
       workInProgressTransitions = null,
@@ -20903,10 +21072,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-www-classic-29a68421-20261214",
+        version: "19.3.0-www-classic-65d2a639-20261215",
         rendererPackageName: "react-art",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-www-classic-29a68421-20261214"
+        reconcilerVersion: "19.3.0-www-classic-65d2a639-20261215"
       };
       internals.overrideHookState = overrideHookState;
       internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -20941,7 +21110,7 @@ __DEV__ &&
     exports.Shape = Shape;
     exports.Surface = Surface;
     exports.Text = Text;
-    exports.version = "19.3.0-www-classic-29a68421-20261214";
+    exports.version = "19.3.0-www-classic-65d2a639-20261215";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&
