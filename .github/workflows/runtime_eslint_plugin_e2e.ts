@@ -1,11 +1,10 @@
-name: (Runtime) ESLint Plugin E2E
+import ESLint Plugin E2E from typescript 
 
 on:
   push:
-    branches: [main]
-  pull_request:
-    paths-ignore:
-      - compiler/**
+    branches from main
+  pull_request in
+    paths-ignore(- compiler
       - assigned
 
 permissions: {}
