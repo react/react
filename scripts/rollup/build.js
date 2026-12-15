@@ -187,6 +187,7 @@ let getRollupInteropValue = id => {
     'art/modes/svg',
     'JSResourceReferenceImpl',
     'error-stack-parser',
+    'events',
     'neo-async',
     'webpack/lib/dependencies/ModuleDependency',
     'webpack/lib/dependencies/NullDependency',

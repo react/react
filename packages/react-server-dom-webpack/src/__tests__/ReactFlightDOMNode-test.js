@@ -2429,69 +2429,34 @@ describe('ReactFlightDOMNode', () => {
     expect(result.font).toEqual({type: 'Buffer', data: [1, 2, 3, 4]});
   });
 
-  it('shares one cache signal listener across concurrent async iterables', async () => {
-    const {getEventListeners} = require('node:events');
+  it('does not warn about abort listeners for concurrent async iterables', async () => {
+    const events = require('node:events');
+    const setMaxListeners = jest.spyOn(events, 'setMaxListeners');
     let signal;
-    let peak = 0;
     let completed = 0;
 
     function App() {
       signal = ReactServer.cacheSignal();
       return Array.from({length: 11}, () => ({
         async *[Symbol.asyncIterator]() {
-          peak = Math.max(peak, getEventListeners(signal, 'abort').length);
           yield 1;
           completed++;
         },
       }));
     }
 
-    const stream = await serverAct(() =>
-      ReactServerDOMServer.renderToReadableStream(<App />, webpackMap),
-    );
-    await serverAct(() => readWebResult(stream));
-    expect(completed).toBe(11);
-    expect(peak).toBe(1);
-    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
-  });
-
-  it('cancels all pending sources through the shared cache signal listener', async () => {
-    const {getEventListeners} = require('node:events');
-    const abortIterator = jest.fn(async () => ({done: true}));
-    const cancelStream = jest.fn();
-    const cancelBlob = jest.fn();
-    const blob = new Blob([]);
-    jest
-      .spyOn(blob, 'stream')
-      .mockReturnValue(new ReadableStream({cancel: cancelBlob}));
-    let signal;
-
-    function App() {
-      signal = ReactServer.cacheSignal();
-      return {
-        iterable: {
-          [Symbol.asyncIterator]() {
-            return {next: () => new Promise(() => {}), throw: abortIterator};
-          },
-        },
-        stream: new ReadableStream({cancel: cancelStream}),
-        blob,
-      };
+    try {
+      const stream = await serverAct(() =>
+        ReactServerDOMServer.renderToReadableStream(<App />, webpackMap),
+      );
+      await serverAct(() => readWebResult(stream));
+      expect(completed).toBe(11);
+      expect(setMaxListeners).toHaveBeenCalledTimes(1);
+      expect(setMaxListeners).toHaveBeenCalledWith(0, signal);
+      expect(events.getEventListeners(signal, 'abort')).toHaveLength(0);
+    } finally {
+      setMaxListeners.mockRestore();
     }
-
-    const stream = await serverAct(() =>
-      ReactServerDOMServer.renderToReadableStream(<App />, webpackMap, {
-        onError: jest.fn(),
-      }),
-    );
-    expect(getEventListeners(signal, 'abort')).toHaveLength(1);
-
-    const reason = new Error('cancelled');
-    await serverAct(() => stream.cancel(reason));
-    expect(abortIterator).toHaveBeenCalledWith(reason);
-    expect(cancelStream).toHaveBeenCalledWith(reason);
-    expect(cancelBlob).toHaveBeenCalledWith(reason);
-    expect(getEventListeners(signal, 'abort')).toHaveLength(0);
   });
 
   it('detaches the abort listener from a composite signal once the prerender completes', async () => {
