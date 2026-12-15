@@ -40,6 +40,11 @@ import type {
 import * as Scheduler from 'scheduler/unstable_mock';
 import {REACT_FRAGMENT_TYPE, REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 import isArray from 'shared/isArray';
+import {
+  getValidSuspenseThrottle,
+  validateSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 import {checkPropStringCoercion} from 'shared/CheckStringCoercion';
 import {
   NoEventPriority,
@@ -47,11 +52,8 @@ import {
   DefaultEventPriority,
   IdleEventPriority,
   ConcurrentRoot,
-  LegacyRoot,
 } from 'react-reconciler/constants';
 import * as DefaultConfig from './ReactFiberConfigNoop';
-
-import {disableLegacyMode} from 'shared/ReactFeatureFlags';
 
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import ReactVersion from 'shared/ReactVersion';
@@ -81,6 +83,7 @@ type CreateRootOptions = {
     },
   ) => void,
   onDefaultTransitionIndicator?: () => void | (() => void),
+  unstable_suspenseThrottle?: number,
   ...
 };
 type InstanceMeasurement = null;
@@ -915,6 +918,7 @@ function createReactNoop(
     supportsPersistence: true,
 
     cloneInstance,
+    cloneTextInstance: null,
 
     createContainerChildSet(): Array<Instance | TextInstance> {
       return [];
@@ -983,6 +987,10 @@ function createReactNoop(
         enumerable: false,
       });
       return clone;
+    },
+
+    isViewTransitionEnabledInPersistenceMode(): boolean {
+      return false;
     },
   };
 
@@ -1142,26 +1150,22 @@ function createReactNoop(
         );
       }
     }
-    if (disableLegacyMode) {
-      const previousTransition = ReactSharedInternals.T;
-      const preivousEventPriority = currentEventPriority;
-      try {
-        // $FlowFixMe[constant-condition]
-        ReactSharedInternals.T = null;
-        currentEventPriority = DiscreteEventPriority;
-        // $FlowFixMe[constant-condition]
-        if (fn) {
-          return fn();
-        } else {
-          return undefined;
-        }
-      } finally {
-        ReactSharedInternals.T = previousTransition;
-        currentEventPriority = preivousEventPriority;
-        NoopRenderer.flushSyncWork();
+    const previousTransition = ReactSharedInternals.T;
+    const preivousEventPriority = currentEventPriority;
+    try {
+      // $FlowFixMe[constant-condition]
+      ReactSharedInternals.T = null;
+      currentEventPriority = DiscreteEventPriority;
+      // $FlowFixMe[constant-condition]
+      if (fn) {
+        return fn();
+      } else {
+        return undefined;
       }
-    } else {
-      return NoopRenderer.flushSyncFromReconciler(fn);
+    } finally {
+      ReactSharedInternals.T = previousTransition;
+      currentEventPriority = preivousEventPriority;
+      NoopRenderer.flushSyncWork();
     }
   }
 
@@ -1279,6 +1283,26 @@ function createReactNoop(
           ? options.unstable_transitionCallbacks
           : null,
       );
+      if (
+        enableSuspenseThrottleConfig &&
+        options &&
+        options.unstable_suspenseThrottle !== undefined
+      ) {
+        // The noop renderer uses its own copy of the reconciler, so set the
+        // throttle on the root directly.
+        if (__DEV__) {
+          validateSuspenseThrottle(
+            options.unstable_suspenseThrottle,
+            'The `unstable_suspenseThrottle` root option',
+          );
+        }
+        const throttle = getValidSuspenseThrottle(
+          options.unstable_suspenseThrottle,
+        );
+        if (throttle !== null) {
+          fiberRoot.suspenseThrottle = throttle;
+        }
+      }
       return {
         _Scheduler: Scheduler,
         render(children: ReactNodeList) {
@@ -1294,42 +1318,7 @@ function createReactNoop(
     },
 
     createLegacyRoot() {
-      if (disableLegacyMode) {
-        throw new Error('createLegacyRoot: Unsupported Legacy Mode API.');
-      }
-
-      const container: Container = {
-        rootID: '' + idCounter++,
-        pendingChildren: [],
-        children: [],
-      };
-      const fiberRoot = NoopRenderer.createContainer(
-        // $FlowFixMe[incompatible-call] -- TODO: Discovered when typechecking noop-renderer
-        container,
-        LegacyRoot,
-        null,
-        false,
-        null,
-        '',
-        NoopRenderer.defaultOnUncaughtError,
-        NoopRenderer.defaultOnCaughtError,
-        onRecoverableError,
-        onDefaultTransitionIndicator,
-        null,
-      );
-      return {
-        _Scheduler: Scheduler,
-        render(children: ReactNodeList) {
-          NoopRenderer.updateContainer(children, fiberRoot, null, null);
-        },
-        getChildren() {
-          return getChildren(container);
-        },
-        getChildrenAsJSX() {
-          return getChildrenAsJSX(container);
-        },
-        legacy: true,
-      };
+      throw new Error('createLegacyRoot: Unsupported Legacy Mode API.');
     },
 
     getChildrenAsJSX(rootID: string = DEFAULT_ROOT_ID) {
@@ -1376,12 +1365,9 @@ function createReactNoop(
               if (subscription.pendingCount === 0) {
                 const commit = subscription.commit;
                 subscription.commit = null;
-                if (commit === null) {
-                  throw new Error(
-                    'Expected commit to be a function. This is a bug in React.',
-                  );
+                if (commit !== null) {
+                  commit();
                 }
-                commit();
               }
             }
           }
@@ -1407,15 +1393,7 @@ function createReactNoop(
     },
 
     renderLegacySyncRoot(element: React$Element<any>, callback: ?Function) {
-      if (disableLegacyMode) {
-        throw new Error('createLegacyRoot: Unsupported Legacy Mode API.');
-      }
-      // $FlowFixMe[incompatible-type]
-      const rootID = DEFAULT_ROOT_ID;
-      const container = ReactNoop.getOrCreateRootContainer(rootID, LegacyRoot);
-      const root = roots.get(container.rootID);
-      // $FlowFixMe[incompatible-type]
-      NoopRenderer.updateContainer(element, root, null, callback);
+      throw new Error('createLegacyRoot: Unsupported Legacy Mode API.');
     },
 
     renderToRootWithID(

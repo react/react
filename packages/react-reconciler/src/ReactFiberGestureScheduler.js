@@ -197,6 +197,8 @@ export function cancelScheduledGesture(
           markRootFinished(
             root,
             GestureLane,
+            // The gesture did not commit, so no lane was rendered.
+            NoLanes,
             remainingLanes,
             NoLane,
             NoLane,

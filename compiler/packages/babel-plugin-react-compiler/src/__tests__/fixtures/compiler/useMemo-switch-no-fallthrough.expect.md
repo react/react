@@ -38,6 +38,7 @@ function Component(props) {
     }
     default: {
       t0 = props.defaultValue;
+      break bb0;
     }
   }
   const x = t0;

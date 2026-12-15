@@ -26,6 +26,7 @@ import type {
   TransitionAbort,
 } from './ReactFiberTracingMarkerComponent';
 import type {OffscreenInstance} from './ReactFiberOffscreenComponent';
+import {DEFAULT_SUSPENSE_THROTTLE_MS} from 'shared/ReactSuspenseThrottle';
 import type {
   Resource,
   ViewTransitionInstance,
@@ -50,19 +51,19 @@ import {
   enableTransitionTracing,
   disableLegacyContext,
   alwaysThrottleRetries,
+  enableSuspenseThrottleConfig,
   enableInfiniteRenderLoopDetection,
   enableInfiniteRenderLoopDetectionForceThrow,
-  disableLegacyMode,
   enableComponentPerformanceTrack,
   enableYieldingBeforePassive,
   enableThrottledScheduling,
   enableViewTransition,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
-  enableParallelTransitions,
 } from 'shared/ReactFeatureFlags';
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
+import noop from 'shared/noop';
 import is from 'shared/objectIs';
 
 import reportGlobalError from 'shared/reportGlobalError';
@@ -136,7 +137,6 @@ import {
 import {
   NoMode,
   ProfileMode,
-  ConcurrentMode,
   StrictLegacyMode,
   StrictEffectsMode,
 } from './ReactTypeOfMode';
@@ -155,8 +155,6 @@ import {
   HostHoistable,
   HostSingleton,
 } from './ReactWorkTags';
-import {ConcurrentRoot, LegacyRoot} from './ReactRootTags';
-import type {Flags} from './ReactFiberFlags';
 import {
   NoFlags,
   Incomplete,
@@ -169,8 +167,6 @@ import {
   PassiveMask,
   PlacementDEV,
   Visibility,
-  MountPassiveDev,
-  MountLayoutDev,
   DidDefer,
   ShouldSuspendCommit,
   MaySuspendCommit,
@@ -197,6 +193,7 @@ import {
   includesExpiredLane,
   getNextLanes,
   getEntangledLanes,
+  DeferredLane,
   getLanesToRetrySynchronouslyOnError,
   upgradePendingLanesToSync,
   markRootSuspended as _markRootSuspended,
@@ -253,10 +250,6 @@ import {
   reconnectPassiveEffects,
   reappearLayoutEffectsForDEVValidation,
   disconnectPassiveEffect,
-  invokeLayoutEffectMountInDEV,
-  invokePassiveEffectMountInDEV,
-  invokeLayoutEffectUnmountInDEV,
-  invokePassiveEffectUnmountInDEV,
   accumulateSuspenseyCommit,
 } from './ReactFiberCommitWork';
 import {resetShouldStartViewTransition} from './ReactFiberCommitViewTransitions';
@@ -281,7 +274,7 @@ import {
 import {
   enqueueConcurrentRenderForLane,
   finishQueueingConcurrentUpdates,
-  getConcurrentlyUpdatedLanes,
+  getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 
 import {
@@ -381,10 +374,7 @@ import {
 } from './ReactFiberDevToolsHook';
 import {onCommitRoot as onCommitRootTestSelector} from './ReactTestSelectors';
 import {releaseCache} from './ReactFiberCacheComponent';
-import {
-  isLegacyActEnvironment,
-  isConcurrentActEnvironment,
-} from './ReactFiberAct';
+import {isConcurrentActEnvironment} from './ReactFiberAct';
 import {processTransitionCallbacks} from './ReactFiberTracingMarkerComponent';
 import {
   SuspenseException,
@@ -404,7 +394,6 @@ import {resetChildReconcilerOnUnwind} from './ReactChildFiber';
 import {
   ensureRootIsScheduled,
   flushSyncWorkOnAllRoots,
-  flushSyncWorkOnLegacyRootsOnly,
   requestTransitionLane,
 } from './ReactFiberRootScheduler';
 import {getMaskedContext, getUnmaskedContext} from './ReactFiberLegacyContext';
@@ -485,6 +474,12 @@ let workInProgressRootDidAttachPingListener: boolean = false;
 // Most things in begin/complete phases should deal with entangledRenderLanes.
 export let entangledRenderLanes: Lanes = NoLanes;
 
+// The lanes that we started working on at the root, and the lanes that they
+// are entangled with. This is what entangledRenderLanes is at the root. It does
+// not change when we enter a hidden subtree, so it does not include the base
+// lanes of that subtree.
+let workInProgressRootEntangledRenderLanes: Lanes = NoLanes;
+
 // Whether to root completed, errored, suspended, etc.
 let workInProgressRootExitStatus: RootExitStatus = RootInProgress;
 // The work left over by components that were visited during this render. Only
@@ -525,7 +520,7 @@ let globalMostRecentFallbackTime: number = 0;
 // already.
 let globalMostRecentTransitionTime: number = 0;
 
-const FALLBACK_THROTTLE_MS: number = 300;
+const FALLBACK_THROTTLE_MS: number = DEFAULT_SUSPENSE_THROTTLE_MS;
 
 // The absolute time for when we should start giving up on rendering
 // more and prefer CPU suspense heuristics instead.
@@ -777,6 +772,19 @@ export function getWorkInProgressRootRenderLanes(): Lanes {
   return workInProgressRootRenderLanes;
 }
 
+// An update that was made to a hidden tree is not a base update: the base
+// lanes of the tree do not make it part of the render. It is part of the
+// render only if the root is rendering its lane.
+export function isHiddenUpdateInRender(lane: Lane): boolean {
+  return isSubsetOfLanes(workInProgressRootEntangledRenderLanes, lane);
+}
+
+// The same question for a set of lanes: returns the ones in which an update
+// that was made to a hidden tree is not part of the render.
+export function getLanesOfHiddenUpdatesNotInRender(lanes: Lanes): Lanes {
+  return removeLanes(lanes, workInProgressRootEntangledRenderLanes);
+}
+
 export function hasPendingCommitEffects(): boolean {
   return (
     pendingEffectsStatus !== NO_PENDING_EFFECTS &&
@@ -811,10 +819,7 @@ export function getCurrentTime(): number {
 
 export function requestUpdateLane(fiber: Fiber): Lane {
   // Special cases
-  const mode = fiber.mode;
-  if (!disableLegacyMode && (mode & ConcurrentMode) === NoMode) {
-    return SyncLane as Lane;
-  } else if (
+  if (
     (executionContext & RenderContext) !== NoContext &&
     workInProgressRootRenderLanes !== NoLanes
   ) {
@@ -865,20 +870,6 @@ export function requestUpdateLane(fiber: Fiber): Lane {
     clearUseWarnings();
   }
   return eventPriorityToLane(priority);
-}
-
-function requestRetryLane(fiber: Fiber) {
-  // This is a fork of `requestUpdateLane` designed specifically for Suspense
-  // "retries" — a special update that attempts to flip a Suspense boundary
-  // from its placeholder state to its primary/resolved state.
-
-  // Special cases
-  const mode = fiber.mode;
-  if (!disableLegacyMode && (mode & ConcurrentMode) === NoMode) {
-    return SyncLane as Lane;
-  }
-
-  return claimNextRetryLane();
 }
 
 export function requestDeferredLane(): Lane {
@@ -1091,24 +1082,6 @@ export function scheduleUpdateOnFiber(
     }
 
     ensureRootIsScheduled(root);
-    if (
-      lane === SyncLane &&
-      executionContext === NoContext &&
-      !disableLegacyMode &&
-      (fiber.mode & ConcurrentMode) === NoMode
-    ) {
-      if (__DEV__ && ReactSharedInternals.isBatchingLegacy) {
-        // Treat `act` as if it's inside `batchedUpdates`, even in legacy mode.
-      } else {
-        // Flush the synchronous work now, unless we're already working or inside
-        // a batch. This is intentionally inside scheduleUpdateOnFiber instead of
-        // scheduleCallbackForFiber to preserve the ability to schedule a callback
-        // without immediately flushing it. We only do this for user-initiated
-        // updates, to preserve historical behavior of legacy mode.
-        resetRenderTimer();
-        flushSyncWorkOnLegacyRootsOnly();
-      }
-    }
   }
 }
 
@@ -1244,10 +1217,7 @@ export function performWorkOnRoot(
       }
 
       // Check if something threw
-      if (
-        (disableLegacyMode || root.tag !== LegacyRoot) &&
-        exitStatus === RootErrored
-      ) {
+      if (exitStatus === RootErrored) {
         const lanesThatJustErrored = lanes;
         const errorRetryLanes = getLanesToRetrySynchronouslyOnError(
           root,
@@ -1335,9 +1305,7 @@ function recoverFromConcurrentError(
   // Before rendering again, save the errors from the previous attempt.
   const errorsFromFirstAttempt = workInProgressRootConcurrentErrors;
 
-  // $FlowFixMe[constant-condition]
   const wasRootDehydrated = supportsHydration && isRootDehydrated(root);
-  // $FlowFixMe[constant-condition]
   if (wasRootDehydrated) {
     // The shell failed to hydrate. Set a flag to force a client rendering
     // during the next attempt. To do this, we call prepareFreshStack now
@@ -1355,12 +1323,26 @@ function recoverFromConcurrentError(
   }
 
   const exitStatus = renderRootSync(root, errorRetryLanes, false);
-  // A status of RootSuspendedAtTheShell means the retry unwound to the root
-  // without completing (e.g. something suspended in the shell), so the tree is
-  // incomplete and must not be treated as recovered — committing it would
-  // corrupt the current tree. Fall through and return the status as-is so the
-  // root stays suspended.
-  if (exitStatus !== RootErrored && exitStatus !== RootSuspendedAtTheShell) {
+  if (exitStatus === RootSuspendedAtTheShell) {
+    // The retry unwound to the root without completing (e.g. something
+    // suspended in the shell), so the tree is incomplete and must not be
+    // treated as recovered — committing it would corrupt the current tree.
+    // Return the status as-is so the root stays suspended.
+    //
+    // On a dehydrated root, the retry is the client render, not a check for
+    // data races, so we leave error recovery enabled.
+    if (!wasRootDehydrated) {
+      // The retry couldn't finish, so it can't tell us whether the error was
+      // caused by a data race. Disable error recovery for these lanes so the
+      // next attempt commits the error boundary instead of retrying again.
+      // That includes any deferred lane the retry spawned, which would
+      // otherwise error and retry the same way.
+      root.errorRecoveryDisabledLanes = mergeLanes(
+        root.errorRecoveryDisabledLanes,
+        mergeLanes(originallyAttemptedLanes, workInProgressDeferredLane),
+      );
+    }
+  } else if (exitStatus !== RootErrored) {
     // Successfully finished rendering on retry
 
     if (workInProgressRootDidAttachPingListener && !wasRootDehydrated) {
@@ -1486,6 +1468,7 @@ function finishConcurrentRender(
       root,
       finishedWork,
       lanes,
+      workInProgressRootEntangledRenderLanes,
       workInProgressRootRecoverableErrors,
       workInProgressTransitions,
       workInProgressRootDidIncludeRecursiveRenderUpdate,
@@ -1507,7 +1490,11 @@ function finishConcurrentRender(
       // This render only included retries, no updates. Throttle committing
       // retries so that we don't show too many loading states too quickly.
       const msUntilTimeout =
-        globalMostRecentFallbackTime + FALLBACK_THROTTLE_MS - now();
+        globalMostRecentFallbackTime +
+        (enableSuspenseThrottleConfig
+          ? root.suspenseThrottle
+          : FALLBACK_THROTTLE_MS) -
+        now();
 
       // Don't bother with a very short suspense time.
       if (msUntilTimeout > 10) {
@@ -1524,6 +1511,12 @@ function finishConcurrentRender(
         if (nextLanes !== NoLanes) {
           // There's additional work we can do on this root. We might as well
           // attempt to work on that while we're suspended.
+          //
+          // We are not going to commit this tree, and there is no timeout to
+          // bring the retry back. Its data has already resolved, so nothing
+          // else will ping it. Ping it now so that it renders again after
+          // the other work.
+          markRootPinged(root, lanes);
           return;
         }
 
@@ -1533,6 +1526,7 @@ function finishConcurrentRender(
         // TODO: Combine retry throttling with Suspensey commits. Right now they
         // run one after the other.
         pendingEffectsLanes = lanes;
+        root.suspendedCommitLanes = lanes;
         root.timeoutHandle = scheduleTimeout(
           completeRootWhenReady.bind(
             null,
@@ -1542,6 +1536,7 @@ function finishConcurrentRender(
             workInProgressTransitions,
             workInProgressRootDidIncludeRecursiveRenderUpdate,
             lanes,
+            workInProgressRootEntangledRenderLanes,
             workInProgressDeferredLane,
             workInProgressRootInterleavedUpdatedLanes,
             workInProgressSuspendedRetryLanes,
@@ -1563,6 +1558,7 @@ function finishConcurrentRender(
       workInProgressTransitions,
       workInProgressRootDidIncludeRecursiveRenderUpdate,
       lanes,
+      workInProgressRootEntangledRenderLanes,
       workInProgressDeferredLane,
       workInProgressRootInterleavedUpdatedLanes,
       workInProgressSuspendedRetryLanes,
@@ -1582,6 +1578,7 @@ function completeRootWhenReady(
   transitions: Array<Transition> | null,
   didIncludeRenderPhaseUpdate: boolean,
   lanes: Lanes,
+  entangledLanes: Lanes,
   spawnedLane: Lane,
   updatedLanes: Lanes,
   suspendedRetryLanes: Lanes,
@@ -1652,12 +1649,14 @@ function completeRootWhenReady(
       // us that it's ready. This will be canceled if we start work on the
       // root again.
       pendingEffectsLanes = lanes;
+      root.suspendedCommitLanes = lanes;
       root.cancelPendingCommit = schedulePendingCommit(
         completeRoot.bind(
           null,
           root,
           finishedWork,
           lanes,
+          entangledLanes,
           recoverableErrors,
           transitions,
           didIncludeRenderPhaseUpdate,
@@ -1685,6 +1684,7 @@ function completeRootWhenReady(
     root,
     finishedWork,
     lanes,
+    entangledLanes,
     recoverableErrors,
     transitions,
     didIncludeRenderPhaseUpdate,
@@ -1805,19 +1805,35 @@ function markRootSuspended(
   spawnedLane: Lane,
   didAttemptEntireTree: boolean,
 ) {
-  if (enableParallelTransitions) {
-    // When suspending, we should always mark the entangled lanes as suspended.
-    suspendedLanes = getEntangledLanes(root, suspendedLanes);
+  // When suspending, we should always mark the entangled lanes as suspended.
+  const entangledLanes = getEntangledLanes(root, suspendedLanes);
+  let prewarmedLanes = NoLanes;
+  if (!includesSomeLane(entangledLanes, DeferredLane)) {
+    suspendedLanes = entangledLanes;
+  } else {
+    // Except for a deferred render. It's entangled with the lanes that spawned
+    // it, so that it includes their updates. But it renders the final values
+    // instead of the initial ones, so its suspending doesn't mean those lanes
+    // are blocked. It only counts as having prewarmed them.
+    prewarmedLanes = removeLanes(
+      entangledLanes,
+      mergeLanes(suspendedLanes, DeferredLane),
+    );
   }
 
   // When suspending, we should always exclude lanes that were pinged or (more
   // rarely, since we try to avoid it) updated during the render phase.
-  suspendedLanes = removeLanes(suspendedLanes, workInProgressRootPingedLanes);
-  suspendedLanes = removeLanes(
-    suspendedLanes,
+  const excludedLanes = mergeLanes(
+    workInProgressRootPingedLanes,
     workInProgressRootInterleavedUpdatedLanes,
   );
-  _markRootSuspended(root, suspendedLanes, spawnedLane, didAttemptEntireTree);
+  _markRootSuspended(
+    root,
+    removeLanes(suspendedLanes, excludedLanes),
+    removeLanes(prewarmedLanes, excludedLanes),
+    spawnedLane,
+    didAttemptEntireTree,
+  );
 }
 
 export function flushRoot(root: FiberRoot, lanes: Lanes) {
@@ -1852,29 +1868,9 @@ export function deferredUpdates<A>(fn: () => A): A {
 }
 
 export function batchedUpdates<A, R>(fn: A => R, a: A): R {
-  if (disableLegacyMode) {
-    // batchedUpdates is a no-op now, but there's still some internal react-dom
-    // code calling it, that we can't remove until we remove legacy mode.
-    return fn(a);
-  } else {
-    const prevExecutionContext = executionContext;
-    executionContext |= BatchedContext;
-    try {
-      return fn(a);
-    } finally {
-      executionContext = prevExecutionContext;
-      // If there were legacy sync updates, flush them at the end of the outer
-      // most batchedUpdates-like method.
-      if (
-        executionContext === NoContext &&
-        // Treat `act` as if it's inside `batchedUpdates`, even in legacy mode.
-        !(__DEV__ && ReactSharedInternals.isBatchingLegacy)
-      ) {
-        resetRenderTimer();
-        flushSyncWorkOnLegacyRootsOnly();
-      }
-    }
-  }
+  // batchedUpdates is a no-op now, but there's still some internal react-dom
+  // code calling it.
+  return fn(a);
 }
 
 export function discreteUpdates<A, B, C, D, R>(
@@ -1904,17 +1900,6 @@ export function discreteUpdates<A, B, C, D, R>(
 declare function flushSyncFromReconciler<R>(fn: () => R): R;
 declare function flushSyncFromReconciler(void): void;
 export function flushSyncFromReconciler<R>(fn: (() => R) | void): R | void {
-  // In legacy mode, we flush pending passive effects at the beginning of the
-  // next event, not at the end of the previous one.
-  if (
-    pendingEffectsStatus !== NO_PENDING_EFFECTS &&
-    !disableLegacyMode &&
-    pendingEffectsRoot.tag === LegacyRoot &&
-    (executionContext & (RenderContext | CommitContext)) === NoContext
-  ) {
-    flushPendingEffects();
-  }
-
   const prevExecutionContext = executionContext;
   executionContext |= BatchedContext;
 
@@ -2242,11 +2227,18 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
     root.timeoutHandle = noTimeout;
     // $FlowFixMe[incompatible-call] Complains noTimeout is not a TimeoutID, despite the check above
     cancelTimeout(timeoutHandle);
+    // The timeout was holding back a throttled retry, whose data has already
+    // resolved, so nothing else will ping it. Ping it now so that it renders
+    // again once this render finishes or suspends.
+    markRootPinged(root, root.suspendedCommitLanes);
   }
   const cancelPendingCommit = root.cancelPendingCommit;
   if (cancelPendingCommit !== null) {
     root.cancelPendingCommit = null;
     cancelPendingCommit();
+    // The renderer was holding back a finished tree, and it will not notify
+    // us anymore. Nothing else will ping these lanes, so ping them now.
+    markRootPinged(root, root.suspendedCommitLanes);
   }
 
   pendingEffectsLanes = NoLanes;
@@ -2279,9 +2271,10 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   // which is currently suspended. We should be able to render the Transition
   // and Sync lane in the same batch, but at Transition priority, because the
   // Sync lane already suspended.
-  entangledRenderLanes = getEntangledLanes(root, lanes);
+  entangledRenderLanes = workInProgressRootEntangledRenderLanes =
+    getEntangledLanes(root, lanes);
 
-  finishQueueingConcurrentUpdates();
+  finishQueueingConcurrentUpdates(root);
 
   if (__DEV__) {
     resetOwnerStackLimit();
@@ -2760,8 +2753,8 @@ function renderRootSync(
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
 
-    // It's safe to process the queue now that the render phase is complete.
-    finishQueueingConcurrentUpdates();
+    // Don't process the queue of concurrent updates yet. See the comment in
+    // flushMutationEffects.
   }
 
   return exitStatus;
@@ -3044,8 +3037,8 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
 
-    // It's safe to process the queue now that the render phase is complete.
-    finishQueueingConcurrentUpdates();
+    // Don't process the queue of concurrent updates yet. See the comment in
+    // flushMutationEffects.
 
     // Return the final exit status.
     return workInProgressRootExitStatus;
@@ -3512,6 +3505,7 @@ function completeRoot(
   root: FiberRoot,
   finishedWork: null | Fiber,
   lanes: Lanes,
+  entangledLanes: Lanes,
   recoverableErrors: null | Array<CapturedValue<mixed>>,
   transitions: Array<Transition> | null,
   didIncludeRenderPhaseUpdate: boolean,
@@ -3624,6 +3618,7 @@ function completeRoot(
     workInProgressRoot = null;
     workInProgress = null;
     workInProgressRootRenderLanes = NoLanes;
+    workInProgressRootEntangledRenderLanes = NoLanes;
   } else {
     // This indicates that the last root we worked on is not the same one that
     // we're committing now. This most commonly happens when a suspended root
@@ -3683,6 +3678,7 @@ function completeRoot(
         pendingEffectsLanes = NoLanes;
       }
       // Schedule the root to be committed when the gesture completes.
+      root.suspendedCommitLanes = NoLanes;
       root.cancelPendingCommit = scheduleGestureCommit(
         committingGesture,
         completeRoot.bind(
@@ -3690,6 +3686,7 @@ function completeRoot(
           root,
           finishedWork,
           lanes,
+          entangledLanes,
           recoverableErrors,
           transitions,
           didIncludeRenderPhaseUpdate,
@@ -3713,6 +3710,7 @@ function completeRoot(
     root,
     finishedWork,
     lanes,
+    entangledLanes,
     spawnedLane,
     updatedLanes,
     suspendedRetryLanes,
@@ -3726,6 +3724,7 @@ function commitRoot(
   root: FiberRoot,
   finishedWork: Fiber,
   lanes: Lanes,
+  entangledLanes: Lanes,
   spawnedLane: Lane,
   updatedLanes: Lanes,
   suspendedRetryLanes: Lanes,
@@ -3741,7 +3740,7 @@ function commitRoot(
 
   // Make sure to account for lanes that were updated by a concurrent event
   // during the render phase; don't mark them as finished.
-  const concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanes();
+  const concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanesForRoot(root);
   remainingLanes = mergeLanes(remainingLanes, concurrentlyUpdatedLanes);
 
   if (enableGestureTransition && root.pendingGestures === null) {
@@ -3759,6 +3758,7 @@ function commitRoot(
   markRootFinished(
     root,
     lanes,
+    entangledLanes,
     remainingLanes,
     spawnedLane,
     updatedLanes,
@@ -4050,6 +4050,17 @@ function flushMutationEffects(): void {
   // work is current during componentDidMount/Update.
   root.current = finishedWork;
   pendingEffectsStatus = PENDING_LAYOUT_PHASE;
+
+  // It's safe to process the queue of concurrent updates now. These are the
+  // updates that were dispatched while this tree was rendering. When an update
+  // is added to its queue, we check whether it was made to a hidden tree, and
+  // this commit may have just hidden or revealed that tree. So we can't do it
+  // when the render phase is complete: we have to wait until the visibility
+  // is up to date, which is now.
+  //
+  // If the render does not commit, the updates stay in the queue until the
+  // next render starts.
+  finishQueueingConcurrentUpdates(root);
 }
 
 function flushLayoutEffects(): void {
@@ -4241,7 +4252,7 @@ function flushSpawnedWork(): void {
 
   if (__DEV__) {
     if (!rootDidHavePassiveEffects) {
-      commitDoubleInvokeEffectsInDEV(root, false);
+      commitDoubleInvokeEffectsInDEV(root);
     }
   }
 
@@ -4321,10 +4332,7 @@ function flushSpawnedWork(): void {
   // TODO: We can optimize this by not scheduling the callback earlier. Since we
   // currently schedule the callback in multiple places, will wait until those
   // are consolidated.
-  if (
-    includesSyncLane(pendingEffectsLanes) &&
-    (disableLegacyMode || root.tag !== LegacyRoot)
-  ) {
+  if (includesSyncLane(pendingEffectsLanes)) {
     flushPendingEffects();
   }
 
@@ -4392,7 +4400,6 @@ function flushSpawnedWork(): void {
 
   // Eagerly flush any event replaying that we unblocked within this commit.
   // This ensures that those are observed before we render any new changes.
-  // $FlowFixMe[constant-condition]
   if (supportsHydration) {
     flushHydrationEvents();
   }
@@ -4799,7 +4806,7 @@ function flushPassiveEffectsImpl() {
   }
 
   if (__DEV__) {
-    commitDoubleInvokeEffectsInDEV(root, true);
+    commitDoubleInvokeEffectsInDEV(root);
   }
 
   executionContext = prevExecutionContext;
@@ -5009,8 +5016,43 @@ export function attachPingListener(
         restorePendingUpdaters(root, lanes);
       }
     }
-    wakeable.then(ping, ping);
+    attachContextPreservingListener(wakeable, ping);
   }
+}
+
+// Attaches a listener that runs in the async context of the caller, not the
+// context of whoever settles the wakeable. Custom thenables, like Flight's
+// ReactPromise, often call their listeners synchronously from wherever the
+// data arrives. That drops the context of the render that suspended, which
+// browsers use to attribute work to a user interaction (e.g. Chrome's soft
+// navigation detection). A native promise reaction captures the current
+// context when `.then` is called, so route the listener through one.
+export function attachContextPreservingListener(
+  wakeable: Wakeable,
+  listener: () => void,
+): void {
+  if (
+    // Without native promises there's no context to preserve.
+    typeof Promise !== 'function' ||
+    // Tests that use act expect the listener to run synchronously, inside the
+    // act scope that settled the wakeable. They don't need the async context.
+    // Checking actQueue first avoids the misconfigured-environment warning
+    // that isConcurrentActEnvironment logs inside an act scope.
+    (__DEV__ &&
+      (ReactSharedInternals.actQueue !== null || isConcurrentActEnvironment()))
+  ) {
+    wakeable.then(listener, listener);
+    return;
+  }
+  let resolve: () => void = noop;
+  const nativePromise = new Promise<void>(r => {
+    resolve = r;
+  });
+  nativePromise.then(listener);
+  // Settle without forwarding the value. Forwarding it would make the native
+  // promise adopt it if it were itself a thenable.
+  const settle = () => resolve();
+  wakeable.then(settle, settle);
 }
 
 function pingSuspendedRoot(
@@ -5052,7 +5094,10 @@ function pingSuspendedRoot(
       workInProgressRootExitStatus === RootSuspendedWithDelay ||
       (workInProgressRootExitStatus === RootSuspended &&
         includesOnlyRetries(workInProgressRootRenderLanes) &&
-        now() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS)
+        now() - globalMostRecentFallbackTime <
+          (enableSuspenseThrottleConfig
+            ? root.suspenseThrottle
+            : FALLBACK_THROTTLE_MS))
     ) {
       // Force a restart from the root by unwinding the stack. Unless this is
       // being called from the render phase, because that would cause a crash.
@@ -5142,7 +5187,7 @@ function retryTimedOutBoundary(boundaryFiber: Fiber, retryLane: Lane) {
   if (retryLane === NoLane) {
     // TODO: Assign this to `suspenseState.retryLane`? to avoid
     // unnecessary entanglement?
-    retryLane = requestRetryLane(boundaryFiber);
+    retryLane = claimNextRetryLane();
   }
   // TODO: Special case idle priority?
   const root = enqueueConcurrentRenderForLane(boundaryFiber, retryLane);
@@ -5178,7 +5223,12 @@ export function resolveRetryWakeable(boundaryFiber: Fiber, wakeable: Wakeable) {
       retryCache = boundaryFiber.stateNode;
       break;
     case OffscreenComponent: {
-      const instance: OffscreenInstance = boundaryFiber.stateNode;
+      const instance: OffscreenInstance | null = boundaryFiber.stateNode;
+      if (instance === null) {
+        // The boundary was deleted before the wakeable resolved. Deletion
+        // detaches the stateNode, so there's nothing to retry.
+        return;
+      }
       retryCache = instance._retryCache;
       break;
     }
@@ -5329,7 +5379,7 @@ function doubleInvokeEffectsOnFiber(root: FiberRoot, fiber: Fiber) {
   setIsStrictModeForDevtools(true);
   try {
     disappearLayoutEffectsForDEVValidation(fiber);
-    disconnectPassiveEffect(fiber);
+    disconnectPassiveEffect(fiber, false);
     reappearLayoutEffectsForDEVValidation(root, fiber.alternate, fiber);
     reconnectPassiveEffects(root, fiber, NoLanes, null, false, 0);
   } finally {
@@ -5387,82 +5437,15 @@ function doubleInvokeEffectsInDEVIfNecessary(
   }
 }
 
-function commitDoubleInvokeEffectsInDEV(
-  root: FiberRoot,
-  hasPassiveEffects: boolean,
-) {
+function commitDoubleInvokeEffectsInDEV(root: FiberRoot) {
   if (__DEV__) {
-    if (disableLegacyMode || root.tag !== LegacyRoot) {
-      let doubleInvokeEffects = true;
-
-      if (
-        (disableLegacyMode || root.tag === ConcurrentRoot) &&
-        !(root.current.mode & (StrictLegacyMode | StrictEffectsMode))
-      ) {
-        doubleInvokeEffects = false;
-      }
-      recursivelyTraverseAndDoubleInvokeEffectsInDEV(
-        root,
-        root.current,
-        doubleInvokeEffects,
-      );
-    } else {
-      // TODO: Is this runWithFiberInDEV needed since the other effect functions do it too?
-      runWithFiberInDEV(
-        root.current,
-        legacyCommitDoubleInvokeEffectsInDEV,
-        root.current,
-        hasPassiveEffects,
-      );
-    }
-  }
-}
-
-function legacyCommitDoubleInvokeEffectsInDEV(
-  fiber: Fiber,
-  hasPassiveEffects: boolean,
-) {
-  // TODO (StrictEffects) Should we set a marker on the root if it contains strict effects
-  // so we don't traverse unnecessarily? similar to subtreeFlags but just at the root level.
-  // Maybe not a big deal since this is DEV only behavior.
-
-  invokeEffectsInDev(fiber, MountLayoutDev, invokeLayoutEffectUnmountInDEV);
-  if (hasPassiveEffects) {
-    invokeEffectsInDev(fiber, MountPassiveDev, invokePassiveEffectUnmountInDEV);
-  }
-
-  invokeEffectsInDev(fiber, MountLayoutDev, invokeLayoutEffectMountInDEV);
-  if (hasPassiveEffects) {
-    invokeEffectsInDev(fiber, MountPassiveDev, invokePassiveEffectMountInDEV);
-  }
-}
-
-function invokeEffectsInDev(
-  firstChild: Fiber,
-  fiberFlags: Flags,
-  invokeEffectFn: (fiber: Fiber) => void,
-) {
-  let current: null | Fiber = firstChild;
-  let subtreeRoot = null;
-  while (current != null) {
-    const primarySubtreeFlag = current.subtreeFlags & fiberFlags;
-    if (
-      current !== subtreeRoot &&
-      current.child != null &&
-      primarySubtreeFlag !== NoFlags
-    ) {
-      current = current.child;
-    } else {
-      if ((current.flags & fiberFlags) !== NoFlags) {
-        invokeEffectFn(current);
-      }
-
-      if (current.sibling !== null) {
-        current = current.sibling;
-      } else {
-        current = subtreeRoot = current.return;
-      }
-    }
+    const doubleInvokeEffects =
+      (root.current.mode & (StrictLegacyMode | StrictEffectsMode)) !== NoMode;
+    recursivelyTraverseAndDoubleInvokeEffectsInDEV(
+      root,
+      root.current,
+      doubleInvokeEffects,
+    );
   }
 }
 
@@ -5471,10 +5454,6 @@ export function warnAboutUpdateOnNotYetMountedFiberInDEV(fiber: Fiber) {
   if (__DEV__) {
     if ((executionContext & RenderContext) !== NoContext) {
       // We let the other warning about render phase updates deal with this one.
-      return;
-    }
-
-    if (!disableLegacyMode && !(fiber.mode & ConcurrentMode)) {
       return;
     }
 
@@ -5605,31 +5584,9 @@ function shouldForceFlushFallbacksInDEV() {
 
 function warnIfUpdatesNotWrappedWithActDEV(fiber: Fiber): void {
   if (__DEV__) {
-    if (disableLegacyMode || fiber.mode & ConcurrentMode) {
-      if (!isConcurrentActEnvironment()) {
-        // Not in an act environment. No need to warn.
-        return;
-      }
-    } else {
-      // Legacy mode has additional cases where we suppress a warning.
-      if (!isLegacyActEnvironment(fiber)) {
-        // Not in an act environment. No need to warn.
-        return;
-      }
-      if (executionContext !== NoContext) {
-        // Legacy mode doesn't warn if the update is batched, i.e.
-        // batchedUpdates or flushSync.
-        return;
-      }
-      if (
-        fiber.tag !== FunctionComponent &&
-        fiber.tag !== ForwardRef &&
-        fiber.tag !== SimpleMemoComponent
-      ) {
-        // For backwards compatibility with pre-hooks code, legacy mode only
-        // warns for updates that originate from a hook.
-        return;
-      }
+    if (!isConcurrentActEnvironment()) {
+      // Not in an act environment. No need to warn.
+      return;
     }
 
     if (ReactSharedInternals.actQueue === null) {
@@ -5655,7 +5612,6 @@ function warnIfUpdatesNotWrappedWithActDEV(fiber: Fiber): void {
 function warnIfSuspenseResolutionNotWrappedWithActDEV(root: FiberRoot): void {
   if (__DEV__) {
     if (
-      (disableLegacyMode || root.tag !== LegacyRoot) &&
       isConcurrentActEnvironment() &&
       ReactSharedInternals.actQueue === null
     ) {

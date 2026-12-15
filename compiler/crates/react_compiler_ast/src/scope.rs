@@ -163,6 +163,21 @@ impl ScopeInfo {
         None
     }
 
+    /// Whether a reference to the global `name` in the compiled output of the
+    /// function at `scope_id` could resolve to a local declaration instead. This
+    /// includes declarations in nested scopes, since inlining (eg of useMemo
+    /// callbacks) can move them into the function body.
+    pub fn is_global_shadowed(&self, scope_id: ScopeId, name: &str) -> bool {
+        let is_within = |inner: ScopeId, outer: ScopeId| {
+            std::iter::successors(Some(inner), |id| self.scopes[id.0 as usize].parent)
+                .any(|id| id == outer)
+        };
+        self.bindings.iter().any(|binding| {
+            binding.name == name
+                && (is_within(scope_id, binding.scope) || is_within(binding.scope, scope_id))
+        })
+    }
+
     /// Look up the scope for an AST node by its unique node ID.
     pub fn resolve_scope_by_node_id(&self, node_id: u32) -> Option<ScopeId> {
         self.node_id_to_scope.get(&node_id).copied()

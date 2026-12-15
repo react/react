@@ -55,15 +55,15 @@ function Component(props) {
   let x = 0;
 
   let value = null;
-  for (let i = 0; i < 10; i++) {
+  bb0: for (let i = 0; i < 10; i++) {
     switch (value) {
       case true: {
         x = 1;
-        break;
+        break bb0;
       }
       case false: {
         x = 2;
-        break;
+        break bb0;
       }
     }
 
