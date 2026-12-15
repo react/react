@@ -172,7 +172,7 @@ function readStore<T>(store: ReactStore<T>): T {
       }
     }
   }
-  return store._committed;
+  return store._latest;
 }
 let currentHook: null | Hook = null;
 let currentContextDependency: null | ContextDependency<mixed> = null;

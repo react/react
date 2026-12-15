@@ -62,8 +62,6 @@ import {
   writeCompletedRoot,
   writePlaceholder,
   pushStartActivityBoundary,
-  getStoreMarker,
-  markActivityBoundaryWithStoreReads,
   pushEndActivityBoundary,
   writeStartCompletedSuspenseBoundary,
   writeStartPendingSuspenseBoundary,
@@ -195,7 +193,6 @@ import {
   enableFizzBlockingRender,
   enableCPUSuspense,
   enableSuspenseThrottleConfig,
-  enableStore,
 } from 'shared/ReactFeatureFlags';
 import {
   getValidSuspenseThrottle,
@@ -270,7 +267,6 @@ type SuspenseListRow = {
 const CLIENT_RENDERED = 4; // if it errors or infinitely suspends
 
 type SuspenseBoundary = {
-  hasStoreReads?: boolean,
   status: 0 | 1 | 4 | 5,
   rootSegmentID: number,
   parentFlushed: boolean,
@@ -409,7 +405,6 @@ export opaque type Request = {
   fatalError: mixed,
   aborted: boolean,
   nextSegmentId: number,
-  storeReads: number,
   allPendingTasks: number, // when it reaches zero, we can close the connection.
   pendingRootTasks: number, // when this reaches zero, we've finished at least the root boundary.
   completedRootSegment: null | Segment, // Completed but not yet flushed root segments.
@@ -592,7 +587,6 @@ function RequestInstance(
   this.fatalError = null;
   this.aborted = false;
   this.nextSegmentId = 0;
-  if (enableStore) this.storeReads = 0;
   this.allPendingTasks = 0;
   this.pendingRootTasks = 0;
   this.completedRootSegment = null;
@@ -1630,15 +1624,6 @@ function renderSuspenseBoundary(
     setSuspenseBoundaryThrottle(newBoundary, props.unstable_throttle);
   }
 
-  // The parent can flush before a deferred child has read its stores.
-  if (
-    enableStore &&
-    parentBoundary !== null &&
-    (request.trackedPostpones !== null || defer)
-  ) {
-    parentBoundary.hasStoreReads = true;
-  }
-
   const insertionIndex = parentSegment.chunks.length;
   // The children of the boundary segment is actually the fallback.
   const boundarySegment = createPendingSegment(
@@ -1796,13 +1781,6 @@ function renderSuspenseBoundary(
       contentRootSegment.status = COMPLETED;
       finishedSegment(request, newBoundary, contentRootSegment);
       queueCompletedSegment(newBoundary, contentRootSegment);
-      if (
-        enableStore &&
-        parentBoundary !== null &&
-        (newBoundary.hasStoreReads || newBoundary.pendingTasks > 0)
-      ) {
-        parentBoundary.hasStoreReads = true;
-      }
       if (newBoundary.pendingTasks === 0 && newBoundary.status === PENDING) {
         // This must have been the last segment we were waiting on. This boundary is now complete.
         newBoundary.status = COMPLETED;
@@ -3121,13 +3099,6 @@ function renderLazyComponent(
   renderElement(request, task, keyPath, Component, props, ref);
 }
 
-export function recordStoreRead(request: Request, task: Task): void {
-  request.storeReads++;
-  if (task.blockedBoundary !== null) {
-    task.blockedBoundary.hasStoreReads = true;
-  }
-}
-
 function renderActivity(
   request: Request,
   task: Task,
@@ -3156,9 +3127,6 @@ function renderActivity(
       // on the client.
     } else {
       // An Activity boundary is delimited so that we can hydrate it separately.
-      const start = segment.chunks.length;
-      const reads = request.storeReads;
-      const tasks = request.allPendingTasks;
       pushStartActivityBoundary(segment.chunks, request.renderState);
       segment.lastPushedText = false;
       // A visible Activity boundary has its children rendered inside the boundary.
@@ -3168,17 +3136,6 @@ function renderActivity(
       // need to pop back up and finish the end comment.
       renderNode(request, task, props.children, -1);
       task.keyPath = prevKeyPath;
-      if (
-        enableStore &&
-        markActivityBoundaryWithStoreReads != null &&
-        (reads !== request.storeReads || tasks < request.allPendingTasks)
-      ) {
-        markActivityBoundaryWithStoreReads(
-          segment.chunks,
-          request.renderState,
-          start,
-        );
-      }
       pushEndActivityBoundary(segment.chunks, request.renderState);
       segment.lastPushedText = false;
     }
@@ -6268,7 +6225,6 @@ function flushSegment(
 
     // We can inline this boundary's content as a complete boundary.
     writeStartCompletedSuspenseBoundary(destination, request.renderState);
-    if (enableStore) writeStoreMarker(request, destination, boundary);
 
     const completedSegments = boundary.completedSegments;
 
@@ -6315,26 +6271,11 @@ function flushClientRenderedBoundary(
   }
 }
 
-function writeStoreMarker(
-  request: Request,
-  destination: Destination,
-  boundary: SuspenseBoundary,
-): void {
-  // A partially flushed segment can still acquire store readers.
-  if (
-    getStoreMarker != null &&
-    (boundary.hasStoreReads || boundary.pendingTasks > 0)
-  ) {
-    const marker = getStoreMarker(request.renderState);
-    if (marker != null) writeChunk(destination, marker);
-  }
-}
-
 function flushSegmentContainer(
   request: Request,
   destination: Destination,
   segment: Segment,
-  boundary: SuspenseBoundary,
+  hoistableState: HoistableState,
 ): boolean {
   writeStartSegment(
     destination,
@@ -6342,10 +6283,7 @@ function flushSegmentContainer(
     segment.parentFormatContext,
     segment.id,
   );
-  if (enableStore && segment.id === boundary.rootSegmentID) {
-    writeStoreMarker(request, destination, boundary);
-  }
-  flushSegment(request, destination, segment, boundary.contentState);
+  flushSegment(request, destination, segment, hoistableState);
   return writeEndSegment(destination, segment.parentFormatContext);
 }
 
@@ -6441,6 +6379,8 @@ function flushPartiallyCompletedSegment(
     return true;
   }
 
+  const hoistableState = boundary.contentState;
+
   const segmentID = segment.id;
   if (segmentID === -1) {
     // This segment wasn't previously referred to. This happens at the root of
@@ -6453,13 +6393,13 @@ function flushPartiallyCompletedSegment(
       );
     }
 
-    return flushSegmentContainer(request, destination, segment, boundary);
+    return flushSegmentContainer(request, destination, segment, hoistableState);
   } else if (segmentID === boundary.rootSegmentID) {
     // When we emit postponed boundaries, we might have assigned the ID already
     // but it's still the root segment so we can't inject it into the parent yet.
-    return flushSegmentContainer(request, destination, segment, boundary);
+    return flushSegmentContainer(request, destination, segment, hoistableState);
   } else {
-    flushSegmentContainer(request, destination, segment, boundary);
+    flushSegmentContainer(request, destination, segment, hoistableState);
     return writeCompletedSegmentInstruction(
       destination,
       request.resumableState,

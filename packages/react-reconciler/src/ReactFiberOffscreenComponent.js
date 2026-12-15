@@ -7,7 +7,12 @@
  * @flow
  */
 
-import type {ReactNodeList, Thenable, Wakeable} from 'shared/ReactTypes';
+import type {
+  ReactNodeList,
+  ReactStore,
+  Thenable,
+  Wakeable,
+} from 'shared/ReactTypes';
 import type {Lanes} from './ReactFiberLane';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
@@ -51,6 +56,7 @@ export type OffscreenQueue = {
   transitions: Array<Transition> | null,
   markerInstances: Array<TracingMarkerInstance> | null,
   retryQueue: Set<Wakeable> | null,
+  storeReads?: Set<ReactStore<any>> | null,
 };
 
 type OffscreenVisibility = number;

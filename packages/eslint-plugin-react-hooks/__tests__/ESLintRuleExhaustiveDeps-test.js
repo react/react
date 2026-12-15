@@ -1567,14 +1567,14 @@ const tests = {
     {
       code: normalizeIndent`
         // A store created outside the component isn't a reactive value, so
-        // calling its update method doesn't need a dependency.
+        // calling its set method doesn't need a dependency.
         const countStore = createStore(0);
         function Counter() {
           const count = use(countStore);
           useEffect(() => {
             let next = 0;
             const id = setInterval(() => {
-              countStore.update(++next);
+              countStore.set(++next);
             }, 1000);
             return () => clearInterval(id);
           }, []);
@@ -7917,12 +7917,12 @@ const tests = {
     },
     {
       // A store passed as a prop is reactive. Unlike a useState setter,
-      // store.update isn't known to be stable, so the store must be listed.
+      // store.set isn't known to be stable, so the store must be listed.
       code: normalizeIndent`
         function Counter({store}) {
           const count = use(store);
           const reset = useCallback(() => {
-            store.update(0);
+            store.set(0);
           }, []);
           return <button onClick={reset}>{count}</button>;
         }
@@ -7939,7 +7939,7 @@ const tests = {
                 function Counter({store}) {
                   const count = use(store);
                   const reset = useCallback(() => {
-                    store.update(0);
+                    store.set(0);
                   }, [store]);
                   return <button onClick={reset}>{count}</button>;
                 }

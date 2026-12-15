@@ -156,12 +156,7 @@ import {requestCurrentTransition} from './ReactFiberTransition';
 import {callComponentInDEV} from './ReactFiberCallUserSpace';
 
 import {scheduleGesture} from './ReactFiberGestureScheduler';
-import {
-  hasStoreWork,
-  readStore,
-  getStoreReads,
-  recordStoreCompanionLane,
-} from './ReactFiberStore';
+import {readStore, getStoreReads, trackStoreEventRoot} from './ReactFiberStore';
 
 export type Update<S, A> = {
   lane: Lane,
@@ -661,7 +656,7 @@ function finishRenderingHooks<Props, SecondArg>(
     checkIfUseWasUsedBefore(workInProgress, thenableState);
   }
 
-  if (enableStore && hasStoreWork()) {
+  if (enableStore) {
     finishStoreReads(current, workInProgress);
   }
 
@@ -1219,8 +1214,7 @@ function useStore<T>(store: ReactStore<T>): T {
   }
   let reads = componentUpdateQueue.storeReads;
   if (reads == null) reads = componentUpdateQueue.storeReads = [];
-  const selected = readStore(store, root, fiber);
-  const value = getIsHydrating() ? store._initial : selected;
+  const value = readStore(store, root, getIsHydrating());
   reads.push(store, value);
   return value;
 }
@@ -1229,6 +1223,9 @@ function finishStoreReads(current: Fiber | null, workInProgress: Fiber): void {
   const prev: Array<any> | null = getStoreReads(current) as any;
   const next: Array<any> | null = getStoreReads(workInProgress) as any;
   if (prev === next) return;
+  // Even a reader with unchanged dependencies may have missed a write
+  // between rendering and committing.
+  workInProgress.flags |= UpdateEffect;
   if (prev !== null && next !== null && prev.length === next.length) {
     let i = 0;
     for (; i < next.length; i += 2) {
@@ -1238,7 +1235,6 @@ function finishStoreReads(current: Fiber | null, workInProgress: Fiber): void {
     if (i === next.length) return;
   }
   markWorkInProgressReceivedUpdate();
-  workInProgress.flags |= UpdateEffect;
 }
 
 function use<T>(usable: Usable<T>): T {
@@ -1558,7 +1554,6 @@ function updateReducerImpl<S, A>(
         markSkippedUpdateLanes(updateLane);
       } else {
         // This update does have sufficient priority.
-        if (enableStore) recordStoreCompanionLane(updateLane);
 
         // Check if this is an optimistic update.
         const revertLane = update.revertLane;
@@ -1594,7 +1589,6 @@ function updateReducerImpl<S, A>(
           // but leave it in the queue so it can be either reverted or
           // rebased in a subsequent render.
           if (isSubsetOfLanes(renderLanes, revertLane)) {
-            if (enableStore) recordStoreCompanionLane(revertLane);
             // The transition that this optimistic update is associated with
             // has finished. Pretend the update doesn't exist by skipping
             // over it.
@@ -3964,6 +3958,7 @@ function dispatchOptimisticSetState<S, A>(
       // holds because the optimistic update is always synchronous. If we ever
       // change that, we'll need to account for this.
       startUpdateTimerByLane(lane, 'setOptimistic()', fiber);
+      if (enableStore) trackStoreEventRoot(root, update.revertLane);
       scheduleUpdateOnFiber(root, fiber, lane);
       if (lane === SyncLane) {
         // The update has to be reverted when the transition is finished. Mark

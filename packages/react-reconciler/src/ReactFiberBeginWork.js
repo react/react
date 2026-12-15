@@ -858,6 +858,15 @@ function updateOffscreenComponent(
     workInProgress.memoizedState = null;
   }
 
+  if (enableStore && current !== null) {
+    // Only replace the previous retry subscriptions when we actually try
+    // the hidden children again. The earlier deferred pass still needs them.
+    const queue: OffscreenQueue | null = workInProgress.updateQueue as any;
+    if (queue !== null && queue.storeReads != null) {
+      workInProgress.updateQueue = {...queue, storeReads: null};
+      workInProgress.flags |= Update;
+    }
+  }
   reconcileChildren(current, workInProgress, nextChildren, renderLanes);
   return workInProgress.child;
 }

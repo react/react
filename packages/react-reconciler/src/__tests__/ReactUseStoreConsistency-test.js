@@ -54,9 +54,9 @@ async function checkYield() {
   await act(() => root.render(<Pair />));
   assertLog([1, 1]);
   await act(async () => {
-    React.startTransition(() => store.update(2));
+    React.startTransition(() => store.set(2));
     await waitFor([2]);
-    React.startTransition(() => store.update(3));
+    React.startTransition(() => store.set(3));
   });
   assertLog([3, 3]);
   expect(commits).toEqual([
@@ -72,7 +72,7 @@ async function checkInterleavedReplacement(schedule, idle) {
     const value = React.use(store);
     const [count, setCount] = React.useState(0);
     update = action => {
-      store.update(action);
+      store.set(action);
       setCount(action);
     };
     Scheduler.log(value);
@@ -88,14 +88,6 @@ async function checkInterleavedReplacement(schedule, idle) {
     await waitFor([10]);
     schedule(() => update(1));
   });
-  if (schedule === noop.flushSync) {
-    assertLog([1, 1]);
-    expect(commits).toEqual([
-      [0, 0],
-      [1, 1],
-    ]);
-    return;
-  }
   // The second hook update keeps the priority of its caller.
   assertLog(idle ? [1, 1, 1, 1] : [0, 0, 1, 1]);
   expect(commits).toEqual([[0, 0], idle ? [1, 10] : [0, 1], [1, 1]]);
@@ -112,7 +104,7 @@ it('idle state can follow a yielded store transition', async () => {
 });
 
 // @gate enableStore
-it('flushSync publishes the replacement with its companion state', async () => {
+it('flushSync only publishes urgent state before a store transition', async () => {
   await checkInterleavedReplacement(noop.flushSync, false);
 });
 
@@ -132,10 +124,10 @@ it('a store write from an idle event can commit before idle state', async () => 
   await act(() => root.render(<App />));
   await act(() => {
     noop.idleUpdates(() => {
-      store.update(10);
+      store.set(10);
       set(10);
     });
-    noop.flushSync(() => store.update(1));
+    noop.flushSync(() => store.set(1));
   });
   expect(commits).toEqual([
     [0, 0],
@@ -158,12 +150,12 @@ async function checkFirstReaderDuringAction(additionalWrite) {
     resolve = r;
   });
   React.startTransition(async () => {
-    store.update(1);
+    store.set(1);
     await pending;
   });
   if (additionalWrite) {
     await act(() => {});
-    store.update(2);
+    store.set(2);
     await act(() => noop.flushSync(() => show(true)));
   } else {
     await act(() => noop.flushSync(() => root.render(<Pair />)));
@@ -187,7 +179,7 @@ it('an urgent first reader also skips a later write during the action', async ()
   checkFirstReaderDuringAction(true));
 
 // @gate enableStore
-it('reads the committed slot after interruption under a bailed out HostRoot', async () => {
+it('reads the committed value after interruption under a bailed out HostRoot', async () => {
   store = React.unstable_createStore(1);
   let bump;
   function App() {
@@ -198,7 +190,7 @@ it('reads the committed slot after interruption under a bailed out HostRoot', as
   await act(() => root.render(<App />));
   assertLog([1, 1]);
   await act(async () => {
-    React.startTransition(() => store.update(2));
+    React.startTransition(() => store.set(2));
     await waitFor([2]);
     noop.flushSync(bump);
   });
@@ -215,15 +207,14 @@ async function checkPriorities(interrupt) {
   await act(() => root.render(<Pair />));
   assertLog(['', '']);
   await act(async () => {
-    noop.idleUpdates(() => store.update('I'));
-    React.startTransition(() => store.update('T'));
+    noop.idleUpdates(() => store.set('I'));
+    React.startTransition(() => store.set('T'));
     await waitFor(['T']);
     if (interrupt) {
-      noop.flushSync(() => store.update('U'));
-      // Both readers have already committed before flushSync returns.
-      expect(commits[1]).toEqual(['U', 'U']);
+      noop.flushSync(() => store.set('U'));
+      expect(commits).toEqual([['', '']]);
     } else {
-      noop.idleUpdates(() => store.update('J'));
+      noop.idleUpdates(() => store.set('J'));
     }
   });
   if (interrupt) {
@@ -257,7 +248,7 @@ it('waits for both overlapping actions even when the first write had no reader',
   let finishA;
   let finishB;
   React.startTransition(async () => {
-    store.update('A');
+    store.set('A');
     await new Promise(resolve => {
       finishA = resolve;
     });
@@ -266,7 +257,7 @@ it('waits for both overlapping actions even when the first write had no reader',
   assertLog(['', '']);
   await act(() => {
     React.startTransition(async () => {
-      store.update('B');
+      store.set('B');
       await new Promise(resolve => {
         finishB = resolve;
       });
@@ -292,7 +283,7 @@ it('an ordinary state render skips a store transition before a paired replacemen
     const storeValue = React.use(store);
     const [state, setState] = React.useState(0);
     write = update => {
-      store.update(update);
+      store.set(update);
       setState(update);
     };
     React.useLayoutEffect(() => {
@@ -319,30 +310,26 @@ it('an ordinary state render skips a store transition before a paired replacemen
 
 // Give the store and the hook identical writes. Use the hook to decide when
 // to suspend so we can compare their values in every tree React commits.
-function useStoreAndState(reducer) {
+function useStoreAndState() {
   const storeValue = React.use(store);
   const [state, setState] = React.useState(0);
   React.useLayoutEffect(() => {
     commits.push({store: storeValue, state});
   });
   function write(update) {
-    store.update(update);
-    setState(reducer ? previous => reducer(previous, update) : update);
+    store.set(update);
+    setState(update);
   }
   return [state, write];
 }
 
-function add(state, amount) {
-  return state + amount;
-}
-
-async function checkThirdTransition(reducer) {
-  store = React.unstable_createStore(0, reducer);
+async function checkThirdTransition() {
+  store = React.unstable_createStore(0);
   const never = new Promise(() => {});
   let updateA;
   let updateB;
   function App() {
-    const [a, writeA] = useStoreAndState(reducer);
+    const [a, writeA] = useStoreAndState();
     const [b, setB] = React.useState(0);
     updateA = writeA;
     updateB = setB;
@@ -359,7 +346,7 @@ async function checkThirdTransition(reducer) {
 
   await act(() => {
     React.startTransition(() => {
-      updateA(reducer ? 10 : 11);
+      updateA(11);
       updateB(2);
     });
   });
@@ -374,17 +361,8 @@ it('matches useState when a third transition replaces two suspended values', asy
   ]);
 });
 
-// @gate enableStore
-it('a third transition includes the entangled reducer and companion writes', async () => {
-  await checkThirdTransition(add);
-  expect(commits).toEqual([
-    {store: 0, state: 0},
-    {store: 11, state: 11},
-  ]);
-});
-
-async function checkSupersededRetry(reducer) {
-  store = React.unstable_createStore(0, reducer);
+async function checkSupersededRetry() {
+  store = React.unstable_createStore(0);
   let resolveOne;
   let resolveEleven;
   const one = new Promise(resolve => {
@@ -395,7 +373,7 @@ async function checkSupersededRetry(reducer) {
   });
   let write;
   function App() {
-    const [state, update] = useStoreAndState(reducer);
+    const [state, update] = useStoreAndState();
     write = update;
     if (state === 1) {
       React.use(one);
@@ -407,7 +385,7 @@ async function checkSupersededRetry(reducer) {
 
   await act(() => root.render(<App />));
   await act(() => React.startTransition(() => write(1)));
-  await act(() => React.startTransition(() => write(reducer ? 10 : 11)));
+  await act(() => React.startTransition(() => write(11)));
   expect(commits).toEqual([{store: 0, state: 0}]);
 
   commits.length = 0;
@@ -423,16 +401,10 @@ it('an earlier retry waits for the latest paired replacement', async () => {
 });
 
 // @gate enableStore
-it('an earlier retry waits for the latest paired reducer action', async () => {
-  await checkSupersededRetry(add);
-  expect(commits).toEqual([{store: 11, state: 11}]);
-});
-
-// @gate enableStore
 it('an urgent first read skips a transition write from the same event', async () => {
   store = React.unstable_createStore(1);
   await act(() => {
-    React.startTransition(() => store.update(2));
+    React.startTransition(() => store.set(2));
     noop.flushSync(() => root.render(<Pair />));
   });
   // Returning from the callback does not commit the transition.
@@ -453,7 +425,7 @@ it('an urgent first read skips a useTransition write from the same event', async
   }
   await act(() => root.render(<Control />));
   await act(() => {
-    start(() => store.update(2));
+    start(() => store.set(2));
     noop.flushSync(() => root.render(<Pair />));
   });
   // Returning from the callback does not commit the transition.
@@ -475,7 +447,7 @@ async function checkNested(afterAwait) {
   await act(() => {
     React.startTransition(async () => {
       if (afterAwait) await Promise.resolve();
-      React.startTransition(() => store.update(2));
+      React.startTransition(() => store.set(2));
       await gate;
     });
   });
@@ -503,7 +475,7 @@ async function checkFailedScope(asyncFailure) {
   await expect(
     act(() => {
       React.startTransition(() => {
-        store.update(2);
+        store.set(2);
         if (asyncFailure) return Promise.reject(error);
         throw error;
       });
@@ -522,11 +494,11 @@ it('releases accepted writes on action rejection', async () =>
   checkFailedScope(true));
 
 // @gate enableStore
-it('preserves a write during mutation after publishing the selected slot', async () => {
+it('preserves a write during mutation after committing the selected value', async () => {
   store = React.unstable_createStore(0);
   class WriteOnUnmount extends React.Component {
     componentWillUnmount() {
-      store.update(11);
+      store.set(11);
     }
     render() {
       return null;
@@ -543,7 +515,7 @@ it('preserves a write during mutation after publishing the selected slot', async
   }
   await act(() => root.render(<App />));
   assertLog([0, 0]);
-  await act(() => React.startTransition(() => store.update(1)));
+  await act(() => React.startTransition(() => store.set(1)));
   assertLog([1, 1, 11, 11]);
   expect(commits).toEqual([
     [0, 0],
@@ -553,61 +525,22 @@ it('preserves a write during mutation after publishing the selected slot', async
 });
 
 // @gate enableStore
-it('shares each intermediate reduction across readers', async () => {
-  const reductions = [];
-  store = React.unstable_createStore('', (value, letter) => {
-    reductions.push(value + letter);
-    return value + letter;
-  });
+it('shares the last replacement across readers in the same event', async () => {
+  store = React.unstable_createStore('');
   await act(() => root.render(<Pair />));
   assertLog(['', '']);
   await act(() => {
-    React.startTransition(() => store.update('A'));
-    noop.flushSync(() => store.update('B'));
-    expect(reductions).toEqual(['A', 'AB']);
+    React.startTransition(() => store.set('A'));
+    noop.flushSync(() => store.set('AB'));
+    expect(commits).toEqual([['', '']]);
   });
   assertLog(['AB', 'AB']);
-  expect(reductions).toEqual(['A', 'AB']);
+  expect(commits).toEqual([
+    ['', ''],
+    ['AB', 'AB'],
+  ]);
 });
 
-async function checkReducerPriorities(interrupt) {
-  store = React.unstable_createStore('', (state, letter) => state + letter);
-  await act(() => root.render(<Pair />));
-  assertLog(['', '']);
-  await act(async () => {
-    noop.idleUpdates(() => store.update('I'));
-    React.startTransition(() => store.update('T'));
-    await waitFor(['IT']);
-    if (interrupt) noop.flushSync(() => store.update('U'));
-    else noop.idleUpdates(() => store.update('J'));
-  });
-  if (interrupt) {
-    assertLog(['ITU', 'ITU']);
-    expect(commits).toEqual([
-      ['', ''],
-      ['ITU', 'ITU'],
-    ]);
-  } else {
-    assertLog(['ITJ', 'ITJ']);
-    expect(commits).toEqual([
-      ['', ''],
-      ['ITJ', 'ITJ'],
-    ]);
-  }
-}
-
-// @gate enableStore
-it('a write from flushSync reduces against all earlier actions', async () => {
-  await checkReducerPriorities(true);
-});
-
-// @gate enableStore
-it('a fixed reducer includes host idle actions in a restarted transition', async () => {
-  await checkReducerPriorities(false);
-});
-
-// Run the controls in independent roots so a hook queue cannot entangle
-// lanes on behalf of the store.
 async function checkReplacementDuringTransition(source) {
   const tree = noop.createRoot();
   let write;
@@ -619,9 +552,7 @@ async function checkReplacementDuringTransition(source) {
     const [state, set] = React.useState(0);
     const [blocked, setBlocked] = React.useState(false);
     write =
-      source === null
-        ? n => React.startTransition(() => set(n))
-        : source.update;
+      source === null ? n => React.startTransition(() => set(n)) : source.set;
     block = setBlocked;
     const value = source === null ? state : React.use(source);
     React.useLayoutEffect(() => {
@@ -650,10 +581,8 @@ async function checkReplacementDuringTransition(source) {
 
 // @gate enableStore
 it('preserves same-store entanglement across a replacement inside flushSync', async () => {
-  const explicit = React.unstable_createStore(0, (_, value) => value);
   const implicit = React.unstable_createStore(0);
   expect(await checkReplacementDuringTransition(null)).toEqual([]);
-  expect(await checkReplacementDuringTransition(explicit)).toEqual([]);
   expect(await checkReplacementDuringTransition(implicit)).toEqual([]);
 });
 
@@ -668,7 +597,7 @@ async function checkHiddenPrerender(withStore) {
   }
   function App({mode}) {
     const [resource, set] = React.useState(never);
-    write = withStore ? source.update : set;
+    write = withStore ? source.set : set;
     return (
       <React.Activity mode={mode}>
         <HiddenReader resource={resource} />
@@ -685,16 +614,14 @@ async function checkHiddenPrerender(withStore) {
 }
 
 // @gate enableStore
-it('misses a replacement resource after the first read suspends in a hidden Activity', async () => {
+it('retries a replacement resource after the first read suspends in a hidden Activity', async () => {
   expect(await checkHiddenPrerender(false)).toEqual(['ready']);
-  // TODO: The write should unblock the hidden prerender. The reader never
-  // mounted and the hidden tree has no retry subscription, so it waits for reveal.
-  expect(await checkHiddenPrerender(true)).toEqual([]);
+  expect(await checkHiddenPrerender(true)).toEqual(['ready']);
 });
 
 // @gate enableStore
-it('an implicit transition includes earlier suspended reducer work and its companion', async () => {
-  store = React.unstable_createStore(0, add);
+it('an implicit transition waits for a suspended write and its companion', async () => {
+  store = React.unstable_createStore(0);
   let block, resolve;
   const gate = new Promise(r => (resolve = r));
   function App() {
@@ -710,11 +637,11 @@ it('an implicit transition includes earlier suspended reducer work and its compa
   await act(() => root.render(<App />));
   await act(() =>
     React.startTransition(() => {
-      store.update(1);
+      store.set(1);
       block(true);
     }),
   );
-  await act(() => store.update(10));
+  await act(() => store.set(11));
   expect(commits).toEqual([[0, false]]);
   await act(() => resolve());
   expect(commits).toEqual([
@@ -724,7 +651,7 @@ it('an implicit transition includes earlier suspended reducer work and its compa
 });
 
 // @gate enableStore
-it('one fiber can read the committed slot of A and the transition slot of B', async () => {
+it('one fiber can read the committed value of A and the upcoming value of B', async () => {
   const a = React.unstable_createStore(0);
   const b = React.unstable_createStore(0);
   const never = new Promise(() => {});
@@ -735,8 +662,8 @@ it('one fiber can read the committed slot of A and the transition slot of B', as
     return first + ':' + second;
   }
   await act(() => root.render(<App />));
-  await act(() => React.startTransition(() => a.update(1)));
-  await act(() => React.startTransition(() => b.update(1)));
+  await act(() => React.startTransition(() => a.set(1)));
+  await act(() => React.startTransition(() => b.set(1)));
   expect(root).toMatchRenderedOutput('0:1');
 });
 
@@ -745,6 +672,7 @@ it('one fiber can read the committed slot of A and the transition slot of B', as
 // exposes the latest transition value.
 async function navigateWithOverlappingQueues(useHook, newBoundary) {
   store = useHook ? null : React.unstable_createStore(0);
+  let committed;
   let write, setB, setC, setCompanion, navigate, resolve;
   const gate = new Promise(r => (resolve = r));
   const never = new Promise(() => {});
@@ -758,12 +686,15 @@ async function navigateWithOverlappingQueues(useHook, newBoundary) {
     const [c, updateC] = React.useState(0);
     const [companion, updateCompanion] = React.useState(0);
     const [away, setAway] = React.useState(false);
-    write = useHook ? setState : store.update;
+    write = useHook ? setState : store.set;
     setB = updateB;
     setC = updateC;
     setCompanion = updateCompanion;
     navigate = setAway;
     const value = useHook ? state : React.use(store);
+    React.useLayoutEffect(() => {
+      committed = value;
+    });
     if (b === 1 || c === 1) React.use(never);
     const detail = <Detail value={value} companion={companion} />;
     return (
@@ -809,13 +740,14 @@ async function navigateWithOverlappingQueues(useHook, newBoundary) {
     expect(root).toMatchRenderedOutput('Destination 1:0');
   } else if (newBoundary) {
     expect(root).toMatchRenderedOutput('Destination Loading');
-    expect(store._committed).toBe(2);
+    expect(committed).toBe(2);
   } else {
     expect(root).toMatchRenderedOutput('Home');
-    expect(store._committed).toBe(0);
+    expect(committed).toBe(0);
   }
   await act(() => resolve());
   expect(root).toMatchRenderedOutput('Destination 2:2');
+  expect(committed).toBe(2);
 }
 
 it('hook-only navigation can finish with the earlier pair', async () => {
@@ -834,28 +766,28 @@ it('connected store writes wait together at a revealed boundary', async () => {
 
 // @gate enableStore
 it('a layout write starts from the just committed transition', async () => {
-  store = React.unstable_createStore(0, add);
+  store = React.unstable_createStore(0);
   function ReaderWithEffect() {
     const value = React.use(store);
     React.useLayoutEffect(() => {
       commits.push(value);
-      if (value === 10) store.update(1);
+      if (value === 10) store.set(value + 1);
     }, [value]);
     return value;
   }
   await act(() => root.render(<ReaderWithEffect />));
-  await act(() => React.startTransition(() => store.update(10)));
+  await act(() => React.startTransition(() => store.set(10)));
   expect(commits).toEqual([0, 10, 11]);
 });
 
 // @gate enableStore
 it('coalesces repeated invalidations until both siblings finish', async () => {
-  store = React.unstable_createStore(0, add);
+  store = React.unstable_createStore(0);
   await act(() => root.render(<Pair />));
   assertLog([0, 0]);
   await act(async () => {
     for (let i = 1; i <= 12; i++) {
-      React.startTransition(() => store.update(1));
+      React.startTransition(() => store.set(i));
       await waitFor([i]);
       // Each attempt yields after the first sibling. A sustained stream
       // can delay visible progress until an attempt gets to finish.
@@ -878,8 +810,8 @@ it('keeps subscribed and unread stores consistent when a queued action writes to
     if (next === 1) {
       await new Promise(resolve => (finishFirst = resolve));
     } else {
-      summary.update(next);
-      detail.update(next);
+      summary.set(next);
+      detail.set(next);
       await new Promise(resolve => (finishSecond = resolve));
     }
     return next;
@@ -927,7 +859,7 @@ it('a store written by a queued discrete callback can commit separately from its
   let reveal;
   function action(_, next) {
     if (next === 1) return first;
-    store.update(next);
+    store.set(next);
     return next;
   }
   function App() {
@@ -986,11 +918,11 @@ it('reveals a suspended tree with the hidden hook update included by its compani
   await act(() => block(true));
   expect(root).toMatchRenderedOutput('waiting');
   await act(async () => {
-    React.startTransition(() => store.update(1));
+    React.startTransition(() => store.set(1));
     await waitFor([1]);
     // The hook update is marked hidden by the boundary showing its fallback.
     setRevision(2);
-    store.update(2);
+    store.set(2);
     resolve();
   });
   expect(commits).toEqual([
@@ -1014,7 +946,7 @@ it('subscribes both siblings when they pass a store value to a cached function',
     ),
   );
   expect(root).toMatchRenderedOutput('0/0');
-  await act(() => store.update(1));
+  await act(() => store.set(1));
   expect(root).toMatchRenderedOutput('1/1');
 });
 
@@ -1029,7 +961,7 @@ it('reveals the committed revision while a transition from its layout effect wai
     advance = n =>
       React.startTransition(() => {
         setSummary(n);
-        detail.update(n);
+        detail.set(n);
       });
     reveal = () => setVisible(true);
     React.useLayoutEffect(() => {
@@ -1061,16 +993,16 @@ it('preserves null and undefined on first read when a transition links two pendi
     const [both, setBoth] = React.useState(false);
     reveal = () => setShow(true);
     writeFirst = () => {
-      first.update(1);
+      first.set(1);
       setA(true);
     };
     writeSecond = () => {
-      second.update(2);
+      second.set(2);
       setB(true);
     };
     writeBoth = () => {
-      first.update(3);
-      second.update(3);
+      first.set(3);
+      second.set(3);
       setBoth(true);
     };
     if (a || b) React.use(pending);
@@ -1108,7 +1040,7 @@ it('reveals both paired writes when an Action restores a hidden store value', as
     const [n, set] = React.useState(0);
     write = next => {
       set(next);
-      store.update(next);
+      store.set(next);
     };
     const pair = n + '/' + React.use(store);
     React.useLayoutEffect(() => {
@@ -1171,14 +1103,14 @@ it('rejects reading a store inside a cached function', async () => {
 });
 
 // @gate enableStore
-it('flushes with urgent state and leaves an unrelated transition pending', async () => {
+it('flushSync commits urgent state before a store write and transition state', async () => {
   store = React.unstable_createStore(0);
   let write;
   function App() {
     const [urgent, setUrgent] = React.useState(0);
     const [slow, setSlow] = React.useState(0);
     write = () => {
-      store.update(1);
+      store.set(1);
       setUrgent(1);
       React.startTransition(() => setSlow(1));
     };
@@ -1193,12 +1125,12 @@ it('flushes with urgent state and leaves an unrelated transition pending', async
     noop.flushSync(write);
     expect(commits).toEqual([
       [0, 0, 0],
-      [1, 0, 1],
+      [1, 0, 0],
     ]);
   });
   expect(commits).toEqual([
     [0, 0, 0],
-    [1, 0, 1],
+    [1, 0, 0],
     [1, 1, 1],
   ]);
 });
@@ -1218,7 +1150,7 @@ it('applies the optimistic update to the committed value on the first store read
       React.startTransition(() => {
         addOptimistic(n => n + 1);
       });
-      count.update(1);
+      count.set(1);
     };
     if (base === 1 && value === 1) React.use(ready);
     return value;
@@ -1234,57 +1166,7 @@ it('applies the optimistic update to the committed value on the first store read
 });
 
 // @gate enableStore
-it('keeps a first store read consistent with state when another root holds an earlier transition', async () => {
-  const detail = React.unstable_createStore(0);
-  const peer = noop.createRoot();
-  const pending = new Promise(() => {});
-  let setSummary, reveal;
-  function App() {
-    const [summary, set] = React.useState(0);
-    const [show, setShow] = React.useState(false);
-    setSummary = set;
-    reveal = () => setShow(true);
-    const value = show ? React.use(detail) : '-';
-    React.useLayoutEffect(() => {
-      commits.push([summary, value]);
-    });
-    return summary + '/' + value;
-  }
-  function Other() {
-    React.use(pending);
-    return null;
-  }
-  await act(() => {
-    root.render(<App />);
-    peer.render('ready');
-  });
-  // The other root keeps the first transition pending without reading detail.
-  await act(() =>
-    React.startTransition(() => {
-      detail.update(1);
-      peer.render(<Other />);
-    }),
-  );
-  // Writing detail again links the two transitions. Only the second one
-  // has work on this root, so it can commit while the first is suspended.
-  await act(() =>
-    React.startTransition(() => {
-      setSummary(2);
-      detail.update(2);
-    }),
-  );
-  expect(root).toMatchRenderedOutput('2/-');
-  await act(() => noop.flushSync(reveal));
-  // A final output check alone would miss a commit of 2/0 before 2/2.
-  expect(commits).toEqual([
-    [0, '-'],
-    [2, '-'],
-    [2, 2],
-  ]);
-});
-
-// @gate enableStore
-it('waits for the latest pair if a peer root still holds an older base', async () => {
+it('reveals this root’s committed pair while a peer still holds an older base', async () => {
   const summary = React.unstable_createStore(0);
   const detail = React.unstable_createStore(0);
   const peer = noop.createRoot();
@@ -1310,20 +1192,21 @@ it('waits for the latest pair if a peer root still holds an older base', async (
     peer.render('waiting');
   });
   await act(() => {
-    summary.update(1);
-    detail.update(1);
+    summary.set(1);
+    detail.set(1);
     React.startTransition(() => peer.render(<Other />));
   });
   expect(root).toMatchRenderedOutput('1/-');
   await act(() => {
-    summary.update(2);
-    detail.update(2);
+    summary.set(2);
+    detail.set(2);
   });
   await act(() => noop.flushSync(reveal));
   await act(() => resolve());
   expect(commits).toEqual([
     [0, '-'],
     [1, '-'],
+    [1, 1],
     [2, 2],
   ]);
 });
@@ -1365,17 +1248,17 @@ async function checkLateJoin(sharedFirst) {
     peer.render('waiting');
   });
   await act(() => {
-    summary.update(1);
-    shared.update(1);
+    summary.set(1);
+    shared.set(1);
     React.startTransition(() => peer.render(<Other />));
   });
   // The peer still holds the lane, but never reads any of these stores.
   expect(root).toMatchRenderedOutput('1/-');
   await act(() => {
-    summary.update(2);
-    if (sharedFirst) shared.update(2);
-    detail.update(2);
-    if (!sharedFirst) shared.update(2);
+    summary.set(2);
+    if (sharedFirst) shared.set(2);
+    detail.set(2);
+    if (!sharedFirst) shared.set(2);
   });
   // Detail was first written after revision 1 committed. Unlike shared,
   // it still has a valid base for the urgent reveal.
@@ -1404,7 +1287,7 @@ it('a pending store write can unblock a first read that suspended at the shell',
   await act(() => root.render('previous page'));
   await act(() => {
     React.startTransition(() => {
-      store.update(Promise.resolve('new page'));
+      store.set(Promise.resolve('new page'));
       return action;
     });
   });
@@ -1478,7 +1361,7 @@ async function checkDeferredCompanion(source) {
     React.startTransition(async () => {
       setRevision(1);
       await pending;
-      detail.update(1);
+      detail.set(1);
     }),
   );
   const optimistic = source === 'optimistic';
@@ -1517,8 +1400,8 @@ it('pairs writes after an await with the queued action result that still suspend
       await new Promise(r => (finishFirst = r));
     } else {
       await new Promise(r => (finishSecond = r));
-      summary.update(next);
-      detail.update(next);
+      summary.set(next);
+      detail.set(next);
     }
     return next;
   }
@@ -1576,8 +1459,8 @@ it('reveals the last committed pair after two rounds of overlapping writes', asy
   }
 
   function write(n) {
-    detail.update(n);
-    parent.update(n);
+    detail.set(n);
+    parent.set(n);
   }
 
   await act(() => root.render(<Screen />));
@@ -1606,7 +1489,7 @@ if (gate(flags => flags.source)) {
     const unread = React.unstable_createStore(0);
     for (let i = 1; scheduler.peekTransitionLane() !== lane; i++) {
       if (i > 31) throw new Error('Transition lane was not reused');
-      await act(() => unread.update(i));
+      await act(() => unread.set(i));
     }
   };
 
@@ -1620,7 +1503,7 @@ if (gate(flags => flags.source)) {
 
     await act(() =>
       React.startTransition(() => {
-        store.update(2);
+        store.set(2);
         root.render(
           <>
             <Pair />
@@ -1634,7 +1517,7 @@ if (gate(flags => flags.source)) {
     await cycleUntil(lane);
     await act(() =>
       React.startTransition(() => {
-        store.update(3);
+        store.set(3);
         root.render(<Pair />);
       }),
     );
@@ -1663,8 +1546,8 @@ if (gate(flags => flags.source)) {
     assertLog([1, 1, 1]);
     await act(() =>
       React.startTransition(() => {
-        store.update(2);
-        independent.update(2);
+        store.set(2);
+        independent.set(2);
         root.render(
           <>
             <Pair />
@@ -1688,15 +1571,17 @@ if (gate(flags => flags.source)) {
     const {waitForPaint} = require('internal-test-utils');
     store = React.unstable_createStore(0);
     const peer = noop.createRoot();
+    const renders = [];
     let update;
     function App() {
       const [revision, setRevision] = React.useState(0);
       update = n =>
         React.startTransition(() => {
           setRevision(n);
-          store.update(n);
+          store.set(n);
         });
       const value = React.use(store);
+      renders.push([revision, value]);
       React.useLayoutEffect(() => {
         commits.push([revision, value]);
       });
@@ -1717,8 +1602,14 @@ if (gate(flags => flags.source)) {
       // Starting the delayed commit flushes the peer's pending effect.
       noop.resolveSuspenseyThing('pending');
     });
+    expect(renders).toEqual([
+      [0, 0],
+      [1, 1],
+      [2, 2],
+    ]);
     expect(commits).toEqual([
       [0, 0],
+      [1, 1],
       [2, 2],
     ]);
   });
@@ -1737,18 +1628,18 @@ if (gate(flags => flags.source)) {
     const scheduler = require('../ReactFiberRootScheduler');
     const lane = scheduler.peekTransitionLane();
     await act(() => {
-      React.startTransition(() => source.update(1));
-      noop.flushSync(() => source.update(2));
+      React.startTransition(() => source.set(1));
+      noop.flushSync(() => source.set(2));
     });
     expect(root).toMatchRenderedOutput('2');
     await cycleUntil(lane);
-    await act(() => React.startTransition(() => other.update(true)));
-    await act(() => React.startTransition(() => source.update(3)));
+    await act(() => React.startTransition(() => other.set(true)));
+    await act(() => React.startTransition(() => source.set(3)));
     expect(root).toMatchRenderedOutput('3');
   });
 
   // @gate enableStore
-  it('prepares both halves of an Action that settles after the root selects its store value', async () => {
+  it('keeps both halves of an Action together when it settles just after render starts', async () => {
     store = React.unstable_createStore(0);
     let setRevision;
     let finish;
@@ -1764,22 +1655,26 @@ if (gate(flags => flags.source)) {
     await act(() => root.render(<App />));
     // Yield before HostRoot checks whether the Action is still pending.
     const stores = require('../ReactFiberStore');
-    const prepare = stores.prepareStoreRender;
-    jest
-      .spyOn(stores, 'prepareStoreRender')
+    const prepare = stores.prepareStoreHydration;
+    const spy = jest
+      .spyOn(stores, 'prepareStoreHydration')
       .mockImplementationOnce((...args) => {
         prepare(...args);
         Scheduler.log('prepared');
       });
-    await act(async () => {
-      React.startTransition(async () => {
-        store.update(1);
-        await new Promise(r => (finish = r));
-        React.startTransition(() => setRevision(1));
+    try {
+      await act(async () => {
+        React.startTransition(async () => {
+          store.set(1);
+          await new Promise(r => (finish = r));
+          React.startTransition(() => setRevision(1));
+        });
+        await waitFor(['prepared']);
+        finish();
       });
-      await waitFor(['prepared']);
-      finish();
-    });
+    } finally {
+      spy.mockRestore();
+    }
     expect(commits).toEqual([
       [0, 0],
       [1, 1],
@@ -1813,15 +1708,15 @@ if (gate(flags => flags.source)) {
 
     await act(() => root.render(<App />));
     await act(async () => {
-      React.startTransition(() => store.update(1));
+      React.startTransition(() => store.set(1));
       await waitFor([1]);
       React.startTransition(() => {
-        store.update(1);
+        store.set(1);
         block(true);
       });
     });
     requestLane.mockReturnValue(lane << 1);
-    await act(() => React.startTransition(() => store.update(3)));
+    await act(() => React.startTransition(() => store.set(3)));
     expect(commits).toEqual([[0, false]]);
     await act(() => resolve());
     expect(commits).toEqual([
@@ -1867,7 +1762,7 @@ async function checkFirstReadAfterYield(asyncAction) {
     await waitFor([0]);
     React.startTransition(() => {
       update(1);
-      detail.update(1);
+      detail.set(1);
       if (asyncAction) return new Promise(resolve => (finish = resolve));
     });
   });

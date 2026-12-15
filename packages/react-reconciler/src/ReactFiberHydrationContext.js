@@ -672,8 +672,8 @@ function prepareToHydrateHostActivityInstance(fiber: Fiber): void {
     );
   }
 
-  const hasStoreReads = hydrateActivityInstance(activityInstance, fiber);
-  if (enableStore && hasStoreReads) fiber.flags |= Update;
+  hydrateActivityInstance(activityInstance, fiber);
+  if (enableStore) fiber.flags |= Update;
 }
 
 function prepareToHydrateHostSuspenseInstance(fiber: Fiber): void {
@@ -695,8 +695,8 @@ function prepareToHydrateHostSuspenseInstance(fiber: Fiber): void {
     );
   }
 
-  const hasStoreReads = hydrateSuspenseInstance(suspenseInstance, fiber);
-  if (enableStore && hasStoreReads) fiber.flags |= Update;
+  hydrateSuspenseInstance(suspenseInstance, fiber);
+  if (enableStore) fiber.flags |= Update;
 }
 
 function skipPastDehydratedActivityInstance(

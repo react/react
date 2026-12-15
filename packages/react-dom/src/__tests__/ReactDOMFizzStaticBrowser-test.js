@@ -3068,9 +3068,9 @@ describe('ReactDOMFizzStaticBrowser', () => {
           // The server renders the value the store was created with and
           // doesn't re-render for updates, so the abort happens in the same
           // render as the updates around it.
-          valueStore.update(1);
+          valueStore.set(1);
           controller.abort('render-phase abort');
-          valueStore.update(2);
+          valueStore.set(2);
         }
         return 'After';
       }

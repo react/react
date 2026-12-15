@@ -1665,7 +1665,7 @@ function commitDeletionEffectsOnFiber(
         nearestMountedAncestor,
       );
       if (enableStore) {
-        commitStoreReads(deletedFiber, null);
+        commitStoreReads(finishedRoot, deletedFiber, null);
       }
       if (!offscreenSubtreeWasHidden) {
         commitHookLayoutUnmountEffects(
@@ -1714,6 +1714,7 @@ function commitDeletionEffectsOnFiber(
       break;
     }
     case OffscreenComponent: {
+      if (enableStore) commitStoreReads(finishedRoot, deletedFiber, null);
       // If this offscreen component is hidden, we already unmounted it. Before
       // deleting the children, track that it's already unmounted so that we
       // don't attempt to unmount the effects again.
@@ -1765,7 +1766,7 @@ function commitDeletionEffectsOnFiber(
     }
     case SuspenseComponent:
     case SuspenseListComponent:
-      if (enableStore) commitStoreReads(deletedFiber, null);
+      if (enableStore) commitStoreReads(finishedRoot, deletedFiber, null);
     // Fallthrough
     default: {
       recursivelyTraverseDeletionEffects(
@@ -1922,6 +1923,7 @@ function getRetryCache(finishedWork: Fiber) {
 }
 
 function commitSuspenseRetryQueue(
+  root: FiberRoot,
   current: Fiber | null,
   finishedWork: Fiber,
   suspended: boolean,
@@ -1939,7 +1941,7 @@ function commitSuspenseRetryQueue(
   } else {
     finishedWork.updateQueue = null;
   }
-  if (enableStore) commitStoreReads(current, finishedWork);
+  if (enableStore) commitStoreReads(root, current, finishedWork);
   if (wakeables !== null) attachSuspenseRetryListeners(finishedWork, wakeables);
 }
 
@@ -2082,7 +2084,7 @@ function commitMutationEffectsOnFiber(
           finishedWork.return,
         );
         // TODO: Use a commitHookInsertionUnmountEffects wrapper to record timings.
-        if (enableStore) commitStoreReads(current, finishedWork);
+        if (enableStore) commitStoreReads(root, current, finishedWork);
         commitHookEffectListMount(HookInsertion | HookHasEffect, finishedWork);
         commitHookLayoutUnmountEffects(
           finishedWork,
@@ -2523,6 +2525,7 @@ function commitMutationEffectsOnFiber(
           captureCommitPhaseError(finishedWork, finishedWork.return, error);
         }
         commitSuspenseRetryQueue(
+          root,
           current,
           finishedWork,
           finishedWork.memoizedState !== null,
@@ -2648,6 +2651,7 @@ function commitMutationEffectsOnFiber(
 
       // TODO: Move to passive phase
       if (flags & Update) {
+        if (enableStore) commitStoreReads(root, current, finishedWork);
         const offscreenQueue: OffscreenQueue | null =
           finishedWork.updateQueue as any;
         if (offscreenQueue !== null) {
@@ -2666,6 +2670,7 @@ function commitMutationEffectsOnFiber(
 
       if (flags & Update) {
         commitSuspenseRetryQueue(
+          root,
           current,
           finishedWork,
           (flags & DidCapture) !== NoFlags,

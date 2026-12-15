@@ -6663,11 +6663,8 @@ describe('ReactDOMFizzServer', () => {
         resolveText('first suspended');
       });
 
-      // Both segments streamed before their children finished rendering.
-      const marker = gate(flags => flags.enableStore) ? '<!--S-->' : '';
-
       expect(document.getElementById('app-div').outerHTML).toEqual(
-        `<div id="app-div">start<!--$-->${marker}firststartfirst suspendedfirstend<!--/$--><!--$?--><template id="B:1"></template>[loading second]<!--/$-->end</div>`,
+        '<div id="app-div">start<!--$-->firststartfirst suspendedfirstend<!--/$--><!--$?--><template id="B:1"></template>[loading second]<!--/$-->end</div>',
       );
 
       const errors = [];
@@ -6699,7 +6696,7 @@ describe('ReactDOMFizzServer', () => {
           renderOptions.unstable_externalRuntimeSrc,
         )[0].outerHTML,
       ).toEqual(
-        `<div id="app-div">start<!--$-->${marker}firststartfirst suspendedfirstend<!--/$--><!--$-->${marker}secondstart<b>second suspended</b><!--/$-->end</div>`,
+        '<div id="app-div">start<!--$-->firststartfirst suspendedfirstend<!--/$--><!--$-->secondstart<b>second suspended</b><!--/$-->end</div>',
       );
 
       await waitForAll([]);
@@ -11010,7 +11007,7 @@ Unfortunately that previous paragraph wasn't quite long enough so I'll continue 
       expect(button.textContent).toBe('0');
       pending = new Promise(r => (resolve = r));
       await clientAct(() => ReactDOMClient.hydrateRoot(container, app));
-      await clientAct(() => store.update(1));
+      await clientAct(() => store.set(1));
       expect(container.querySelector('span').textContent).toBe('0');
       await clientAct(() => resolve());
       expect(container.querySelector('span').textContent).toBe('1');
@@ -11048,7 +11045,7 @@ Unfortunately that previous paragraph wasn't quite long enough so I'll continue 
       await clientAct(() =>
         ReactDOMClient.hydrateRoot(container, <App store={clientStore} />),
       );
-      await clientAct(() => clientStore.update(1));
+      await clientAct(() => clientStore.set(1));
       expect(getVisibleChildren(container)).toEqual(
         <div>
           <span>1</span>Loading
@@ -11075,7 +11072,7 @@ Unfortunately that previous paragraph wasn't quite long enough so I'll continue 
         'if the boundary is showing a fallback',
       async () => {
         const searchStore = createStore('initial query');
-        const setSearch = searchStore.update;
+        const setSearch = searchStore.set;
         function App() {
           const search = use(searchStore);
           return (
@@ -11140,7 +11137,7 @@ Unfortunately that previous paragraph wasn't quite long enough so I'll continue 
         );
       }
 
-      store.update('server data');
+      store.set('server data');
 
       await act(() => {
         const {pipe} = renderToPipeableStream(<App />);

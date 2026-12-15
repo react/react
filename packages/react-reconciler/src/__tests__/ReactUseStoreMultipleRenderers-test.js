@@ -98,7 +98,7 @@ describe('ReactUseStoreMultipleRenderers', () => {
     let resolve;
     await act(() => {
       startTransition(async () => {
-        store.update(2);
+        store.set(2);
         await new Promise(r => (resolve = r));
       });
     });
@@ -108,7 +108,12 @@ describe('ReactUseStoreMultipleRenderers', () => {
     await act(() => resolve());
     assertLog(['Reader: 2']);
     expect(root).toMatchRenderedOutput('Reader: 2');
-    expect(store._committed).toBe(store._transition);
+
+    // A fresh reader on the other renderer should see the settled value too.
+    const other = otherRenderer.createRoot();
+    await act(() => otherRenderer.flushSync(() => other.render(<Reader />)));
+    assertLog(['Reader: 2']);
+    expect(other).toMatchRenderedOutput('Reader: 2');
   }
 
   // @gate enableStore
@@ -122,7 +127,7 @@ describe('ReactUseStoreMultipleRenderers', () => {
   });
 
   // @gate enableStore
-  it('rejects a second renderer until the first releases ownership', async () => {
+  it('schedules readers in independent renderers', async () => {
     const store = createStore(1);
     function Reader() {
       return use(store);
@@ -130,12 +135,12 @@ describe('ReactUseStoreMultipleRenderers', () => {
     const a = ReactNoop.createRoot();
     const b = ReactNoopSecond.createRoot();
     await act(() => a.render(<Reader />));
-    await expect(act(() => b.render(<Reader />))).rejects.toThrow(
-      'one React root at a time',
-    );
-    await act(() => a.render(null));
     await act(() => b.render(<Reader />));
-    await act(() => store.update(2));
+    await act(() => store.set(3));
+    expect(a).toMatchRenderedOutput('3');
+    expect(b).toMatchRenderedOutput('3');
+    await act(() => a.render(null));
+    await act(() => store.set(2));
     expect(b).toMatchRenderedOutput('2');
   });
 });

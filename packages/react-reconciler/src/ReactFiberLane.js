@@ -826,7 +826,6 @@ export function createLaneMap<T>(initial: T): LaneMap<T> {
 // a bit that's still in use joins the existing lane, even on another root.
 type LaneInstance = {
   holds: number,
-  pendingRoots: number,
   storage: LaneStorage | null,
 };
 const laneInstances: LaneMap<LaneInstance | null> = createLaneMap(null);
@@ -838,7 +837,7 @@ function holdLane(index: number): LaneInstance {
     lane.holds++;
     return lane;
   }
-  const instance: LaneInstance = {holds: 1, pendingRoots: 0, storage: null};
+  const instance: LaneInstance = {holds: 1, storage: null};
   laneInstances[index] = instance;
   return instance;
 }
@@ -859,14 +858,12 @@ function holdRootLanes(root: FiberRoot, lanes: Lanes): void {
   while (lanes !== NoLanes) {
     const index = pickArbitraryLaneIndex(lanes);
     lanes &= ~(1 << index);
-    holdLane(index).pendingRoots++;
+    holdLane(index);
   }
 }
 
 function releaseRootLane(index: number): void {
   if (disableClientCache && !enableStore) return;
-  const lane = laneInstances[index];
-  if (lane !== null) lane.pendingRoots--;
   releaseLane(index);
 }
 
@@ -886,19 +883,6 @@ export function releaseLanes(lanes: Lanes): void {
     lanes &= ~(1 << index);
     releaseLane(index);
   }
-}
-
-export function getLanesWithPendingRoots(lanes: Lanes): Lanes {
-  let inUse = NoLanes;
-  while (lanes !== NoLanes) {
-    const index = pickArbitraryLaneIndex(lanes);
-    lanes &= ~(1 << index);
-    const lane = laneInstances[index];
-    if (lane !== null && lane.pendingRoots !== 0) {
-      inUse |= 1 << index;
-    }
-  }
-  return inUse;
 }
 
 export function getLanesWithStorage(): Lanes {
@@ -944,20 +928,6 @@ export function markRootUpdated(root: FiberRoot, updateLane: Lane) {
     root.suspendedLanes = NoLanes;
     root.pingedLanes = NoLanes;
     root.warmLanes = NoLanes;
-  }
-}
-
-// Preserve the suspended lanes when scheduling a skipped store write.
-export function markRootStoreRetry(
-  root: FiberRoot,
-  lanes: Lanes,
-  skipped: Lanes,
-): void {
-  const missing = skipped & ~root.pendingLanes;
-  if (missing !== NoLanes) {
-    holdRootLanes(root, missing);
-    root.pendingLanes |= missing;
-    markRootEntangled(root, lanes | missing);
   }
 }
 

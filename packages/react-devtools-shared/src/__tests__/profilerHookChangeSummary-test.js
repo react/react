@@ -208,7 +208,7 @@ describe('HookChangeSummary', () => {
     const realSetState = setState;
 
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => countStore.update(2));
+    utils.act(() => countStore.set(2));
     utils.act(() => realSetState('b'));
     utils.act(() => store.profilerStore.stopProfiling());
 
@@ -240,7 +240,7 @@ describe('HookChangeSummary', () => {
     }
     await utils.actAsync(() => render(<Component first={true} />));
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => a.update(3));
+    utils.act(() => a.set(3));
     utils.act(() => store.profilerStore.stopProfiling());
     const [change] = getChangeDescriptions();
     await utils.actAsync(() => render(<Component first={false} />));
@@ -263,7 +263,7 @@ describe('HookChangeSummary', () => {
     }
     await utils.actAsync(() => render(<Component first={true} />));
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => source.update(1));
+    utils.act(() => source.set(1));
     utils.act(() => store.profilerStore.stopProfiling());
     const [change] = getChangeDescriptions();
     await utils.actAsync(() => render(<Component first={false} />));
@@ -287,7 +287,7 @@ describe('HookChangeSummary', () => {
     const realSetState = setState;
 
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => countStore.update(2));
+    utils.act(() => countStore.set(2));
     utils.act(() => realSetState('b'));
     utils.act(() => store.profilerStore.stopProfiling());
 
@@ -315,12 +315,12 @@ describe('HookChangeSummary', () => {
     await utils.actAsync(() => render(<Component />));
     const set = update;
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => a.update(1));
+    utils.act(() => a.set(1));
     utils.act(() =>
       React.startTransition(() => {
         set(2);
-        a.update(2);
-        b.update(2);
+        a.set(2);
+        b.set(2);
       }),
     );
     utils.act(() => store.profilerStore.stopProfiling());

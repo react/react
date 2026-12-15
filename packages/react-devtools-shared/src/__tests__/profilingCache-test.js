@@ -1444,15 +1444,6 @@ describe('ProfilingCache', () => {
     it('should properly detect changed hooks', () => {
       const Context = React.createContext(0);
 
-      function reducer(state, action) {
-        switch (action.type) {
-          case 'invert':
-            return {value: !state.value};
-          default:
-            throw new Error();
-        }
-      }
-
       let snapshot = 0;
       function getServerSnapshot() {
         return snapshot;
@@ -1466,13 +1457,13 @@ describe('ProfilingCache', () => {
         syncExternalStoreCallback = callback;
       }
 
-      const stateStore = createStore('abc');
-      const reducerStore = createStore({value: true}, reducer);
+      const textStore = createStore('abc');
+      const flagStore = createStore({value: true});
 
       const Component = ({count, string}) => {
         // These hooks may change and initiate re-renders.
-        use(stateStore);
-        use(reducerStore);
+        use(textStore);
+        use(flagStore);
         React.useSyncExternalStore(
           subscribe,
           getClientSnapshot,
@@ -1511,10 +1502,10 @@ describe('ProfilingCache', () => {
         ),
       );
 
-      // store.update is stable and isn't affected by inspectHooks() re-running
+      // store.set is stable and isn't affected by inspectHooks() re-running
       // the component with a mock dispatcher.
-      const realDispatch = reducerStore.update;
-      const realSetState = stateStore.update;
+      const setFlag = flagStore.set;
+      const setText = textStore.set;
 
       // Second render has no changed hooks, only changed props.
       utils.act(() =>
@@ -1525,11 +1516,11 @@ describe('ProfilingCache', () => {
         ),
       );
 
-      // Third render has a changed reducer hook.
-      utils.act(() => realDispatch({type: 'invert'}));
+      // Third render has a changed flag store.
+      utils.act(() => setFlag({value: false}));
 
-      // Fourth render has a changed state hook.
-      utils.act(() => realSetState('def'));
+      // Fourth render has a changed text store.
+      utils.act(() => setText('def'));
 
       // Fifth render has a changed context value, but no changed hook.
       utils.act(() =>
@@ -1584,7 +1575,7 @@ describe('ProfilingCache', () => {
         }
       `);
 
-      // 3rd render: Changed reducer store
+      // 3rd render: Changed flag store
       expect(changeDescriptions[2]).toMatchInlineSnapshot(`
         Map {
           3 => {
@@ -1599,7 +1590,7 @@ describe('ProfilingCache', () => {
         }
       `);
 
-      // 4th render: Changed state store
+      // 4th render: Changed text store
       expect(changeDescriptions[3]).toMatchInlineSnapshot(`
         Map {
           3 => {

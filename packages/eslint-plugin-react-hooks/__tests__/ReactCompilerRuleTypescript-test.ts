@@ -83,7 +83,7 @@ const tests: CompilerTestCases = {
         const countStore = createStore<number>(0);
         function Counter() {
           const count = use(countStore);
-          return <button onClick={() => countStore.update(count + 1)}>{count}</button>;
+          return <button onClick={() => countStore.set(count + 1)}>{count}</button>;
         }
       `,
     },

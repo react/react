@@ -83,7 +83,7 @@ describe('ReactDOMStore', () => {
       );
     }
     await act(() => root.render(<App />));
-    await act(() => count.update(0));
+    await act(() => count.set(0));
     await act(() => {
       container.firstChild.dispatchEvent(
         new Event('submit', {bubbles: true, cancelable: true}),
@@ -93,31 +93,31 @@ describe('ReactDOMStore', () => {
   });
 
   // @gate enableStore
-  it('flushes a store write before flushSync returns', async () => {
+  it('keeps store writes in a transition even inside flushSync', async () => {
     const {flushSync} = require('react-dom');
-    const count = createStore(0, (n, delta) => n + delta);
+    const count = createStore(0);
     const container = document.createElement('div');
     document.body.appendChild(container);
     const root = ReactDOMClient.createRoot(container);
     function Counter() {
-      return <button onClick={() => count.update(1)}>{use(count)}</button>;
+      return <button onClick={() => count.set(2)}>{use(count)}</button>;
     }
     await act(() => root.render(<Counter />));
     await act(() => {
-      flushSync(() => count.update(1));
-      expect(container.textContent).toBe('1');
+      flushSync(() => count.set(1));
+      expect(container.textContent).toBe('0');
 
       // A click also has discrete priority, but isn't an explicit flush.
       container.firstChild.click();
       flushSync(() => {});
-      expect(container.textContent).toBe('1');
+      expect(container.textContent).toBe('0');
     });
     expect(container.textContent).toBe('2');
     document.body.removeChild(container);
   });
 
   // @gate enableStore
-  it('uses the innermost priority and restores it after a thrown flush', async () => {
+  it('keeps writes in a transition through nested and throwing flushSync calls', async () => {
     const {flushSync} = require('react-dom');
     const store = createStore(0);
     const container = document.createElement('div');
@@ -127,32 +127,32 @@ describe('ReactDOMStore', () => {
     }
     await act(() => root.render(<Reader />));
     await act(() => {
-      startTransition(() => flushSync(() => store.update(1)));
-      expect(container.textContent).toBe('1');
-      flushSync(() => startTransition(() => store.update(2)));
-      expect(container.textContent).toBe('1');
+      startTransition(() => flushSync(() => store.set(1)));
+      expect(container.textContent).toBe('0');
+      flushSync(() => startTransition(() => store.set(2)));
+      expect(container.textContent).toBe('0');
     });
     expect(container.textContent).toBe('2');
     await act(() => {
       expect(() =>
         flushSync(() => {
           flushSync(() => {});
-          store.update(3);
+          store.set(3);
           throw new Error('failed');
         }),
       ).toThrow('failed');
-      expect(container.textContent).toBe('3');
-      store.update(4);
+      expect(container.textContent).toBe('2');
+      store.set(4);
       flushSync(() => {});
-      expect(container.textContent).toBe('3');
+      expect(container.textContent).toBe('2');
     });
     expect(container.textContent).toBe('4');
   });
 
   // @gate enableStore
-  it('flushes the pending reducer value and the state updated in its transition', async () => {
+  it('keeps a replacement inside flushSync with the state from the earlier transition', async () => {
     const {flushSync} = require('react-dom');
-    const count = createStore(0, (n, delta) => n + delta);
+    const count = createStore(0);
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
     let setLabel;
@@ -169,19 +169,19 @@ describe('ReactDOMStore', () => {
     await act(() => root.render(<App />));
     await act(() => {
       startTransition(() => {
-        count.update(10);
+        count.set(10);
         setLabel('B');
       });
-      flushSync(() => count.update(1));
-      expect(container.textContent).toBe('B11');
+      flushSync(() => count.set(11));
+      expect(container.textContent).toBe('A0');
     });
     expect(commits).toEqual(['A0', 'B11']);
   });
 
   // @gate enableStore
-  it('can show a fallback when flushSync includes an earlier store transition', async () => {
+  it('keeps revealed content when a replacement inside flushSync also suspends', async () => {
     const {flushSync} = require('react-dom');
-    const count = createStore(0, (n, delta) => n + delta);
+    const count = createStore(0);
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
     let resolve;
@@ -198,19 +198,20 @@ describe('ReactDOMStore', () => {
         </Suspense>,
       ),
     );
-    await act(() => count.update(10));
+    await act(() => count.set(10));
     expect(container.textContent).toBe('0');
     await act(() => {
-      flushSync(() => count.update(1));
-      expect(container.querySelector('b').textContent).toBe('Loading');
-      expect(container.querySelector('span').style.display).toBe('none');
+      flushSync(() => count.set(11));
+      expect(container.querySelector('b')).toBeNull();
+      expect(container.querySelector('span').textContent).toBe('0');
     });
+    expect(container.textContent).toBe('0');
     await act(() => resolve());
     expect(container.textContent).toBe('11');
   });
 
   // @gate enableStore
-  it('does not flush a later transition when first reading a flushed store', async () => {
+  it('an urgent first read skips writes inside and outside flushSync', async () => {
     const {flushSync} = require('react-dom');
     const detail = createStore(0);
     const container = document.createElement('div');
@@ -219,10 +220,10 @@ describe('ReactDOMStore', () => {
       return use(detail);
     }
     await act(() => {
-      flushSync(() => detail.update(1));
-      detail.update(2);
+      flushSync(() => detail.set(1));
+      detail.set(2);
       flushSync(() => root.render(<Reader />));
-      expect(container.textContent).toBe('1');
+      expect(container.textContent).toBe('0');
     });
     expect(container.textContent).toBe('2');
   });
@@ -248,7 +249,7 @@ describe('ReactDOMStore', () => {
       });
       await waitFor(['A: 1']);
       // Dispatched after A rendered and before the tree commits.
-      store.update(2);
+      store.set(2);
     });
     assertLog(['B: 1', 'A: 2', 'B: 2']);
     expect(container.textContent).toBe('A: 2B: 2');
@@ -268,7 +269,7 @@ describe('ReactDOMStore', () => {
     expect(container.textContent).toBe('A');
 
     // The store moves before hydration.
-    store.update('B');
+    store.set('B');
 
     const errors = [];
     await act(() => {
@@ -284,7 +285,7 @@ describe('ReactDOMStore', () => {
     expect(container.textContent).toBe('B');
 
     await act(() => {
-      store.update('C');
+      store.set('C');
     });
     assertLog(['C']);
     expect(container.textContent).toBe('C');
@@ -293,7 +294,7 @@ describe('ReactDOMStore', () => {
   // @gate enableStore
   it('the server renders the initial value, not updates', async () => {
     const store = createStore('A');
-    store.update('B');
+    store.set('B');
 
     function App() {
       return use(store);
@@ -321,7 +322,7 @@ describe('ReactDOMStore', () => {
   // @gate enableStore
   it('the server warns when the sign of zero changes', async () => {
     const store = createStore(0);
-    store.update(-0);
+    store.set(-0);
 
     function App() {
       return String(1 / use(store));
@@ -374,7 +375,7 @@ describe('ReactDOMStore', () => {
       });
     });
     await act(() => {
-      store.update('B');
+      store.set('B');
     });
     suspend = false;
     await act(() => {
@@ -390,10 +391,7 @@ describe('ReactDOMStore', () => {
 
     function Input() {
       return (
-        <input
-          value={use(store)}
-          onChange={e => store.update(e.target.value)}
-        />
+        <input value={use(store)} onChange={e => store.set(e.target.value)} />
       );
     }
 
@@ -436,23 +434,39 @@ describe('ReactDOMStore', () => {
   // @gate enableStore
   it('releases the root when it unmounts, without another store update', async () => {
     const store = createStore('A');
-
     function Reader() {
       return <Text text={use(store)} />;
     }
 
-    const root = ReactDOMClient.createRoot(document.createElement('div'));
-    await act(() => {
-      root.render(<Reader />);
-    });
-    assertLog(['A']);
-    expect(store._owner).not.toBe(null);
+    // React retains this callback for the lifetime of the root.
+    const element = <Reader />;
+    async function mount() {
+      function onUncaughtError(error) {
+        throw error;
+      }
+      const root = ReactDOMClient.createRoot(document.createElement('div'), {
+        onUncaughtError,
+      });
+      await act(() => root.render(element));
+      assertLog(['A']);
+      const ref = new WeakRef(onUncaughtError);
+      await act(() => root.unmount());
+      return ref;
+    }
 
-    await act(() => {
-      root.unmount();
-    });
-    // The store no longer references the root.
-    expect(store._owner).toBe(null);
+    const ref = await mount();
+    const v8 = require('v8');
+    v8.setFlagsFromString('--expose-gc');
+    const gc = require('vm').runInNewContext('gc');
+    v8.setFlagsFromString('--no-expose-gc');
+    for (let i = 0; i < 10; i++) {
+      await new Promise(require('timers').setImmediate);
+      gc();
+      if (ref.deref() === undefined) break;
+    }
+    expect(ref.deref()).toBeUndefined();
+    // Keep the store reachable until after collection.
+    expect(typeof store.set).toBe('function');
   });
 
   // @gate enableStore
@@ -502,7 +516,7 @@ describe('ReactDOMStore', () => {
       otherRoot.render(<OtherReader />);
     });
     await act(() => {
-      other.update(1);
+      other.set(1);
     });
 
     suspend = false;
@@ -513,7 +527,7 @@ describe('ReactDOMStore', () => {
     expect(container.textContent).toBe('Reader: A');
 
     await act(() => {
-      store.update('B');
+      store.set('B');
     });
     assertLog(['Reader: B']);
     expect(container.textContent).toBe('Reader: B');
@@ -578,7 +592,7 @@ describe('ReactDOMStore', () => {
     // A transition updates the store and suspends, so it stays pending.
     suspendA = true;
     await act(() => {
-      startTransition(() => store.update('T'));
+      startTransition(() => store.set('T'));
     });
     // Try hydrating B before retrying the transition. Neither attempt commits.
     assertLog(['B: A', 'B: T']);
@@ -616,7 +630,7 @@ describe('ReactDOMStore', () => {
     }
     class B extends React.Component {
       UNSAFE_componentWillMount() {
-        store.update(1);
+        store.set(1);
       }
       render() {
         return <Text text="B" />;
@@ -645,7 +659,7 @@ describe('ReactDOMStore', () => {
       const step = use(store);
       lastRendered = step;
       React.useLayoutEffect(() => {
-        store.update(step + 1);
+        store.set(step + 1);
       });
       return step;
     }
@@ -658,7 +672,7 @@ describe('ReactDOMStore', () => {
       });
     }).rejects.toThrow('Maximum');
 
-    // The update that hit the limit threw from store.update, so a root that
+    // The update that hit the limit threw from store.set, so a root that
     // starts reading the store sees the last value that rendered.
     function Reader() {
       return use(store);
@@ -676,7 +690,7 @@ describe('ReactDOMStore', () => {
     function Counter({store}) {
       const count = use(store);
       if (count < 3) {
-        store.update(count + 1);
+        store.set(count + 1);
       }
       return <Text text={'Count: ' + count} />;
     }
@@ -698,7 +712,7 @@ describe('ReactDOMStore', () => {
       'Cannot update a store while rendering a component (`Counter`). ' +
         'Updating a store is a side effect, so it should happen in an event ' +
         'handler or an effect. ' +
-        'To locate the bad store.update() call inside ' +
+        'To locate the bad store.set() call inside ' +
         '`Counter`, follow the stack trace as described in ' +
         'https://react.dev/link/setstate-in-render\n' +
         '    in Counter (at **)',
@@ -765,7 +779,7 @@ describe('ReactDOMStore', () => {
       const {store, container, button, resolve} =
         await hydrateWithBlockedReader();
       expect(container.textContent).toBe('00');
-      await act(() => store.update(1));
+      await act(() => store.set(1));
       expect(container.textContent).toBe('00');
       await act(() => resolve());
       expect(container.textContent).toBe('11');
@@ -831,10 +845,10 @@ describe('ReactDOMStore', () => {
       pending = new Promise(r => (resolve = r));
       // Let the first write finish without subscribers. Optionally enqueue
       // a second write in the same event as hydrateRoot.
-      if (beforeHydration > 0) await act(() => store.update(1));
+      if (beforeHydration > 0) await act(() => store.set(1));
       let root;
       await act(() => {
-        if (beforeHydration === 2) store.update(2);
+        if (beforeHydration === 2) store.set(2);
         root = ReactDOMClient.hydrateRoot(container, app);
       });
       return {container, button, store, detail, resolve, root, reveal, select};
@@ -844,7 +858,7 @@ describe('ReactDOMStore', () => {
     it('an urgent state update can commit while the store transition waits for hydration', async () => {
       const {store, container, select, resolve} =
         await hydrateWithBlockedReader();
-      await act(() => store.update(1));
+      await act(() => store.set(1));
       await act(() => require('react-dom').flushSync(select));
       expect(container.querySelector('span').dataset.selected).toBe('true');
       expect(container.textContent).toBe('00');
@@ -853,12 +867,13 @@ describe('ReactDOMStore', () => {
     });
 
     // @gate enableStore
-    it('does not wait for an unrelated dehydrated boundary without store reads', async () => {
+    it('also waits for a dehydrated boundary with no store reads', async () => {
       const {store, container, button, resolve} =
         await hydrateWithBlockedReader({read: false});
-      await act(() => store.update(1));
-      expect(container.textContent).toBe('1other');
+      await act(() => store.set(1));
+      expect(container.textContent).toBe('0other');
       await act(() => resolve());
+      expect(container.textContent).toBe('1other');
       expect(container.querySelector('button')).toBe(button);
     });
 
@@ -867,7 +882,7 @@ describe('ReactDOMStore', () => {
       const {store, container, resolve} = await hydrateWithBlockedReader({
         differentStore: true,
       });
-      await act(() => store.update(1));
+      await act(() => store.set(1));
       expect(container.textContent).toBe('00');
       await act(() => resolve());
       expect(container.textContent).toBe('10');
@@ -881,7 +896,7 @@ describe('ReactDOMStore', () => {
       await act(() => {
         startTransition(() => {
           select();
-          store.update(1);
+          store.set(1);
         });
       });
       const sibling = container.querySelector('span');
@@ -899,8 +914,8 @@ describe('ReactDOMStore', () => {
         await hydrateWithBlockedReader({differentStore: true});
       await act(() => {
         startTransition(() => {
-          store.update(1);
-          detail.update(1);
+          store.set(1);
+          detail.set(1);
         });
       });
       expect(container.textContent).toBe('00');
@@ -912,7 +927,7 @@ describe('ReactDOMStore', () => {
     it('protects nested readers before the inner boundary is discovered', async () => {
       const {store, container, button, resolve} =
         await hydrateWithBlockedReader({nested: 'outer'});
-      await act(() => store.update(1));
+      await act(() => store.set(1));
       expect(container.textContent).toBe('00');
       await act(() => resolve());
       expect(container.textContent).toBe('11');
@@ -923,7 +938,7 @@ describe('ReactDOMStore', () => {
     it('protects a reader inside a visible dehydrated Activity', async () => {
       const {store, container, button, resolve} =
         await hydrateWithBlockedReader({activity: true});
-      await act(() => store.update(1));
+      await act(() => store.set(1));
       expect(container.textContent).toBe('00');
       await act(() => resolve());
       expect(container.textContent).toBe('11');
@@ -931,11 +946,11 @@ describe('ReactDOMStore', () => {
     });
 
     // @gate enableStore
-    it('flushSync can replace dehydrated HTML with a fallback', async () => {
+    it('flushSync keeps server HTML visible while a store transition waits', async () => {
       const {store, container, resolve} = await hydrateWithBlockedReader();
       await act(() => {
-        require('react-dom').flushSync(() => store.update(1));
-        expect(container.textContent).toBe('1Loading');
+        require('react-dom').flushSync(() => store.set(1));
+        expect(container.textContent).toBe('00');
       });
       await act(() => resolve());
       expect(container.textContent).toBe('11');
@@ -955,9 +970,10 @@ describe('ReactDOMStore', () => {
     it('protects a boundary when a sibling first reads an already updated store', async () => {
       const {store, container, reveal, resolve} =
         await hydrateWithBlockedReader({firstRead: true});
-      await act(() => store.update(1));
-      await act(() => startTransition(reveal));
+      await act(() => store.set(1));
       expect(container.textContent).toBe('-0');
+      await act(() => require('react-dom').flushSync(reveal));
+      expect(container.textContent).toBe('00');
       await act(() => resolve());
       expect(container.textContent).toBe('11');
     });
@@ -966,7 +982,7 @@ describe('ReactDOMStore', () => {
     it('handles repeated store updates during selective hydration', async () => {
       const {store, container, resolve} = await hydrateWithBlockedReader();
       for (let i = 1; i < 4; i++) {
-        await act(() => store.update(i));
+        await act(() => store.set(i));
         expect(container.textContent).toBe('00');
       }
       await act(() => resolve());
@@ -977,7 +993,7 @@ describe('ReactDOMStore', () => {
     it('hands off the provisional subscription to a nested boundary', async () => {
       const {store, container, resolve, button} =
         await hydrateWithBlockedReader({nested: 'inner'});
-      await act(() => store.update(1));
+      await act(() => store.set(1));
       expect(container.textContent).toBe('00');
       await act(() => resolve());
       expect(container.textContent).toBe('11');
@@ -998,15 +1014,33 @@ describe('ReactDOMStore', () => {
     // @gate enableStore
     it('removing a dehydrated reader releases a pending transition', async () => {
       const {store, container, root} = await hydrateWithBlockedReader();
-      await act(() => store.update(1));
+      await act(() => store.set(1));
       expect(container.textContent).toBe('00');
       function Replacement() {
         return use(store);
       }
       await act(() => root.render(<Replacement />));
       expect(container.textContent).toBe('1');
-      await act(() => store.update(2));
+      await act(() => store.set(2));
       expect(container.textContent).toBe('2');
+    });
+
+    // @gate enableStore
+    it('uses the same hydratable HTML with and without a store read', () => {
+      const store = createStore('initial');
+      function Reader({read}) {
+        return <button>{read ? use(store) : 'initial'}</button>;
+      }
+      function render(read) {
+        return ReactDOMServer.renderToString(
+          <Activity>
+            <Suspense fallback="Loading">
+              <Reader read={read} />
+            </Suspense>
+          </Activity>,
+        );
+      }
+      expect(render(true)).toBe(render(false));
     });
 
     // @gate enableStore
@@ -1033,7 +1067,7 @@ describe('ReactDOMStore', () => {
       const promise = new Promise(resolvePromise => (resolve = resolvePromise));
 
       const textStore = createStore('Hello');
-      const updateText = textStore.update;
+      const updateText = textStore.set;
 
       function Child() {
         const state = use(textStore);
@@ -1090,7 +1124,7 @@ describe('ReactDOMStore', () => {
         updateText('Hi');
 
         // Retry hydration and attempt the update while it is blocked.
-        await waitForAll(['Child', 'Child', 'Sibling']);
+        await waitForAll(['Child']);
 
         expect(container.textContent).toBe('Hello');
 
@@ -1156,7 +1190,7 @@ describe('ReactDOMStore', () => {
       // the store in the same batch, at a priority at least as high as
       // pinging the hydration.
       root.render(<App />);
-      store.update({text: 'Hi', className: 'hi'});
+      store.set({text: 'Hi', className: 'hi'});
 
       // At the same time, resolving the promise so that rendering can complete.
       // This should first complete the hydration and then flush the update onto the hydrated state.
@@ -1243,7 +1277,7 @@ describe('ReactDOMStore', () => {
       // the store while the reader is still suspended.
       await act(() => {
         root.render(<App />);
-        store.update({text: 'Hi', className: 'hi'});
+        store.set({text: 'Hi', className: 'hi'});
       });
 
       // The transition keeps the server HTML visible while hydration waits.
@@ -1277,104 +1311,79 @@ describe('ReactDOMStore', () => {
     });
   });
 
-  describe('reducer errors', () => {
-    const originalReportError = global.reportError;
+  // @gate enableStore && enableGestureTransition
+  it('hydrates the accepted value after a rejected write', async () => {
+    const store = createStore('A');
 
-    beforeEach(() => {
-      global.reportError = error => {
-        Scheduler.log('reportError: ' + error.message);
-      };
-      // reportError is read when React loads.
-      jest.resetModules();
-      React = require('react');
-      ReactDOMClient = require('react-dom/client');
-      ReactDOMServer = require('react-dom/server');
-      Scheduler = require('scheduler');
-      act = require('internal-test-utils').act;
-      assertLog = require('internal-test-utils').assertLog;
-      use = React.use;
-      startTransition = React.startTransition;
-      createStore = React.unstable_createStore;
-    });
-
-    afterEach(() => {
-      global.reportError = originalReportError;
-    });
-
-    // @gate enableStore
-    it('hydrates the accepted value after a rejected write', async () => {
-      const store = createStore('A', (state, action) => {
-        if (action === 'throw') {
-          throw new Error('Oops');
+    class ErrorBoundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        if (this.state.error !== null) {
+          return <Text text={'Caught: ' + this.state.error.message} />;
         }
-        return action;
+        return this.props.children;
+      }
+    }
+
+    function App() {
+      return <Text text={use(store)} />;
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(
+      <ErrorBoundary>
+        <App />
+      </ErrorBoundary>,
+    );
+    assertLog(['A']);
+
+    let resolve;
+    await act(() => {
+      startTransition(async () => {
+        store.set('B');
+        await new Promise(r => (resolve = r));
       });
+    });
+    React.unstable_startGestureTransition({}, () => {
+      expect(() => store.set('rejected')).toThrow(
+        'Cannot update a store inside a startGestureTransition',
+      );
+    });
 
-      class ErrorBoundary extends React.Component {
-        state = {error: null};
-        static getDerivedStateFromError(error) {
-          return {error};
-        }
-        render() {
-          if (this.state.error !== null) {
-            return <Text text={'Caught: ' + this.state.error.message} />;
-          }
-          return this.props.children;
-        }
-      }
-
-      function App() {
-        return <Text text={use(store)} />;
-      }
-
-      const container = document.createElement('div');
-      container.innerHTML = ReactDOMServer.renderToString(
+    const errors = [];
+    const caughtErrors = [];
+    await act(() => {
+      ReactDOMClient.hydrateRoot(
+        container,
         <ErrorBoundary>
           <App />
         </ErrorBoundary>,
-      );
-      assertLog(['A']);
-
-      let resolve;
-      await act(() => {
-        startTransition(async () => {
-          store.update('B');
-          await new Promise(r => (resolve = r));
-        });
-      });
-      expect(() => store.update('throw')).toThrow('Oops');
-
-      const errors = [];
-      const caughtErrors = [];
-      await act(() => {
-        ReactDOMClient.hydrateRoot(
-          container,
-          <ErrorBoundary>
-            <App />
-          </ErrorBoundary>,
-          {
-            onRecoverableError(error) {
-              errors.push(error.message);
-            },
-            onCaughtError(error) {
-              caughtErrors.push(error.message);
-            },
+        {
+          onRecoverableError(error) {
+            errors.push(error.message);
           },
-        );
-      });
-      // Hydrate the server value while the accepted write is still pending.
-      assertLog(['A']);
-      expect(container.textContent).toBe('A');
-
-      await act(() => resolve());
-      assertLog(['B']);
-      expect(errors).toEqual([]);
-      expect(caughtErrors).toEqual([]);
-      expect(container.textContent).toBe('B');
+          onCaughtError(error) {
+            caughtErrors.push(error.message);
+          },
+        },
+      );
     });
+    // Hydrate the server value while the accepted write is still pending.
+    assertLog(['A']);
+    expect(container.textContent).toBe('A');
+
+    await act(() => resolve());
+    assertLog(['B']);
+    expect(errors).toEqual([]);
+    expect(caughtErrors).toEqual([]);
+    expect(container.textContent).toBe('B');
   });
+
   // @gate enableStore
-  it('flushes the store with sync state between idle state updates', async () => {
+  it('leaves store writes pending when sync state interrupts idle updates', async () => {
     const {flushSync} = require('react-dom');
     const store = createStore(1);
     const root = ReactDOMClient.createRoot(document.createElement('div'));
@@ -1384,7 +1393,7 @@ describe('ReactDOMStore', () => {
       const value = use(store);
       const [count, setCount] = React.useState(1);
       write = next => {
-        store.update(next);
+        store.set(next);
         setCount(next);
       };
       React.useLayoutEffect(() => {
@@ -1412,7 +1421,7 @@ describe('ReactDOMStore', () => {
     });
     expect(commits).toEqual([
       [1, 1],
-      [2, 2],
+      [1, 2],
       [11, 2],
       [11, 11],
     ]);
@@ -1445,7 +1454,7 @@ describe('ReactDOMStore', () => {
     await act(() => {
       slow.render(<Slow text="" />);
     });
-    await act(() => startTransition(() => store.update(1)));
+    await act(() => startTransition(() => store.set(1)));
     await act(() => flushSync(() => slow.render(<Slow text="typed" />)));
     expect([b.textContent, portal.textContent]).toEqual(['typed0', '0']);
     await act(() => finish());
@@ -1453,7 +1462,7 @@ describe('ReactDOMStore', () => {
   });
 
   // @gate enableStore
-  it('releases ownership on root unmount with a transition pending', async () => {
+  it('continues to notify a second root after unmount with a transition pending', async () => {
     const {flushSync} = require('react-dom');
     const store = createStore(0);
     const first = ReactDOMClient.createRoot(document.createElement('div'));
@@ -1464,12 +1473,12 @@ describe('ReactDOMStore', () => {
     }
     await act(() => first.render(<Reader />));
     await act(() => {
-      startTransition(() => store.update(1));
+      startTransition(() => store.set(1));
       first.unmount();
       flushSync(() => second.render(<Reader />));
     });
     expect(container.textContent).toBe('1');
-    await act(() => store.update(2));
+    await act(() => store.set(2));
     expect(container.textContent).toBe('2');
   });
 });

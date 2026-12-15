@@ -39,10 +39,8 @@ export type SharedStateClient = {
   asyncContext: null | FizzAsyncContext,
   // Outside-render client cache, chained across client renderers on the page.
   C: null | OutsideRenderCacheCall,
-  // Unlike discrete events, an explicit flush forces store writes to sync.
-  isFlushingSync?: boolean,
-  // Client renderers track writes made before a store has an owner.
-  onStoreWrite?: (ReactStore<any, any>) => void,
+  // Each client renderer owns the subscriptions for its roots.
+  onStoreWrite?: (ReactStore<any>, any) => void,
 
   // DEV-only
 

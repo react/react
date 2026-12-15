@@ -83,7 +83,7 @@ describe('profiling store change detection', () => {
     }
     utils.act(() => render(<Component />));
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => changed.update(-0));
+    utils.act(() => changed.set(-0));
     utils.act(() => store.profilerStore.stopProfiling());
     expect(getChangedHooks()).toEqual([{hooks: [], storeCount: 1}]);
   });
@@ -138,7 +138,7 @@ describe('profiling store change detection', () => {
     utils.act(() => {
       React.startTransition(() => {
         setState('abc');
-        storeB.update(3);
+        storeB.set(3);
       });
     });
     // storeB is unchanged here.
@@ -163,7 +163,7 @@ describe('profiling store change detection', () => {
     utils.act(() => store.profilerStore.startProfiling());
     utils.act(() => {
       setState('abc');
-      storeB.update(3);
+      storeB.set(3);
     });
     utils.act(() => store.profilerStore.stopProfiling());
     expect(getChangedHooks()).toEqual([
@@ -183,10 +183,10 @@ describe('profiling store change detection', () => {
     utils.act(() => render(<Component />));
 
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => storeA.update(4));
+    utils.act(() => storeA.set(4));
     utils.act(() => {
-      storeB.update(5);
-      storeA.update(6);
+      storeB.set(5);
+      storeA.set(6);
     });
     utils.act(() => store.profilerStore.stopProfiling());
 
@@ -213,7 +213,7 @@ describe('profiling store change detection', () => {
     const realSetState = setState;
 
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => countStore.update(2));
+    utils.act(() => countStore.set(2));
     utils.act(() => realSetState('b'));
     utils.act(() => store.profilerStore.stopProfiling());
 
@@ -240,7 +240,7 @@ describe('profiling store change detection', () => {
     const realSetState = setState;
 
     utils.act(() => store.profilerStore.startProfiling());
-    utils.act(() => countStore.update(2));
+    utils.act(() => countStore.set(2));
     utils.act(() => realSetState('b'));
     utils.act(() => store.profilerStore.stopProfiling());
 

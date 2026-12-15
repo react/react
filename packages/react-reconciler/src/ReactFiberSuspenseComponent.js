@@ -73,7 +73,7 @@ export type SuspenseListRenderState = {
 // retained to unsubscribe on a subsequent attempt, reveal, or deletion.
 export type RetryQueue = {
   wakeables: Set<Wakeable> | null,
-  storeReads: Set<ReactStore<any, any>> | null,
+  storeReads: Set<ReactStore<any>> | null,
 };
 
 // With stores disabled the update queue is the wakeable set itself.

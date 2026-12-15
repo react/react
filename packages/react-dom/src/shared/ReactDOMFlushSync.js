@@ -9,7 +9,6 @@
 
 import {DiscreteEventPriority} from 'react-reconciler/src/ReactEventPriorities';
 
-import {enableStore} from 'shared/ReactFeatureFlags';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 
 import ReactDOMSharedInternals from 'shared/ReactDOMSharedInternals';
@@ -17,13 +16,11 @@ import ReactDOMSharedInternals from 'shared/ReactDOMSharedInternals';
 declare function flushSync<R>(fn: () => R): R;
 declare function flushSync(void): void;
 export function flushSync<R>(fn: (() => R) | void): R | void {
-  const wasFlushingSync = enableStore && ReactSharedInternals.isFlushingSync;
   const previousTransition = ReactSharedInternals.T;
   const previousUpdatePriority =
     ReactDOMSharedInternals.p; /* ReactDOMCurrentUpdatePriority */
 
   try {
-    if (enableStore) ReactSharedInternals.isFlushingSync = true;
     ReactSharedInternals.T = null;
     ReactDOMSharedInternals.p /* ReactDOMCurrentUpdatePriority */ =
       DiscreteEventPriority;
@@ -33,7 +30,6 @@ export function flushSync<R>(fn: (() => R) | void): R | void {
       return undefined;
     }
   } finally {
-    if (enableStore) ReactSharedInternals.isFlushingSync = wasFlushingSync;
     ReactSharedInternals.T = previousTransition;
     ReactDOMSharedInternals.p /* ReactDOMCurrentUpdatePriority */ =
       previousUpdatePriority;

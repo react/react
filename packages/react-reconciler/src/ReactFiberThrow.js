@@ -372,15 +372,15 @@ function throwException(
             if (isSuspenseyResource) {
               suspenseBoundary.flags |= ScheduleRetry;
             } else {
-              const offscreenQueue: OffscreenQueue | null =
+              let offscreenQueue: OffscreenQueue | null =
                 suspenseBoundary.updateQueue as any;
               if (offscreenQueue === null) {
-                const newOffscreenQueue: OffscreenQueue = {
+                offscreenQueue = {
                   transitions: null,
                   markerInstances: null,
                   retryQueue: new Set([wakeable]),
-                };
-                suspenseBoundary.updateQueue = newOffscreenQueue;
+                } as OffscreenQueue;
+                suspenseBoundary.updateQueue = offscreenQueue;
               } else {
                 const retryQueue = offscreenQueue.retryQueue;
                 if (retryQueue === null) {
@@ -388,6 +388,13 @@ function throwException(
                 } else {
                   retryQueue.add(wakeable);
                 }
+              }
+              if (enableStore) {
+                offscreenQueue.storeReads = collectStoreReadsOfSuspendedTree(
+                  sourceFiber,
+                  suspenseBoundary,
+                  offscreenQueue.storeReads || null,
+                );
               }
 
               attachPingListener(root, wakeable, rootRenderLanes);

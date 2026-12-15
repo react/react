@@ -914,17 +914,17 @@ const allTests = {
       `,
     },
     // use(store). Reading a store follows the rules of use(), which the cases
-    // above cover. createStore and store.update aren't Hooks.
+    // above cover. createStore and store.set aren't Hooks.
     {
       code: normalizeIndent`
-        // Valid because store.update is not a Hook and can be called anywhere.
+        // Valid because store.set is not a Hook and can be called anywhere.
         const countStore = createStore(0);
         function reset() {
-          countStore.update(0);
+          countStore.set(0);
         }
         class Button extends React.Component {
           onClick() {
-            countStore.update(0);
+            countStore.set(0);
           }
         }
       `,
@@ -936,7 +936,7 @@ const allTests = {
         const store = createStore({todos: []});
         function onAdd(todos, text) {
           const todo = createStore({text});
-          store.update({todos: [...todos, todo]});
+          store.set({todos: [...todos, todo]});
         }
       `,
     },
