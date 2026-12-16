@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<e213671da429adced747a437ecfe00e2>>
+ * @generated SignedSource<<c45f28b2f4a370582bd187dab7856472>>
  */
 
 "use strict";
@@ -721,14 +721,22 @@ __DEV__ &&
         (entangledLanes & 261930);
     }
     function markRootEntangled(root, entangledLanes) {
-      var rootEntangledLanes = (root.entangledLanes |= entangledLanes);
-      for (root = root.entanglements; rootEntangledLanes; ) {
-        var index = 31 - clz32(rootEntangledLanes),
+      for (
+        var entanglements = root.entanglements, lanes = entangledLanes;
+        lanes;
+
+      ) {
+        var index = 31 - clz32(lanes),
           lane = 1 << index;
-        (lane & entangledLanes) | (root[index] & entangledLanes) &&
-          (root[index] |= entangledLanes);
-        rootEntangledLanes &= ~lane;
+        entangledLanes |= entanglements[index] & root.pendingLanes;
+        lanes &= ~lane;
       }
+      for (lanes = root.entangledLanes |= entangledLanes; lanes; )
+        (root = 31 - clz32(lanes)),
+          (index = 1 << root),
+          (index & entangledLanes) | (entanglements[root] & entangledLanes) &&
+            (entanglements[root] |= entangledLanes),
+          (lanes &= ~index);
     }
     function getBumpedLaneForHydration(root, renderLanes) {
       var renderLane = renderLanes & -renderLanes;
@@ -4649,6 +4657,10 @@ __DEV__ &&
         dispatcher && (currentlyRenderingFiber.flags |= 1024);
       return maybeThenable;
     }
+    function getLanesUpdatedDuringRender() {
+      var root = workInProgressRoot;
+      return null !== root ? getConcurrentlyUpdatedLanesForRoot(root) : 0;
+    }
     function bailoutHooks(current, workInProgress, lanes) {
       workInProgress.updateQueue = current.updateQueue;
       workInProgress.flags =
@@ -4657,12 +4669,8 @@ __DEV__ &&
           : workInProgress.flags & -2053;
       if (!didSkipUpdateOrChangeState) {
         workInProgress = current.lanes;
-        var JSCompiler_inline_result = workInProgressRoot;
-        JSCompiler_inline_result =
-          null !== JSCompiler_inline_result
-            ? getConcurrentlyUpdatedLanesForRoot(JSCompiler_inline_result)
-            : 0;
-        current.lanes = workInProgress & ~(lanes & ~JSCompiler_inline_result);
+        var subset = getLanesUpdatedDuringRender();
+        current.lanes = workInProgress & ~(lanes & ~subset);
       }
     }
     function resetHooksOnUnwind(workInProgress) {
@@ -4880,15 +4888,40 @@ __DEV__ &&
           noOpUpdateCount = 0;
         do {
           updateCount++;
-          var updateLane = update.lane & -536870913;
+          var updateLane = update.lane & -536870913,
+            shouldSkipUpdate =
+              updateLane !== update.lane
+                ? (workInProgressRootEntangledRenderLanes & updateLane) !==
+                  updateLane
+                : (renderLanes & updateLane) !== updateLane,
+            JSCompiler_temp;
           if (
-            updateLane !== update.lane
-              ? (workInProgressRootEntangledRenderLanes & updateLane) ===
-                updateLane
-              : (renderLanes & updateLane) === updateLane
-          ) {
-            var revertLane = update.revertLane;
-            if (0 === revertLane)
+            (JSCompiler_temp =
+              shouldSkipUpdate && 2 === updateLane && 0 !== update.revertLane)
+          )
+            (JSCompiler_temp = update.revertLane),
+              (JSCompiler_temp =
+                (renderLanes & JSCompiler_temp) === JSCompiler_temp);
+          JSCompiler_temp && (shouldSkipUpdate = !1);
+          if (shouldSkipUpdate)
+            (shouldSkipUpdate = {
+              lane: updateLane,
+              revertLane: update.revertLane,
+              gesture: update.gesture,
+              action: update.action,
+              hasEagerState: update.hasEagerState,
+              eagerState: update.eagerState,
+              next: null
+            }),
+              null === newBaseQueueLast
+                ? ((newBaseQueueFirst = newBaseQueueLast = shouldSkipUpdate),
+                  (newBaseState = baseFirst))
+                : (newBaseQueueLast = newBaseQueueLast.next = shouldSkipUpdate),
+              (currentlyRenderingFiber.lanes |= updateLane),
+              (workInProgressRootSkippedLanes |= updateLane);
+          else {
+            shouldSkipUpdate = update.revertLane;
+            if (0 === shouldSkipUpdate)
               null !== newBaseQueueLast &&
                 (newBaseQueueLast = newBaseQueueLast.next =
                   {
@@ -4902,10 +4935,14 @@ __DEV__ &&
                   }),
                 updateLane === currentEntangledLane &&
                   (didReadFromEntangledAsyncAction = !0);
-            else if ((renderLanes & revertLane) === revertLane) {
+            else if ((renderLanes & shouldSkipUpdate) === shouldSkipUpdate) {
               update = update.next;
-              revertLane === currentEntangledLane &&
-                (didReadFromEntangledAsyncAction = !0);
+              if (
+                shouldSkipUpdate === currentEntangledLane &&
+                ((updateLane = currentEntangledActionThenable),
+                null !== updateLane)
+              )
+                throw updateLane;
               continue;
             } else
               (updateLane = {
@@ -4921,35 +4958,20 @@ __DEV__ &&
                   ? ((newBaseQueueFirst = newBaseQueueLast = updateLane),
                     (newBaseState = baseFirst))
                   : (newBaseQueueLast = newBaseQueueLast.next = updateLane),
-                (currentlyRenderingFiber.lanes |= revertLane),
-                (workInProgressRootSkippedLanes |= revertLane);
+                (currentlyRenderingFiber.lanes |= shouldSkipUpdate),
+                (workInProgressRootSkippedLanes |= shouldSkipUpdate);
             updateLane = update.action;
             shouldDoubleInvokeUserFnsInHooksDEV &&
               reducer(baseFirst, updateLane);
-            var prevState = baseFirst;
+            JSCompiler_temp = baseFirst;
             baseFirst = update.hasEagerState
               ? update.eagerState
               : reducer(baseFirst, updateLane);
-            0 === revertLane &&
+            0 === shouldSkipUpdate &&
               reducer === basicStateReducer &&
-              objectIs(prevState, baseFirst) &&
+              objectIs(JSCompiler_temp, baseFirst) &&
               noOpUpdateCount++;
-          } else
-            (revertLane = {
-              lane: updateLane,
-              revertLane: update.revertLane,
-              gesture: update.gesture,
-              action: update.action,
-              hasEagerState: update.hasEagerState,
-              eagerState: update.eagerState,
-              next: null
-            }),
-              null === newBaseQueueLast
-                ? ((newBaseQueueFirst = newBaseQueueLast = revertLane),
-                  (newBaseState = baseFirst))
-                : (newBaseQueueLast = newBaseQueueLast.next = revertLane),
-              (currentlyRenderingFiber.lanes |= updateLane),
-              (workInProgressRootSkippedLanes |= updateLane);
+          }
           update = update.next;
         } while (null !== update && update !== pendingQueue);
         null === newBaseQueueLast
@@ -4970,7 +4992,9 @@ __DEV__ &&
         hook.baseQueue = newBaseQueueLast;
         queue.lastRenderedState = baseFirst;
       }
-      null === baseQueue && (queue.lanes = 0);
+      null === baseQueue &&
+        ((baseQueue = getLanesUpdatedDuringRender()),
+        (queue.lanes &= baseQueue));
       return [hook.memoizedState, queue.dispatch];
     }
     function rerenderReducer(reducer) {
@@ -4994,6 +5018,8 @@ __DEV__ &&
         hook.memoizedState = newState;
         null === hook.baseQueue && (hook.baseState = newState);
         queue.lastRenderedState = newState;
+        reducer = currentlyRenderingFiber.alternate;
+        null !== reducer && (reducer.lanes |= renderLanes);
       }
       return [newState, dispatch];
     }
@@ -5964,7 +5990,10 @@ __DEV__ &&
           2
         )),
           null !== throwIfDuringRender &&
-            scheduleUpdateOnFiber(throwIfDuringRender, fiber, 2);
+            (scheduleUpdateOnFiber(throwIfDuringRender, fiber, 2),
+            (queue = action.revertLane),
+            enqueueConcurrentRenderForLane(fiber, queue),
+            scheduleUpdateOnFiber(throwIfDuringRender, fiber, queue));
       markStateUpdateScheduled(fiber, 2);
     }
     function isRenderPhaseUpdate(fiber) {
@@ -17080,10 +17109,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-native-fb-65d2a639-20261215",
+        version: "19.3.0-native-fb-07249633-20261216",
         rendererPackageName: "react-test-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-native-fb-65d2a639-20261215"
+        reconcilerVersion: "19.3.0-native-fb-07249633-20261216"
       };
       internals.overrideHookState = overrideHookState;
       internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -17221,5 +17250,5 @@ __DEV__ &&
     exports.unstable_batchedUpdates = function (fn, a) {
       return fn(a);
     };
-    exports.version = "19.3.0-native-fb-65d2a639-20261215";
+    exports.version = "19.3.0-native-fb-07249633-20261216";
   })();
