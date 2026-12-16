@@ -911,4 +911,55 @@ describe('ReactDOMFizzServerNode', () => {
       '<div>' + Array(700).fill('ののの').join('<!-- -->') + '</div>',
     );
   });
+
+  // Resolves to the names of the refs that are still alive after a GC.
+  async function getRetained(refs) {
+    // Get a handle on the garbage collector without running the test with --expose-gc.
+    const v8 = require('v8');
+    const vm = require('vm');
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc');
+    v8.setFlagsFromString('--no-expose-gc');
+    const {setImmediate: realSetImmediate} = require('timers');
+    for (let i = 0; i < 10; i++) {
+      await new Promise(resolve => realSetImmediate(resolve));
+      gc();
+    }
+    return Object.keys(refs).filter(name => refs[name].deref() !== undefined);
+  }
+
+  function createTrackedCallback(refs, name) {
+    const owned = {name};
+    refs[name] = new WeakRef(owned);
+    return () => {
+      owned.called = true;
+    };
+  }
+
+  it('does not retain the callbacks of a finished render through its async context', async () => {
+    const {AsyncLocalStorage} = require('async_hooks');
+    let runInRenderContext;
+    function App() {
+      // Captures the async context like a timer started during the render would.
+      runInRenderContext = AsyncLocalStorage.snapshot();
+      return <div>hello world</div>;
+    }
+
+    const refs = {};
+    const {writable, output, completed} = getTestWritable();
+    await act(() => {
+      ReactDOMFizzServer.renderToPipeableStream(<App />, {
+        onError: createTrackedCallback(refs, 'onError'),
+        onShellReady: createTrackedCallback(refs, 'onShellReady'),
+        onShellError: createTrackedCallback(refs, 'onShellError'),
+        onAllReady: createTrackedCallback(refs, 'onAllReady'),
+        onHeaders: createTrackedCallback(refs, 'onHeaders'),
+      }).pipe(writable);
+    });
+    await completed;
+
+    expect(output.result).toBe('<div>hello world</div>');
+    expect(await getRetained(refs)).toEqual([]);
+    expect(runInRenderContext(() => 'still alive')).toBe('still alive');
+  });
 });

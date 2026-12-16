@@ -8312,6 +8312,12 @@ function flushCompletedChunks(request: Request): void {
       request.status = CLOSED;
       close(request.destination);
       request.destination = null;
+      // Async work started during the render can keep the Request reachable
+      // long after it closed. Only the cache is still needed at this point.
+      request.writtenObjects = new WeakMap();
+      request.onError = noop;
+      request.onAllReady = noop;
+      request.onFatalError = noop;
     }
     if (__DEV__ && request.debugDestination !== null) {
       close(request.debugDestination);

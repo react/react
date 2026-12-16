@@ -6551,11 +6551,24 @@ function flushCompletedQueues(
       // We need to stop flowing now because we do not want any async contexts which might call
       // float methods to initiate any flushes after this point
       stopFlowing(request);
+      releaseCallbacks(request);
     } else {
       completeWriting(destination);
       flushBuffered(destination);
     }
   }
+}
+
+// Async work started during the render can keep the Request reachable through
+// the async context long after it closed. Don't let it retain the callbacks too.
+function releaseCallbacks(request: Request): void {
+  request.onError = noop;
+  request.onBrowserBailout = noop;
+  request.onAllReady = noop;
+  request.onShellReady = noop;
+  request.onShellError = noop;
+  request.onFatalError = noop;
+  request.renderState.onHeaders = undefined;
 }
 
 export function startWork(request: Request): void {
