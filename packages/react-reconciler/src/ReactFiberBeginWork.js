@@ -187,9 +187,14 @@ import {
   pushFallbackTreeSuspenseHandler,
   pushDehydratedActivitySuspenseHandler,
   pushOffscreenSuspenseHandler,
-  reuseSuspenseHandlerOnStack,
+  pushVisibleOffscreenSuspenseHandler,
+  pushVisibleLegacyHiddenSuspenseHandler,
   popSuspenseHandler,
 } from './ReactFiberSuspenseContext';
+import {
+  getLaneStorageOfPosition,
+  getHiddenLaneStorage,
+} from './ReactFiberLaneStorage';
 import {
   peekEntangledActionLane,
   peekEntangledActionThenable,
@@ -774,6 +779,7 @@ function updateOffscreenComponent(
       const nextState: OffscreenState = {
         baseLanes: NoLanes,
         deferredAction: null,
+        laneStorage: getHiddenLaneStorage(workInProgress),
       };
       workInProgress.memoizedState = nextState;
       if (current !== null) {
@@ -826,13 +832,10 @@ function updateOffscreenComponent(
             peekEntangledActionLane(),
           ),
           deferredAction: null,
+          laneStorage: null,
         };
       }
       pushHiddenContext(workInProgress, hiddenContext);
-      reuseSuspenseHandlerOnStack(workInProgress);
-
-      // Since we're not hidden anymore, reset the state
-      workInProgress.memoizedState = null;
     } else {
       // We weren't previously hidden, and we still aren't, so there's nothing
       // special to do. Need to push to the stack regardless, though, to avoid
@@ -844,8 +847,13 @@ function updateOffscreenComponent(
       // We're about to bail out, but we need to push this to the stack anyway
       // to avoid a push/pop misalignment.
       reuseHiddenContextOnStack(workInProgress);
-      reuseSuspenseHandlerOnStack(workInProgress);
     }
+    if (enableLegacyHidden && workInProgress.tag === LegacyHiddenComponent) {
+      pushVisibleLegacyHiddenSuspenseHandler(workInProgress);
+    } else {
+      pushVisibleOffscreenSuspenseHandler(workInProgress);
+    }
+    workInProgress.memoizedState = null;
   }
 
   reconcileChildren(current, workInProgress, nextChildren, renderLanes);
@@ -928,6 +936,7 @@ function deferHiddenOffscreenComponent(
       current !== null ? current.memoizedState : null,
       renderLanes,
     ),
+    laneStorage: getHiddenLaneStorage(workInProgress),
   };
   workInProgress.memoizedState = nextState;
   // Push the transitions even though we're going to bail out because otherwise
@@ -1258,6 +1267,7 @@ function updateActivityComponent(
         const nextState: OffscreenState = {
           baseLanes: NoLanes,
           deferredAction: null,
+          laneStorage: getHiddenLaneStorage(primaryChildFragment),
         };
         primaryChildFragment.memoizedState = nextState;
 
@@ -2230,12 +2240,15 @@ const SUSPENDED_MARKER: SuspenseState = {
   treeContext: null,
   retryLane: NoLane,
   hydrationErrors: null,
+  laneStorage: null,
 };
 
 function mountSuspenseOffscreenState(renderLanes: Lanes): OffscreenState {
   return {
     baseLanes: renderLanes,
     deferredAction: getDeferredAction(null, renderLanes),
+    // Hold the current position's storage so retries pick up the same entries.
+    laneStorage: getLaneStorageOfPosition(),
   };
 }
 
@@ -2246,6 +2259,7 @@ function updateSuspenseOffscreenState(
   return {
     baseLanes: mergeLanes(prevOffscreenState.baseLanes, renderLanes),
     deferredAction: getDeferredAction(prevOffscreenState, renderLanes),
+    laneStorage: prevOffscreenState.laneStorage,
   };
 }
 
@@ -3272,6 +3286,7 @@ function initSuspenseListRenderState(
     workInProgress.memoizedState;
   if (renderState === null) {
     workInProgress.memoizedState = {
+      laneStorage: null,
       isBackwards: isBackwards,
       rendering: null,
       renderingStartTime: 0,
