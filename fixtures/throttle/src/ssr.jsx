@@ -69,12 +69,7 @@ function Content({boundary, data}) {
 
 function Boundaries({boundaries, data}) {
   return boundaries.map(boundary => (
-    <Suspense
-      key={boundary.id}
-      fallback={<Fallback id={boundary.id} />}
-      {...(boundary.throttle !== undefined
-        ? {unstable_throttle: boundary.throttle}
-        : null)}>
+    <Suspense key={boundary.id} fallback={<Fallback id={boundary.id} />}>
       <Content boundary={boundary} data={data} />
     </Suspense>
   ));

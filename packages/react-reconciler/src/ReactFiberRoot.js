@@ -117,7 +117,6 @@ function FiberRootNode(
   }
 
   if (enableSuspenseThrottleConfig) {
-    this.pendingRevealThrottleCutoff = -1;
     this.suspenseThrottle = DEFAULT_SUSPENSE_THROTTLE_MS;
   }
 
@@ -230,9 +229,8 @@ export function createFiberRoot(
   return root;
 }
 
-// enableSuspenseThrottleConfig only. Sets the root's default Suspense throttle,
-// which boundaries without an `unstable_throttle` prop use. Call it right after
-// creating the root, before rendering anything.
+// enableSuspenseThrottleConfig only. Sets the root's Suspense throttle. Call it
+// right after creating the root, before rendering anything.
 export function setRootSuspenseThrottle(
   root: FiberRoot,
   suspenseThrottle: mixed,

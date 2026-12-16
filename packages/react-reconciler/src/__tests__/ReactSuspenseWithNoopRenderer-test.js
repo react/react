@@ -1320,7 +1320,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
   });
 
   // @gate enableLegacyCache
-  it('reveals late content according to the active throttle clock', async () => {
+  it('throttles content from appearing if a fallback was filled in recently', async () => {
     function Foo() {
       Scheduler.log('Foo');
       return (
@@ -1386,12 +1386,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       await resolveText('B');
       await waitForPaint(['B']);
 
-      if (
-        gate(
-          flags =>
-            flags.alwaysThrottleRetries && !flags.enableSuspenseThrottleConfig,
-        )
-      ) {
+      if (gate(flags => flags.alwaysThrottleRetries)) {
         // B should not commit yet. Even though it's been a long time since its
         // fallback was shown, it hasn't been long since A appeared. So B's
         // appearance is throttled to reduce jank.
@@ -1414,7 +1409,9 @@ describe('ReactSuspenseWithNoopRenderer', () => {
           </>,
         );
       } else {
-        // B's own window has already elapsed.
+        // Old behavior, gated until this rolls out at Meta:
+        //
+        // B appears immediately, without being throttled.
         expect(ReactNoop).toMatchRenderedOutput(
           <>
             <span prop="A" />
