@@ -9,7 +9,6 @@
 
 import type {ReactNodeList, Thenable, Wakeable} from 'shared/ReactTypes';
 import type {Lanes} from './ReactFiberLane';
-import type {SpawnedCachePool} from './ReactFiberCacheComponent';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import type {RetryQueue} from './ReactFiberSuspenseComponent';
@@ -39,7 +38,6 @@ export type OffscreenState = {
   // will represent the pending work that must be included in the render in
   // order to unhide the component.
   baseLanes: Lanes,
-  cachePool: SpawnedCachePool | null,
   // An action that was running when its lane was added to the base lanes. The
   // lane is left out if the tree is revealed while that action is still
   // running. See getDeferredAction.

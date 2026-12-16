@@ -95,20 +95,11 @@ export const HooksDispatcher: Dispatcher = {
     }
     return data;
   },
-  useCacheRefresh(): <T>(?() => T, ?T) => void {
-    return unsupportedRefresh;
-  },
   useEffectEvent: unsupportedHook as any,
 };
 
 function unsupportedHook(): void {
   throw new Error('This Hook is not supported in Server Components.');
-}
-
-function unsupportedRefresh(): void {
-  throw new Error(
-    'Refreshing the cache is not supported in Server Components.',
-  );
 }
 
 function unsupportedContext(): void {

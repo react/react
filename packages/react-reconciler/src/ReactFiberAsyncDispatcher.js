@@ -8,30 +8,15 @@
  */
 
 import type {AsyncDispatcher, Fiber} from './ReactInternalTypes';
-import type {Cache} from './ReactFiberCacheComponent';
-
-import {readContext} from './ReactFiberNewContext';
-import {CacheContext} from './ReactFiberCacheComponent';
 
 import {current as currentOwner} from './ReactCurrentFiber';
 
-function getCacheForType<T>(resourceType: () => T): T {
-  const cache: Cache = readContext(CacheContext);
-  let cacheForType: T | void = cache.data.get(resourceType) as any;
-  if (cacheForType === undefined) {
-    cacheForType = resourceType();
-    cache.data.set(resourceType, cacheForType);
-  }
-  return cacheForType;
-}
-
 function cacheSignal(): null | AbortSignal {
-  const cache: Cache = readContext(CacheContext);
-  return cache.controller.signal;
+  // Not supported on the client.
+  return null;
 }
 
 export const DefaultAsyncDispatcher: AsyncDispatcher = {
-  getCacheForType,
   cacheSignal,
   units: null,
 } as any;
