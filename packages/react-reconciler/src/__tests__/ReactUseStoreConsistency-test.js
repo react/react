@@ -667,9 +667,8 @@ it('one fiber can read the committed value of A and the upcoming value of B', as
   expect(root).toMatchRenderedOutput('0:1');
 });
 
-// T4 connects two suspended queues. With hooks alone the first batch
-// includes T2 but skips T3. The store needs T3's companion whenever it
-// exposes the latest transition value.
+// T4 connects the suspended queues. Both hooks and stores must include
+// T3's companion when the destination shows the latest value.
 async function navigateWithOverlappingQueues(useHook, newBoundary) {
   store = useHook ? null : React.unstable_createStore(0);
   let committed;
@@ -736,9 +735,7 @@ async function navigateWithOverlappingQueues(useHook, newBoundary) {
       navigate(true);
     }),
   );
-  if (useHook) {
-    expect(root).toMatchRenderedOutput('Destination 1:0');
-  } else if (newBoundary) {
+  if (newBoundary) {
     expect(root).toMatchRenderedOutput('Destination Loading');
     expect(committed).toBe(2);
   } else {
@@ -750,7 +747,7 @@ async function navigateWithOverlappingQueues(useHook, newBoundary) {
   expect(committed).toBe(2);
 }
 
-it('hook-only navigation can finish with the earlier pair', async () => {
+it('connected hook updates wait together at a revealed boundary', async () => {
   await navigateWithOverlappingQueues(true, false);
 });
 
