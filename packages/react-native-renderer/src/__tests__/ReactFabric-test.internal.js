@@ -13,6 +13,7 @@
 let React;
 let ReactFabric;
 let ReactNativePrivateInterface;
+let fabricUIManager;
 let createReactNativeComponentClass;
 let StrictMode;
 let act;
@@ -36,6 +37,7 @@ describe('ReactFabric', () => {
     StrictMode = React.StrictMode;
     ReactFabric = require('react-native-renderer/fabric');
     ReactNativePrivateInterface = require('react-native/react-private-interface');
+    fabricUIManager = ReactNativePrivateInterface.fabricUIManager;
     createReactNativeComponentClass =
       require('react-native/react-private-interface')
         .ReactNativeViewConfigRegistry.register;
@@ -51,9 +53,24 @@ describe('ReactFabric', () => {
     await act(() => {
       ReactFabric.render(<View foo="test" />, 1, null, true);
     });
-    expect(nativeFabricUIManager.createNode).toBeCalled();
-    expect(nativeFabricUIManager.appendChild).not.toBeCalled();
-    expect(nativeFabricUIManager.completeRoot).toBeCalled();
+    expect(fabricUIManager.createNode).toHaveBeenCalled();
+    expect(fabricUIManager.appendChild).not.toHaveBeenCalled();
+    expect(fabricUIManager.completeRoot).toHaveBeenCalled();
+  });
+
+  it('supports the identifierPrefix option for useId', async () => {
+    const ids = [];
+    function App() {
+      ids.push(React.useId());
+      return null;
+    }
+
+    await act(() => {
+      ReactFabric.render(<App />, 1, null, true);
+      ReactFabric.render(<App />, 2, null, true, {identifierPrefix: 'custom-'});
+    });
+
+    expect(ids).toEqual(['_r_0_', '_custom-r_1_']);
   });
 
   it('should be able to create and update a native component', async () => {
@@ -64,28 +81,24 @@ describe('ReactFabric', () => {
 
     const firstNode = {};
 
-    nativeFabricUIManager.createNode.mockReturnValue(firstNode);
+    fabricUIManager.createNode.mockReturnValue(firstNode);
 
     await act(() => {
       ReactFabric.render(<View foo="foo" />, 11, null, true);
     });
 
-    expect(nativeFabricUIManager.createNode).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.createNode).toHaveBeenCalledTimes(1);
 
     await act(() => {
       ReactFabric.render(<View foo="bar" />, 11, null, true);
     });
 
-    expect(nativeFabricUIManager.createNode).toHaveBeenCalledTimes(1);
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(
-      1,
-    );
-    expect(nativeFabricUIManager.cloneNodeWithNewProps.mock.calls[0][0]).toBe(
+    expect(fabricUIManager.createNode).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.cloneNodeWithNewProps.mock.calls[0][0]).toBe(
       firstNode,
     );
-    expect(
-      nativeFabricUIManager.cloneNodeWithNewProps.mock.calls[0][1],
-    ).toEqual({
+    expect(fabricUIManager.cloneNodeWithNewProps.mock.calls[0][1]).toEqual({
       foo: 'bar',
     });
   });
@@ -99,65 +112,55 @@ describe('ReactFabric', () => {
     await act(() => {
       ReactFabric.render(<Text foo="a">1</Text>, 11, null, true);
     });
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewChildren).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).not.toBeCalled();
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
 
     // If no properties have changed, we shouldn't call cloneNode.
     await act(() => {
       ReactFabric.render(<Text foo="a">1</Text>, 11, null, true);
     });
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewChildren).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).not.toBeCalled();
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
 
     // Only call cloneNode for the changed property (and not for text).
     await act(() => {
       ReactFabric.render(<Text foo="b">1</Text>, 11, null, true);
     });
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewChildren).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(
-      1,
-    );
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(1);
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
 
     // Only call cloneNode for the changed text (and no other properties).
     await act(() => {
       ReactFabric.render(<Text foo="b">2</Text>, 11, null, true);
     });
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(1);
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildren,
-    ).toHaveBeenCalledTimes(1);
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(
-      1,
-    );
-    expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
 
     // Call cloneNode for both changed text and properties.
     await act(() => {
       ReactFabric.render(<Text foo="c">3</Text>, 11, null, true);
     });
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(1);
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildren,
-    ).toHaveBeenCalledTimes(1);
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(
-      1,
-    );
-    expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
     ).toHaveBeenCalledTimes(1);
   });
 
@@ -177,12 +180,12 @@ describe('ReactFabric', () => {
         true,
       );
     });
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewChildren).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).not.toBeCalled();
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
 
     jest
       .spyOn(ReactNativePrivateInterface, 'diffAttributePayloads')
@@ -198,12 +201,10 @@ describe('ReactFabric', () => {
         true,
       );
     });
-    expect(
-      nativeFabricUIManager.cloneNodeWithNewProps.mock.calls[0][1],
-    ).toEqual({
+    expect(fabricUIManager.cloneNodeWithNewProps.mock.calls[0][1]).toEqual({
       bar: 'b',
     });
-    expect(nativeFabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
+    expect(fabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
  RCTText {"foo":"a","bar":"b"}
    RCTRawText {"text":"1"}`);
 
@@ -224,13 +225,11 @@ describe('ReactFabric', () => {
       ? 2
       : 1;
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps.mock.calls[0][
-        argIndex
-      ],
+      fabricUIManager.cloneNodeWithNewChildrenAndProps.mock.calls[0][argIndex],
     ).toEqual({
       foo: 'b',
     });
-    expect(nativeFabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
+    expect(fabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
  RCTText {"foo":"b","bar":"b"}
    RCTRawText {"text":"2"}`);
   });
@@ -250,41 +249,36 @@ describe('ReactFabric', () => {
     await act(() =>
       ReactFabric.render(<Component foo={true} />, 11, null, true),
     );
-    expect(nativeFabricUIManager.completeRoot).toBeCalled();
+    expect(fabricUIManager.completeRoot).toHaveBeenCalled();
     jest.clearAllMocks();
 
     await act(() =>
       ReactFabric.render(<Component foo={false} />, 11, null, true),
     );
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(
-      1,
-    );
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledWith(
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledWith(
       expect.anything(),
       {foo: false},
     );
 
-    expect(
-      nativeFabricUIManager.cloneNodeWithNewChildren,
-    ).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.cloneNodeWithNewChildren).toHaveBeenCalledTimes(1);
     if (gate(flags => flags.passChildrenWhenCloningPersistedNodes)) {
-      expect(
-        nativeFabricUIManager.cloneNodeWithNewChildren,
-      ).toHaveBeenCalledWith(expect.anything(), [
-        expect.objectContaining({props: {foo: false}}),
-      ]);
-      expect(nativeFabricUIManager.appendChild).not.toBeCalled();
+      expect(fabricUIManager.cloneNodeWithNewChildren).toHaveBeenCalledWith(
+        expect.anything(),
+        [expect.objectContaining({props: {foo: false}})],
+      );
+      expect(fabricUIManager.appendChild).not.toHaveBeenCalled();
     } else {
-      expect(
-        nativeFabricUIManager.cloneNodeWithNewChildren,
-      ).toHaveBeenCalledWith(expect.anything());
-      expect(nativeFabricUIManager.appendChild).toHaveBeenCalledTimes(1);
+      expect(fabricUIManager.cloneNodeWithNewChildren).toHaveBeenCalledWith(
+        expect.anything(),
+      );
+      expect(fabricUIManager.appendChild).toHaveBeenCalledTimes(1);
     }
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
-    expect(nativeFabricUIManager.completeRoot).toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
+    expect(fabricUIManager.completeRoot).toHaveBeenCalled();
   });
 
   it('should not clone nodes when layout effects are used', async () => {
@@ -308,7 +302,7 @@ describe('ReactFabric', () => {
         true,
       ),
     );
-    expect(nativeFabricUIManager.completeRoot).toBeCalled();
+    expect(fabricUIManager.completeRoot).toHaveBeenCalled();
     jest.clearAllMocks();
 
     await act(() =>
@@ -321,13 +315,13 @@ describe('ReactFabric', () => {
         true,
       ),
     );
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewChildren).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).not.toBeCalled();
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
-    expect(nativeFabricUIManager.completeRoot).not.toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
+    expect(fabricUIManager.completeRoot).not.toHaveBeenCalled();
   });
 
   it('should not clone nodes when insertion effects are used', async () => {
@@ -351,7 +345,7 @@ describe('ReactFabric', () => {
         true,
       ),
     );
-    expect(nativeFabricUIManager.completeRoot).toBeCalled();
+    expect(fabricUIManager.completeRoot).toHaveBeenCalled();
     jest.clearAllMocks();
 
     await act(() =>
@@ -364,13 +358,13 @@ describe('ReactFabric', () => {
         true,
       ),
     );
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewChildren).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).not.toBeCalled();
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
-    expect(nativeFabricUIManager.completeRoot).not.toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
+    expect(fabricUIManager.completeRoot).not.toHaveBeenCalled();
   });
 
   it('should not clone nodes when useImperativeHandle is used', async () => {
@@ -396,7 +390,7 @@ describe('ReactFabric', () => {
         true,
       ),
     );
-    expect(nativeFabricUIManager.completeRoot).toBeCalled();
+    expect(fabricUIManager.completeRoot).toHaveBeenCalled();
     expect(ref.current.greet()).toBe('hello');
     jest.clearAllMocks();
 
@@ -410,13 +404,13 @@ describe('ReactFabric', () => {
         true,
       ),
     );
-    expect(nativeFabricUIManager.cloneNode).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewChildren).not.toBeCalled();
-    expect(nativeFabricUIManager.cloneNodeWithNewProps).not.toBeCalled();
+    expect(fabricUIManager.cloneNode).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewChildren).not.toHaveBeenCalled();
+    expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
     expect(
-      nativeFabricUIManager.cloneNodeWithNewChildrenAndProps,
-    ).not.toBeCalled();
-    expect(nativeFabricUIManager.completeRoot).not.toBeCalled();
+      fabricUIManager.cloneNodeWithNewChildrenAndProps,
+    ).not.toHaveBeenCalled();
+    expect(fabricUIManager.completeRoot).not.toHaveBeenCalled();
     expect(ref.current.greet()).toBe('hello');
   });
 
@@ -426,7 +420,7 @@ describe('ReactFabric', () => {
       uiViewClassName: 'RCTView',
     }));
 
-    nativeFabricUIManager.dispatchCommand.mockClear();
+    fabricUIManager.dispatchCommand.mockClear();
 
     let viewRef;
     await act(() => {
@@ -442,10 +436,10 @@ describe('ReactFabric', () => {
       );
     });
 
-    expect(nativeFabricUIManager.dispatchCommand).not.toBeCalled();
+    expect(fabricUIManager.dispatchCommand).not.toHaveBeenCalled();
     ReactFabric.dispatchCommand(viewRef, 'updateCommand', [10, 20]);
-    expect(nativeFabricUIManager.dispatchCommand).toHaveBeenCalledTimes(1);
-    expect(nativeFabricUIManager.dispatchCommand).toHaveBeenCalledWith(
+    expect(fabricUIManager.dispatchCommand).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.dispatchCommand).toHaveBeenCalledWith(
       expect.any(Object),
       'updateCommand',
       [10, 20],
@@ -459,7 +453,7 @@ describe('ReactFabric', () => {
       }
     }
 
-    nativeFabricUIManager.dispatchCommand.mockReset();
+    fabricUIManager.dispatchCommand.mockReset();
 
     let viewRef;
     await act(() => {
@@ -475,11 +469,11 @@ describe('ReactFabric', () => {
       );
     });
 
-    expect(nativeFabricUIManager.dispatchCommand).not.toBeCalled();
+    expect(fabricUIManager.dispatchCommand).not.toHaveBeenCalled();
     ReactFabric.dispatchCommand(viewRef, 'updateCommand', [10, 20]);
     assertConsoleErrorDev([DISPATCH_COMMAND_REQUIRES_HOST_COMPONENT]);
 
-    expect(nativeFabricUIManager.dispatchCommand).not.toBeCalled();
+    expect(fabricUIManager.dispatchCommand).not.toHaveBeenCalled();
   });
 
   it('should call sendAccessibilityEvent for native refs', async () => {
@@ -488,7 +482,7 @@ describe('ReactFabric', () => {
       uiViewClassName: 'RCTView',
     }));
 
-    nativeFabricUIManager.sendAccessibilityEvent.mockClear();
+    fabricUIManager.sendAccessibilityEvent.mockClear();
 
     let viewRef;
     await act(() => {
@@ -504,12 +498,10 @@ describe('ReactFabric', () => {
       );
     });
 
-    expect(nativeFabricUIManager.sendAccessibilityEvent).not.toBeCalled();
+    expect(fabricUIManager.sendAccessibilityEvent).not.toHaveBeenCalled();
     ReactFabric.sendAccessibilityEvent(viewRef, 'focus');
-    expect(nativeFabricUIManager.sendAccessibilityEvent).toHaveBeenCalledTimes(
-      1,
-    );
-    expect(nativeFabricUIManager.sendAccessibilityEvent).toHaveBeenCalledWith(
+    expect(fabricUIManager.sendAccessibilityEvent).toHaveBeenCalledTimes(1);
+    expect(fabricUIManager.sendAccessibilityEvent).toHaveBeenCalledWith(
       expect.any(Object),
       'focus',
     );
@@ -522,7 +514,7 @@ describe('ReactFabric', () => {
       }
     }
 
-    nativeFabricUIManager.sendAccessibilityEvent.mockReset();
+    fabricUIManager.sendAccessibilityEvent.mockReset();
 
     let viewRef;
     await act(() => {
@@ -538,11 +530,11 @@ describe('ReactFabric', () => {
       );
     });
 
-    expect(nativeFabricUIManager.sendAccessibilityEvent).not.toBeCalled();
+    expect(fabricUIManager.sendAccessibilityEvent).not.toHaveBeenCalled();
     ReactFabric.sendAccessibilityEvent(viewRef, 'eventTypeName');
     assertConsoleErrorDev([SEND_ACCESSIBILITY_EVENT_REQUIRES_HOST_COMPONENT]);
 
-    expect(nativeFabricUIManager.sendAccessibilityEvent).not.toBeCalled();
+    expect(fabricUIManager.sendAccessibilityEvent).not.toHaveBeenCalled();
   });
 
   it('calls the callback with the correct instance and returns null', async () => {
@@ -568,33 +560,6 @@ describe('ReactFabric', () => {
     expect(a).toBeTruthy();
     expect(a).toBe(b);
     expect(c).toBe(null);
-  });
-
-  // @gate !disableLegacyMode
-  it('returns the instance in legacy mode and calls the callback with it', () => {
-    const View = createReactNativeComponentClass('RCTView', () => ({
-      validAttributes: {foo: true},
-      uiViewClassName: 'RCTView',
-    }));
-
-    let a;
-    let b;
-    const c = ReactFabric.render(
-      <View
-        foo="foo"
-        ref={v => {
-          a = v;
-        }}
-      />,
-      11,
-      function () {
-        b = this;
-      },
-    );
-
-    expect(a).toBeTruthy();
-    expect(a).toBe(b);
-    expect(a).toBe(c);
   });
 
   it('renders and reorders children', async () => {
@@ -623,7 +588,7 @@ describe('ReactFabric', () => {
     await act(() => {
       ReactFabric.render(<Component chars={before} />, 11, null, true);
     });
-    expect(nativeFabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
+    expect(fabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
  RCTView {}
    RCTView {"title":"a"}
    RCTView {"title":"b"}
@@ -649,7 +614,7 @@ describe('ReactFabric', () => {
     await act(() => {
       ReactFabric.render(<Component chars={after} />, 11, null, true);
     });
-    expect(nativeFabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
+    expect(fabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
  RCTView {}
    RCTView {"title":"m"}
    RCTView {"title":"x"}
@@ -710,7 +675,7 @@ describe('ReactFabric', () => {
         true,
       );
     });
-    expect(nativeFabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(
+    expect(fabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(
       `11
  RCTView {}
    RCTView {}
@@ -743,7 +708,7 @@ describe('ReactFabric', () => {
         chars: after,
       });
     });
-    expect(nativeFabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
+    expect(fabricUIManager.__dumpHierarchyForJestTestsOnly()).toBe(`11
  RCTView {}
    RCTView {}
      RCTView {"title":"m"}
@@ -792,10 +757,10 @@ describe('ReactFabric', () => {
     }));
 
     const snapshots = [];
-    nativeFabricUIManager.completeRoot.mockImplementation(
+    fabricUIManager.completeRoot.mockImplementation(
       function (rootTag, newChildSet) {
         snapshots.push(
-          nativeFabricUIManager.__dumpChildSetForJestTestsOnly(newChildSet),
+          fabricUIManager.__dumpChildSetForJestTestsOnly(newChildSet),
         );
       },
     );
@@ -911,386 +876,35 @@ describe('ReactFabric', () => {
     });
   });
 
-  it('dispatches events to the last committed props', async () => {
+  it('dispatches native events with a null target after the target unmounts', async () => {
+    jest.spyOn(ReactNativePrivateInterface, 'dispatchNativeEvent');
+
     const View = createReactNativeComponentClass('RCTView', () => ({
       validAttributes: {},
       uiViewClassName: 'RCTView',
-      directEventTypes: {
-        topTouchStart: {
-          registrationName: 'onTouchStart',
-        },
-      },
     }));
 
-    const touchStart = jest.fn();
-    const touchStart2 = jest.fn();
-
     await act(() => {
-      ReactFabric.render(<View onTouchStart={touchStart} />, 11, null, true);
+      ReactFabric.render(<View />, 11, null, true);
     });
 
-    expect(nativeFabricUIManager.createNode.mock.calls.length).toBe(1);
-    expect(nativeFabricUIManager.registerEventHandler.mock.calls.length).toBe(
-      1,
-    );
+    const [, , , , instanceHandle] = fabricUIManager.createNode.mock.calls[0];
+    const [dispatchEvent] = fabricUIManager.registerEventHandler.mock.calls[0];
 
-    const [, , , , instanceHandle] =
-      nativeFabricUIManager.createNode.mock.calls[0];
-    const [dispatchEvent] =
-      nativeFabricUIManager.registerEventHandler.mock.calls[0];
+    await act(() => {
+      ReactFabric.render(null, 11, null, true);
+    });
 
     const touchEvent = {
       touches: [],
       changedTouches: [],
     };
 
-    expect(touchStart).not.toBeCalled();
+    dispatchEvent(instanceHandle, 'topTouchEnd', touchEvent);
 
-    dispatchEvent(instanceHandle, 'topTouchStart', touchEvent);
-
-    expect(touchStart).toBeCalled();
-    expect(touchStart2).not.toBeCalled();
-
-    await act(() => {
-      ReactFabric.render(<View onTouchStart={touchStart2} />, 11, null, true);
-    });
-
-    // Intentionally dispatch to the same instanceHandle again.
-    dispatchEvent(instanceHandle, 'topTouchStart', touchEvent);
-
-    // The current semantics dictate that we always dispatch to the last committed
-    // props even though the actual scheduling of the event could have happened earlier.
-    // This could change in the future.
-    expect(touchStart2).toBeCalled();
-  });
-
-  describe('skipBubbling', () => {
-    it('should skip bubbling to ancestor if specified', async () => {
-      const View = createReactNativeComponentClass('RCTView', () => ({
-        validAttributes: {},
-        uiViewClassName: 'RCTView',
-        bubblingEventTypes: {
-          topDefaultBubblingEvent: {
-            phasedRegistrationNames: {
-              captured: 'onDefaultBubblingEventCapture',
-              bubbled: 'onDefaultBubblingEvent',
-            },
-          },
-          topBubblingEvent: {
-            phasedRegistrationNames: {
-              captured: 'onBubblingEventCapture',
-              bubbled: 'onBubblingEvent',
-              skipBubbling: false,
-            },
-          },
-          topSkipBubblingEvent: {
-            phasedRegistrationNames: {
-              captured: 'onSkippedBubblingEventCapture',
-              bubbled: 'onSkippedBubblingEvent',
-              skipBubbling: true,
-            },
-          },
-        },
-      }));
-      const ancestorBubble = jest.fn();
-      const ancestorCapture = jest.fn();
-      const targetBubble = jest.fn();
-      const targetCapture = jest.fn();
-
-      const event = {};
-
-      await act(() => {
-        ReactFabric.render(
-          <View
-            onSkippedBubblingEventCapture={ancestorCapture}
-            onDefaultBubblingEventCapture={ancestorCapture}
-            onBubblingEventCapture={ancestorCapture}
-            onSkippedBubblingEvent={ancestorBubble}
-            onDefaultBubblingEvent={ancestorBubble}
-            onBubblingEvent={ancestorBubble}>
-            <View
-              onSkippedBubblingEventCapture={targetCapture}
-              onDefaultBubblingEventCapture={targetCapture}
-              onBubblingEventCapture={targetCapture}
-              onSkippedBubblingEvent={targetBubble}
-              onDefaultBubblingEvent={targetBubble}
-              onBubblingEvent={targetBubble}
-            />
-          </View>,
-          11,
-          null,
-          true,
-        );
-      });
-
-      expect(nativeFabricUIManager.createNode.mock.calls.length).toBe(2);
-      expect(nativeFabricUIManager.registerEventHandler.mock.calls.length).toBe(
-        1,
-      );
-      const [, , , , childInstance] =
-        nativeFabricUIManager.createNode.mock.calls[0];
-      const [dispatchEvent] =
-        nativeFabricUIManager.registerEventHandler.mock.calls[0];
-
-      dispatchEvent(childInstance, 'topDefaultBubblingEvent', event);
-      expect(targetBubble).toHaveBeenCalledTimes(1);
-      expect(targetCapture).toHaveBeenCalledTimes(1);
-      expect(ancestorCapture).toHaveBeenCalledTimes(1);
-      expect(ancestorBubble).toHaveBeenCalledTimes(1);
-      ancestorBubble.mockReset();
-      ancestorCapture.mockReset();
-      targetBubble.mockReset();
-      targetCapture.mockReset();
-
-      dispatchEvent(childInstance, 'topBubblingEvent', event);
-      expect(targetBubble).toHaveBeenCalledTimes(1);
-      expect(targetCapture).toHaveBeenCalledTimes(1);
-      expect(ancestorCapture).toHaveBeenCalledTimes(1);
-      expect(ancestorBubble).toHaveBeenCalledTimes(1);
-      ancestorBubble.mockReset();
-      ancestorCapture.mockReset();
-      targetBubble.mockReset();
-      targetCapture.mockReset();
-
-      dispatchEvent(childInstance, 'topSkipBubblingEvent', event);
-      expect(targetBubble).toHaveBeenCalledTimes(1);
-      expect(targetCapture).toHaveBeenCalledTimes(1);
-      expect(ancestorCapture).toHaveBeenCalledTimes(1);
-      expect(ancestorBubble).not.toBeCalled();
-    });
-  });
-
-  it('dispatches event with target as instance', async () => {
-    const View = createReactNativeComponentClass('RCTView', () => ({
-      validAttributes: {
-        id: true,
-      },
-      uiViewClassName: 'RCTView',
-      directEventTypes: {
-        topTouchStart: {
-          registrationName: 'onTouchStart',
-        },
-        topTouchEnd: {
-          registrationName: 'onTouchEnd',
-        },
-      },
-    }));
-
-    function getViewById(id) {
-      const [reactTag, , , , instanceHandle] =
-        nativeFabricUIManager.createNode.mock.calls.find(
-          args => args[3] && args[3].id === id,
-        );
-
-      return {reactTag, instanceHandle};
-    }
-
-    const ref1 = React.createRef();
-    const ref2 = React.createRef();
-
-    await act(() => {
-      ReactFabric.render(
-        <View id="parent">
-          <View
-            ref={ref1}
-            id="one"
-            onResponderStart={event => {
-              expect(ref1.current).not.toBeNull();
-              // Check for referential equality
-              expect(ref1.current).toBe(event.target);
-              expect(ref1.current).toBe(event.currentTarget);
-
-              expect(global.event).toBe(event);
-            }}
-            onStartShouldSetResponder={() => true}
-          />
-          <View
-            ref={ref2}
-            id="two"
-            onResponderStart={event => {
-              expect(ref2.current).not.toBeNull();
-              // Check for referential equality
-              expect(ref2.current).toBe(event.target);
-              expect(ref2.current).toBe(event.currentTarget);
-
-              expect(global.event).toBe(event);
-            }}
-            onStartShouldSetResponder={() => true}
-          />
-        </View>,
-        1,
-        null,
-        true,
-      );
-    });
-
-    const [dispatchEvent] =
-      nativeFabricUIManager.registerEventHandler.mock.calls[0];
-
-    const preexistingEvent = {};
-    global.event = preexistingEvent;
-
-    dispatchEvent(getViewById('one').instanceHandle, 'topTouchStart', {
-      target: getViewById('one').reactTag,
-      identifier: 17,
-      touches: [],
-      changedTouches: [],
-    });
-    dispatchEvent(getViewById('one').instanceHandle, 'topTouchEnd', {
-      target: getViewById('one').reactTag,
-      identifier: 17,
-      touches: [],
-      changedTouches: [],
-    });
-
-    dispatchEvent(getViewById('two').instanceHandle, 'topTouchStart', {
-      target: getViewById('two').reactTag,
-      identifier: 17,
-      touches: [],
-      changedTouches: [],
-    });
-
-    dispatchEvent(getViewById('two').instanceHandle, 'topTouchEnd', {
-      target: getViewById('two').reactTag,
-      identifier: 17,
-      touches: [],
-      changedTouches: [],
-    });
-
-    expect(global.event).toBe(preexistingEvent);
-
-    expect.assertions(9);
-  });
-
-  it('propagates timeStamps from native events and sets defaults', async () => {
-    const View = createReactNativeComponentClass('RCTView', () => ({
-      validAttributes: {
-        id: true,
-      },
-      uiViewClassName: 'RCTView',
-      directEventTypes: {
-        topTouchStart: {
-          registrationName: 'onTouchStart',
-        },
-        topTouchEnd: {
-          registrationName: 'onTouchEnd',
-        },
-      },
-    }));
-
-    function getViewById(id) {
-      const [reactTag, , , , instanceHandle] =
-        nativeFabricUIManager.createNode.mock.calls.find(
-          args => args[3] && args[3].id === id,
-        );
-
-      return {reactTag, instanceHandle};
-    }
-
-    const ref1 = React.createRef();
-    const ref2 = React.createRef();
-
-    const explicitTimeStampCamelCase = 'explicit-timestamp-camelcase';
-    const explicitTimeStampLowerCase = 'explicit-timestamp-lowercase';
-    const performanceNowValue = 'performance-now-timestamp';
-
-    jest.spyOn(performance, 'now').mockReturnValue(performanceNowValue);
-
-    await act(() => {
-      ReactFabric.render(
-        <>
-          <View
-            ref={ref1}
-            id="default"
-            onTouchEnd={event => {
-              expect(event.timeStamp).toBe(performanceNowValue);
-            }}
-          />
-          <View
-            ref={ref2}
-            id="explicitTimeStampCamelCase"
-            onTouchEnd={event => {
-              expect(event.timeStamp).toBe(explicitTimeStampCamelCase);
-            }}
-          />
-          <View
-            ref={ref2}
-            id="explicitTimeStampLowerCase"
-            onTouchEnd={event => {
-              expect(event.timeStamp).toBe(explicitTimeStampLowerCase);
-            }}
-          />
-        </>,
-        1,
-        null,
-        true,
-      );
-    });
-
-    const [dispatchEvent] =
-      nativeFabricUIManager.registerEventHandler.mock.calls[0];
-
-    dispatchEvent(getViewById('default').instanceHandle, 'topTouchStart', {
-      target: getViewById('default').reactTag,
-      identifier: 17,
-      touches: [],
-      changedTouches: [],
-    });
-    dispatchEvent(getViewById('default').instanceHandle, 'topTouchEnd', {
-      target: getViewById('default').reactTag,
-      identifier: 17,
-      touches: [],
-      changedTouches: [],
-      // No timeStamp property
-    });
-
-    dispatchEvent(
-      getViewById('explicitTimeStampCamelCase').instanceHandle,
-      'topTouchStart',
-      {
-        target: getViewById('explicitTimeStampCamelCase').reactTag,
-        identifier: 17,
-        touches: [],
-        changedTouches: [],
-      },
-    );
-
-    dispatchEvent(
-      getViewById('explicitTimeStampCamelCase').instanceHandle,
-      'topTouchEnd',
-      {
-        target: getViewById('explicitTimeStampCamelCase').reactTag,
-        identifier: 17,
-        touches: [],
-        changedTouches: [],
-        timeStamp: explicitTimeStampCamelCase,
-      },
-    );
-
-    dispatchEvent(
-      getViewById('explicitTimeStampLowerCase').instanceHandle,
-      'topTouchStart',
-      {
-        target: getViewById('explicitTimeStampLowerCase').reactTag,
-        identifier: 17,
-        touches: [],
-        changedTouches: [],
-      },
-    );
-
-    dispatchEvent(
-      getViewById('explicitTimeStampLowerCase').instanceHandle,
-      'topTouchEnd',
-      {
-        target: getViewById('explicitTimeStampLowerCase').reactTag,
-        identifier: 17,
-        touches: [],
-        changedTouches: [],
-        timestamp: explicitTimeStampLowerCase,
-      },
-    );
-
-    expect.assertions(3);
+    expect(
+      ReactNativePrivateInterface.dispatchNativeEvent,
+    ).toHaveBeenCalledWith(null, 'topTouchEnd', touchEvent);
   });
 
   it('findHostInstance_DEPRECATED should warn if used to find a host component inside StrictMode', async () => {
@@ -1497,7 +1111,7 @@ describe('ReactFabric', () => {
       uiViewClassName: 'RCTView',
     }));
 
-    nativeFabricUIManager.sendAccessibilityEvent.mockReset();
+    fabricUIManager.sendAccessibilityEvent.mockReset();
 
     let viewRef;
     await act(() => {
@@ -1526,7 +1140,7 @@ describe('ReactFabric', () => {
         'native component. Use React.forwardRef to get access to the underlying native component',
     ]);
 
-    expect(nativeFabricUIManager.sendAccessibilityEvent).not.toBeCalled();
+    expect(fabricUIManager.sendAccessibilityEvent).not.toHaveBeenCalled();
   });
 
   it('getNodeFromInternalInstanceHandle should return the correct shadow node', async () => {
@@ -1539,12 +1153,10 @@ describe('ReactFabric', () => {
       ReactFabric.render(<View foo="test" />, 1, null, true);
     });
 
-    const internalInstanceHandle =
-      nativeFabricUIManager.createNode.mock.calls[0][4];
+    const internalInstanceHandle = fabricUIManager.createNode.mock.calls[0][4];
     expect(internalInstanceHandle).toEqual(expect.any(Object));
 
-    const expectedShadowNode =
-      nativeFabricUIManager.createNode.mock.results[0].value;
+    const expectedShadowNode = fabricUIManager.createNode.mock.results[0].value;
     expect(expectedShadowNode).toEqual(expect.any(Object));
 
     const node = ReactFabric.getNodeFromInternalInstanceHandle(
@@ -1574,8 +1186,7 @@ describe('ReactFabric', () => {
       );
     });
 
-    const internalInstanceHandle =
-      nativeFabricUIManager.createNode.mock.calls[0][4];
+    const internalInstanceHandle = fabricUIManager.createNode.mock.calls[0][4];
     expect(internalInstanceHandle).toEqual(expect.any(Object));
 
     const publicInstance =
@@ -1595,6 +1206,135 @@ describe('ReactFabric', () => {
     expect(publicInstanceAfterUnmount).toBe(null);
   });
 
+  it.each([false, true])(
+    'reuses the Fabric text family and public instance only when enabled (%s)',
+    async enabled => {
+      ReactNativePrivateInterface.ReactNativeFeatureFlags.enableStableFabricTextIdentity =
+        () => enabled;
+      jest.spyOn(ReactNativePrivateInterface, 'createPublicTextInstance');
+      const RCTText = createReactNativeComponentClass('RCTText', () => ({
+        validAttributes: {},
+        uiViewClassName: 'RCTText',
+      }));
+      const render = async (text, key = 'original') => {
+        await act(() => {
+          ReactFabric.render(
+            <RCTText key={key}>{text}</RCTText>,
+            1,
+            null,
+            true,
+          );
+        });
+        return fabricUIManager.completeRoot.mock.lastCall[1][0].children[0];
+      };
+      const initialNode = await render('initial');
+      const handle = fabricUIManager.createNode.mock.calls[0][4];
+      const first =
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle);
+      expect(await render('initial')).toBe(initialNode);
+      expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
+      let previousNode = initialNode;
+      const updates = ['second', 'third', 'fourth'];
+      for (let i = 0; i < updates.length; i++) {
+        const text = updates[i];
+        const node = await render(text);
+        expect(node).not.toBe(previousNode);
+        expect(node.props.text).toBe(text);
+        if (enabled) {
+          expect(node.reactTag).toBe(initialNode.reactTag);
+          expect(
+            fabricUIManager.cloneNodeWithNewProps,
+          ).toHaveBeenLastCalledWith(previousNode, {text});
+          expect(
+            ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle),
+          ).toBe(first);
+        } else {
+          expect(node.reactTag).not.toBe(previousNode.reactTag);
+          expect(fabricUIManager.cloneNodeWithNewProps).not.toHaveBeenCalled();
+        }
+        previousNode = node;
+      }
+      expect(initialNode.props.text).toBe('initial');
+      const rawTextCreates = () =>
+        fabricUIManager.createNode.mock.calls.filter(
+          call => call[1] === 'RCTRawText',
+        );
+      expect(rawTextCreates()).toHaveLength(enabled ? 1 : 4);
+      expect(
+        ReactNativePrivateInterface.createPublicTextInstance,
+      ).toHaveBeenCalledTimes(1);
+
+      const replacement = await render('fourth', 'replacement');
+      expect(replacement.reactTag).not.toBe(previousNode.reactTag);
+      expect(
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle),
+      ).toBe(null);
+      const replacementHandle = rawTextCreates().at(-1)[4];
+      expect(
+        ReactFabric.getPublicInstanceFromInternalInstanceHandle(
+          replacementHandle,
+        ),
+      ).not.toBe(first);
+    },
+  );
+
+  it('does not publish a cloned text node when a transition suspends', async () => {
+    ReactNativePrivateInterface.ReactNativeFeatureFlags.enableStableFabricTextIdentity =
+      () => true;
+    const RCTText = createReactNativeComponentClass('RCTText', () => ({
+      validAttributes: {},
+      uiViewClassName: 'RCTText',
+    }));
+    const pending = new Promise(() => {});
+    function Suspend() {
+      React.use(pending);
+      return null;
+    }
+    const render = (text, suspended) => {
+      ReactFabric.render(
+        <React.Suspense fallback={<RCTText>loading</RCTText>}>
+          <RCTText>{text}</RCTText>
+          {suspended && <Suspend />}
+        </React.Suspense>,
+        1,
+        null,
+        true,
+      );
+    };
+    await act(() => render('initial', false));
+    const initial = fabricUIManager.createNode.mock.results[0].value;
+    const handle = fabricUIManager.createNode.mock.calls[0][4];
+    const publicInstance =
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle);
+    fabricUIManager.completeRoot.mockClear();
+
+    await act(() => {
+      React.startTransition(() => render('speculative', true));
+    });
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenCalledWith(
+      initial,
+      {
+        text: 'speculative',
+      },
+    );
+    expect(fabricUIManager.completeRoot).not.toHaveBeenCalled();
+    expect(initial.props.text).toBe('initial');
+
+    await act(() => render('replacement', false));
+    expect(fabricUIManager.cloneNodeWithNewProps).toHaveBeenLastCalledWith(
+      initial,
+      {
+        text: 'replacement',
+      },
+    );
+    expect(
+      fabricUIManager.completeRoot.mock.lastCall[1][0].children[0].props.text,
+    ).toBe('replacement');
+    expect(
+      ReactFabric.getPublicInstanceFromInternalInstanceHandle(handle),
+    ).toBe(publicInstance);
+  });
+
   it('getPublicInstanceFromInternalInstanceHandle should provide public instances for HostText', async () => {
     jest.spyOn(ReactNativePrivateInterface, 'createPublicTextInstance');
 
@@ -1608,8 +1348,7 @@ describe('ReactFabric', () => {
     });
 
     // Access the internal instance handle used to create the text node.
-    const internalInstanceHandle =
-      nativeFabricUIManager.createNode.mock.calls[0][4];
+    const internalInstanceHandle = fabricUIManager.createNode.mock.calls[0][4];
     expect(internalInstanceHandle).toEqual(expect.any(Object));
 
     // Text public instances should be created lazily.
@@ -1645,5 +1384,195 @@ describe('ReactFabric', () => {
       );
 
     expect(publicInstanceAfterUnmount).toBe(null);
+  });
+});
+
+describe('ReactFabric flushSync', () => {
+  const FabricDefaultPriority = 0;
+  const FabricDiscretePriority = 1;
+
+  let Scheduler;
+  let assertLog;
+  let waitForAll;
+  let waitForMicrotasks;
+  let View;
+  let setN;
+  let setOther;
+  let currentFabricEventPriority;
+
+  function Counter() {
+    const [n, _setN] = React.useState(0);
+    setN = _setN;
+    Scheduler.log(`render:${n}`);
+    React.useLayoutEffect(() => {
+      Scheduler.log(`layout:${n}`);
+    }, [n]);
+    return <View value={n} />;
+  }
+
+  function Other() {
+    const [m, _setOther] = React.useState(0);
+    setOther = _setOther;
+    Scheduler.log(`other:${m}`);
+    return <View value={m} />;
+  }
+
+  beforeEach(() => {
+    jest.resetModules();
+
+    require('react-native/Libraries/ReactPrivate/InitializeNativeFabricUIManager');
+    // The UIManager mock doesn't model native event priorities. Provide them
+    // so tests can simulate updates scheduled from a discrete native event.
+    currentFabricEventPriority = FabricDefaultPriority;
+    Object.assign(global.nativeFabricUIManager, {
+      unstable_DefaultEventPriority: FabricDefaultPriority,
+      unstable_DiscreteEventPriority: FabricDiscretePriority,
+      unstable_ContinuousEventPriority: 2,
+      unstable_IdleEventPriority: 3,
+      unstable_getCurrentEventPriority: () => currentFabricEventPriority,
+    });
+
+    React = require('react');
+    ReactFabric = require('react-native-renderer/fabric');
+    Scheduler = require('scheduler');
+    fabricUIManager =
+      require('react-native/react-private-interface').fabricUIManager;
+    View =
+      require('react-native/react-private-interface').ReactNativeViewConfigRegistry.register(
+        'RCTView',
+        () => ({
+          validAttributes: {value: true},
+          uiViewClassName: 'RCTView',
+        }),
+      );
+    ({
+      act,
+      assertLog,
+      assertConsoleErrorDev,
+      waitForAll,
+      waitForMicrotasks,
+    } = require('internal-test-utils'));
+  });
+
+  it('flushes updates synchronously before returning', async () => {
+    await act(() => {
+      ReactFabric.render(<Counter />, 11, null, true);
+    });
+    assertLog(['render:0', 'layout:0']);
+    fabricUIManager.completeRoot.mockClear();
+
+    ReactFabric.flushSync(() => setN(1));
+    expect(fabricUIManager.completeRoot).toHaveBeenCalledTimes(1);
+    Scheduler.log('after');
+
+    assertLog(['render:1', 'layout:1', 'after']);
+  });
+
+  it("returns the callback's return value", () => {
+    expect(ReactFabric.flushSync(() => 42)).toBe(42);
+    expect(ReactFabric.flushSync()).toBe(undefined);
+  });
+
+  it('opts out of transitions', async () => {
+    const ReactSharedInternals =
+      React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+
+    await act(() => {
+      ReactFabric.render(<Counter />, 11, null, true);
+    });
+    assertLog(['render:0', 'layout:0']);
+
+    React.startTransition(() => {
+      const transition = ReactSharedInternals.T;
+      expect(transition).not.toBe(null);
+      ReactFabric.flushSync(() => {
+        expect(ReactSharedInternals.T).toBe(null);
+        setN(1);
+      });
+      Scheduler.log('after');
+      expect(ReactSharedInternals.T).toBe(transition);
+      setN(2);
+    });
+    assertLog(['render:1', 'layout:1', 'after']);
+
+    await waitForAll(['render:2', 'layout:2']);
+  });
+
+  it('restores priority when callback throws', async () => {
+    await act(() => {
+      ReactFabric.render(<Counter />, 11, null, true);
+    });
+    assertLog(['render:0', 'layout:0']);
+
+    expect(() =>
+      ReactFabric.flushSync(() => {
+        setN(1);
+        throw new Error('boom');
+      }),
+    ).toThrow('boom');
+    assertLog(['render:1', 'layout:1']);
+
+    // If the discrete priority leaked, this would be a sync update flushed in
+    // a microtask.
+    setN(2);
+    await waitForMicrotasks();
+    assertLog([]);
+    await waitForAll(['render:2', 'layout:2']);
+  });
+
+  it('warns when called during commit', async () => {
+    function App() {
+      React.useLayoutEffect(() => {
+        ReactFabric.flushSync(() => setOther(1));
+      }, []);
+      return <Other />;
+    }
+
+    await act(() => {
+      ReactFabric.render(<App />, 11, null, true);
+    });
+    assertConsoleErrorDev([
+      'flushSync was called from inside a lifecycle method. ' +
+        'React cannot flush when React is already rendering. ' +
+        'Consider moving this call to a scheduler task or micro task.\n' +
+        '    in App (at **)',
+    ]);
+    assertLog(['other:0', 'other:1']);
+  });
+
+  it('flushes pending sync work when called without a callback', async () => {
+    await act(() => {
+      ReactFabric.render(<Counter />, 11, null, true);
+    });
+    assertLog(['render:0', 'layout:0']);
+
+    // Simulate a discrete native event handler.
+    currentFabricEventPriority = FabricDiscretePriority;
+    try {
+      setN(1);
+      ReactFabric.flushSync();
+      Scheduler.log('after');
+    } finally {
+      currentFabricEventPriority = FabricDefaultPriority;
+    }
+
+    assertLog(['render:1', 'layout:1', 'after']);
+  });
+});
+
+describe('ReactFabric initialization', () => {
+  it('loads react-native/setup-env when the renderer is required', () => {
+    jest.resetModules();
+    const setupEnv = jest.fn();
+    jest.doMock('react-native/setup-env', () => {
+      setupEnv();
+      return {};
+    });
+
+    require('react-native/Libraries/ReactPrivate/InitializeNativeFabricUIManager');
+    expect(setupEnv).not.toHaveBeenCalled();
+
+    require('react-native-renderer/fabric');
+    expect(setupEnv).toHaveBeenCalledTimes(1);
   });
 });
