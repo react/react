@@ -226,6 +226,72 @@ async function wrapTransitionLanes() {
   }
 }
 
+// @gate enableStore
+it('includes an already committed update when a store write reuses its lane', async () => {
+  const detail = createStore(0);
+  const renders = [];
+  const commits = [];
+  let setOuter, setTab, setOther, resolve;
+  const data = new Promise(r => (resolve = r));
+  function Outer() {
+    const [n, set] = React.useState(0);
+    setOuter = set;
+    return 'Outer ' + n;
+  }
+  function Other() {
+    const [, set] = React.useState(0);
+    setOther = set;
+    return null;
+  }
+  function Tab() {
+    const [n, set] = React.useState(0);
+    setTab = set;
+    renders.push(n);
+    if (n === 1) React.use(data);
+    React.useLayoutEffect(() => {
+      commits.push(root.getChildrenAsJSX());
+    });
+    return 'Tab ' + n;
+  }
+  function render(mode) {
+    root.render(
+      <>
+        <Outer />
+        <Other />
+        <React.Activity mode={mode}>
+          <Tab />
+        </React.Activity>
+      </>,
+    );
+  }
+
+  await act(() => render('hidden'));
+  await act(() =>
+    React.startTransition(() => {
+      setOuter(1);
+      setTab(1);
+    }),
+  );
+  // The transition committed outside the tab. Its hidden content
+  // suspended, so it still needs that lane to catch up on reveal.
+  expect(root).toMatchRenderedOutput('Outer 1');
+  await wrapTransitionLanes();
+  expect(commits).toEqual([]);
+  renders.length = 0;
+  await act(async () => {
+    resolve('ready');
+    await data;
+    React.startTransition(() => {
+      setOther(1);
+      detail.set(1);
+    });
+    noop.flushSync(() => render('visible'));
+  });
+  expect(renders).toEqual([1]);
+  expect(commits).toEqual(['Outer 1Tab 1']);
+  expect(root).toMatchRenderedOutput('Outer 1Tab 1');
+});
+
 async function mountPair() {
   const x = createStore(0);
   const y = createStore(0);

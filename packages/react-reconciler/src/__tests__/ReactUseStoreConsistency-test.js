@@ -1385,6 +1385,149 @@ async function checkDeferredCompanion(source) {
   });
 }
 
+async function revealDeferredCounter({
+  sync = false,
+  write = true,
+  read = false,
+  sibling = 'update',
+}) {
+  const detail = React.unstable_createStore(0);
+  const renders = [];
+  let setCount, setSibling, finish, release;
+  const pending = new Promise(resolve => (finish = resolve));
+  const blocked = new Promise(resolve => (release = resolve));
+
+  function Counter({showDetail}) {
+    const [count, set] = React.useState(0);
+    setCount = set;
+    const text = showDetail ? count + '/' + React.use(detail) : String(count);
+    renders.push(text);
+    React.useLayoutEffect(() => {
+      commits.push(root.getChildrenAsJSX());
+    });
+    return text;
+  }
+  function Sibling() {
+    const [updated, set] = React.useState(false);
+    setSibling = set;
+    if (updated && sibling === 'block') React.use(blocked);
+    return null;
+  }
+  function render(mode, showDetail) {
+    root.render(
+      <>
+        <Sibling />
+        <React.Activity mode={mode}>
+          <Counter showDetail={showDetail} />
+        </React.Activity>
+      </>,
+    );
+  }
+
+  await act(() => render('visible', false));
+  await act(() =>
+    React.startTransition(async () => {
+      setCount(1);
+      await pending;
+      React.startTransition(() => {
+        if (sibling !== 'none') setSibling(true);
+        if (write) detail.set(1);
+      });
+    }),
+  );
+  expect(root).toMatchRenderedOutput('0');
+  await act(() => render('hidden', false));
+  expect(root.getChildrenAsJSX()).toBe('');
+  expect(renders).toEqual(['0']);
+  expect(commits).toEqual(['0']);
+  renders.length = 0;
+  commits.length = 0;
+
+  await act(async () => {
+    finish();
+    await pending;
+    // Let the Action settle. A sync reveal still runs before the store
+    // event closes. Only the reveal is synchronous, not the write.
+    await Promise.resolve();
+    if (sync) noop.flushSync(() => render('visible', read));
+    else render('visible', read);
+  });
+  return {renders, release};
+}
+
+// TODO: Can we reveal the count in one commit when nobody reads the store?
+// Today the Activity commits 0, then 1. We skip the Action's lane because
+// the first store read could happen during the reveal, before there are
+// any subscribers. Applying the state update alone could then show 1/0.
+// @gate enableStore
+// eslint-disable-next-line jest/no-disabled-tests
+it.skip('reveals deferred state immediately when nobody reads the store', async () => {
+  const {renders} = await revealDeferredCounter({});
+  expect(renders).toEqual(['1']);
+  expect(commits).toEqual(['1']);
+  expect(root).toMatchRenderedOutput('1');
+});
+
+[false, true].forEach(sync => {
+  const reveal = sync ? 'a sync reveal' : 'an ordinary reveal';
+
+  // @gate enableStore
+  it(
+    'includes deferred state on ' + reveal + ' without store writes',
+    async () => {
+      const {renders} = await revealDeferredCounter({sync, write: false});
+      expect(renders).toEqual(['1']);
+      expect(commits).toEqual(['1']);
+      expect(root).toMatchRenderedOutput('1');
+    },
+  );
+});
+
+async function checkFirstReadOnReveal(sync) {
+  const {renders, release} = await revealDeferredCounter({
+    sync,
+    read: true,
+    sibling: 'block',
+  });
+  expect(root).toMatchRenderedOutput('0/0');
+  expect(commits).toEqual(['0/0']);
+  await act(() => release('ready'));
+  expect(root).toMatchRenderedOutput('1/1');
+  expect(commits).toEqual(['0/0', '1/1']);
+  renders.forEach(text => {
+    expect(['0/0', '1/1']).toContain(text);
+  });
+}
+
+// @gate enableStore
+it('pairs deferred state with a first store read on an ordinary reveal', async () => {
+  await checkFirstReadOnReveal(false);
+});
+
+// TODO: A sync Activity reveal can run before the Action's store write
+// is assigned to the root. The counter commits 1/0 while its sibling is
+// suspended. It should stay at 0/0 until both updates can commit together.
+// @gate enableStore
+// eslint-disable-next-line jest/no-disabled-tests
+it.skip('pairs deferred state with a first store read on a sync reveal', async () => {
+  await checkFirstReadOnReveal(true);
+});
+
+// TODO: Even without a sibling update, the first read on reveal must
+// agree with the deferred state. Today it renders 1/0 before 1/1.
+// @gate enableStore
+// eslint-disable-next-line jest/no-disabled-tests
+it.skip('pairs a first read with deferred state even if only the hidden tree had work', async () => {
+  const {renders} = await revealDeferredCounter({
+    sync: true,
+    read: true,
+    sibling: 'none',
+  });
+  expect(renders).toEqual(['0/0', '1/1']);
+  expect(commits).toEqual(['0/0', '1/1']);
+  expect(root).toMatchRenderedOutput('1/1');
+});
+
 // @gate enableStore
 it('pairs writes after an await with the queued action result that still suspends', async () => {
   const summary = React.unstable_createStore(0);
