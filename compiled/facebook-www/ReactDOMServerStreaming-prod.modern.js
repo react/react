@@ -3462,9 +3462,6 @@ function unwrapThenable(thenable) {
   null === thenableState && (thenableState = []);
   return trackUsedThenable(thenableState, thenable, index);
 }
-function unsupportedRefresh() {
-  throw Error("Cache cannot be refreshed during server rendering.");
-}
 var HooksDispatcher = {
     readContext: function (context) {
       return context._currentValue;
@@ -3546,23 +3543,12 @@ var HooksDispatcher = {
         data[i] = REACT_MEMO_CACHE_SENTINEL;
       return data;
     },
-    useCacheRefresh: function () {
-      return unsupportedRefresh;
-    },
     useEffectEvent: function () {
       return throwOnUseEffectEventCall;
     }
   },
   currentResumableState = null,
-  DefaultAsyncDispatcher = {
-    getCacheForType: function () {
-      throw Error("Not implemented.");
-    },
-    cacheSignal: function () {
-      throw Error("Not implemented.");
-    },
-    units: null
-  },
+  DefaultAsyncDispatcher = {},
   prefix,
   suffix;
 function describeBuiltInComponentFrame(name) {
@@ -3898,7 +3884,8 @@ function RequestInstance(
   this.onFatalError = void 0 === onFatalError ? noop : onFatalError;
   this.renderLifetimeController = null;
   this.formState = void 0 === formState ? null : formState;
-  this.requestContext = null;
+  this.dispatcher = DefaultAsyncDispatcher;
+  this.requestContext = this.cache = null;
 }
 var currentRequest = null;
 function createSuspenseBoundary(

@@ -852,6 +852,8 @@ __DEV__ &&
         A: null,
         T: null,
         S: null,
+        C: null,
+        asyncContext: null,
         actQueue: null,
         asyncTransitions: 0,
         isBatchingLegacy: !1,
@@ -1388,15 +1390,6 @@ __DEV__ &&
     exports.unstable_TracingMarker = REACT_TRACING_MARKER_TYPE;
     exports.unstable_ViewTransition = REACT_VIEW_TRANSITION_TYPE;
     exports.unstable_addTransitionType = addTransitionType;
-    exports.unstable_getCacheForType = function (resourceType) {
-      var dispatcher = ReactSharedInternals.A;
-      return dispatcher
-        ? dispatcher.getCacheForType(resourceType)
-        : resourceType();
-    };
-    exports.unstable_useCacheRefresh = function () {
-      return resolveDispatcher().useCacheRefresh();
-    };
     exports.unstable_useMemoCache = useMemoCache;
     exports.use = function (usable) {
       return resolveDispatcher().use(usable);
@@ -1482,7 +1475,7 @@ __DEV__ &&
     exports.useTransition = function () {
       return resolveDispatcher().useTransition();
     };
-    exports.version = "19.3.0-www-classic-07249633-20261216";
+    exports.version = "19.3.0-www-classic-e1dc39a0-20261216";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

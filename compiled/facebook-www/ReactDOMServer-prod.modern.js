@@ -3585,9 +3585,6 @@ function unwrapThenable(thenable) {
   null === thenableState && (thenableState = []);
   return trackUsedThenable(thenableState, thenable, index);
 }
-function unsupportedRefresh() {
-  throw Error(formatProdErrorMessage(393));
-}
 var HooksDispatcher = {
     readContext: function (context) {
       return context._currentValue2;
@@ -3665,23 +3662,12 @@ var HooksDispatcher = {
         data[i] = REACT_MEMO_CACHE_SENTINEL;
       return data;
     },
-    useCacheRefresh: function () {
-      return unsupportedRefresh;
-    },
     useEffectEvent: function () {
       return throwOnUseEffectEventCall;
     }
   },
   currentResumableState = null,
-  DefaultAsyncDispatcher = {
-    getCacheForType: function () {
-      throw Error(formatProdErrorMessage(248));
-    },
-    cacheSignal: function () {
-      throw Error(formatProdErrorMessage(248));
-    },
-    units: null
-  },
+  DefaultAsyncDispatcher = {},
   prefix,
   suffix;
 function describeBuiltInComponentFrame(name) {
@@ -3988,7 +3974,8 @@ function RequestInstance(
   this.onFatalError = void 0 === onFatalError ? noop : onFatalError;
   this.renderLifetimeController = null;
   this.formState = void 0 === formState ? null : formState;
-  this.requestContext = null;
+  this.dispatcher = DefaultAsyncDispatcher;
+  this.requestContext = this.cache = null;
 }
 function createRequest(
   children,
@@ -7257,4 +7244,4 @@ exports.renderToString = function (children, options) {
     'The server used "renderToString" which does not support Suspense. If you intended for this Suspense boundary to render the fallback content on the server consider throwing an Error somewhere within the Suspense boundary. If you intended to have the server wait for the suspended component please switch to "renderToReadableStream" which supports Suspense on the server'
   );
 };
-exports.version = "19.3.0-www-modern-07249633-20261216";
+exports.version = "19.3.0-www-modern-e1dc39a0-20261216";

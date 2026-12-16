@@ -88,7 +88,14 @@ function noop() {}
 var dynamicFeatureFlags = require("ReactFeatureFlags"),
   enableTransitionTracing = dynamicFeatureFlags.enableTransitionTracing,
   enableViewTransition = dynamicFeatureFlags.enableViewTransition,
-  ReactSharedInternals = { H: null, A: null, T: null, S: null },
+  ReactSharedInternals = {
+    H: null,
+    A: null,
+    T: null,
+    S: null,
+    C: null,
+    asyncContext: null
+  },
   hasOwnProperty = Object.prototype.hasOwnProperty;
 function ReactElement(type, key, props) {
   var refProp = props.ref;
@@ -545,13 +552,6 @@ exports.unstable_SuspenseList = REACT_SUSPENSE_LIST_TYPE;
 exports.unstable_TracingMarker = REACT_TRACING_MARKER_TYPE;
 exports.unstable_ViewTransition = REACT_VIEW_TRANSITION_TYPE;
 exports.unstable_addTransitionType = addTransitionType;
-exports.unstable_getCacheForType = function (resourceType) {
-  var dispatcher = ReactSharedInternals.A;
-  return dispatcher ? dispatcher.getCacheForType(resourceType) : resourceType();
-};
-exports.unstable_useCacheRefresh = function () {
-  return ReactSharedInternals.H.useCacheRefresh();
-};
 exports.unstable_useMemoCache = useMemoCache;
 exports.use = function (usable) {
   return ReactSharedInternals.H.use(usable);
@@ -614,7 +614,7 @@ exports.useSyncExternalStore = function (
 exports.useTransition = function () {
   return ReactSharedInternals.H.useTransition();
 };
-exports.version = "19.3.0-www-classic-07249633-20261216";
+exports.version = "19.3.0-www-classic-e1dc39a0-20261216";
 "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
   "function" ===
     typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&
