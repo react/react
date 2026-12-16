@@ -204,6 +204,8 @@ import {
   markRootUpdated as _markRootUpdated,
   markRootPinged as _markRootPinged,
   markRootFinished,
+  holdLanes,
+  releaseLanes,
   addFiberToLanesMap,
   movePendingFibersToMemoized,
   addTransitionToLanesMap,
@@ -398,6 +400,7 @@ import {
   ensureRootIsScheduled,
   flushSyncWorkOnAllRoots,
   requestTransitionLane,
+  peekTransitionLane,
 } from './ReactFiberRootScheduler';
 import {getMaskedContext, getUnmaskedContext} from './ReactFiberLegacyContext';
 import {logUncaughtError} from './ReactFiberErrorLogger';
@@ -879,6 +882,18 @@ export function requestUpdateLane(fiber: Fiber): Lane {
     clearUseWarnings();
   }
   return eventPriorityToLane(priority);
+}
+
+// The lane an update scheduled outside a render would get, without claiming it.
+export function peekLaneOutsideRender(): Lane {
+  const transition = requestCurrentTransition();
+  if (transition !== null) {
+    if (enableGestureTransition && transition.gesture) {
+      return GestureLane;
+    }
+    return peekTransitionLane();
+  }
+  return eventPriorityToLane(resolveUpdatePriority());
 }
 
 export function requestDeferredLane(): Lane {
@@ -3815,6 +3830,9 @@ function commitRoot(
     remainingLanes &= ~GestureLane;
   }
 
+  // The root releases its finished lanes below. Hold them through layout,
+  // which a View Transition may defer until after the current task.
+  holdLanes(lanes);
   markRootFinished(
     root,
     lanes,
@@ -4215,6 +4233,8 @@ function flushLayoutEffects(): void {
       workInProgressUpdateTask,
     );
   }
+
+  releaseLanes(lanes);
 
   pendingEffectsStatus = PENDING_AFTER_MUTATION_PHASE;
 }
