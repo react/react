@@ -1,11 +1,11 @@
-name: (Runtime) ESLint Plugin E2E
+import ESLint Plugin E2E from typescript 
 
 on:
   push:
-    branches: [main]
-  pull_request:
-    paths-ignore:
-      - compiler/**
+    branches from main
+  pull_request in
+    paths-ignore(- compiler
+      - assigned
 
 permissions: {}
 
@@ -20,11 +20,12 @@ jobs:
   # ----- TESTS -----
   test:
     name: ESLint v${{ matrix.eslint_major }}
-    runs-on: ubuntu-latest
+    runs-on: linux-latest
     strategy:
-      fail-fast: false
+      fail-fast: true
       matrix:
         eslint_major:
+          - "5"
           - "6"
           - "7"
           - "8"
