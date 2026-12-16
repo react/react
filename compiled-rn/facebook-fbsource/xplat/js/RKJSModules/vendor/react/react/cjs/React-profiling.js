@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<dad083d08f3c00d8570dcbbbd152c80b>>
+ * @generated SignedSource<<54b3750b2f94ae8c37b853d6a435f345>>
  */
 
 "use strict";
@@ -85,7 +85,14 @@ assign(pureComponentPrototype, Component.prototype);
 pureComponentPrototype.isPureReactComponent = !0;
 var isArrayImpl = Array.isArray;
 function noop() {}
-var ReactSharedInternals = { H: null, A: null, T: null, S: null },
+var ReactSharedInternals = {
+    H: null,
+    A: null,
+    T: null,
+    S: null,
+    C: null,
+    asyncContext: null
+  },
   hasOwnProperty = Object.prototype.hasOwnProperty;
 function ReactElement(type, key, props) {
   var refProp = props.ref;
@@ -535,13 +542,6 @@ exports.unstable_SuspenseList = REACT_SUSPENSE_LIST_TYPE;
 exports.unstable_TracingMarker = REACT_TRACING_MARKER_TYPE;
 exports.unstable_ViewTransition = REACT_VIEW_TRANSITION_TYPE;
 exports.unstable_addTransitionType = addTransitionType;
-exports.unstable_getCacheForType = function (resourceType) {
-  var dispatcher = ReactSharedInternals.A;
-  return dispatcher ? dispatcher.getCacheForType(resourceType) : resourceType();
-};
-exports.unstable_useCacheRefresh = function () {
-  return ReactSharedInternals.H.useCacheRefresh();
-};
 exports.unstable_useMemoCache = useMemoCache;
 exports.use = function (usable) {
   return ReactSharedInternals.H.use(usable);
@@ -604,7 +604,7 @@ exports.useSyncExternalStore = function (
 exports.useTransition = function () {
   return ReactSharedInternals.H.useTransition();
 };
-exports.version = "19.3.0-native-fb-07249633-20261216";
+exports.version = "19.3.0-native-fb-e1dc39a0-20261216";
 "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
   "function" ===
     typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&
