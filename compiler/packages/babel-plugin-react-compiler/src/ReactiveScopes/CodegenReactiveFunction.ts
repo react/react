@@ -970,7 +970,13 @@ function codegenTerminal(
     }
     case 'return': {
       const value = codegenPlaceToExpression(cx, terminal.value);
-      if (value.type === 'Identifier' && value.name === 'undefined') {
+      const isImplicitUndefined = cx.env.isGlobalShadowed('undefined')
+        ? value.type === 'UnaryExpression' &&
+          value.operator === 'void' &&
+          value.argument.type === 'NumericLiteral' &&
+          value.argument.value === 0
+        : value.type === 'Identifier' && value.name === 'undefined';
+      if (isImplicitUndefined) {
         // Use implicit undefined
         return createReturnStatement(terminal.loc);
       }
@@ -1262,7 +1268,7 @@ function codegenDependency(
       const property =
         typeof path.property === 'string'
           ? t.identifier(path.property)
-          : t.numericLiteral(path.property);
+          : codegenPropertyNumber(cx, path.property);
       const isComputed = typeof path.property !== 'string';
       if (hasOptional) {
         object = t.optionalMemberExpression(
@@ -1809,7 +1815,7 @@ function codegenInstructionValue(
       } else {
         memberExpr = t.memberExpression(
           codegenPlaceToExpression(cx, instrValue.object),
-          t.numericLiteral(instrValue.property),
+          codegenPropertyNumber(cx, instrValue.property),
           true,
         );
       }
@@ -2368,13 +2374,42 @@ function codegenLValue(
   }
 }
 
+function codegenNonFiniteNumber(cx: Context, value: number): t.Expression {
+  if (Number.isNaN(value)) {
+    return cx.env.isGlobalShadowed('NaN')
+      ? t.binaryExpression('/', t.numericLiteral(0), t.numericLiteral(0))
+      : t.identifier('NaN');
+  } else if (value > 0) {
+    return cx.env.isGlobalShadowed('Infinity')
+      ? t.binaryExpression('/', t.numericLiteral(1), t.numericLiteral(0))
+      : t.identifier('Infinity');
+  } else {
+    return cx.env.isGlobalShadowed('Infinity')
+      ? t.binaryExpression(
+          '/',
+          t.unaryExpression('-', t.numericLiteral(1)),
+          t.numericLiteral(0),
+        )
+      : t.unaryExpression('-', t.identifier('Infinity'));
+  }
+}
+
+function codegenPropertyNumber(cx: Context, value: number): t.Expression {
+  if (!Number.isFinite(value)) {
+    return codegenNonFiniteNumber(cx, value);
+  }
+  return t.numericLiteral(value);
+}
+
 function codegenValue(
   cx: Context,
   loc: SourceLocation,
   value: boolean | number | string | null | undefined,
 ): t.Expression {
   if (typeof value === 'number') {
-    if (value < 0 || Object.is(value, -0)) {
+    if (!Number.isFinite(value)) {
+      return codegenNonFiniteNumber(cx, value);
+    } else if (value < 0 || Object.is(value, -0)) {
       /**
        * Babel's code generator produces invalid JS for negative numbers when
        * run with { compact: true }.
@@ -2392,7 +2427,9 @@ function codegenValue(
   } else if (value === null) {
     return t.nullLiteral();
   } else if (value === undefined) {
-    return t.identifier('undefined');
+    return cx.env.isGlobalShadowed('undefined')
+      ? t.unaryExpression('void', t.numericLiteral(0))
+      : t.identifier('undefined');
   } else {
     assertExhaustive(value, 'Unexpected primitive value kind');
   }

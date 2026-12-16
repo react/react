@@ -191,12 +191,20 @@ fn source_file_hash(code: &str) -> String {
         .collect()
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ShadowedGlobals {
+    pub symbol: bool,
+    pub undefined: bool,
+    pub nan: bool,
+    pub infinity: bool,
+}
+
 pub fn codegen_function(
     func: &ReactiveFunction,
     env: &mut Environment,
     unique_identifiers: FxHashSet<String>,
     fbt_operands: FxHashSet<IdentifierId>,
-    is_symbol_shadowed: bool,
+    shadowed_globals: ShadowedGlobals,
 ) -> Result<CodegenFunction, CompilerError> {
     let fn_name = func.id.as_deref().unwrap_or("[[ anonymous ]]");
     let mut cx = Context::new(
@@ -204,7 +212,7 @@ pub fn codegen_function(
         fn_name.to_string(),
         unique_identifiers,
         fbt_operands,
-        is_symbol_shadowed,
+        shadowed_globals,
     );
 
     // Fast Refresh: compute source hash and reserve a cache slot if enabled
@@ -368,7 +376,7 @@ pub fn codegen_function(
                                                 },
                                             )),
                                             right: Box::new(symbol_for(
-                                                cx.is_symbol_shadowed,
+                                                cx.shadowed_globals.symbol,
                                                 MEMO_CACHE_SENTINEL,
                                             )),
                                         },
@@ -516,7 +524,7 @@ pub fn codegen_function(
                 .to_string(),
             identifiers,
             cx.fbt_operands.clone(),
-            cx.is_symbol_shadowed,
+            cx.shadowed_globals,
         );
         let codegen = codegen_reactive_function(&mut outlined_cx, &reactive_fn_mut)?;
         outlined.push(OutlinedFunction {
@@ -665,7 +673,7 @@ struct Context<'env> {
     unique_identifiers: FxHashSet<String>,
     fbt_operands: FxHashSet<IdentifierId>,
     synthesized_names: FxHashMap<String, String>,
-    is_symbol_shadowed: bool,
+    shadowed_globals: ShadowedGlobals,
 }
 
 impl<'env> Context<'env> {
@@ -674,7 +682,7 @@ impl<'env> Context<'env> {
         fn_name: String,
         unique_identifiers: FxHashSet<String>,
         fbt_operands: FxHashSet<IdentifierId>,
-        is_symbol_shadowed: bool,
+        shadowed_globals: ShadowedGlobals,
     ) -> Self {
         Context {
             env,
@@ -686,7 +694,7 @@ impl<'env> Context<'env> {
             unique_identifiers,
             fbt_operands,
             synthesized_names: FxHashMap::default(),
-            is_symbol_shadowed,
+            shadowed_globals,
         }
     }
 
@@ -1026,7 +1034,7 @@ fn codegen_reactive_scope(
                 })),
                 computed: true,
             })),
-            right: Box::new(symbol_for(cx.is_symbol_shadowed, MEMO_CACHE_SENTINEL)),
+            right: Box::new(symbol_for(cx.shadowed_globals.symbol, MEMO_CACHE_SENTINEL)),
         })
     } else {
         change_exprs
@@ -1125,7 +1133,7 @@ fn codegen_reactive_scope(
                 base: BaseNode::typed("BinaryExpression"),
                 operator: AstBinaryOperator::StrictNeq,
                 left: Box::new(Expression::Identifier(make_identifier(&name))),
-                right: Box::new(symbol_for(cx.is_symbol_shadowed, EARLY_RETURN_SENTINEL)),
+                right: Box::new(symbol_for(cx.shadowed_globals.symbol, EARLY_RETURN_SENTINEL)),
             })),
             consequent: Box::new(Statement::BlockStatement(BlockStatement {
                 base: BaseNode::typed("BlockStatement"),
@@ -1189,13 +1197,24 @@ fn codegen_terminal(
         }
         ReactiveTerminal::Return { value, loc, .. } => {
             let expr = codegen_place_to_expression(cx, value)?;
-            if let Expression::Identifier(ref ident) = expr {
-                if ident.name == "undefined" {
-                    return Ok(Some(Statement::ReturnStatement(ReturnStatement {
-                        base: base_node_with_loc("ReturnStatement", *loc),
-                        argument: None,
-                    })));
-                }
+            let is_implicit_undefined = if cx.shadowed_globals.undefined {
+                matches!(
+                    &expr,
+                    Expression::UnaryExpression(u)
+                        if matches!(u.operator, AstUnaryOperator::Void)
+                            && matches!(
+                                u.argument.as_ref(),
+                                Expression::NumericLiteral(n) if n.value == 0.0
+                            )
+                )
+            } else {
+                matches!(&expr, Expression::Identifier(ident) if ident.name == "undefined")
+            };
+            if is_implicit_undefined {
+                return Ok(Some(Statement::ReturnStatement(ReturnStatement {
+                    base: base_node_with_loc("ReturnStatement", *loc),
+                    argument: None,
+                })));
             }
             Ok(Some(Statement::ReturnStatement(ReturnStatement {
                 base: base_node_with_loc("ReturnStatement", *loc),
@@ -2220,7 +2239,7 @@ fn codegen_base_instruction_value(
 ) -> Result<ExpressionOrJsxText, CompilerError> {
     match iv {
         InstructionValue::Primitive { value, loc } => Ok(ExpressionOrJsxText::Expression(
-            codegen_primitive_value(value, *loc),
+            codegen_primitive_value(cx.shadowed_globals, value, *loc),
         )),
         InstructionValue::BinaryExpression {
             operator,
@@ -2376,7 +2395,7 @@ fn codegen_base_instruction_value(
             object, property, ..
         } => {
             let obj = codegen_place_to_expression(cx, object)?;
-            let (prop, computed) = property_literal_to_expression(property);
+            let (prop, computed) = property_literal_to_expression(cx.shadowed_globals, property);
             Ok(ExpressionOrJsxText::Expression(
                 Expression::MemberExpression(ast_expr::MemberExpression {
                     base: BaseNode::typed("MemberExpression"),
@@ -2393,7 +2412,7 @@ fn codegen_base_instruction_value(
             ..
         } => {
             let obj = codegen_place_to_expression(cx, object)?;
-            let (prop, computed) = property_literal_to_expression(property);
+            let (prop, computed) = property_literal_to_expression(cx.shadowed_globals, property);
             let val = codegen_place_to_expression(cx, value)?;
             Ok(ExpressionOrJsxText::Expression(
                 Expression::AssignmentExpression(ast_expr::AssignmentExpression {
@@ -2413,7 +2432,7 @@ fn codegen_base_instruction_value(
             object, property, ..
         } => {
             let obj = codegen_place_to_expression(cx, object)?;
-            let (prop, computed) = property_literal_to_expression(property);
+            let (prop, computed) = property_literal_to_expression(cx.shadowed_globals, property);
             Ok(ExpressionOrJsxText::Expression(
                 Expression::UnaryExpression(ast_expr::UnaryExpression {
                     base: BaseNode::typed("UnaryExpression"),
@@ -2780,7 +2799,7 @@ fn codegen_function_expression(
             .to_string(),
         cx.unique_identifiers.clone(),
         cx.fbt_operands.clone(),
-        cx.is_symbol_shadowed,
+        cx.shadowed_globals,
     );
     // The inner function reads the enclosing temporaries but must not leak its
     // own back out. Lend the map to `inner_cx` and rewind its writes on the way
@@ -2926,7 +2945,7 @@ fn codegen_object_expression(
                                 .to_string(),
                             cx.unique_identifiers.clone(),
                             cx.fbt_operands.clone(),
-                            cx.is_symbol_shadowed,
+                            cx.shadowed_globals,
                         );
                         inner_cx.temp = cx.temp.lend();
 
@@ -3529,7 +3548,8 @@ fn codegen_dependency(
     if !dep.path.is_empty() {
         let has_optional = dep.path.iter().any(|p| p.optional);
         for path_entry in &dep.path {
-            let (property, is_computed) = property_literal_to_expression(&path_entry.property);
+            let (property, is_computed) =
+                property_literal_to_expression(cx.shadowed_globals, &path_entry.property);
             if has_optional {
                 object = Expression::OptionalMemberExpression(ast_expr::OptionalMemberExpression {
                     base: BaseNode::typed("OptionalMemberExpression"),
@@ -3832,23 +3852,89 @@ fn symbol_for(is_symbol_shadowed: bool, name: &str) -> Expression {
     })
 }
 
-fn codegen_primitive_value(value: &PrimitiveValue, loc: Option<DiagSourceLocation>) -> Expression {
+fn codegen_non_finite_number(
+    shadowed_globals: ShadowedGlobals,
+    f: f64,
+    loc: Option<DiagSourceLocation>,
+) -> Expression {
+    if f.is_nan() {
+        if shadowed_globals.nan {
+            Expression::BinaryExpression(ast_expr::BinaryExpression {
+                base: base_node_with_loc("BinaryExpression", loc),
+                operator: AstBinaryOperator::Div,
+                left: Box::new(Expression::NumericLiteral(NumericLiteral {
+                    base: BaseNode::typed("NumericLiteral"),
+                    value: 0.0,
+                    extra: None,
+                })),
+                right: Box::new(Expression::NumericLiteral(NumericLiteral {
+                    base: BaseNode::typed("NumericLiteral"),
+                    value: 0.0,
+                    extra: None,
+                })),
+            })
+        } else {
+            Expression::Identifier(make_identifier("NaN"))
+        }
+    } else if f > 0.0 {
+        if shadowed_globals.infinity {
+            Expression::BinaryExpression(ast_expr::BinaryExpression {
+                base: base_node_with_loc("BinaryExpression", loc),
+                operator: AstBinaryOperator::Div,
+                left: Box::new(Expression::NumericLiteral(NumericLiteral {
+                    base: BaseNode::typed("NumericLiteral"),
+                    value: 1.0,
+                    extra: None,
+                })),
+                right: Box::new(Expression::NumericLiteral(NumericLiteral {
+                    base: BaseNode::typed("NumericLiteral"),
+                    value: 0.0,
+                    extra: None,
+                })),
+            })
+        } else {
+            Expression::Identifier(make_identifier("Infinity"))
+        }
+    } else if shadowed_globals.infinity {
+        Expression::BinaryExpression(ast_expr::BinaryExpression {
+            base: base_node_with_loc("BinaryExpression", loc),
+            operator: AstBinaryOperator::Div,
+            left: Box::new(Expression::UnaryExpression(ast_expr::UnaryExpression {
+                base: BaseNode::typed("UnaryExpression"),
+                operator: AstUnaryOperator::Neg,
+                prefix: true,
+                argument: Box::new(Expression::NumericLiteral(NumericLiteral {
+                    base: BaseNode::typed("NumericLiteral"),
+                    value: 1.0,
+                    extra: None,
+                })),
+            })),
+            right: Box::new(Expression::NumericLiteral(NumericLiteral {
+                base: BaseNode::typed("NumericLiteral"),
+                value: 0.0,
+                extra: None,
+            })),
+        })
+    } else {
+        Expression::UnaryExpression(ast_expr::UnaryExpression {
+            base: base_node_with_loc("UnaryExpression", loc),
+            operator: AstUnaryOperator::Neg,
+            prefix: true,
+            argument: Box::new(Expression::Identifier(make_identifier("Infinity"))),
+        })
+    }
+}
+
+fn codegen_primitive_value(
+    shadowed_globals: ShadowedGlobals,
+    value: &PrimitiveValue,
+    loc: Option<DiagSourceLocation>,
+) -> Expression {
     match value {
         PrimitiveValue::Number(n) => {
             let f = n.value();
-            if f.is_nan() {
-                Expression::Identifier(make_identifier("NaN"))
-            } else if f.is_infinite() {
-                if f > 0.0 {
-                    Expression::Identifier(make_identifier("Infinity"))
-                } else {
-                    Expression::UnaryExpression(ast_expr::UnaryExpression {
-                        base: base_node_with_loc("UnaryExpression", loc),
-                        operator: AstUnaryOperator::Neg,
-                        prefix: true,
-                        argument: Box::new(Expression::Identifier(make_identifier("Infinity"))),
-                    })
-                }
+            if f.is_nan() || f.is_infinite() {
+                codegen_non_finite_number(shadowed_globals, f, loc)
             } else if f.is_sign_negative() {
                 // Emit negative zero explicitly so Babel preserves its sign.
                 Expression::UnaryExpression(ast_expr::UnaryExpression {
@@ -3880,21 +3966,46 @@ fn codegen_primitive_value(value: &PrimitiveValue, loc: Option<DiagSourceLocatio
         PrimitiveValue::Null => Expression::NullLiteral(NullLiteral {
             base: base_node_with_loc("NullLiteral", loc),
         }),
-        PrimitiveValue::Undefined => Expression::Identifier(make_identifier("undefined")),
+        PrimitiveValue::Undefined => {
+            if shadowed_globals.undefined {
+                Expression::UnaryExpression(ast_expr::UnaryExpression {
+                    base: base_node_with_loc("UnaryExpression", loc),
+                    operator: AstUnaryOperator::Void,
+                    prefix: true,
+                    argument: Box::new(Expression::NumericLiteral(NumericLiteral {
+                        base: BaseNode::typed("NumericLiteral"),
+                        value: 0.0,
+                        extra: None,
+                    })),
+                })
+            } else {
+                Expression::Identifier(make_identifier("undefined"))
+            }
+        }
     }
 }
 
-fn property_literal_to_expression(prop: &PropertyLiteral) -> (Expression, bool) {
+fn property_literal_to_expression(
+    shadowed_globals: ShadowedGlobals,
+    prop: &PropertyLiteral,
+) -> (Expression, bool) {
     match prop {
         PropertyLiteral::String(s) => (Expression::Identifier(make_identifier(s)), false),
-        PropertyLiteral::Number(n) => (
-            Expression::NumericLiteral(NumericLiteral {
-                base: BaseNode::typed("NumericLiteral"),
-                value: n.value(),
-                extra: None,
-            }),
-            true,
-        ),
+        PropertyLiteral::Number(n) => {
+            let f = n.value();
+            if f.is_nan() || f.is_infinite() {
+                (codegen_non_finite_number(shadowed_globals, f, None), true)
+            } else {
+                (
+                    Expression::NumericLiteral(NumericLiteral {
+                        base: BaseNode::typed("NumericLiteral"),
+                        value: f,
+                        extra: None,
+                    }),
+                    true,
+                )
+            }
+        }
     }
 }
 

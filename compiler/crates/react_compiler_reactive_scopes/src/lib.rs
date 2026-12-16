@@ -33,7 +33,7 @@ pub mod visitors;
 pub use assert_scope_instructions_within_scopes::assert_scope_instructions_within_scopes;
 pub use assert_well_formed_break_targets::assert_well_formed_break_targets;
 pub use build_reactive_function::build_reactive_function;
-pub use codegen_reactive_function::codegen_function;
+pub use codegen_reactive_function::{ShadowedGlobals, codegen_function};
 pub use extract_scope_declarations_from_destructuring::extract_scope_declarations_from_destructuring;
 pub use merge_reactive_scopes_that_invalidate_together::merge_reactive_scopes_that_invalidate_together;
 pub use print_reactive_function::debug_reactive_function;
