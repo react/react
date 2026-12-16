@@ -962,4 +962,48 @@ describe('ReactDOMFizzServerNode', () => {
     expect(await getRetained(refs)).toEqual([]);
     expect(runInRenderContext(() => 'still alive')).toBe('still alive');
   });
+
+  it('calls onAllReady when a completed render is piped in onShellReady', async () => {
+    const {writable, output, completed} = getTestWritable();
+    const onAllReady = jest.fn();
+    await act(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
+        <div>hello world</div>,
+        {
+          onShellReady() {
+            pipe(writable);
+          },
+          onAllReady,
+        },
+      );
+    });
+    await completed;
+
+    expect(output.result).toBe('<div>hello world</div>');
+    expect(onAllReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an error thrown in onAllReady after the stream has closed', async () => {
+    const {writable, completed} = getTestWritable();
+    const errors = [];
+    await act(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
+        <div>hello world</div>,
+        {
+          onShellReady() {
+            pipe(writable);
+          },
+          onAllReady() {
+            throw theError;
+          },
+          onError(error) {
+            errors.push(error);
+          },
+        },
+      );
+    });
+    await completed;
+
+    expect(errors).toContain(theError);
+  });
 });

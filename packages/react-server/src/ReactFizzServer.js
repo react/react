@@ -400,6 +400,7 @@ export opaque type Request = {
   status: 10 | 11 | 12 | 13 | 14,
   fatalError: mixed,
   aborted: boolean,
+  allReady: boolean, // Whether onAllReady has returned.
   nextSegmentId: number,
   allPendingTasks: number, // when it reaches zero, we can close the connection.
   pendingRootTasks: number, // when this reaches zero, we've finished at least the root boundary.
@@ -581,6 +582,7 @@ function RequestInstance(
   this.status = isWorkLoopExternallyDriven ? OPEN : OPENING;
   this.fatalError = null;
   this.aborted = false;
+  this.allReady = false;
   this.nextSegmentId = 0;
   this.allPendingTasks = 0;
   this.pendingRootTasks = 0;
@@ -5310,6 +5312,8 @@ function completeAll(request: Request) {
 
   const onAllReady = request.onAllReady;
   onAllReady();
+  request.allReady = true;
+  releaseCallbacksIfFinished(request);
 }
 
 function queueCompletedSegment(
@@ -6551,7 +6555,7 @@ function flushCompletedQueues(
       // We need to stop flowing now because we do not want any async contexts which might call
       // float methods to initiate any flushes after this point
       stopFlowing(request);
-      releaseCallbacks(request);
+      releaseCallbacksIfFinished(request);
     } else {
       completeWriting(destination);
       flushBuffered(destination);
@@ -6561,7 +6565,14 @@ function flushCompletedQueues(
 
 // Async work started during the render can keep the Request reachable through
 // the async context long after it closed. Don't let it retain the callbacks too.
-function releaseCallbacks(request: Request): void {
+//
+// The stream can close before onAllReady is called, if onShellReady starts
+// flowing a render that has no more tasks. The callbacks are needed until both
+// have happened.
+function releaseCallbacksIfFinished(request: Request): void {
+  if (!request.allReady || request.status !== CLOSED) {
+    return;
+  }
   request.onError = noop;
   request.onBrowserBailout = noop;
   request.onAllReady = noop;
