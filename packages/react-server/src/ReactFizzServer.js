@@ -6568,7 +6568,6 @@ function releaseCallbacks(request: Request): void {
   request.onShellReady = noop;
   request.onShellError = noop;
   request.onFatalError = noop;
-  request.renderState.onHeaders = undefined;
 }
 
 export function startWork(request: Request): void {
