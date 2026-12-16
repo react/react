@@ -41,6 +41,7 @@ import {
   enableViewTransition,
   enableViewTransitionParentEnterExit,
   enableSuspenseyImages,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
 
 import {now} from './Scheduler';
@@ -138,7 +139,7 @@ import {
   ForceSuspenseFallback,
   setDefaultShallowSuspenseListContext,
 } from './ReactFiberSuspenseContext';
-import {popHiddenContext} from './ReactFiberHiddenContext';
+import {isCurrentTreeHidden, popHiddenContext} from './ReactFiberHiddenContext';
 import {findFirstSuspended} from './ReactFiberSuspenseComponent';
 import {
   isContextProvider as isLegacyContextProvider,
@@ -163,6 +164,7 @@ import {
   getWorkInProgressTransitions,
   shouldRemainOnPreviousScreen,
   markSpawnedRetryLane,
+  trackSuspenseBoundaryRetry,
 } from './ReactFiberWorkLoop';
 import {
   OffscreenLane,
@@ -551,9 +553,7 @@ function preloadInstanceAndSuspendIfNeeded(
   const maySuspend =
     (enableSuspenseyImages ||
       (workInProgress.mode & SuspenseyImagesMode) !== NoMode) &&
-    (oldProps === null
-      ? maySuspendCommit(type, newProps)
-      : maySuspendCommitOnUpdate(type, oldProps, newProps));
+    maySuspendCommit(type, newProps);
 
   if (!maySuspend) {
     // If this flag was set previously, we can remove it. The flag
@@ -572,6 +572,16 @@ function preloadInstanceAndSuspendIfNeeded(
   // even though the tree has "mounted", its resources might not have
   // loaded yet.
   workInProgress.flags |= MaySuspendCommit;
+
+  if (
+    oldProps !== null &&
+    !maySuspendCommitOnUpdate(type, oldProps, newProps)
+  ) {
+    // This update doesn't change what the instance has to load, so this
+    // commit doesn't need to wait for it. We still keep the flag above: the
+    // instance may be in a tree that hasn't been revealed yet.
+    return;
+  }
 
   if (
     includesOnlySuspenseyCommitEligibleLanes(renderLanes) ||
@@ -1628,6 +1638,17 @@ function completeWork(
           const offscreenFiber: Fiber = workInProgress.child as any;
           offscreenFiber.flags |= Visibility;
         }
+      }
+      if (
+        enableSuspenseThrottleConfig &&
+        prevDidTimeout &&
+        current !== null &&
+        current.memoizedState.dehydrated === null &&
+        !isCurrentTreeHidden()
+      ) {
+        // Only visible fallbacks have an independent deadline. A hidden
+        // child cannot reveal until its parent does.
+        trackSuspenseBoundaryRetry(workInProgress, nextDidTimeout);
       }
 
       const retryQueue: RetryQueue | null = workInProgress.updateQueue as any;

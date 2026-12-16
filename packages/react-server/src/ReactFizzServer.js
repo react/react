@@ -71,7 +71,6 @@ import {
   writeEndSegment,
   writeClientRenderBoundaryInstruction,
   writeCompletedBoundaryInstruction,
-  writeSuspenseThrottleInstruction,
   writeCompletedSegmentInstruction,
   writeHoistablesForBoundary,
   pushTextInstance,
@@ -192,6 +191,10 @@ import {
   enableCPUSuspense,
   enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
+import {
+  getValidSuspenseThrottle,
+  validateSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 
 import assign from 'shared/assign';
 import noop from 'shared/noop';
@@ -269,6 +272,9 @@ type SuspenseBoundary = {
   completedSegments: Array<Segment>, // completed but not yet flushed segments.
   byteSize: number, // used to determine whether to inline children boundaries.
   defer: boolean, // never inline deferred boundaries
+  // enableSuspenseThrottleConfig only. The boundary's own reveal throttle, if
+  // it has one.
+  throttle?: number | null,
   fallbackAbortableTasks: Set<Task>, // used to cancel task on the fallback if the boundary completes or gets canceled.
   contentState: HoistableState,
   fallbackState: HoistableState,
@@ -931,6 +937,10 @@ function createSuspenseBoundary(
     boundary.errorStack = null;
     boundary.errorComponentStack = null;
   }
+  if (enableSuspenseThrottleConfig) {
+    // Set by renderSuspenseBoundary and replaySuspenseBoundary.
+    boundary.throttle = null;
+  }
   if (row !== null) {
     // This boundary will block this row from completing.
     row.pendingTasks++;
@@ -1492,6 +1502,20 @@ function fatalError(
   }
 }
 
+function setSuspenseBoundaryThrottle(
+  boundary: SuspenseBoundary,
+  value: mixed,
+): void {
+  if (__DEV__) {
+    validateSuspenseThrottle(
+      value,
+      'The `unstable_throttle` prop on <Suspense>',
+    );
+  }
+  const throttle = getValidSuspenseThrottle(value);
+  boundary.throttle = throttle;
+}
+
 function renderSuspenseBoundary(
   request: Request,
   someTask: Task,
@@ -1548,6 +1572,9 @@ function renderSuspenseBoundary(
     canHavePreamble(task.formatContext) ? createPreamble() : null,
     defer,
   );
+  if (enableSuspenseThrottleConfig) {
+    setSuspenseBoundaryThrottle(newBoundary, props.unstable_throttle);
+  }
 
   const insertionIndex = parentSegment.chunks.length;
   // The children of the boundary segment is actually the fallback.
@@ -1846,6 +1873,9 @@ function replaySuspenseBoundary(
     canHavePreamble(task.formatContext) ? createPreamble() : null,
     defer,
   );
+  if (enableSuspenseThrottleConfig) {
+    setSuspenseBoundaryThrottle(resumedBoundary, props.unstable_throttle);
+  }
   resumedBoundary.parentFlushed = true;
   // We restore the same id of this boundary as was used during prerender.
   resumedBoundary.rootSegmentID = id;
@@ -6237,19 +6267,13 @@ function flushCompletedBoundary(
     boundary.contentState,
     request.renderState,
   );
-  if (enableSuspenseThrottleConfig) {
-    writeSuspenseThrottleInstruction(
-      destination,
-      request.resumableState,
-      request.renderState,
-    );
-  }
   return writeCompletedBoundaryInstruction(
     destination,
     request.resumableState,
     request.renderState,
     boundary.rootSegmentID,
     boundary.contentState,
+    enableSuspenseThrottleConfig ? boundary.throttle : null,
   );
 }
 
