@@ -165,8 +165,7 @@ if (!__EXPERIMENTAL__) {
       );
     });
 
-    // @gate disableClientCache
-    it('does NOT support cache yet because it is a client component', async () => {
+    it('calls the function directly during SSR', async () => {
       let counter = 0;
       const getCount = React.cache(() => {
         return counter++;

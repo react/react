@@ -11,28 +11,64 @@ import type {AsyncDispatcher} from 'react-reconciler/src/ReactInternalTypes';
 
 import {enableFlightLedgers} from 'shared/ReactFeatureFlags';
 
-import {resolveRequest, getCache, addToLedger} from '../ReactFlightServer';
+import type {CacheRoot} from 'shared/ReactCacheNode';
+import {
+  getCacheNode,
+  cacheValue,
+  ERRORED,
+  readCacheEntry,
+  UNTERMINATED,
+} from 'shared/ReactCacheNode';
+import {supportsRequestStorage} from '../ReactFlightServerConfig';
+import {
+  resolveRequest,
+  getCache,
+  addToLedger,
+  recordCacheHit,
+  runWithCacheUnit,
+} from '../ReactFlightServer';
 import {resolveOwner} from './ReactFlightCurrentOwner';
 
-function resolveCache(): Map<Function, mixed> {
+function getCacheForType<T>(resourceType: () => T): T {
   const request = resolveRequest();
-  if (request) {
-    return getCache(request);
+  if (request === null) {
+    return resourceType();
   }
-  return new Map();
+  const cache = getCache(request);
+  let entry: T | void = cache.get(resourceType) as any;
+  if (entry === undefined) {
+    entry = resourceType();
+    cache.set(resourceType, entry);
+  }
+  return entry;
+}
+
+function createCacheRoot(): CacheRoot {
+  return new WeakMap();
 }
 
 export const DefaultAsyncDispatcher: AsyncDispatcher = {
-  getCacheForType<T>(resourceType: () => T): T {
-    const cache = resolveCache();
-    let entry: T | void = cache.get(resourceType) as any;
-    if (entry === undefined) {
-      entry = resourceType();
-      // TODO: Warn if undefined?
-      cache.set(resourceType, entry);
+  cache(fn: Function, args: $ReadOnlyArray<mixed>): mixed {
+    const node = getCacheNode(getCacheForType(createCacheRoot), fn, args);
+    if (node.s !== UNTERMINATED) {
+      if (enableFlightLedgers && node.u !== null) {
+        recordCacheHit(node.u);
+      }
+      return readCacheEntry(node);
     }
-    return entry;
+    try {
+      // $FlowFixMe[constant-condition]
+      if (enableFlightLedgers && supportsRequestStorage) {
+        return cacheValue(node, runWithCacheUnit(node, fn, args));
+      }
+      return cacheValue(node, fn.apply(null, args));
+    } catch (error) {
+      node.s = ERRORED;
+      node.v = error;
+      throw error;
+    }
   },
+  getCacheForType,
   cacheSignal(): null | AbortSignal {
     const request = resolveRequest();
     if (request) {
@@ -40,7 +76,6 @@ export const DefaultAsyncDispatcher: AsyncDispatcher = {
     }
     return null;
   },
-  units: null,
 } as any;
 
 if (enableFlightLedgers) {

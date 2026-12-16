@@ -11,7 +11,7 @@ import {disableClientCache} from 'shared/ReactFeatureFlags';
 import {
   cache as cacheImpl,
   cacheSignal as cacheSignalImpl,
-} from './ReactCacheImpl';
+} from './ReactCacheServer';
 
 function noopCache<A: Iterable<mixed>, T>(fn: (...A) => T): (...A) => T {
   // On the client (i.e. not a Server Components environment) `cache` has
