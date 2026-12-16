@@ -884,12 +884,25 @@ export class Environment {
            * is hook-like (whereas the fall-through below is checking if the aliased
            * name is hook-like)
            */
-          return (
-            this.#globals.get(binding.imported) ??
-            (isHookName(binding.imported) || isHookName(binding.name)
-              ? this.#getCustomHookType()
-              : null)
-          );
+          const globalType = this.#globals.get(binding.imported);
+          if (globalType != null) {
+            return globalType;
+          }
+          if (binding.module.toLowerCase() === 'react') {
+            const reactGlobal = this.#globals.get('React');
+            if (reactGlobal != null) {
+              const reactExport = this.getPropertyType(
+                reactGlobal,
+                binding.imported,
+              );
+              if (reactExport != null) {
+                return reactExport;
+              }
+            }
+          }
+          return isHookName(binding.imported) || isHookName(binding.name)
+            ? this.#getCustomHookType()
+            : null;
         } else {
           const moduleType = this.#resolveModuleType(binding.module, loc);
           if (moduleType !== null) {
@@ -933,6 +946,12 @@ export class Environment {
       case 'ImportDefault':
       case 'ImportNamespace': {
         if (this.#isKnownReactModule(binding.module)) {
+          if (binding.module.toLowerCase() === 'react') {
+            const reactGlobal = this.#globals.get('React');
+            if (reactGlobal != null) {
+              return reactGlobal;
+            }
+          }
           // only resolve imports to modules we know about
           return (
             this.#globals.get(binding.name) ??
