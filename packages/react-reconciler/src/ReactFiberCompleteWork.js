@@ -1132,15 +1132,6 @@ function completeWork(
         // Run passive effects to retain/release the cache.
         workInProgress.flags |= Passive;
       }
-      popCacheProvider(workInProgress, cache);
-
-      if (enableTransitionTracing) {
-        popRootMarkerInstance(workInProgress);
-      }
-
-      popRootTransition(workInProgress, fiberRoot, renderLanes);
-      popHostContainer(workInProgress);
-      popTopLevelLegacyContextObject(workInProgress);
       if (fiberRoot.pendingContext) {
         fiberRoot.context = fiberRoot.pendingContext;
         fiberRoot.pendingContext = null;
@@ -1180,6 +1171,18 @@ function completeWork(
         }
       }
       updateHostContainer(current, workInProgress);
+      // Pop root contexts after `updateHostContainer` so that if completing
+      // the root container throws, `panicOnRootError` can unwind them cleanly
+      // without double-popping.
+      popCacheProvider(workInProgress, cache);
+
+      if (enableTransitionTracing) {
+        popRootMarkerInstance(workInProgress);
+      }
+
+      popRootTransition(workInProgress, fiberRoot, renderLanes);
+      popHostContainer(workInProgress);
+      popTopLevelLegacyContextObject(workInProgress);
       bubbleProperties(workInProgress);
       if (enableTransitionTracing) {
         if ((workInProgress.subtreeFlags & Visibility) !== NoFlags) {
