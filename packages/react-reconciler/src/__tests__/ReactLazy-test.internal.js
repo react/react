@@ -1710,4 +1710,87 @@ describe('ReactLazy', () => {
     ]);
     expect(root).toMatchRenderedOutput('ba');
   });
+
+  it('does not crash when lazy() returns a frozen thenable that resolves', async () => {
+    const frozenPromise = Object.freeze(Promise.resolve({default: Text}));
+    const LazyAsync = lazy(() => frozenPromise);
+
+    const frozenSyncThenable = Object.freeze({
+      then(resolve) {
+        resolve({default: Text});
+      },
+    });
+    const LazySync = lazy(() => frozenSyncThenable);
+
+    let root;
+    await act(() => {
+      root = ReactTestRenderer.create(
+        <Suspense fallback={<Text text="Loading..." />}>
+          <LazyAsync text="Async" />
+          <LazySync text="Sync" />
+        </Suspense>,
+        {unstable_isConcurrent: true},
+      );
+    });
+    assertLog(['Loading...', 'Async', 'Sync']);
+    expect(root).toMatchRenderedOutput('AsyncSync');
+    expect(frozenPromise.status).toBeUndefined();
+    expect(frozenSyncThenable.status).toBeUndefined();
+  });
+
+  it('does not crash when lazy() returns a frozen thenable that rejects', async () => {
+    class ErrorBoundary extends React.Component {
+      state = {};
+      static getDerivedStateFromError(error) {
+        return {message: error.message};
+      }
+      render() {
+        return this.state.message
+          ? `Error: ${this.state.message}`
+          : this.props.children;
+      }
+    }
+
+    const frozenPromise = Object.freeze(
+      Promise.reject(new Error('async fail')),
+    );
+    const LazyAsync = lazy(() => frozenPromise);
+
+    const frozenSyncThenable = Object.freeze({
+      then(resolve, reject) {
+        reject(new Error('sync fail'));
+      },
+    });
+    const LazySync = lazy(() => frozenSyncThenable);
+
+    let asyncRoot;
+    await act(() => {
+      asyncRoot = ReactTestRenderer.create(
+        <ErrorBoundary>
+          <Suspense fallback={<Text text="Loading async..." />}>
+            <LazyAsync text="Async" />
+          </Suspense>
+        </ErrorBoundary>,
+        {unstable_isConcurrent: true},
+      );
+    });
+    assertLog(['Loading async...']);
+    expect(asyncRoot).toMatchRenderedOutput('Error: async fail');
+    expect(frozenPromise.status).toBeUndefined();
+
+    let syncRoot;
+    await act(() => {
+      syncRoot = ReactTestRenderer.create(
+        <ErrorBoundary>
+          <Suspense fallback={<Text text="Loading sync..." />}>
+            <LazySync text="Sync" />
+          </Suspense>
+        </ErrorBoundary>,
+        {unstable_isConcurrent: true},
+      );
+    });
+    assertLog([]);
+    expect(syncRoot).toMatchRenderedOutput('Error: sync fail');
+    expect(frozenSyncThenable.status).toBeUndefined();
+  });
 });
