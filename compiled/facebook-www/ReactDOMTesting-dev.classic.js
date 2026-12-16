@@ -777,14 +777,22 @@ __DEV__ &&
         (entangledLanes & 261930);
     }
     function markRootEntangled(root, entangledLanes) {
-      var rootEntangledLanes = (root.entangledLanes |= entangledLanes);
-      for (root = root.entanglements; rootEntangledLanes; ) {
-        var index = 31 - clz32(rootEntangledLanes),
+      for (
+        var entanglements = root.entanglements, lanes = entangledLanes;
+        lanes;
+
+      ) {
+        var index = 31 - clz32(lanes),
           lane = 1 << index;
-        (lane & entangledLanes) | (root[index] & entangledLanes) &&
-          (root[index] |= entangledLanes);
-        rootEntangledLanes &= ~lane;
+        entangledLanes |= entanglements[index] & root.pendingLanes;
+        lanes &= ~lane;
       }
+      for (lanes = root.entangledLanes |= entangledLanes; lanes; )
+        (root = 31 - clz32(lanes)),
+          (index = 1 << root),
+          (index & entangledLanes) | (entanglements[root] & entangledLanes) &&
+            (entanglements[root] |= entangledLanes),
+          (lanes &= ~index);
     }
     function getBumpedLaneForHydration(root, renderLanes) {
       var renderLane = renderLanes & -renderLanes;
@@ -7944,6 +7952,10 @@ __DEV__ &&
       localIdCounter = 0;
       return didRenderIdHook;
     }
+    function getLanesUpdatedDuringRender() {
+      var root = workInProgressRoot;
+      return null !== root ? getConcurrentlyUpdatedLanesForRoot(root) : 0;
+    }
     function bailoutHooks(current, workInProgress, lanes) {
       workInProgress.updateQueue = current.updateQueue;
       workInProgress.flags =
@@ -7952,12 +7964,8 @@ __DEV__ &&
           : workInProgress.flags & -2053;
       if (!didSkipUpdateOrChangeState) {
         workInProgress = current.lanes;
-        var JSCompiler_inline_result = workInProgressRoot;
-        JSCompiler_inline_result =
-          null !== JSCompiler_inline_result
-            ? getConcurrentlyUpdatedLanesForRoot(JSCompiler_inline_result)
-            : 0;
-        current.lanes = workInProgress & ~(lanes & ~JSCompiler_inline_result);
+        var subset = getLanesUpdatedDuringRender();
+        current.lanes = workInProgress & ~(lanes & ~subset);
       }
     }
     function resetHooksOnUnwind(workInProgress) {
@@ -8182,15 +8190,40 @@ __DEV__ &&
           noOpUpdateCount = 0;
         do {
           updateCount++;
-          var updateLane = update.lane & -536870913;
+          var updateLane = update.lane & -536870913,
+            shouldSkipUpdate =
+              updateLane !== update.lane
+                ? (workInProgressRootEntangledRenderLanes & updateLane) !==
+                  updateLane
+                : (renderLanes & updateLane) !== updateLane,
+            JSCompiler_temp;
           if (
-            updateLane !== update.lane
-              ? (workInProgressRootEntangledRenderLanes & updateLane) ===
-                updateLane
-              : (renderLanes & updateLane) === updateLane
-          ) {
-            var revertLane = update.revertLane;
-            if (0 === revertLane)
+            (JSCompiler_temp =
+              shouldSkipUpdate && 2 === updateLane && 0 !== update.revertLane)
+          )
+            (JSCompiler_temp = update.revertLane),
+              (JSCompiler_temp =
+                (renderLanes & JSCompiler_temp) === JSCompiler_temp);
+          JSCompiler_temp && (shouldSkipUpdate = !1);
+          if (shouldSkipUpdate)
+            (shouldSkipUpdate = {
+              lane: updateLane,
+              revertLane: update.revertLane,
+              gesture: update.gesture,
+              action: update.action,
+              hasEagerState: update.hasEagerState,
+              eagerState: update.eagerState,
+              next: null
+            }),
+              null === newBaseQueueLast
+                ? ((newBaseQueueFirst = newBaseQueueLast = shouldSkipUpdate),
+                  (newBaseState = baseFirst))
+                : (newBaseQueueLast = newBaseQueueLast.next = shouldSkipUpdate),
+              (currentlyRenderingFiber.lanes |= updateLane),
+              (workInProgressRootSkippedLanes |= updateLane);
+          else {
+            shouldSkipUpdate = update.revertLane;
+            if (0 === shouldSkipUpdate)
               null !== newBaseQueueLast &&
                 (newBaseQueueLast = newBaseQueueLast.next =
                   {
@@ -8204,10 +8237,14 @@ __DEV__ &&
                   }),
                 updateLane === currentEntangledLane &&
                   (didReadFromEntangledAsyncAction = !0);
-            else if ((renderLanes & revertLane) === revertLane) {
+            else if ((renderLanes & shouldSkipUpdate) === shouldSkipUpdate) {
               update = update.next;
-              revertLane === currentEntangledLane &&
-                (didReadFromEntangledAsyncAction = !0);
+              if (
+                shouldSkipUpdate === currentEntangledLane &&
+                ((updateLane = currentEntangledActionThenable),
+                null !== updateLane)
+              )
+                throw updateLane;
               continue;
             } else
               (updateLane = {
@@ -8223,35 +8260,20 @@ __DEV__ &&
                   ? ((newBaseQueueFirst = newBaseQueueLast = updateLane),
                     (newBaseState = baseFirst))
                   : (newBaseQueueLast = newBaseQueueLast.next = updateLane),
-                (currentlyRenderingFiber.lanes |= revertLane),
-                (workInProgressRootSkippedLanes |= revertLane);
+                (currentlyRenderingFiber.lanes |= shouldSkipUpdate),
+                (workInProgressRootSkippedLanes |= shouldSkipUpdate);
             updateLane = update.action;
             shouldDoubleInvokeUserFnsInHooksDEV &&
               reducer(baseFirst, updateLane);
-            var prevState = baseFirst;
+            JSCompiler_temp = baseFirst;
             baseFirst = update.hasEagerState
               ? update.eagerState
               : reducer(baseFirst, updateLane);
-            0 === revertLane &&
+            0 === shouldSkipUpdate &&
               reducer === basicStateReducer &&
-              objectIs(prevState, baseFirst) &&
+              objectIs(JSCompiler_temp, baseFirst) &&
               noOpUpdateCount++;
-          } else
-            (revertLane = {
-              lane: updateLane,
-              revertLane: update.revertLane,
-              gesture: update.gesture,
-              action: update.action,
-              hasEagerState: update.hasEagerState,
-              eagerState: update.eagerState,
-              next: null
-            }),
-              null === newBaseQueueLast
-                ? ((newBaseQueueFirst = newBaseQueueLast = revertLane),
-                  (newBaseState = baseFirst))
-                : (newBaseQueueLast = newBaseQueueLast.next = revertLane),
-              (currentlyRenderingFiber.lanes |= updateLane),
-              (workInProgressRootSkippedLanes |= updateLane);
+          }
           update = update.next;
         } while (null !== update && update !== pendingQueue);
         null === newBaseQueueLast
@@ -8272,7 +8294,9 @@ __DEV__ &&
         hook.baseQueue = newBaseQueueLast;
         queue.lastRenderedState = baseFirst;
       }
-      null === baseQueue && (queue.lanes = 0);
+      null === baseQueue &&
+        ((baseQueue = getLanesUpdatedDuringRender()),
+        (queue.lanes &= baseQueue));
       return [hook.memoizedState, queue.dispatch];
     }
     function rerenderReducer(reducer) {
@@ -8296,6 +8320,8 @@ __DEV__ &&
         hook.memoizedState = newState;
         null === hook.baseQueue && (hook.baseState = newState);
         queue.lastRenderedState = newState;
+        reducer = currentlyRenderingFiber.alternate;
+        null !== reducer && (reducer.lanes |= renderLanes);
       }
       return [newState, dispatch];
     }
@@ -9443,7 +9469,10 @@ __DEV__ &&
         )),
           null !== throwIfDuringRender &&
             (startUpdateTimerByLane(2, "setOptimistic()", fiber),
-            scheduleUpdateOnFiber(throwIfDuringRender, fiber, 2));
+            scheduleUpdateOnFiber(throwIfDuringRender, fiber, 2),
+            (queue = action.revertLane),
+            enqueueConcurrentRenderForLane(fiber, queue),
+            scheduleUpdateOnFiber(throwIfDuringRender, fiber, queue));
       enableSchedulingProfiler && markStateUpdateScheduled(fiber, 2);
     }
     function isRenderPhaseUpdate(fiber) {
@@ -13212,23 +13241,22 @@ __DEV__ &&
       newProps,
       renderLanes
     ) {
-      var JSCompiler_temp;
       if (
-        (JSCompiler_temp =
-          enableSuspenseyImages ||
-          (workInProgress.mode & SuspenseyImagesMode) !== NoMode)
+        (!enableSuspenseyImages &&
+          (workInProgress.mode & SuspenseyImagesMode) === NoMode) ||
+        !maySuspendCommit(type, newProps)
       )
-        JSCompiler_temp =
-          null === oldProps
-            ? maySuspendCommit(type, newProps)
-            : maySuspendCommit(type, newProps) &&
-              (newProps.src !== oldProps.src ||
-                newProps.srcSet !== oldProps.srcSet);
-      if (JSCompiler_temp) {
-        if (
-          ((workInProgress.flags |= 16777216),
-          (renderLanes & 335544128) === renderLanes)
-        )
+        workInProgress.flags &= -16777217;
+      else {
+        workInProgress.flags |= 16777216;
+        var JSCompiler_temp;
+        if ((JSCompiler_temp = null !== oldProps))
+          JSCompiler_temp = !(
+            maySuspendCommit(type, newProps) &&
+            (newProps.src !== oldProps.src ||
+              newProps.srcSet !== oldProps.srcSet)
+          );
+        if (!JSCompiler_temp && (renderLanes & 335544128) === renderLanes)
           if (workInProgress.stateNode.complete) workInProgress.flags |= 8192;
           else if (shouldRemainOnPreviousScreen()) workInProgress.flags |= 8192;
           else
@@ -13236,7 +13264,7 @@ __DEV__ &&
               ((suspendedThenable = noopSuspenseyCommitThenable),
               SuspenseyCommitException)
             );
-      } else workInProgress.flags &= -16777217;
+      }
     }
     function preloadResourceAndSuspendIfNeeded(workInProgress, resource) {
       if (
@@ -20670,6 +20698,7 @@ __DEV__ &&
         }
     }
     function shouldRemainOnPreviousScreen() {
+      if (0 !== (workInProgressRootRenderLanes & 536870912)) return !0;
       var handler = suspenseHandlerStackCursor.current;
       return null === handler
         ? !0
@@ -20679,8 +20708,7 @@ __DEV__ &&
             ? !0
             : !1
           : (workInProgressRootRenderLanes & 62914560) ===
-                workInProgressRootRenderLanes ||
-              0 !== (workInProgressRootRenderLanes & 536870912)
+              workInProgressRootRenderLanes
             ? handler === shellBoundary
             : !1;
     }
@@ -34488,11 +34516,11 @@ __DEV__ &&
       return_targetInst = null;
     (function () {
       var isomorphicReactPackageVersion = React.version;
-      if ("19.3.0-www-classic-65d2a639-20261215" !== isomorphicReactPackageVersion)
+      if ("19.3.0-www-classic-07249633-20261216" !== isomorphicReactPackageVersion)
         throw Error(
           'Incompatible React versions: The "react" and "react-dom" packages must have the exact same version. Instead got:\n  - react:      ' +
             (isomorphicReactPackageVersion +
-              "\n  - react-dom:  19.3.0-www-classic-65d2a639-20261215\nLearn more: https://react.dev/warnings/version-mismatch")
+              "\n  - react-dom:  19.3.0-www-classic-07249633-20261216\nLearn more: https://react.dev/warnings/version-mismatch")
         );
     })();
     ("function" === typeof Map &&
@@ -34535,10 +34563,10 @@ __DEV__ &&
       !(function () {
         var internals = {
           bundleType: 1,
-          version: "19.3.0-www-classic-65d2a639-20261215",
+          version: "19.3.0-www-classic-07249633-20261216",
           rendererPackageName: "react-dom",
           currentDispatcherRef: ReactSharedInternals,
-          reconcilerVersion: "19.3.0-www-classic-65d2a639-20261215"
+          reconcilerVersion: "19.3.0-www-classic-07249633-20261216"
         };
         internals.overrideHookState = overrideHookState;
         internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -35338,5 +35366,5 @@ __DEV__ &&
     exports.useFormStatus = function () {
       return resolveDispatcher().useHostTransitionStatus();
     };
-    exports.version = "19.3.0-www-classic-65d2a639-20261215";
+    exports.version = "19.3.0-www-classic-07249633-20261216";
   })();
