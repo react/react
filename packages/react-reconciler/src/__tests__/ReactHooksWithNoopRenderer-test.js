@@ -843,6 +843,77 @@ describe('ReactHooksWithNoopRenderer', () => {
       await waitForAll([1]);
       expect(root).toMatchRenderedOutput(<span prop={1} />);
     });
+
+    it('an update is based on the state on the screen when a render with a render phase update was thrown away', async () => {
+      const promise = new Promise(() => {});
+
+      function Gate({step}) {
+        if (step === 1) {
+          Scheduler.log('Suspend!');
+          React.use(promise);
+        }
+        return null;
+      }
+
+      let setCount;
+      function Counter({step}) {
+        const [prevStep, setPrevStep] = useState(step);
+        const [count, _setCount] = useState(0);
+        setCount = _setCount;
+        if (step !== prevStep) {
+          // Derive state from props.
+          setPrevStep(step);
+          _setCount(10);
+        }
+        return <Text text={'Count: ' + count} />;
+      }
+
+      let setStep;
+      function App() {
+        const [step, _setStep] = useState(0);
+        setStep = _setStep;
+        return (
+          <>
+            <Counter step={step} />
+            <Suspense fallback={<Text text="Loading..." />}>
+              <Gate step={step} />
+            </Suspense>
+          </>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<App />);
+      });
+      assertLog(['Count: 0']);
+      expect(root).toMatchRenderedOutput(<span prop="Count: 0" />);
+
+      // A transition renders the counter with a render phase update. It
+      // suspends, so it does not commit.
+      await act(() => {
+        React.startTransition(() => {
+          setStep(1);
+        });
+      });
+      assertLog(['Count: 10', 'Suspend!', 'Loading...']);
+      expect(root).toMatchRenderedOutput(<span prop="Count: 0" />);
+
+      // An urgent update is applied to the count that is on the screen.
+      await act(() => {
+        setCount(c => c + 1);
+      });
+      assertLog(['Count: 1', 'Count: 10', 'Suspend!', 'Loading...']);
+      expect(root).toMatchRenderedOutput(<span prop="Count: 1" />);
+
+      // An urgent update to the count that the transition rendered is
+      // not dropped.
+      await act(() => {
+        setCount(10);
+      });
+      assertLog(['Count: 10', 'Count: 10', 'Suspend!', 'Loading...']);
+      expect(root).toMatchRenderedOutput(<span prop="Count: 10" />);
+    });
   });
 
   describe('useReducer', () => {
