@@ -4560,4 +4560,53 @@ describe('ReactFlight', () => {
     );
     expect(await ReactNoopFlightClient.read(chunks)).toBe(text);
   });
+
+  it('cancels the remaining async iterables when cancelling one of them throws', async () => {
+    const reason = new Error('aborted');
+    const cancelError = new Error('failed to cancel');
+    const thrown = [];
+
+    function App() {
+      return Array.from({length: 11}, (_, i) => ({
+        [Symbol.asyncIterator]() {
+          return {
+            next() {
+              return new Promise(() => {});
+            },
+            throw(error) {
+              thrown.push(error);
+              if (i === 0) {
+                throw cancelError;
+              }
+              return Promise.resolve({done: true, value: undefined});
+            },
+          };
+        },
+      }));
+    }
+
+    const errors = [];
+    const controller = new AbortController();
+    ReactNoopFlightServer.render(<App />, {
+      signal: controller.signal,
+      onError(error) {
+        errors.push(error);
+      },
+    });
+    const reported = [];
+    const onUncaughtException = error => {
+      reported.push(error);
+    };
+    process.on('uncaughtException', onUncaughtException);
+    try {
+      controller.abort(reason);
+    } finally {
+      process.off('uncaughtException', onUncaughtException);
+    }
+
+    // Every iterable is cancelled and the abort doesn't become a fatal error.
+    expect(thrown).toEqual(Array.from({length: 11}, () => reason));
+    expect(errors).toEqual(Array.from({length: 11}, () => reason));
+    expect(reported).toEqual([cancelError]);
+  });
 });

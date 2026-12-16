@@ -126,6 +126,7 @@ import {getOwnerStackByComponentInfoInDev} from 'shared/ReactComponentInfoStack'
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
 
 import noop from 'shared/noop';
+import reportGlobalError from 'shared/reportGlobalError';
 
 import {
   callComponentInDEV,
@@ -684,7 +685,7 @@ export type Request = {
   bundlerConfig: ClientManifest,
   cache: Map<Function, mixed>,
   cacheController: AbortController,
-  abortListeners: Set<() => void>,
+  cacheAbortCallbacks: Set<() => void>,
   nextChunkId: number,
   pendingChunks: number,
   hints: Hints,
@@ -860,7 +861,7 @@ function RequestInstance(
   this.bundlerConfig = bundlerConfig;
   this.cache = new Map();
   this.cacheController = new AbortController();
-  this.abortListeners = new Set();
+  this.cacheAbortCallbacks = new Set();
   this.nextChunkId = 0;
   this.pendingChunks = 0;
   this.hints = hints;
@@ -1871,13 +1872,11 @@ function serializeThenable(
   }
 }
 
-function callAbortListener(listener: () => void): void {
+function callCacheAbortCallback(callback: () => void): void {
   try {
-    listener();
+    callback();
   } catch (error) {
-    scheduleMicrotask(() => {
-      throw error;
-    });
+    reportGlobalError(error);
   }
 }
 
@@ -1887,10 +1886,10 @@ function callAbortListener(listener: () => void): void {
 // warning in Node.js.
 function abortCacheSignal(request: Request, reason: mixed): void {
   request.cacheController.abort(reason);
-  const listeners = request.abortListeners;
-  if (listeners.size > 0) {
-    listeners.forEach(callAbortListener);
-    listeners.clear();
+  const callbacks = request.cacheAbortCallbacks;
+  if (callbacks.size > 0) {
+    callbacks.forEach(callCacheAbortCallback);
+    callbacks.clear();
   }
 }
 
@@ -1949,7 +1948,7 @@ function serializeReadableStream(
       const endStreamRow = streamTask.id.toString(16) + ':C\n';
       queueRegularRow(request, endStreamRow);
       request.abortableTasks.delete(streamTask);
-      request.abortListeners.delete(abortStream);
+      request.cacheAbortCallbacks.delete(abortStream);
       completeWork(request);
       enqueueFlush(request);
       callOnAllReadyIfReady(request);
@@ -1976,7 +1975,7 @@ function serializeReadableStream(
     if (streamTask.status !== PENDING) {
       return;
     }
-    request.abortListeners.delete(abortStream);
+    request.cacheAbortCallbacks.delete(abortStream);
     erroredTask(request, streamTask, reason);
     completeWork(request);
     enqueueFlush(request);
@@ -2007,7 +2006,7 @@ function serializeReadableStream(
   if (request.cacheController.signal.aborted) {
     abortStream();
   } else {
-    request.abortListeners.add(abortStream);
+    request.cacheAbortCallbacks.add(abortStream);
     reader.read().then(progress, error);
   }
   return serializeByValueID(streamTask.id);
@@ -2083,7 +2082,7 @@ function serializeAsyncIterable(
       }
       queueRegularRow(request, endStreamRow);
       request.abortableTasks.delete(streamTask);
-      request.abortListeners.delete(abortIterable);
+      request.cacheAbortCallbacks.delete(abortIterable);
       completeWork(request);
       enqueueFlush(request);
       callOnAllReadyIfReady(request);
@@ -2109,7 +2108,7 @@ function serializeAsyncIterable(
     if (streamTask.status !== PENDING) {
       return;
     }
-    request.abortListeners.delete(abortIterable);
+    request.cacheAbortCallbacks.delete(abortIterable);
     erroredTask(request, streamTask, reason);
     completeWork(request);
     enqueueFlush(request);
@@ -2145,7 +2144,7 @@ function serializeAsyncIterable(
   if (request.cacheController.signal.aborted) {
     abortIterable();
   } else {
-    request.abortListeners.add(abortIterable);
+    request.cacheAbortCallbacks.add(abortIterable);
     if (__DEV__) {
       callIteratorInDEV(iterator, progress, error);
     } else {
@@ -4537,7 +4536,7 @@ function serializeBlob(request: Request, blob: Blob): string {
       return;
     }
     if (entry.done) {
-      request.abortListeners.delete(abortBlob);
+      request.cacheAbortCallbacks.delete(abortBlob);
       pingTask(request, newTask);
       return;
     }
@@ -4550,7 +4549,7 @@ function serializeBlob(request: Request, blob: Blob): string {
     if (newTask.status !== PENDING) {
       return;
     }
-    request.abortListeners.delete(abortBlob);
+    request.cacheAbortCallbacks.delete(abortBlob);
     erroredTask(request, newTask, reason);
     completeWork(request);
     enqueueFlush(request);
@@ -4580,7 +4579,7 @@ function serializeBlob(request: Request, blob: Blob): string {
   if (request.cacheController.signal.aborted) {
     abortBlob();
   } else {
-    request.abortListeners.add(abortBlob);
+    request.cacheAbortCallbacks.add(abortBlob);
 
     // $FlowFixMe[incompatible-type]
     reader.read().then(progress).catch(error);

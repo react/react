@@ -2489,6 +2489,52 @@ describe('ReactFlightDOMNode', () => {
     expect(thrown).toEqual(Array.from({length: 11}, () => reason));
   });
 
+  it('cancels the remaining async iterables when cancelling one of them throws', async () => {
+    const reason = new Error('aborted');
+    const cancelError = new Error('failed to cancel');
+    const thrown = [];
+
+    function App() {
+      return Array.from({length: 11}, (_, i) => ({
+        [Symbol.asyncIterator]() {
+          return {
+            next() {
+              return new Promise(() => {});
+            },
+            throw(error) {
+              thrown.push(error);
+              if (i === 0) {
+                throw cancelError;
+              }
+              return Promise.resolve({done: true, value: undefined});
+            },
+          };
+        },
+      }));
+    }
+
+    const errors = [];
+    const controller = new AbortController();
+    await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(<App />, webpackMap, {
+        signal: controller.signal,
+        onError(error) {
+          errors.push(error);
+        },
+      }),
+    );
+    // The error is reported globally, which serverAct rethrows.
+    await expect(
+      serverAct(() => {
+        controller.abort(reason);
+      }),
+    ).rejects.toBe(cancelError);
+
+    // Every iterable is cancelled and the abort doesn't become a fatal error.
+    expect(thrown).toEqual(Array.from({length: 11}, () => reason));
+    expect(errors).toEqual(Array.from({length: 11}, () => reason));
+  });
+
   it('detaches the abort listener from a composite signal once the prerender completes', async () => {
     // A composite signal from AbortSignal.any() is retained by the runtime for
     // as long as it has an abort listener attached, so a listener left behind
