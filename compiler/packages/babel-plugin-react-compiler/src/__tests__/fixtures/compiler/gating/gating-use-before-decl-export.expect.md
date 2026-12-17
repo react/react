@@ -7,6 +7,9 @@ import {memo} from 'react';
 import {Stringify} from 'shared-runtime';
 
 export const MemoFoo = memo(Foo);
+/**
+ * Foo docs
+ */
 export function Foo({prop1, prop2}) {
   'use memo';
   return <Stringify prop1={prop1} prop2={prop2} />;
@@ -28,7 +31,9 @@ import { memo } from "react";
 import { Stringify } from "shared-runtime";
 
 export const MemoFoo = memo(Foo);
-const isForgetEnabled_Fixtures_result = isForgetEnabled_Fixtures();
+/**
+ * Foo docs
+ */ const isForgetEnabled_Fixtures_result = isForgetEnabled_Fixtures();
 function Foo_optimized(t0) {
   "use memo";
   const $ = _c(3);

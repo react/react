@@ -22,6 +22,7 @@ use react_compiler_ast::common::BaseNode;
 use react_compiler_ast::declarations::Declaration;
 use react_compiler_ast::declarations::ExportDefaultDecl;
 use react_compiler_ast::declarations::ExportDefaultDeclaration;
+use react_compiler_ast::declarations::ExportNamedDeclaration;
 use react_compiler_ast::declarations::ImportSpecifier;
 use react_compiler_ast::declarations::ModuleExportName;
 use react_compiler_ast::expressions::*;
@@ -3006,30 +3007,46 @@ fn apply_gated_function_hoisted(
     let optimized_name = context.new_uid(&format!("{}_optimized", original_fn_name));
 
     // Find the original function declaration and determine its params
-    let mut original_params: Vec<PatternLike> = Vec::new();
-    let mut fn_stmt_idx: Option<usize> = None;
+    let mut found: Option<(usize, FunctionDeclaration)> = None;
 
     for (idx, stmt) in program.body.iter().enumerate() {
-        if let Statement::FunctionDeclaration(f) = stmt {
-            if f.base.node_id == Some(node_id) {
-                original_params = f.params.clone();
-                fn_stmt_idx = Some(idx);
-                break;
+        let (f, export_base) = match stmt {
+            Statement::FunctionDeclaration(f) => (f, None),
+            Statement::ExportNamedDeclaration(export) => match export.declaration.as_deref() {
+                Some(Declaration::FunctionDeclaration(f)) => (f, Some(&export.base)),
+                _ => continue,
+            },
+            Statement::ExportDefaultDeclaration(export) => match export.declaration.as_ref() {
+                ExportDefaultDecl::FunctionDeclaration(f) => (f, Some(&export.base)),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        if f.base.node_id == Some(node_id) {
+            let mut f = f.clone();
+            if let Some(export_base) = export_base {
+                inherit_comments(&mut f.base, export_base);
             }
+            found = Some((idx, f));
+            break;
         }
     }
 
-    let fn_idx = match fn_stmt_idx {
-        Some(idx) => idx,
+    let (fn_idx, mut unoptimized_fn) = match found {
+        Some(found) => found,
         None => return,
     };
+    let original_params = unoptimized_fn.params.clone();
 
-    // Rename the original function to `_unoptimized`
-    if let Statement::FunctionDeclaration(f) = &mut program.body[fn_idx] {
-        if let Some(ref mut id) = f.id {
-            id.name = unoptimized_name.clone();
-        }
+    // Rename the original function to `_unoptimized`. If it was exported, the
+    // export moves to the dispatcher below.
+    if let Some(ref mut id) = unoptimized_fn.id {
+        id.name = unoptimized_name.clone();
     }
+    let original_stmt = std::mem::replace(
+        &mut program.body[fn_idx],
+        Statement::FunctionDeclaration(unoptimized_fn),
+    );
 
     // Build the optimized function declaration (compiled version with renamed id)
     let compiled_fn_decl = FunctionDeclaration {
@@ -3160,7 +3177,7 @@ fn apply_gated_function_hoisted(
     //   if (gating_result) return Foo_optimized(arg0, ...);
     //   else return Foo_unoptimized(arg0, ...);
     // }
-    let dispatcher_fn = Statement::FunctionDeclaration(FunctionDeclaration {
+    let dispatcher_fn = FunctionDeclaration {
         base: BaseNode::typed("FunctionDeclaration"),
         id: Some(Identifier {
             base: BaseNode::typed("Identifier"),
@@ -3226,7 +3243,24 @@ fn apply_gated_function_hoisted(
         predicate: None,
         component_declaration: false,
         hook_declaration: false,
-    });
+    };
+    let dispatcher_stmt = match original_stmt {
+        Statement::ExportNamedDeclaration(export) => {
+            Statement::ExportNamedDeclaration(ExportNamedDeclaration {
+                base: BaseNode::typed("ExportNamedDeclaration"),
+                declaration: Some(Box::new(Declaration::FunctionDeclaration(dispatcher_fn))),
+                ..export
+            })
+        }
+        Statement::ExportDefaultDeclaration(export) => {
+            Statement::ExportDefaultDeclaration(ExportDefaultDeclaration {
+                base: BaseNode::typed("ExportDefaultDeclaration"),
+                declaration: Box::new(ExportDefaultDecl::FunctionDeclaration(dispatcher_fn)),
+                ..export
+            })
+        }
+        _ => Statement::FunctionDeclaration(dispatcher_fn),
+    };
 
     // Insert nodes. The TS code uses insertBefore for the gating result and optimized fn,
     // and insertAfter for the dispatcher. The order in the output should be:
@@ -3241,7 +3275,7 @@ fn apply_gated_function_hoisted(
     // We insert in reverse order for insertAfter.
 
     // Insert dispatcher after the original (now renamed) function
-    program.body.insert(fn_idx + 1, dispatcher_fn);
+    program.body.insert(fn_idx + 1, dispatcher_stmt);
 
     // Insert optimized function before the original
     program
@@ -3250,6 +3284,21 @@ fn apply_gated_function_hoisted(
 
     // Insert gating result before the optimized function
     program.body.insert(fn_idx, gating_result_stmt);
+}
+
+/// Same as Babel's `t.inheritsComments`, which `path.replaceWith` applies.
+fn inherit_comments(child: &mut BaseNode, parent: &BaseNode) {
+    for (child_comments, parent_comments) in [
+        (&mut child.leading_comments, &parent.leading_comments),
+        (&mut child.inner_comments, &parent.inner_comments),
+        (&mut child.trailing_comments, &parent.trailing_comments),
+    ] {
+        if let Some(parent_comments) = parent_comments {
+            child_comments
+                .get_or_insert_with(Vec::new)
+                .extend(parent_comments.iter().cloned());
+        }
+    }
 }
 
 /// Recursively search for a function at `start` position and insert `new_stmt`
