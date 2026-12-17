@@ -225,7 +225,11 @@ export function sanitizeForParse(value: any): any | string {
       value.charAt(0) === "'" &&
       value.charAt(value.length - 1) === "'"
     ) {
-      return '"' + value.slice(1, value.length - 1) + '"';
+      try {
+        return JSON.stringify(JSON5.parse(value));
+      } catch (error) {
+        // Let the caller validate incomplete or invalid input.
+      }
     }
   }
   return value;
