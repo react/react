@@ -10,21 +10,37 @@
 import type {AsyncDispatcher} from 'react-reconciler/src/ReactInternalTypes';
 import type {ComponentStackNode} from './ReactFizzComponentStack';
 
+import {disableClientCache} from 'shared/ReactFeatureFlags';
+import {resolveRequestCache} from './ReactFizzServer';
+import {
+  getCacheNode,
+  readCacheEntry,
+  cacheValue,
+  cacheError,
+  UNTERMINATED,
+} from 'shared/ReactCacheNode';
 import {currentTaskInDEV} from './ReactFizzCurrentTask';
 
-function getCacheForType<T>(resourceType: () => T): T {
-  throw new Error('Not implemented.');
-}
+export const DefaultAsyncDispatcher: AsyncDispatcher = {} as any;
 
-function cacheSignal(): null | AbortSignal {
-  throw new Error('Not implemented.');
+if (!disableClientCache) {
+  DefaultAsyncDispatcher.cache = (fn, args) => {
+    const cache = resolveRequestCache();
+    if (cache === null) {
+      return fn.apply(null, args);
+    }
+    const node = getCacheNode(cache, fn, args);
+    if (node.s !== UNTERMINATED) {
+      return readCacheEntry(node);
+    }
+    try {
+      return cacheValue(node, fn.apply(null, args));
+    } catch (error) {
+      cacheError(node, error);
+      throw error;
+    }
+  };
 }
-
-export const DefaultAsyncDispatcher: AsyncDispatcher = {
-  getCacheForType,
-  cacheSignal,
-  units: null,
-} as any;
 
 if (__DEV__) {
   DefaultAsyncDispatcher.getOwner = (): ComponentStackNode | null => {
