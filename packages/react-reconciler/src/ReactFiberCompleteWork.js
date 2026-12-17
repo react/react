@@ -29,7 +29,6 @@ import type {
   OffscreenState,
   OffscreenQueue,
 } from './ReactFiberOffscreenComponent';
-import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import {
   enableLegacyHidden,
   enableSuspenseCallback,
@@ -83,7 +82,6 @@ import {
   Snapshot,
   ChildDeletion,
   StaticMask,
-  Passive,
   ForceClientRender,
   MaySuspendCommit,
   ScheduleRetry,
@@ -161,7 +159,6 @@ import {
 import {
   renderHasNotSuspendedYet,
   getRenderTargetTime,
-  getWorkInProgressTransitions,
   shouldRemainOnPreviousScreen,
   markSpawnedRetryLane,
   trackSuspenseBoundaryRetry,
@@ -179,11 +176,6 @@ import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
 import {transferActualDuration} from './ReactProfilerTimer';
 import {popTreeContext, pushTreeFork} from './ReactFiberTreeContext';
-import {popRootTransition, popTransition} from './ReactFiberTransition';
-import {
-  popMarkerInstance,
-  popRootMarkerInstance,
-} from './ReactFiberTracingMarkerComponent';
 import {suspendCommit} from './ReactFiberThenable';
 import type {Flags} from './ReactFiberFlags';
 
@@ -1142,21 +1134,6 @@ function completeWork(
     case HostRoot: {
       const fiberRoot = workInProgress.stateNode as FiberRoot;
 
-      if (enableTransitionTracing) {
-        const transitions = getWorkInProgressTransitions();
-        // We set the Passive flag here because if there are new transitions,
-        // we will need to schedule callbacks and process the transitions,
-        // which we do in the passive phase
-        if (transitions !== null) {
-          workInProgress.flags |= Passive;
-        }
-      }
-
-      if (enableTransitionTracing) {
-        popRootMarkerInstance(workInProgress);
-      }
-
-      popRootTransition(workInProgress, fiberRoot, renderLanes);
       popHostContainer(workInProgress);
       popTopLevelLegacyContextObject(workInProgress);
       if (fiberRoot.pendingContext) {
@@ -1199,14 +1176,6 @@ function completeWork(
       }
       updateHostContainer(current, workInProgress);
       bubbleProperties(workInProgress);
-      if (enableTransitionTracing) {
-        if ((workInProgress.subtreeFlags & Visibility) !== NoFlags) {
-          // If any of our suspense children toggle visibility, this means that
-          // the pending boundaries array needs to be updated, which we only
-          // do in the passive phase.
-          workInProgress.flags |= Passive;
-        }
-      }
       return null;
     }
     case HostHoistable: {
@@ -1610,14 +1579,7 @@ function completeWork(
         current !== null &&
         (current.memoizedState as null | SuspenseState) !== null;
 
-      // If the suspended state of the boundary changes, we need to schedule
-      // a passive effect, which is when we process the transitions
       if (nextDidTimeout !== prevDidTimeout) {
-        if (enableTransitionTracing) {
-          const offscreenFiber: Fiber = workInProgress.child as any;
-          offscreenFiber.flags |= Passive;
-        }
-
         // If the suspended state of the boundary changes, we need to schedule
         // an effect to toggle the subtree's visibility. When we switch from
         // fallback -> primary, the inner Offscreen fiber schedules this effect
@@ -2015,16 +1977,10 @@ function completeWork(
         scheduleRetryEffect(workInProgress, retryQueue);
       }
 
-      popTransition(workInProgress, current);
-
       return null;
     }
     case TracingMarkerComponent: {
       if (enableTransitionTracing) {
-        const instance: TracingMarkerInstance | null = workInProgress.stateNode;
-        if (instance !== null) {
-          popMarkerInstance(workInProgress);
-        }
         bubbleProperties(workInProgress);
       }
       return null;

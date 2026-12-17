@@ -82,7 +82,7 @@ describe('ReactInteractionTracing', () => {
     return Promise.resolve().then(() => {});
   }
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('should not call callbacks when transition is not defined', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -163,7 +163,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('should correctly trace basic interaction', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -221,7 +221,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('multiple updates in transition callback should only result in one transitionStart/transitionComplete call', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -284,7 +284,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('should correctly trace interactions for async roots', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -363,7 +363,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('should correctly trace multiple separate root interactions', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -476,7 +476,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('should correctly trace multiple intertwined root interactions', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -598,7 +598,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('trace interaction with nested and sibling suspense boundaries', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -721,7 +721,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('trace interactions with the same child suspense boundaries', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -897,7 +897,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('should correctly trace basic interaction with tracing markers', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -981,7 +981,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('should correctly trace interactions for tracing markers', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -1096,7 +1096,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('trace interaction with multiple tracing markers', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -1339,7 +1339,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('marker incomplete for tree with parent and sibling tracing markers', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -1504,7 +1504,7 @@ describe('ReactInteractionTracing', () => {
     ]);
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('marker gets deleted', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -1644,7 +1644,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('Suspense boundary added by the transition is deleted', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -1811,7 +1811,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('Suspense boundary not added by the transition is deleted', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -1932,7 +1932,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('marker incomplete gets called properly if child suspense marker is not part of it', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -2079,7 +2079,7 @@ describe('ReactInteractionTracing', () => {
     ]);
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('warns when marker name changes', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -2172,7 +2172,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('offscreen trees should not stop transition from completing', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -2242,7 +2242,7 @@ describe('ReactInteractionTracing', () => {
     assertLog(['Hidden Text']);
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('discrete events', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -2303,7 +2303,7 @@ describe('ReactInteractionTracing', () => {
     ]);
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('multiple commits happen before a paint', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -2379,7 +2379,7 @@ describe('ReactInteractionTracing', () => {
     ]);
   });
 
-  // @gate enableTransitionTracing
+  // @gate TODO
   it('transition callbacks work for multiple roots', async () => {
     const getTransitionCallbacks = transitionName => {
       return {
