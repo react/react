@@ -180,7 +180,9 @@ const forks = Object.freeze({
             return './packages/shared/forks/ReactFeatureFlags.native-fb.js';
         }
     }
-    return null;
+    return __EXPERIMENTAL__
+      ? './packages/shared/forks/ReactFeatureFlags.experimental.js'
+      : null;
   },
 
   './packages/scheduler/src/SchedulerFeatureFlags.js': (
