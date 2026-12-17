@@ -15,7 +15,10 @@ import {
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
 import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
+import {getMetaValueLabel} from 'react-devtools-shared/src/devtools/views/utils';
+import {hydrate, meta} from 'react-devtools-shared/src/hydration';
 import {
+  cleanForBridge,
   formatConsoleArguments,
   formatConsoleArgumentsToSingleString,
   formatWithStyles,
@@ -34,6 +37,76 @@ import {createElement} from 'react';
 import {symbolicateSource} from '../symbolicateSource';
 
 describe('utils', () => {
+  describe('DataView Inspector previews', () => {
+    const cases: Array<{
+      name: string,
+      createView: () => DataView,
+      size: number,
+      preview: string,
+    }> = [
+      {
+        name: 'bounded ArrayBuffer view',
+        createView: () => new DataView(new ArrayBuffer(12), 3, 4),
+        size: 4,
+        preview: 'DataView(4)',
+      },
+      {
+        name: 'bounded SharedArrayBuffer view',
+        createView: () => new DataView(new SharedArrayBuffer(12), 3, 4),
+        size: 4,
+        preview: 'DataView(4)',
+      },
+      {
+        name: 'empty view over a nonempty ArrayBuffer',
+        createView: () => new DataView(new ArrayBuffer(12), 4, 0),
+        size: 0,
+        preview: 'DataView(0)',
+      },
+      {
+        name: 'whole ArrayBuffer view',
+        createView: () => new DataView(new ArrayBuffer(3)),
+        size: 3,
+        preview: 'DataView(3)',
+      },
+      {
+        name: 'whole SharedArrayBuffer view',
+        createView: () => new DataView(new SharedArrayBuffer(3)),
+        size: 3,
+        preview: 'DataView(3)',
+      },
+    ];
+
+    it.each(cases)('$name', ({createView, size, preview}) => {
+      const result = cleanForBridge({view: createView()}, () => false);
+      if (result === null) {
+        throw new Error('The Inspector bridge did not return data');
+      }
+
+      expect(result.cleaned).toEqual([['view']]);
+      expect(result.unserializable).toEqual([]);
+      expect(result.data).toEqual({
+        view: {
+          inspectable: false,
+          name: 'DataView',
+          preview_short: preview,
+          preview_long: preview,
+          size,
+          type: 'data_view',
+        },
+      });
+
+      const inspected = hydrate(
+        result.data,
+        result.cleaned,
+        result.unserializable,
+      );
+      expect(inspected.view[meta.size]).toBe(size);
+      expect(inspected.view[meta.type]).toBe('data_view');
+      expect(inspected.view[meta.preview_short]).toBe(preview);
+      expect(getMetaValueLabel(inspected.view)).toBe(preview);
+    });
+  });
+
   describe('getDisplayName', () => {
     // @reactVersion >= 16.0
     it('should return a function name', () => {
