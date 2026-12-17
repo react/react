@@ -82,7 +82,316 @@ describe('ReactInteractionTracing', () => {
     return Promise.resolve().then(() => {});
   }
 
-  // @gate TODO
+  function createLoggingCallbacks() {
+    const names = pending => pending.map(p => p.name || '<null>').join(', ');
+    return {
+      onTransitionStart: (name, startTime) =>
+        Scheduler.log(`onTransitionStart(${name}, ${startTime})`),
+      onTransitionProgress: (name, startTime, time, pending) =>
+        Scheduler.log(
+          `onTransitionProgress(${name}, ${startTime}, ${time}, [${names(pending)}])`,
+        ),
+      onTransitionIncomplete: (name, startTime, time, deletions) =>
+        Scheduler.log(
+          `onTransitionIncomplete(${name}, ${startTime}, ${time}, [${stringifyDeletions(deletions)}])`,
+        ),
+      onTransitionComplete: (name, startTime, time) =>
+        Scheduler.log(`onTransitionComplete(${name}, ${startTime}, ${time})`),
+      onMarkerProgress: (name, marker, startTime, time, pending) =>
+        Scheduler.log(
+          `onMarkerProgress(${name}, ${marker}, ${startTime}, ${time}, [${names(pending)}])`,
+        ),
+      onMarkerIncomplete: (name, marker, startTime, time, deletions) =>
+        Scheduler.log(
+          `onMarkerIncomplete(${name}, ${marker}, ${startTime}, ${time}, [${stringifyDeletions(deletions)}])`,
+        ),
+      onMarkerComplete: (name, marker, startTime, time) =>
+        Scheduler.log(
+          `onMarkerComplete(${name}, ${marker}, ${startTime}, ${time})`,
+        ),
+    };
+  }
+
+  function takeCallbackLog() {
+    return Scheduler.unstable_clearLog().filter(entry =>
+      entry.startsWith('on'),
+    );
+  }
+
+  // @gate enableTransitionTracing
+  it('traces a page transition once with retained content', async () => {
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    let resolve;
+    const pageB = new Promise(r => {
+      resolve = r;
+    });
+    let open;
+    function Page({page}) {
+      return page === 'A' ? 'A' : React.use(pageB);
+    }
+    function App() {
+      const [page, setPage] = useState('A');
+      const [pending, start] = React.useTransition();
+      open = () => start(() => setPage('B'), {name: 'open'});
+      return (
+        <>
+          {pending ? 'Pending ' : null}
+          <Suspense name="page" fallback="Loading">
+            <Page page={page} />
+          </Suspense>
+        </>
+      );
+    }
+
+    await act(() => root.render(<App />));
+    expect(root.getChildrenAsJSX()).toBe('A');
+    await act(() => {
+      open();
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('Pending A');
+    const before = takeCallbackLog();
+
+    await act(() => {
+      resolve('B');
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('B');
+    expect([...before, ...takeCallbackLog()]).toEqual([
+      'onTransitionStart(open, 0)',
+      'onTransitionComplete(open, 0, 2000)',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('traces a page transition once with a fresh fallback', async () => {
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    let resolve;
+    const pageB = new Promise(r => {
+      resolve = r;
+    });
+    let open;
+    function Page({page}) {
+      return page === 'A' ? 'A' : React.use(pageB);
+    }
+    function App() {
+      const [page, setPage] = useState('A');
+      const [pending, start] = React.useTransition();
+      open = () => start(() => setPage('B'), {name: 'open'});
+      return (
+        <>
+          {pending ? 'Pending ' : null}
+          <Suspense key={page} name="page" fallback="Loading">
+            <Page page={page} />
+          </Suspense>
+        </>
+      );
+    }
+
+    await act(() => root.render(<App />));
+    expect(root.getChildrenAsJSX()).toBe('A');
+    await act(() => {
+      open();
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('Loading');
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionStart(open, 0)',
+      'onTransitionProgress(open, 0, 1000, [page])',
+    ]);
+
+    await act(() => {
+      resolve('B');
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('B');
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionProgress(open, 0, 2000, [])',
+      'onTransitionComplete(open, 0, 2000)',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('traces a page transition once with standalone startTransition', async () => {
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    let resolve;
+    const pageB = new Promise(r => {
+      resolve = r;
+    });
+    let open;
+    function Page({page}) {
+      return page === 'A' ? 'A' : React.use(pageB);
+    }
+    function App() {
+      const [page, setPage] = useState('A');
+      open = () => startTransition(() => setPage('B'), {name: 'open'});
+      return (
+        <Suspense name="page" fallback="Loading">
+          <Page page={page} />
+        </Suspense>
+      );
+    }
+
+    await act(() => root.render(<App />));
+    expect(root.getChildrenAsJSX()).toBe('A');
+    await act(() => {
+      open();
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('A');
+    const before = takeCallbackLog();
+
+    await act(() => {
+      resolve('B');
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('B');
+    expect([...before, ...takeCallbackLog()]).toEqual([
+      'onTransitionStart(open, 0)',
+      'onTransitionComplete(open, 0, 2000)',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('traces useTransition once for an Action that only awaits', async () => {
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    let start;
+    let finish;
+    function App() {
+      const [pending, startAction] = React.useTransition();
+      start = startAction;
+      return pending ? 'Pending' : 'Ready';
+    }
+    await act(() => root.render(<App />));
+    await act(() => {
+      start(
+        async () => {
+          await new Promise(resolve => {
+            finish = resolve;
+          });
+        },
+        {name: 'save'},
+      );
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('Pending');
+    const before = takeCallbackLog();
+    await act(async () => {
+      finish();
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('Ready');
+    expect([...before, ...takeCallbackLog()]).toEqual([
+      'onTransitionStart(save, 0)',
+      'onTransitionComplete(save, 0, 2000)',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('traces an Action that only schedules an optimistic update', async () => {
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    let setOptimistic;
+    let finish;
+    function App() {
+      const [value, setValue] = React.useOptimistic('Ready');
+      setOptimistic = setValue;
+      return value;
+    }
+    await act(() => root.render(<App />));
+    await act(() => {
+      startTransition(
+        async () => {
+          setOptimistic('Pending');
+          await new Promise(resolve => {
+            finish = resolve;
+          });
+        },
+        {name: 'save'},
+      );
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('Pending');
+    const before = takeCallbackLog();
+    await act(async () => {
+      finish();
+      ReactNoop.expire(1000);
+    });
+    expect(root.getChildrenAsJSX()).toBe('Ready');
+    expect([...before, ...takeCallbackLog()]).toEqual([
+      'onTransitionStart(save, 0)',
+      'onTransitionComplete(save, 0, 2000)',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('distinguishes same-name transitions at the same time and tracks each root independently', async () => {
+    const firstLog = [];
+    const first = ReactNoop.createRoot({
+      unstable_transitionCallbacks: {
+        onTransitionStart: name => firstLog.push('start ' + name),
+        onTransitionComplete: name => firstLog.push('complete ' + name),
+      },
+    });
+    const second = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    let start;
+    function App() {
+      const [pending, startAction] = React.useTransition();
+      start = startAction;
+      return pending ? 'Pending' : 'Ready';
+    }
+    await act(() => first.render(<App />));
+    await act(() => {
+      start(
+        () => {
+          second.render('A');
+          second.render(
+            <Suspense name="page" fallback="Loading">
+              <AsyncText text="B" />
+            </Suspense>,
+          );
+        },
+        {name: 'open'},
+      );
+      start(() => {}, {name: 'open'});
+      ReactNoop.expire(1000);
+    });
+    expect(first.getChildrenAsJSX()).toBe('Ready');
+    expect(second.getChildrenAsJSX()).toBe('Loading');
+    const before = takeCallbackLog();
+    await act(() => {
+      resolveText('B');
+      ReactNoop.expire(1000);
+    });
+    expect(second.getChildrenAsJSX()).toBe('B');
+    expect(firstLog).toEqual([
+      'start open',
+      'start open',
+      'complete open',
+      'complete open',
+    ]);
+    expect(before).toEqual([
+      'onTransitionStart(open, 0)',
+      'onTransitionProgress(open, 0, 1000, [page])',
+    ]);
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionProgress(open, 0, 2000, [])',
+      'onTransitionComplete(open, 0, 2000)',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
   it('should not call callbacks when transition is not defined', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -163,7 +472,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('should correctly trace basic interaction', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -221,7 +530,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('multiple updates in transition callback should only result in one transitionStart/transitionComplete call', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -284,7 +593,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('should correctly trace interactions for async roots', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -363,7 +672,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('should correctly trace multiple separate root interactions', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -476,7 +785,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('should correctly trace multiple intertwined root interactions', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -598,7 +907,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('trace interaction with nested and sibling suspense boundaries', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -721,7 +1030,7 @@ describe('ReactInteractionTracing', () => {
     });
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('trace interactions with the same child suspense boundaries', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -2242,7 +2551,7 @@ describe('ReactInteractionTracing', () => {
     assertLog(['Hidden Text']);
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('discrete events', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -2303,7 +2612,7 @@ describe('ReactInteractionTracing', () => {
     ]);
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('multiple commits happen before a paint', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
@@ -2379,7 +2688,7 @@ describe('ReactInteractionTracing', () => {
     ]);
   });
 
-  // @gate TODO
+  // @gate enableTransitionTracing
   it('transition callbacks work for multiple roots', async () => {
     const getTransitionCallbacks = transitionName => {
       return {
@@ -2468,6 +2777,276 @@ describe('ReactInteractionTracing', () => {
       'Text two',
       'onTransitionProgress(transition two, 0, 3000, []) /root two/',
       'onTransitionComplete(transition two, 0, 3000) /root two/',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('reports each deletion of a transition in the commit that made it', async () => {
+    function App({showOne, showTwo}) {
+      return (
+        <>
+          {showOne && (
+            <Suspense name="one" fallback="Loading one...">
+              <AsyncText text="One" />
+            </Suspense>
+          )}
+          {showTwo && (
+            <Suspense name="two" fallback="Loading two...">
+              <AsyncText text="Two" />
+            </Suspense>
+          )}
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    await act(() => {
+      startTransition(
+        () => root.render(<App showOne={true} showTwo={true} />),
+        {name: 'transition'},
+      );
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionStart(transition, 0)',
+      'onTransitionProgress(transition, 0, 1000, [one, two])',
+    ]);
+
+    await act(() => {
+      root.render(<App showOne={false} showTwo={true} />);
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionIncomplete(transition, 0, 2000, [{endTime: 2000, name: one, type: suspense}])',
+    ]);
+
+    await act(() => {
+      root.render(<App showOne={false} showTwo={false} />);
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionIncomplete(transition, 0, 3000, [{endTime: 3000, name: two, type: suspense}])',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('completes a transition when its boundary resolves while hidden', async () => {
+    function App({mode}) {
+      return (
+        <Activity mode={mode}>
+          <Suspense name="page" fallback="Loading...">
+            <AsyncText text="Page" />
+          </Suspense>
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    await act(() => {
+      startTransition(() => root.render(<App mode="visible" />), {
+        name: 'transition',
+      });
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionStart(transition, 0)',
+      'onTransitionProgress(transition, 0, 1000, [page])',
+    ]);
+
+    await act(() => {
+      root.render(<App mode="hidden" />);
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([]);
+
+    await act(() => {
+      resolveText('Page');
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionProgress(transition, 0, 3000, [])',
+      'onTransitionComplete(transition, 0, 3000)',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('starts a new batch on a lane whose earlier batch is incomplete', async () => {
+    function Page({show}) {
+      return show ? (
+        <Suspense name="page" fallback="Loading...">
+          <AsyncText text="Page" />
+        </Suspense>
+      ) : (
+        <Text text="Home" />
+      );
+    }
+
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    // Suspends outside of any boundary, so this root keeps the lane pending.
+    const pendingRoot = ReactNoop.createRoot();
+    const otherRoot = ReactNoop.createRoot();
+    await act(() => {
+      startTransition(
+        () => {
+          root.render(<Page show={true} />);
+          pendingRoot.render(<AsyncText text="Never" />);
+        },
+        {name: 'one'},
+      );
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionStart(one, 0)',
+      'onTransitionProgress(one, 0, 1000, [page])',
+    ]);
+
+    await act(() => {
+      root.render(<Page show={false} />);
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionIncomplete(one, 0, 2000, [{endTime: 2000, name: page, type: suspense}])',
+    ]);
+
+    // Cycle through the other nine transition lanes, so the next transition
+    // gets the lane that's still pending.
+    for (let i = 0; i < 9; i++) {
+      await act(() => {
+        startTransition(() => otherRoot.render(i));
+      });
+    }
+    Scheduler.unstable_clearLog();
+
+    await act(() => {
+      startTransition(() => root.render(<Text text="Two" />), {name: 'two'});
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionStart(two, 2000)',
+      'onTransitionComplete(two, 2000, 3000)',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('keeps reporting remaining boundaries of a replaced incomplete batch', async () => {
+    function App({showFirst, label}) {
+      return (
+        <>
+          {showFirst && (
+            <Suspense name="first" fallback="Loading first...">
+              <AsyncText text="First" />
+            </Suspense>
+          )}
+          <Suspense name="second" fallback="Loading second...">
+            <AsyncText text="Second" />
+          </Suspense>
+          {label !== null && <Text text={label} />}
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    const pendingRoot = ReactNoop.createRoot();
+    const otherRoot = ReactNoop.createRoot();
+    await act(() => {
+      startTransition(
+        () => {
+          root.render(<App showFirst={true} label={null} />);
+          pendingRoot.render(<AsyncText text="Never" />);
+        },
+        {name: 'one'},
+      );
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionStart(one, 0)',
+      'onTransitionProgress(one, 0, 1000, [first, second])',
+    ]);
+
+    await act(() => {
+      root.render(<App showFirst={false} label={null} />);
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionIncomplete(one, 0, 2000, [{endTime: 2000, name: first, type: suspense}])',
+    ]);
+
+    // Cycle through the other nine transition lanes so `two` reuses the lane
+    // still held by `pendingRoot`.
+    for (let i = 0; i < 9; i++) {
+      await act(() => {
+        startTransition(() => otherRoot.render(i));
+      });
+    }
+    Scheduler.unstable_clearLog();
+
+    await act(() => {
+      startTransition(
+        () => root.render(<App showFirst={false} label="Two" />),
+        {
+          name: 'two',
+        },
+      );
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionStart(two, 2000)',
+      'onTransitionComplete(two, 2000, 3000)',
+    ]);
+
+    await act(() => {
+      resolveText('Second');
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionProgress(one, 0, 4000, [])',
+    ]);
+  });
+
+  // @gate enableTransitionTracing
+  it('reports sync work from passive effects after its own paint', async () => {
+    let hidePage;
+    function App() {
+      const [show, setShow] = useState(true);
+      hidePage = () => setShow(false);
+      return (
+        <>
+          {show && (
+            <Suspense name="page" fallback="Loading...">
+              <AsyncText text="Page" />
+            </Suspense>
+          )}
+          <HideOnMount />
+        </>
+      );
+    }
+    function HideOnMount() {
+      React.useEffect(() => {
+        ReactNoop.expire(1000);
+        ReactNoop.discreteUpdates(() => hidePage());
+      }, []);
+      return null;
+    }
+
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: createLoggingCallbacks(),
+    });
+    await act(() => {
+      startTransition(() => root.render(<App />), {name: 'transition'});
+      ReactNoop.expire(1000);
+    });
+    expect(takeCallbackLog()).toEqual([
+      'onTransitionStart(transition, 0)',
+      'onTransitionProgress(transition, 0, 1000, [page])',
+      'onTransitionIncomplete(transition, 0, 2000, [{endTime: 2000, name: page, type: suspense}])',
     ]);
   });
 });

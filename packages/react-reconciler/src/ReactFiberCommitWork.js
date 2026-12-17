@@ -51,6 +51,7 @@ import {
   enableComponentPerformanceTrack,
   enableViewTransition,
   enableDefaultTransitionIndicator,
+  enableTransitionTracing,
 } from 'shared/ReactFeatureFlags';
 import {
   FunctionComponent,
@@ -267,6 +268,10 @@ import {
   untrackNamedViewTransition,
 } from './ReactFiberDuplicateViewTransitions';
 import {markIndicatorHandled} from './ReactFiberRootScheduler';
+import {
+  commitSuspenseBoundaryTraces,
+  abortSuspenseBoundaryTraces,
+} from './ReactFiberTransitionTracing';
 import type {Flags} from './ReactFiberFlags';
 
 type LayoutEffectTraversalFlags = number;
@@ -3591,6 +3596,9 @@ function commitPassiveMountOnFiber(
         committedLanes,
         endTime,
       );
+      if (enableTransitionTracing) {
+        commitSuspenseBoundaryTraces(finishedRoot, finishedWork);
+      }
 
       if (enableProfilerTimer && enableComponentPerformanceTrack) {
         inHydratedSubtree = wasInHydratedSubtree;
@@ -3961,6 +3969,19 @@ export function reconnectPassiveEffects(
       }
       break;
     }
+    case SuspenseComponent: {
+      recursivelyTraverseReconnectPassiveEffects(
+        finishedRoot,
+        finishedWork,
+        committedLanes,
+        includeWorkInProgressEffects,
+        endTime,
+      );
+      if (enableTransitionTracing && includeWorkInProgressEffects) {
+        commitSuspenseBoundaryTraces(finishedRoot, finishedWork);
+      }
+      break;
+    }
     default: {
       recursivelyTraverseReconnectPassiveEffects(
         finishedRoot,
@@ -4081,6 +4102,19 @@ function commitAtomicPassiveEffects(
       );
       break;
     }
+    case SuspenseComponent: {
+      recursivelyTraverseAtomicPassiveEffects(
+        finishedRoot,
+        finishedWork,
+        committedLanes,
+        endTime,
+      );
+      if (enableTransitionTracing) {
+        // Suspended boundaries can still resolve while hidden in an Activity.
+        commitSuspenseBoundaryTraces(finishedRoot, finishedWork);
+      }
+      break;
+    }
     default: {
       recursivelyTraverseAtomicPassiveEffects(
         finishedRoot,
@@ -4095,9 +4129,12 @@ function commitAtomicPassiveEffects(
   popDeepEquality(prevDeepEquality);
 }
 
-export function commitPassiveUnmountEffects(finishedWork: Fiber): void {
+export function commitPassiveUnmountEffects(
+  root: FiberRoot,
+  finishedWork: Fiber,
+): void {
   resetComponentEffectTimers();
-  commitPassiveUnmountOnFiber(finishedWork);
+  commitPassiveUnmountOnFiber(root, finishedWork);
 }
 
 // If we're inside a brand new tree, or a tree that was already visible, then we
@@ -4312,7 +4349,10 @@ function detachAlternateSiblings(parentFiber: Fiber) {
   }
 }
 
-function recursivelyTraversePassiveUnmountEffects(parentFiber: Fiber): void {
+function recursivelyTraversePassiveUnmountEffects(
+  finishedRoot: FiberRoot,
+  parentFiber: Fiber,
+): void {
   // Deletions effects can be scheduled on any fiber type. They need to happen
   // before the children effects have fired.
   const deletions = parentFiber.deletions;
@@ -4325,6 +4365,7 @@ function recursivelyTraversePassiveUnmountEffects(parentFiber: Fiber): void {
         // TODO: Convert this to use recursion
         nextEffect = childToDelete;
         commitPassiveUnmountEffectsInsideOfDeletedTree_begin(
+          finishedRoot,
           childToDelete,
           parentFiber,
         );
@@ -4353,13 +4394,16 @@ function recursivelyTraversePassiveUnmountEffects(parentFiber: Fiber): void {
   if (parentFiber.subtreeFlags & PassiveMask) {
     let child = parentFiber.child;
     while (child !== null) {
-      commitPassiveUnmountOnFiber(child);
+      commitPassiveUnmountOnFiber(finishedRoot, child);
       child = child.sibling;
     }
   }
 }
 
-function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
+function commitPassiveUnmountOnFiber(
+  finishedRoot: FiberRoot,
+  finishedWork: Fiber,
+): void {
   const prevEffectStart = pushComponentEffectStart();
   const prevEffectDuration = pushComponentEffectDuration();
   const prevEffectErrors = pushComponentEffectErrors();
@@ -4368,7 +4412,7 @@ function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
     case FunctionComponent:
     case ForwardRef:
     case SimpleMemoComponent: {
-      recursivelyTraversePassiveUnmountEffects(finishedWork);
+      recursivelyTraversePassiveUnmountEffects(finishedRoot, finishedWork);
       if (finishedWork.flags & Passive) {
         commitHookPassiveUnmountEffects(
           finishedWork,
@@ -4380,9 +4424,8 @@ function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
     }
     case HostRoot: {
       const prevProfilerEffectDuration = pushNestedEffectDurations();
-      recursivelyTraversePassiveUnmountEffects(finishedWork);
+      recursivelyTraversePassiveUnmountEffects(finishedRoot, finishedWork);
       if (enableProfilerTimer && enableProfilerCommitHooks) {
-        const finishedRoot: FiberRoot = finishedWork.stateNode;
         finishedRoot.passiveEffectDuration += popNestedEffectDurations(
           prevProfilerEffectDuration,
         );
@@ -4392,7 +4435,7 @@ function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
     case Profiler: {
       const prevProfilerEffectDuration = pushNestedEffectDurations();
 
-      recursivelyTraversePassiveUnmountEffects(finishedWork);
+      recursivelyTraversePassiveUnmountEffects(finishedRoot, finishedWork);
 
       if (enableProfilerTimer && enableProfilerCommitHooks) {
         const profilerInstance = finishedWork.stateNode;
@@ -4424,7 +4467,11 @@ function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
         // can skip toggling the effects entirely.
         instance._visibility &= ~OffscreenPassiveEffectsConnected;
 
-        recursivelyTraverseDisconnectPassiveEffects(finishedWork, true);
+        recursivelyTraverseDisconnectPassiveEffects(
+          finishedRoot,
+          finishedWork,
+          true,
+        );
 
         if (
           enableProfilerTimer &&
@@ -4442,13 +4489,13 @@ function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
           );
         }
       } else {
-        recursivelyTraversePassiveUnmountEffects(finishedWork);
+        recursivelyTraversePassiveUnmountEffects(finishedRoot, finishedWork);
       }
 
       break;
     }
     default: {
-      recursivelyTraversePassiveUnmountEffects(finishedWork);
+      recursivelyTraversePassiveUnmountEffects(finishedRoot, finishedWork);
       break;
     }
   }
@@ -4478,6 +4525,7 @@ function commitPassiveUnmountOnFiber(finishedWork: Fiber): void {
 }
 
 function recursivelyTraverseDisconnectPassiveEffects(
+  finishedRoot: FiberRoot,
   parentFiber: Fiber,
   includeWorkInProgressEffects: boolean,
 ): void {
@@ -4505,6 +4553,7 @@ function recursivelyTraverseDisconnectPassiveEffects(
         // TODO: Convert this to use recursion
         nextEffect = childToDelete;
         commitPassiveUnmountEffectsInsideOfDeletedTree_begin(
+          finishedRoot,
           childToDelete,
           parentFiber,
         );
@@ -4536,12 +4585,17 @@ function recursivelyTraverseDisconnectPassiveEffects(
   // TODO: Check PassiveStatic flag
   let child = parentFiber.child;
   while (child !== null) {
-    disconnectPassiveEffect(child, childShouldIncludeWorkInProgressEffects);
+    disconnectPassiveEffect(
+      finishedRoot,
+      child,
+      childShouldIncludeWorkInProgressEffects,
+    );
     child = child.sibling;
   }
 }
 
 export function disconnectPassiveEffect(
+  finishedRoot: FiberRoot,
   finishedWork: Fiber,
   includeWorkInProgressEffects: boolean,
 ): void {
@@ -4563,6 +4617,7 @@ export function disconnectPassiveEffect(
       // When disconnecting passive effects, we fire the effects in the same
       // order as during a deletiong: parent before child
       recursivelyTraverseDisconnectPassiveEffects(
+        finishedRoot,
         finishedWork,
         includeWorkInProgressEffects,
       );
@@ -4573,6 +4628,7 @@ export function disconnectPassiveEffect(
       if (instance._visibility & OffscreenPassiveEffectsConnected) {
         instance._visibility &= ~OffscreenPassiveEffectsConnected;
         recursivelyTraverseDisconnectPassiveEffects(
+          finishedRoot,
           finishedWork,
           includeWorkInProgressEffects,
         );
@@ -4583,6 +4639,7 @@ export function disconnectPassiveEffect(
     }
     default: {
       recursivelyTraverseDisconnectPassiveEffects(
+        finishedRoot,
         finishedWork,
         includeWorkInProgressEffects,
       );
@@ -4615,15 +4672,20 @@ export function disconnectPassiveEffect(
 }
 
 function commitPassiveUnmountEffectsInsideOfDeletedTree_begin(
+  finishedRoot: FiberRoot,
   deletedSubtreeRoot: Fiber,
-  nearestMountedAncestor: Fiber | null,
+  nearestMountedAncestor: Fiber,
 ) {
   while (nextEffect !== null) {
     const fiber = nextEffect;
 
     // Deletion effects fire in parent -> child order
     // TODO: Check if fiber has a PassiveStatic flag
-    commitPassiveUnmountInsideDeletedTreeOnFiber(fiber, nearestMountedAncestor);
+    commitPassiveUnmountInsideDeletedTreeOnFiber(
+      finishedRoot,
+      fiber,
+      nearestMountedAncestor,
+    );
 
     const child = fiber.child;
     // TODO: Only traverse subtree if it has a PassiveStatic flag.
@@ -4666,8 +4728,9 @@ function commitPassiveUnmountEffectsInsideOfDeletedTree_complete(
 }
 
 function commitPassiveUnmountInsideDeletedTreeOnFiber(
+  finishedRoot: FiberRoot,
   current: Fiber,
-  nearestMountedAncestor: Fiber | null,
+  nearestMountedAncestor: Fiber,
 ): void {
   const prevEffectStart = pushComponentEffectStart();
   const prevEffectDuration = pushComponentEffectDuration();
@@ -4682,6 +4745,12 @@ function commitPassiveUnmountInsideDeletedTreeOnFiber(
         nearestMountedAncestor,
         HookPassive,
       );
+      break;
+    }
+    case SuspenseComponent: {
+      if (enableTransitionTracing) {
+        abortSuspenseBoundaryTraces(finishedRoot, current);
+      }
       break;
     }
   }

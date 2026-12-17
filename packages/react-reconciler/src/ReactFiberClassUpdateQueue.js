@@ -122,7 +122,9 @@ import {
 } from './ReactFiberConcurrentUpdates';
 import {setIsStrictModeForDevtools} from './ReactFiberDevToolsHook';
 
+import {enableTransitionTracing} from 'shared/ReactFeatureFlags';
 import assign from 'shared/assign';
+import {traceTransition} from './ReactFiberTransitionTracing';
 import {
   peekEntangledActionLane,
   peekEntangledActionThenable,
@@ -282,6 +284,10 @@ export function entangleTransitions(root: FiberRoot, fiber: Fiber, lane: Lane) {
 
   const sharedQueue: SharedQueue<mixed> = (updateQueue as any).shared;
   if (isTransitionLane(lane)) {
+    if (enableTransitionTracing) {
+      traceTransition(root, lane);
+    }
+
     let queueLanes = sharedQueue.lanes;
 
     // If any entangled lanes are no longer pending on the root, then they must
