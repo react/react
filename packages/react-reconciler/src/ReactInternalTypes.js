@@ -320,10 +320,12 @@ type SuspenseCallbackOnlyFiberRootProperties = {
 // Suspense boundary a transition or marker is waiting on.
 export type TransitionTracingPending = {+name: null | string};
 
-// Deleted Suspense boundary or marker that made a transition or marker incomplete.
+// Deleted Suspense boundary or marker, or a renamed marker, that made a
+// transition or marker incomplete.
 export type TransitionTracingDeletion = {
   type: 'marker' | 'suspense',
   name: null | string,
+  newName?: string,
   endTime: number,
 };
 
