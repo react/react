@@ -25,8 +25,9 @@ import type {
 } from './ReactFiberSuspenseComponent';
 import type {ActivityState} from './ReactFiberActivityComponent';
 
-import {disableClientCache, enableLegacyHidden} from 'shared/ReactFeatureFlags';
+import {enableLegacyHidden} from 'shared/ReactFeatureFlags';
 import {
+  disableLaneStorage,
   NoLanes,
   RetryLanes,
   OffscreenLane,
@@ -101,7 +102,7 @@ function joinHeldLaneStorage(
 }
 
 export function pushHeldLaneStorage(fiber: Fiber): void {
-  if (disableClientCache) {
+  if (disableLaneStorage) {
     return;
   }
   let current = fiber.alternate;
@@ -136,7 +137,7 @@ export function pushHeldLaneStorage(fiber: Fiber): void {
 
 // Replaces enclosing held storage so hidden Activity writes stay isolated.
 export function pushHiddenOffscreenLaneStorage(offscreenFiber: Fiber): void {
-  if (disableClientCache) {
+  if (disableLaneStorage) {
     return;
   }
   const state: OffscreenState = offscreenFiber.memoizedState;
@@ -144,14 +145,14 @@ export function pushHiddenOffscreenLaneStorage(offscreenFiber: Fiber): void {
 }
 
 export function reuseHeldLaneStorageOnStack(fiber: Fiber): void {
-  if (disableClientCache) {
+  if (disableLaneStorage) {
     return;
   }
   push(heldStorageCursor, heldStorageCursor.current, fiber);
 }
 
 export function popHeldLaneStorage(fiber: Fiber): void {
-  if (disableClientCache) {
+  if (disableLaneStorage) {
     return;
   }
   pop(heldStorageCursor, fiber);
@@ -181,7 +182,7 @@ export function getHeldLaneStorageInRender(): HeldLaneStorage | null {
 // Eagerly allocates own lanes' storage so sibling boundaries share the same
 // WeakMap even if nothing was written before they suspended.
 export function getLaneStorageOfPosition(): HeldLaneStorage | null {
-  if (disableClientCache) {
+  if (disableLaneStorage) {
     return null;
   }
   let list = heldStorageCursor.current;
@@ -198,7 +199,7 @@ export function getHiddenLaneStorage(
   offscreenFiber: Fiber,
 ): HeldLaneStorage | null {
   if (
-    disableClientCache ||
+    disableLaneStorage ||
     (enableLegacyHidden && offscreenFiber.tag === LegacyHiddenComponent)
   ) {
     return null;
