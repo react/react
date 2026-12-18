@@ -505,7 +505,7 @@ describe('ReactFlightDOMEdge', () => {
       );
       // Each object holds the previous one. Loading or failing the module
       // must notify every subscriber, including those far down the chain.
-      const size = 2500;
+      const size = 5000;
       const resolvers = [];
       const model = Array.from(
         {length: size},
