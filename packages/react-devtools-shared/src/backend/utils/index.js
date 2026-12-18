@@ -206,8 +206,7 @@ export function formatConsoleArgumentsToSingleString(
         let arg = args.shift();
         switch (flag) {
           case 's':
-            // $FlowFixMe[unsafe-addition]
-            arg += '';
+            arg = String(arg);
             break;
           case 'd':
           case 'i':

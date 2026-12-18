@@ -158,6 +158,12 @@ describe('utils', () => {
   });
 
   describe('formatConsoleArgumentsToSingleString', () => {
+    it('should format a Symbol in a string substitution', () => {
+      expect(
+        formatConsoleArgumentsToSingleString('Score %s', Symbol('score')),
+      ).toEqual('Score Symbol(score)');
+    });
+
     it('should format simple strings', () => {
       expect(formatConsoleArgumentsToSingleString('a', 'b', 'c')).toEqual(
         'a b c',
