@@ -777,7 +777,7 @@ function wakeChunk<T>(
       } else if (chunk === null) {
         rejectReference(response, listener.handler, value);
       } else {
-        fulfillReference(response, listener, value, chunk);
+        fulfillReference(response, listener, value, chunk, 1);
       }
     }
     if (callbacks !== null) {
@@ -1082,6 +1082,13 @@ type InitializationReference = {
     key: string,
   ) => any,
   path: Array<string>,
+  // If the path reached a slot that is not fulfilled yet, the reference waits
+  // for that slot. `pathIndex` is where to continue in `path`, and `chunk` is
+  // the chunk the path started from.
+  pathIndex: number,
+  chunk: null | SomeChunk<any>,
+  // The references whose paths wait for this one's slot.
+  listeners: null | Array<InitializationReference>,
   isDebug?: boolean, // DEV-only
 };
 type PendingInitializationHandler = {
@@ -1343,7 +1350,7 @@ function completeChunkInitialization<T>(
     }
     if (cyclic !== null) {
       for (let i = 0; i < cyclic.length; i++) {
-        fulfillReference(response, cyclic[i], value, cyclicChunk);
+        fulfillReference(response, cyclic[i], value, cyclicChunk, 1);
       }
     }
   }
@@ -2141,16 +2148,28 @@ function isElementFields(parentObject: Object): boolean {
   );
 }
 
+function addSlotListener(
+  slot: InitializationReference,
+  reference: InitializationReference,
+): void {
+  if (slot.listeners === null) {
+    slot.listeners = [reference];
+  } else {
+    slot.listeners.push(reference);
+  }
+}
+
 function fulfillReference(
   response: Response,
   reference: InitializationReference,
   value: any,
   fulfilledChunk: SomeChunk<any>,
+  index: number,
 ): void {
   const {handler, parentObject, key, map, path} = reference;
 
   try {
-    for (let i = 1; i < path.length; i++) {
+    for (let i = index; i < path.length; i++) {
       while (
         typeof value === 'object' &&
         value !== null &&
@@ -2226,8 +2245,14 @@ function fulfillReference(
         hasOwnProperty.call(value, name)
       ) {
         const slot = value[name];
-        // A slot that is not fulfilled yet reads as null, as before.
-        value = isUnfulfilledReference(slot) ? null : slot;
+        if (isUnfulfilledReference(slot)) {
+          // Continue from here once the slot is fulfilled.
+          reference.pathIndex = i + 1;
+          reference.chunk = fulfilledChunk;
+          addSlotListener(slot, reference);
+          return;
+        }
+        value = slot;
       } else {
         throw new Error('Invalid reference.');
       }
@@ -2334,6 +2359,22 @@ function fulfillReferenceSlot(
     }
   } else if (__DEV__ && !reference.isDebug) {
     transferReferencedDebugInfo(handler.chunk, fulfilledChunk);
+  }
+
+  // The references that were waiting for this slot continue on their paths.
+  const waiters = reference.listeners;
+  if (waiters !== null) {
+    reference.listeners = null;
+    for (let i = 0; i < waiters.length; i++) {
+      const waiter = waiters[i];
+      fulfillReference(
+        response,
+        waiter,
+        value,
+        waiter.chunk as any,
+        waiter.pathIndex,
+      );
+    }
   }
 }
 
@@ -2501,6 +2542,9 @@ function createInitializationReference<T>(
     key,
     map,
     path,
+    pathIndex: 0,
+    chunk: null,
+    listeners: null,
   };
   if (__DEV__) {
     reference.isDebug = isAwaitingDebugInfo;
