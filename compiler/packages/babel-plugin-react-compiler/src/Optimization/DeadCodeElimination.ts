@@ -339,6 +339,7 @@ function pruneableValue(value: InstructionValue, state: State): boolean {
       return false;
     }
     case 'Await':
+    case 'Yield':
     case 'ComputedDelete':
     case 'ComputedStore':
     case 'PropertyDelete':
