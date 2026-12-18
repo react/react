@@ -556,6 +556,160 @@ describe('ReactDOMViewTransition', () => {
     });
 
     // @gate enableViewTransition
+    it('animates the root when an Activity with a portal in a nested ViewTransition is revealed or hidden', async () => {
+      // See the test above.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+
+      // When the root does not animate, React cancels its name by hiding its
+      // group.
+      let rootCancelCount = 0;
+      const mockAnimate = Element.prototype.animate;
+      Element.prototype.animate = function (keyframes, options) {
+        if (
+          this === document.documentElement &&
+          options.pseudoElement === '::view-transition-group(root)'
+        ) {
+          rootCancelCount++;
+        }
+        return mockAnimate.apply(this, arguments);
+      };
+
+      const {createPortal} = require('react-dom');
+      const portalContainer = document.createElement('div');
+      document.body.appendChild(portalContainer);
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <ViewTransition>
+              {createPortal(<div>Details</div>, portalContainer)}
+            </ViewTransition>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition>
+              <div>
+                <Details />
+              </div>
+            </ViewTransition>,
+          );
+        });
+        rootCancelCount = 0;
+
+        await act(() => {
+          startTransition(() => {
+            setMode('visible');
+          });
+        });
+        expect(rootCancelCount).toBe(0);
+
+        await act(() => {
+          startTransition(() => {
+            setMode('hidden');
+          });
+        });
+        expect(rootCancelCount).toBe(0);
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+        Element.prototype.animate = mockAnimate;
+        document.body.removeChild(portalContainer);
+      }
+    });
+
+    // @gate enableViewTransition
+    it('does not animate the root when an Activity with a portal in a nested ViewTransition with update none is revealed or hidden', async () => {
+      // See the test above.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+
+      // When the root does not animate, React cancels its name by hiding its
+      // group.
+      let rootCancelCount = 0;
+      const mockAnimate = Element.prototype.animate;
+      Element.prototype.animate = function (keyframes, options) {
+        if (
+          this === document.documentElement &&
+          options.pseudoElement === '::view-transition-group(root)'
+        ) {
+          rootCancelCount++;
+        }
+        return mockAnimate.apply(this, arguments);
+      };
+
+      const {createPortal} = require('react-dom');
+      const portalContainer = document.createElement('div');
+      document.body.appendChild(portalContainer);
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <ViewTransition update="none">
+              {createPortal(<div>Details</div>, portalContainer)}
+            </ViewTransition>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition>
+              <div>
+                <Details />
+              </div>
+            </ViewTransition>,
+          );
+        });
+        rootCancelCount = 0;
+
+        await act(() => {
+          startTransition(() => {
+            setMode('visible');
+          });
+        });
+        expect(rootCancelCount).toBe(1);
+
+        await act(() => {
+          startTransition(() => {
+            setMode('hidden');
+          });
+        });
+        expect(rootCancelCount).toBe(2);
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+        Element.prototype.animate = mockAnimate;
+        document.body.removeChild(portalContainer);
+      }
+    });
+
+    // @gate enableViewTransition
     it('fires onShare for paired named transitions instead of onEnter/onExit', async () => {
       const onShareA = jest.fn();
       const onExitA = jest.fn();
