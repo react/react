@@ -1308,7 +1308,6 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'error', other: 'error'},
       }));
 
-    // @gate FIXME || !__DEV__
     it('Error whose cause is still loading', () =>
       runGraph({
         nodes: {
