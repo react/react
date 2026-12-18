@@ -430,6 +430,19 @@ export type DebugChannel = {
   callback: DebugChannelCallback | null,
 };
 
+type QueuedReference = {
+  reference: InitializationReference,
+  value: any,
+  isConstructor: boolean,
+};
+
+// Null `chunk` means rejection, with the error in `value`.
+type ChunkListeners = {
+  listeners: Array<InitializationReference | (any => mixed)>,
+  value: any,
+  chunk: null | InitializedChunk<any>,
+};
+
 type QueuedCallbacks = {
   callbacks: Array<(any) => mixed>,
   value: any,
@@ -449,7 +462,10 @@ type Response = {
   _nonce: ?string,
   _chunks: Map<number, SomeChunk<any>>,
   _handlers: WeakMap<SomeChunk<any>, InitializationHandler>,
-  _wakeDepth: number,
+  _queuedReferences: null | Array<QueuedReference>,
+  _continuingReferences: boolean,
+  _queuedChunkListeners: null | Array<ChunkListeners>,
+  _flushingChunkListeners: boolean,
   _queuedGroupChecks: Array<BlockedGroup>,
   _queuedCallbacks: Array<QueuedCallbacks>,
   _workDepth: number,
@@ -767,33 +783,54 @@ function wakeChunk<T>(
   value: T,
   chunk: null | InitializedChunk<T>,
 ): void {
-  response._wakeDepth++;
+  if (response._flushingChunkListeners) {
+    const queued = response._queuedChunkListeners;
+    if (queued === null) {
+      response._queuedChunkListeners = [{listeners, value, chunk}];
+    } else {
+      queued.push({listeners, value, chunk});
+    }
+    return;
+  }
+  response._flushingChunkListeners = true;
   response._workDepth++;
+  let next = 0;
   try {
-    let callbacks: null | Array<(any) => mixed> = null;
-    for (let i = 0; i < listeners.length; i++) {
-      const listener = listeners[i];
-      if (typeof listener === 'function') {
-        if (callbacks === null) {
-          callbacks = [listener];
+    for (;;) {
+      let callbacks: null | Array<(any) => mixed> = null;
+      for (let i = 0; i < listeners.length; i++) {
+        const listener = listeners[i];
+        if (typeof listener === 'function') {
+          if (callbacks === null) {
+            callbacks = [listener];
+          } else {
+            callbacks.push(listener);
+          }
+        } else if (chunk === null) {
+          rejectReference(response, listener.handler, value);
         } else {
-          callbacks.push(listener);
+          releaseReference(response, listener, chunk);
         }
-      } else if (chunk === null) {
-        rejectReference(response, listener.handler, value);
-      } else {
-        releaseReference(response, listener, chunk);
       }
-    }
-    if (callbacks !== null) {
-      response._queuedCallbacks.push({callbacks, value});
-      pendingCallbacks = response._queuedCallbacks;
-    }
-    if (__DEV__ && chunk !== null) {
-      processChunkDebugInfo(response, chunk, value);
+      if (callbacks !== null) {
+        response._queuedCallbacks.push({callbacks, value});
+        pendingCallbacks = response._queuedCallbacks;
+      }
+      if (__DEV__ && chunk !== null) {
+        processChunkDebugInfo(response, chunk, value);
+      }
+      const queued = response._queuedChunkListeners;
+      if (queued === null || next === queued.length) {
+        break;
+      }
+      const notification = queued[next++];
+      listeners = notification.listeners;
+      value = notification.value;
+      chunk = notification.chunk;
     }
   } finally {
-    response._wakeDepth--;
+    response._queuedChunkListeners = null;
+    response._flushingChunkListeners = false;
     response._workDepth--;
   }
   flushGroupChecks(response);
@@ -2726,27 +2763,60 @@ function fulfillReferenceSlot(
         // The slot holds another reference. The waiter waits for that one.
         addSlotListener(value, waiter);
       } else {
-        continueReference(response, waiter, value);
+        continueReference(
+          response,
+          waiter,
+          value,
+          waiter.pathIndex === CONSTRUCT,
+        );
       }
     }
   }
 }
 
-// Continues a reference that was waiting for a slot, now that the slot is
-// fulfilled with `value`.
+// Fulfilling one reference can let another one continue, which can let
+// another one continue, and so on. They are queued and continued in a loop,
+// so that a long chain does not overflow the stack.
 function continueReference(
   response: Response,
   reference: InitializationReference,
   value: any,
+  isConstructor: boolean,
 ): void {
-  if (reference.pathIndex === CONSTRUCT) {
-    try {
-      constructReference(response, reference);
-    } catch (error) {
-      rejectReference(response, reference.handler, error);
+  if (response._continuingReferences) {
+    const queued = response._queuedReferences;
+    if (queued === null) {
+      response._queuedReferences = [{reference, value, isConstructor}];
+    } else {
+      queued.push({reference, value, isConstructor});
     }
-  } else {
-    fulfillReference(response, reference, value, reference.pathIndex);
+    return;
+  }
+  response._continuingReferences = true;
+  let next = 0;
+  try {
+    for (;;) {
+      if (isConstructor) {
+        try {
+          constructReference(response, reference);
+        } catch (error) {
+          rejectReference(response, reference.handler, error);
+        }
+      } else {
+        fulfillReference(response, reference, value, reference.pathIndex);
+      }
+      const queued = response._queuedReferences;
+      if (queued === null || next === queued.length) {
+        break;
+      }
+      const queuedReference = queued[next++];
+      reference = queuedReference.reference;
+      value = queuedReference.value;
+      isConstructor = queuedReference.isConstructor;
+    }
+  } finally {
+    response._queuedReferences = null;
+    response._continuingReferences = false;
   }
 }
 
@@ -2791,7 +2861,7 @@ function queueGroupCheckIfWaitingFor(
 }
 
 function flushGroupChecks(response: Response): void {
-  if (response._flushingGroupChecks || response._wakeDepth > 0) {
+  if (response._flushingGroupChecks || response._flushingChunkListeners) {
     // A wake is delivering listeners, and one of them started a parse. The
     // chunks that the wake has settled have not told all of their listeners
     // yet, so a check now could see a group whose member has failed without
@@ -4131,7 +4201,10 @@ function ResponseInstance(
   this._nonce = nonce;
   this._chunks = chunks;
   this._handlers = new WeakMap();
-  this._wakeDepth = 0;
+  this._queuedReferences = null;
+  this._continuingReferences = false;
+  this._queuedChunkListeners = null;
+  this._flushingChunkListeners = false;
   this._queuedGroupChecks = [];
   this._queuedCallbacks = [];
   this._workDepth = 0;

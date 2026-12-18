@@ -489,6 +489,79 @@ describe('ReactFlightDOMEdge', () => {
     expect(result.boundMethod()).toBe('hi, there');
   });
 
+  it.each(['fulfill', 'reject'])(
+    'a module can %s all the Promises of objects that depend on it',
+    async outcome => {
+      let resolveModule;
+      let rejectModule;
+      const {value: tail} = clientExports(
+        {value: 'done'},
+        'tail',
+        'tail.js',
+        new Promise((resolve, reject) => {
+          resolveModule = resolve;
+          rejectModule = reject;
+        }),
+      );
+      // Each object holds the previous one. Loading or failing the module
+      // must notify every subscriber, including those far down the chain.
+      const size = 2500;
+      const resolvers = [];
+      const model = Array.from(
+        {length: size},
+        () => new Promise(resolve => resolvers.push(resolve)),
+      );
+      const stream = await serverAct(() =>
+        ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+      );
+      const received = await ReactServerDOMClient.createFromReadableStream(
+        stream,
+        {serverConsumerManifest: {moduleMap: null, moduleLoading: null}},
+      );
+      const fulfilled = [];
+      const rejected = [];
+      received.forEach(promise => {
+        promise.then(
+          value => fulfilled.push(value),
+          error => rejected.push(error),
+        );
+      });
+      let previous = tail;
+      for (let i = 0; i < size; i++) {
+        previous = {previous};
+        resolvers[i](previous);
+        // Let the writer flush in batches under Jest's loop budget. All
+        // decoded values still wait for the same module after each flush.
+        if (i % 250 === 249) {
+          await serverAct(() => {});
+        }
+      }
+      expect(fulfilled).toEqual([]);
+      expect(rejected).toEqual([]);
+
+      const failure = new Error('module failed');
+      await serverAct(() => {
+        if (outcome === 'fulfill') {
+          resolveModule();
+        } else {
+          rejectModule(failure);
+        }
+      });
+      expect(fulfilled.length).toBe(outcome === 'fulfill' ? size : 0);
+      expect(rejected.length).toBe(outcome === 'reject' ? size : 0);
+      if (outcome === 'fulfill') {
+        let last = fulfilled[size - 1];
+        for (let i = 0; i < size; i++) {
+          last = last.previous;
+        }
+        expect(last).toBe('done');
+      } else {
+        rejected.forEach(error => expect(error).toBe(failure));
+      }
+    },
+    15000,
+  );
+
   it('round trips deeply nested bound Server Functions', async () => {
     const {identity} = serverExports({identity: value => value});
     const size = 1800;
@@ -3951,6 +4024,92 @@ describe('ReactFlightDOMEdge', () => {
     expect(settled).toBe(true);
     expect(value.self).toBe(value);
     expect(typeof value.C).toBe('function');
+  });
+
+  function unwrapLazy(value) {
+    while (
+      value != null &&
+      value.$$typeof === Symbol.for('react.lazy') &&
+      value._payload.status === 'fulfilled'
+    ) {
+      value = value._payload.value;
+    }
+    return value;
+  }
+
+  // An element whose props are still blocked is delivered as the lazy node the
+  // reader inserts in its place. For this shared blocked element, its own
+  // position and a reference reaching it through a path decode to the same
+  // lazy, whether the module that blocked it loads before or after the rest of
+  // the stream: reaching it by a path does not change it into an element.
+  async function decodeSharedBlockedElement(loadBeforeClose) {
+    let resolveModule;
+    const blockOnModule = new Promise(resolve => {
+      resolveModule = resolve;
+    });
+    const ClientComponent = clientExports(
+      function ClientComponent() {},
+      'client-chunk',
+      'client.js',
+      blockOnModule,
+    );
+    const shared = {flag: true, ClientComponent};
+    const child = ReactServer.createElement('span', {shared});
+    const model = ReactServer.createElement(
+      'div',
+      {shared, ClientComponent},
+      child,
+      child,
+      ReactServer.createElement(ClientComponent, {shared, child}),
+    );
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    let value;
+    root.then(v => {
+      value = v;
+    });
+    if (loadBeforeClose) {
+      resolveModule();
+    }
+    await flushImmediates();
+    if (!loadBeforeClose) {
+      resolveModule();
+      await flushImmediates();
+    }
+    const div = unwrapLazy(value);
+    const children = div.props.children;
+    const clientElement = unwrapLazy(children[2]);
+    return {
+      original: children[0],
+      duplicatedInSameRow: children[1],
+      referencedByPath: clientElement.props.child,
+    };
+  }
+
+  it('decodes a blocked element to one lazy shared by every occurrence', async () => {
+    const cases = [
+      await decodeSharedBlockedElement(true),
+      await decodeSharedBlockedElement(false),
+    ];
+    const whenLoadedEarly = cases[0];
+    const whenLoadedLate = cases[1];
+    for (let i = 0; i < cases.length; i++) {
+      const {original, duplicatedInSameRow, referencedByPath} = cases[i];
+      // The same lazy node stands in for the element everywhere it occurs.
+      expect(original.$$typeof).toBe(Symbol.for('react.lazy'));
+      expect(duplicatedInSameRow).toBe(original);
+      expect(referencedByPath).toBe(original);
+      expect(React.isValidElement(referencedByPath)).toBe(false);
+    }
+    // Whether the module loaded before or after the stream closed makes no
+    // difference to the decoded shape.
+    expect(whenLoadedLate.referencedByPath.$$typeof).toBe(
+      whenLoadedEarly.referencedByPath.$$typeof,
+    );
   });
 
   it('decodes an unblocked element to the same element at every occurrence', async () => {
