@@ -76,11 +76,30 @@ export function trackAppearingViewTransition(
   appearingViewTransitions.set(name, state);
 }
 
+// Whether this tree has a ViewTransition component that is not inside a
+// hidden subtree. A boundary that is hidden is not on the screen, so it does
+// not enter.
+function hasViewTransitionOnScreen(fiber: Fiber): boolean {
+  if (fiber.tag === OffscreenComponent && fiber.memoizedState !== null) {
+    return false;
+  }
+  if (fiber.tag === ViewTransitionComponent) {
+    return true;
+  }
+  if ((fiber.subtreeFlags & ViewTransitionStatic) !== NoFlags) {
+    let child = fiber.child;
+    while (child !== null) {
+      if (hasViewTransitionOnScreen(child)) {
+        return true;
+      }
+      child = child.sibling;
+    }
+  }
+  return false;
+}
+
 export function trackEnterViewTransitions(placement: Fiber): void {
-  if (
-    placement.tag === ViewTransitionComponent ||
-    (placement.subtreeFlags & ViewTransitionStatic) !== NoFlags
-  ) {
+  if (hasViewTransitionOnScreen(placement)) {
     // If an inserted or appearing Fiber is a ViewTransition component or has one as
     // an immediate child, then that will trigger as an "Enter" in future passes.
     // We don't do anything else for that case in the "before mutation" phase but we
@@ -723,7 +742,10 @@ export function commitBeforeUpdateViewTransition(
 export function commitNestedViewTransitions(changedParent: Fiber): void {
   let child = changedParent.child;
   while (child !== null) {
-    if (child.tag === ViewTransitionComponent) {
+    if (child.tag === OffscreenComponent && child.memoizedState !== null) {
+      // Skip hidden subtrees. A boundary that is hidden is not on the screen,
+      // so there is nothing to name or measure.
+    } else if (child.tag === ViewTransitionComponent) {
       // In this case the outer ViewTransition component wins but if there
       // was an update through this component then the inner one wins.
       const props: ViewTransitionProps = child.memoizedProps;
@@ -823,7 +845,10 @@ export function restoreUpdateViewTransitionForGesture(
 export function restoreNestedViewTransitions(changedParent: Fiber): void {
   let child = changedParent.child;
   while (child !== null) {
-    if (child.tag === ViewTransitionComponent) {
+    if (child.tag === OffscreenComponent && child.memoizedState !== null) {
+      // Skip hidden subtrees. A boundary that is hidden is not on the screen,
+      // so there is nothing to name or measure.
+    } else if (child.tag === ViewTransitionComponent) {
       restoreViewTransitionOnHostInstances(child.child, false);
     } else if ((child.subtreeFlags & ViewTransitionStatic) !== NoFlags) {
       restoreNestedViewTransitions(child);
@@ -1085,7 +1110,10 @@ export function measureNestedViewTransitions(
 ): void {
   let child = changedParent.child;
   while (child !== null) {
-    if (child.tag === ViewTransitionComponent) {
+    if (child.tag === OffscreenComponent && child.memoizedState !== null) {
+      // Skip hidden subtrees. A boundary that is hidden is not on the screen,
+      // so there is nothing to name or measure.
+    } else if (child.tag === ViewTransitionComponent) {
       const props: ViewTransitionProps = child.memoizedProps;
       const state: ViewTransitionState = child.stateNode;
       const name = getViewTransitionName(props, state);
