@@ -1254,6 +1254,30 @@ describe('ReactDOMInput', () => {
     expect(node.getAttribute('value')).toBe(null);
   });
 
+  it.each(['SUBMIT', 'ReSeT'])(
+    'restores the default label when removing the value of a %s input',
+    async type => {
+      await act(() => {
+        root.render(<input type={type} value="Custom label" readOnly={true} />);
+      });
+
+      const node = container.firstChild;
+      expect(node.getAttribute('value')).toBe('Custom label');
+      await act(() => {
+        root.render(<input type={type} readOnly={true} />);
+      });
+      assertConsoleErrorDev([
+        'A component is changing a controlled input to be uncontrolled. ' +
+          'This is likely caused by the value changing from a defined to undefined, which should not happen. ' +
+          'Decide between using a controlled or uncontrolled input element for the lifetime of the component. ' +
+          'More info: https://react.dev/link/controlled-components\n' +
+          '    in input (at **)',
+      ]);
+      expect(container.firstChild).toBe(node);
+      expect(node.hasAttribute('value')).toBe(false);
+    },
+  );
+
   it('should set a value on a submit input', async () => {
     const stub = <input type="submit" value="banana" />;
     await act(() => {
