@@ -12472,38 +12472,41 @@ module.exports = function ($$$config) {
         }))
       : ((root.callbackNode = null), (root.callbackPriority = 0));
     shouldStartViewTransition = !1;
-    entangledLanes = 0 !== (finishedWork.flags & 13878);
-    if (0 !== (finishedWork.subtreeFlags & 13878) || entangledLanes) {
-      entangledLanes = ReactSharedInternals.T;
+    entangledLanes = 0 !== (finishedWork.subtreeFlags & 13878);
+    spawnedLane = 0 !== (finishedWork.flags & 13878);
+    if (entangledLanes || spawnedLane) {
+      updatedLanes = ReactSharedInternals.T;
       ReactSharedInternals.T = null;
-      spawnedLane = getCurrentUpdatePriority();
+      suspendedRetryLanes = getCurrentUpdatePriority();
       setCurrentUpdatePriority(2);
-      updatedLanes = executionContext;
+      remainingLanes = executionContext;
       executionContext |= 4;
       try {
         commitBeforeMutationEffects(root, finishedWork, lanes);
       } finally {
-        (executionContext = updatedLanes),
-          setCurrentUpdatePriority(spawnedLane),
-          (ReactSharedInternals.T = entangledLanes);
+        (executionContext = remainingLanes),
+          setCurrentUpdatePriority(suspendedRetryLanes),
+          (ReactSharedInternals.T = updatedLanes);
       }
     }
     pendingEffectsStatus = 1;
-    enableViewTransition && shouldStartViewTransition
-      ? (pendingViewTransition = startViewTransition(
-          suspendedState,
-          root.containerInfo,
-          pendingTransitionTypes,
-          flushMutationEffects,
-          flushLayoutEffects,
-          flushAfterMutationEffects,
-          flushSpawnedWork,
-          flushPassiveEffects,
-          reportViewTransitionError,
-          null,
-          null
-        ))
-      : (flushMutationEffects(), flushLayoutEffects(), flushSpawnedWork());
+    if (enableViewTransition && shouldStartViewTransition) {
+      if (entangledLanes || spawnedLane)
+        resetAfterCommit(root.containerInfo), (pendingEffectsHostReleased = !0);
+      pendingViewTransition = startViewTransition(
+        suspendedState,
+        root.containerInfo,
+        pendingTransitionTypes,
+        flushMutationEffects,
+        flushLayoutEffects,
+        flushAfterMutationEffects,
+        flushSpawnedWork,
+        flushPassiveEffects,
+        reportViewTransitionError,
+        null,
+        null
+      );
+    } else flushMutationEffects(), flushLayoutEffects(), flushSpawnedWork();
   }
   function reportViewTransitionError(error) {
     if (0 !== pendingEffectsStatus) {
@@ -12527,7 +12530,9 @@ module.exports = function ($$$config) {
       var root = pendingEffectsRoot,
         finishedWork = pendingFinishedWork,
         lanes = pendingEffectsLanes,
-        rootMutationHasEffect = 0 !== (finishedWork.flags & 13878);
+        hostReleased = pendingEffectsHostReleased;
+      pendingEffectsHostReleased = !1;
+      var rootMutationHasEffect = 0 !== (finishedWork.flags & 13878);
       if (0 !== (finishedWork.subtreeFlags & 13878) || rootMutationHasEffect) {
         rootMutationHasEffect = ReactSharedInternals.T;
         ReactSharedInternals.T = null;
@@ -12536,7 +12541,8 @@ module.exports = function ($$$config) {
         var prevExecutionContext = executionContext;
         executionContext |= 4;
         try {
-          (inUpdateViewTransition = rootViewTransitionAffected = !1),
+          hostReleased && prepareForCommit(root.containerInfo),
+            (inUpdateViewTransition = rootViewTransitionAffected = !1),
             commitMutationEffectsOnFiber(finishedWork, root, lanes),
             shouldFireAfterActiveInstanceBlur && afterActiveInstanceBlur(),
             resetAfterCommit(root.containerInfo);
@@ -14260,6 +14266,7 @@ module.exports = function ($$$config) {
     pendingPassiveTransitions = null,
     pendingRecoverableErrors = null,
     pendingViewTransition = null,
+    pendingEffectsHostReleased = !1,
     pendingViewTransitionEvents = null,
     pendingTransitionTypes = null,
     pendingDidIncludeRenderPhaseUpdate = !1,
@@ -14627,7 +14634,7 @@ module.exports = function ($$$config) {
       version: rendererVersion,
       rendererPackageName: rendererPackageName,
       currentDispatcherRef: ReactSharedInternals,
-      reconcilerVersion: "19.3.0-www-modern-ad68f00c-20261219"
+      reconcilerVersion: "19.3.0-www-modern-63e4b6ba-20261219"
     };
     null !== extraDevToolsConfig &&
       (internals.rendererConfig = extraDevToolsConfig);

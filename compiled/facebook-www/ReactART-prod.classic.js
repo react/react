@@ -11826,24 +11826,24 @@ var slice = Array.prototype.slice,
     };
     return Text;
   })(React.Component);
-var internals$jscomp$inline_1594 = {
+var internals$jscomp$inline_1595 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-ad68f00c-20261219",
+  version: "19.3.0-www-classic-63e4b6ba-20261219",
   rendererPackageName: "react-art",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-ad68f00c-20261219"
+  reconcilerVersion: "19.3.0-www-classic-63e4b6ba-20261219"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_1595 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_1596 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_1595.isDisabled &&
-    hook$jscomp$inline_1595.supportsFiber
+    !hook$jscomp$inline_1596.isDisabled &&
+    hook$jscomp$inline_1596.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_1595.inject(
-        internals$jscomp$inline_1594
+      (rendererID = hook$jscomp$inline_1596.inject(
+        internals$jscomp$inline_1595
       )),
-        (injectedHook = hook$jscomp$inline_1595);
+        (injectedHook = hook$jscomp$inline_1596);
     } catch (err) {}
 }
 var Path = Mode$1.Path;
@@ -11857,4 +11857,4 @@ exports.RadialGradient = RadialGradient;
 exports.Shape = TYPES.SHAPE;
 exports.Surface = Surface;
 exports.Text = Text;
-exports.version = "19.3.0-www-classic-ad68f00c-20261219";
+exports.version = "19.3.0-www-classic-63e4b6ba-20261219";

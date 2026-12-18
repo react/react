@@ -19021,40 +19021,44 @@ __DEV__ &&
           workInProgressUpdateTask
         );
       shouldStartViewTransition = !1;
-      suspendedCommitReason = 0 !== (finishedWork.flags & 13878);
-      if (0 !== (finishedWork.subtreeFlags & 13878) || suspendedCommitReason) {
-        suspendedCommitReason = ReactSharedInternals.T;
+      suspendedCommitReason = 0 !== (finishedWork.subtreeFlags & 13878);
+      completedRenderEndTime = 0 !== (finishedWork.flags & 13878);
+      if (suspendedCommitReason || completedRenderEndTime) {
+        entangledLanes = ReactSharedInternals.T;
         ReactSharedInternals.T = null;
-        completedRenderEndTime = getCurrentUpdatePriority();
+        spawnedLane = getCurrentUpdatePriority();
         setCurrentUpdatePriority(2);
-        entangledLanes = executionContext;
+        updatedLanes = executionContext;
         executionContext |= CommitContext;
         try {
           commitBeforeMutationEffects(root, finishedWork, lanes);
         } finally {
-          (executionContext = entangledLanes),
-            setCurrentUpdatePriority(completedRenderEndTime),
-            (ReactSharedInternals.T = suspendedCommitReason);
+          (executionContext = updatedLanes),
+            setCurrentUpdatePriority(spawnedLane),
+            (ReactSharedInternals.T = entangledLanes);
         }
       }
       pendingEffectsStatus = PENDING_MUTATION_PHASE;
-      enableViewTransition && shouldStartViewTransition
-        ? ((animatingLanes |= lanes),
-          (animatingTask = null),
-          (pendingViewTransition = startViewTransition(
-            suspendedState,
-            root.containerInfo,
-            pendingTransitionTypes,
-            flushMutationEffects,
-            flushLayoutEffects,
-            flushAfterMutationEffects,
-            flushSpawnedWork,
-            flushPassiveEffects,
-            reportViewTransitionError,
-            suspendedViewTransition,
-            finishedViewTransition.bind(null, lanes)
-          )))
-        : (flushMutationEffects(), flushLayoutEffects(), flushSpawnedWork());
+      if (enableViewTransition && shouldStartViewTransition) {
+        if (suspendedCommitReason || completedRenderEndTime)
+          resetAfterCommit(root.containerInfo),
+            (pendingEffectsHostReleased = !0);
+        animatingLanes |= lanes;
+        animatingTask = null;
+        pendingViewTransition = startViewTransition(
+          suspendedState,
+          root.containerInfo,
+          pendingTransitionTypes,
+          flushMutationEffects,
+          flushLayoutEffects,
+          flushAfterMutationEffects,
+          flushSpawnedWork,
+          flushPassiveEffects,
+          reportViewTransitionError,
+          suspendedViewTransition,
+          finishedViewTransition.bind(null, lanes)
+        );
+      } else flushMutationEffects(), flushLayoutEffects(), flushSpawnedWork();
     }
     function reportViewTransitionError(error) {
       if (pendingEffectsStatus !== NO_PENDING_EFFECTS) {
@@ -19114,7 +19118,9 @@ __DEV__ &&
         var root = pendingEffectsRoot,
           finishedWork = pendingFinishedWork,
           lanes = pendingEffectsLanes,
-          rootMutationHasEffect = 0 !== (finishedWork.flags & 13878);
+          hostReleased = pendingEffectsHostReleased;
+        pendingEffectsHostReleased = !1;
+        var rootMutationHasEffect = 0 !== (finishedWork.flags & 13878);
         if (
           0 !== (finishedWork.subtreeFlags & 13878) ||
           rootMutationHasEffect
@@ -19126,7 +19132,8 @@ __DEV__ &&
           var prevExecutionContext = executionContext;
           executionContext |= CommitContext;
           try {
-            (inProgressLanes = lanes),
+            hostReleased && prepareForCommit(root.containerInfo),
+              (inProgressLanes = lanes),
               (inProgressRoot = root),
               (inUpdateViewTransition = rootViewTransitionAffected = !1),
               resetComponentEffectTimers(),
@@ -22809,6 +22816,7 @@ __DEV__ &&
       pendingPassiveTransitions = null,
       pendingRecoverableErrors = null,
       pendingViewTransition = null,
+      pendingEffectsHostReleased = !1,
       pendingViewTransitionEvents = null,
       pendingTransitionTypes = null,
       pendingDidIncludeRenderPhaseUpdate = !1,
@@ -23375,7 +23383,7 @@ __DEV__ &&
         version: rendererVersion,
         rendererPackageName: rendererPackageName,
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-www-modern-ad68f00c-20261219"
+        reconcilerVersion: "19.3.0-www-modern-63e4b6ba-20261219"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);
