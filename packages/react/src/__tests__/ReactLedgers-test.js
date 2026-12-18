@@ -17,6 +17,15 @@ describe('ReactLedgers', () => {
     React = require('react/react.react-server');
   });
 
+  if (gate(flags => flags.source)) {
+    // The server entry point may omit the API when ledgers are disabled.
+    // @gate !enableFlightLedgers
+    it('rejects ledger creation when Flight cannot serialize totals', () => {
+      const {createBitLedger} = require('react/src/ReactLedgers');
+      expect(() => createBitLedger()).toThrow('Not implemented.');
+    });
+  }
+
   // @gate enableFlightLedgers
   it('creates opaque, frozen ledger types', () => {
     const types = [
