@@ -11,8 +11,13 @@ import {
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
+  parseElementDisplayNameFromBackend,
   printOperationsArray,
 } from 'react-devtools-shared/src/utils';
+import {
+  ElementTypeContext,
+  ElementTypeFunction,
+} from 'react-devtools-shared/src/frontend/types';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
 import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
 import {
@@ -84,6 +89,57 @@ describe('utils', () => {
         ['div', null],
         ['App', null],
       ]);
+    });
+  });
+
+  describe('parseElementDisplayNameFromBackend', () => {
+    it('should split HOC names for function components', () => {
+      expect(
+        parseElementDisplayNameFromBackend(
+          'withTag(MyComponent)',
+          ElementTypeFunction,
+        ),
+      ).toEqual({
+        formattedDisplayName: 'MyComponent',
+        hocDisplayNames: ['withTag'],
+        compiledWithForget: false,
+      });
+    });
+
+    it('should split HOC names for context providers and consumers', () => {
+      expect(
+        parseElementDisplayNameFromBackend(
+          'overlay(MyContext).Provider',
+          ElementTypeContext,
+        ),
+      ).toEqual({
+        formattedDisplayName: 'MyContext.Provider',
+        hocDisplayNames: ['overlay'],
+        compiledWithForget: false,
+      });
+      expect(
+        parseElementDisplayNameFromBackend(
+          'outer(inner(MyContext)).Consumer',
+          ElementTypeContext,
+        ),
+      ).toEqual({
+        formattedDisplayName: 'MyContext.Consumer',
+        hocDisplayNames: ['outer', 'inner'],
+        compiledWithForget: false,
+      });
+    });
+
+    it('should leave plain context names unchanged', () => {
+      expect(
+        parseElementDisplayNameFromBackend(
+          'MyContext.Provider',
+          ElementTypeContext,
+        ),
+      ).toEqual({
+        formattedDisplayName: 'MyContext.Provider',
+        hocDisplayNames: null,
+        compiledWithForget: false,
+      });
     });
   });
 
