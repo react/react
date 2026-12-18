@@ -30,7 +30,6 @@ export const enableFizzExternalRuntime = true;
 export const enableInfiniteRenderLoopDetection = false;
 export const enableInfiniteRenderLoopDetectionForceThrow = false;
 export const enableConditionalUseWarning = false;
-export const enableLegacyCache = false;
 export const enableLegacyFBSupport = false;
 export const enableLegacyHidden = false;
 export const enableNoCloningMemoCache = false;
@@ -64,6 +63,7 @@ export const enableFizzBlockingRender = true;
 export const enableSrcObject = false;
 export const enableHydrationChangeEvent = false;
 export const enableDefaultTransitionIndicator = true;
+export const enableSuspenseThrottleConfig = false;
 export const ownerStackLimit = 1e4;
 export const enableOptimisticKey = false;
 

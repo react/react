@@ -13,7 +13,6 @@ import type {
   SuspenseHydrationCallbacks,
   TransitionTracingCallbacks,
 } from './ReactInternalTypes';
-import type {Cache} from './ReactFiberCacheComponent';
 import type {Container} from './ReactFiberConfig';
 
 import {noTimeout} from './ReactFiberConfig';
@@ -34,15 +33,19 @@ import {
   enableViewTransition,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
+import {
+  DEFAULT_SUSPENSE_THROTTLE_MS,
+  getValidSuspenseThrottle,
+  validateSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 import {initializeUpdateQueue} from './ReactFiberClassUpdateQueue';
 import {ConcurrentRoot} from './ReactRootTags';
-import {createCache, retainCache} from './ReactFiberCacheComponent';
 
 export type RootState = {
   element: any,
   isDehydrated: boolean,
-  cache: Cache,
 };
 
 function FiberRootNode(
@@ -97,9 +100,6 @@ function FiberRootNode(
     this.pendingIndicator = null;
   }
 
-  this.pooledCache = null;
-  this.pooledCacheLanes = NoLanes;
-
   if (enableSuspenseCallback) {
     this.hydrationCallbacks = null;
   }
@@ -108,6 +108,11 @@ function FiberRootNode(
 
   if (enableViewTransition) {
     this.transitionTypes = null;
+  }
+
+  if (enableSuspenseThrottleConfig) {
+    this.pendingRevealThrottleCutoff = -1;
+    this.suspenseThrottle = DEFAULT_SUSPENSE_THROTTLE_MS;
   }
 
   if (enableGestureTransition) {
@@ -195,26 +200,33 @@ export function createFiberRoot(
   root.current = uninitializedFiber;
   uninitializedFiber.stateNode = root;
 
-  const initialCache = createCache();
-  retainCache(initialCache);
-
-  // The pooledCache is a fresh cache instance that is used temporarily
-  // for newly mounted boundaries during a render. In general, the
-  // pooledCache is always cleared from the root at the end of a render:
-  // it is either released when render commits, or moved to an Offscreen
-  // component if rendering suspends. Because the lifetime of the pooled
-  // cache is distinct from the main memoizedState.cache, it must be
-  // retained separately.
-  root.pooledCache = initialCache;
-  retainCache(initialCache);
   const initialState: RootState = {
     element: initialChildren,
     isDehydrated: hydrate,
-    cache: initialCache,
   };
   uninitializedFiber.memoizedState = initialState;
 
   initializeUpdateQueue(uninitializedFiber);
 
   return root;
+}
+
+// enableSuspenseThrottleConfig only. Sets the root's default Suspense throttle,
+// which boundaries without an `unstable_throttle` prop use. Call it right after
+// creating the root, before rendering anything.
+export function setRootSuspenseThrottle(
+  root: FiberRoot,
+  suspenseThrottle: mixed,
+): void {
+  if (enableSuspenseThrottleConfig) {
+    if (__DEV__) {
+      validateSuspenseThrottle(
+        suspenseThrottle,
+        'The `unstable_suspenseThrottle` root option',
+      );
+    }
+    const throttle = getValidSuspenseThrottle(suspenseThrottle);
+    root.suspenseThrottle =
+      throttle !== null ? throttle : DEFAULT_SUSPENSE_THROTTLE_MS;
+  }
 }
