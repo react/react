@@ -123,6 +123,7 @@ const discreteReplayableEvents: Array<DOMEventName> = [
   'change',
   'contextmenu',
   'reset',
+  'command',
   // 'submit', // stopPropagation blocks the replay mechanism
 ];
 

@@ -213,6 +213,70 @@ describe('ReactDOMServerSelectiveHydration', () => {
     document.body.removeChild(container);
   });
 
+  it('hydrates the target boundary synchronously during a command event', async () => {
+    function Child({text}) {
+      Scheduler.log(text);
+      return (
+        <div
+          id={text}
+          onCommand={e => {
+            e.preventDefault();
+            Scheduler.log('Command ' + text);
+          }}>
+          {text}
+        </div>
+      );
+    }
+
+    function App() {
+      Scheduler.log('App');
+      return (
+        <div>
+          <Suspense fallback="Loading...">
+            <Child text="A" />
+          </Suspense>
+          <Suspense fallback="Loading...">
+            <Child text="B" />
+          </Suspense>
+        </div>
+      );
+    }
+
+    const finalHTML = ReactDOMServer.renderToString(<App />);
+
+    assertLog(['App', 'A', 'B']);
+
+    const container = document.createElement('div');
+    // We need this to be in the document since we'll dispatch events on it.
+    document.body.appendChild(container);
+
+    container.innerHTML = finalHTML;
+
+    const target = container.querySelector('#B');
+
+    ReactDOMClient.hydrateRoot(container, <App />);
+
+    // Nothing has been hydrated so far.
+    assertLog([]);
+
+    // The command event doesn't bubble, so the listener on the target only
+    // exists once its boundary hydrates synchronously during the event.
+    const result = target.dispatchEvent(
+      new Event('command', {bubbles: false, cancelable: true}),
+    );
+
+    // The event should have been canceled because we called preventDefault.
+    expect(result).toBe(false);
+
+    // We rendered App, B and then invoked the event without rendering A.
+    assertLog(['App', 'B', 'Command B']);
+
+    // After continuing the scheduler, we finally hydrate A.
+    await waitForAll(['A']);
+
+    document.body.removeChild(container);
+  });
+
   it('hydrates at higher pri if sync did not work first time', async () => {
     let suspend = false;
     let resolve;
