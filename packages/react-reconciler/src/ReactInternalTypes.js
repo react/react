@@ -35,7 +35,6 @@ import type {
   SuspenseInstance,
   TransitionStatus,
 } from './ReactFiberConfig';
-import type {Cache} from './ReactFiberCacheComponent';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
@@ -61,7 +60,6 @@ export type HookType =
   | 'useTransition'
   | 'useSyncExternalStore'
   | 'useId'
-  | 'useCacheRefresh'
   | 'useOptimistic'
   | 'useFormState'
   | 'useActionState';
@@ -260,9 +258,6 @@ type BaseFiberRootProperties = {
   entangledLanes: Lanes,
   entanglements: LaneMap<Lanes>,
 
-  pooledCache: Cache | null,
-  pooledCacheLanes: Lanes,
-
   // TODO: In Fizz, id generation is specific to each server config. Maybe we
   // should do this in Fiber, too? Deferring this decision for now because
   // there's no other place to store the prefix except for an internal field on
@@ -446,7 +441,6 @@ export type Dispatcher = {
     getServerSnapshot?: () => T,
   ): T,
   useId(): string,
-  useCacheRefresh: () => <T>(?() => T, ?T) => void,
   useMemoCache: (size: number) => Array<any>,
   useHostTransitionStatus: () => TransitionStatus,
   useOptimistic: <S, A>(
@@ -465,22 +459,16 @@ export type Dispatcher = {
   ) => [Awaited<S>, (P) => void, boolean],
 };
 
-// Used by React.cache to notify the renderer when a unit of work is reused.
-// For example, this is used to track cached Ledger writes.
-export type UnitCacheHooks = {
-  hit: (unit: mixed) => void,
-  miss: <T>(
-    cacheEntry: {u: mixed, ...},
-    fn: (...Array<mixed>) => T,
-    args: Array<mixed>,
-  ) => T,
-};
+// WeakMap storage keyed by consumer-owned objects or functions.
+export type LaneStorage = WeakMap<Object, any>;
+
+export type CacheCall = (fn: Function, args: $ReadOnlyArray<mixed>) => mixed;
 
 export type AsyncDispatcher = {
-  getCacheForType: <T>(resourceType: () => T) => T,
-  cacheSignal: () => null | AbortSignal,
-  // Installed by Flight when the host supports async context.
-  units: null | UnitCacheHooks,
+  cache?: CacheCall,
+  // Flight cache storage. Absent on Fizz and Fiber.
+  getCacheForType?: <T>(resourceType: () => T) => T,
+  cacheSignal?: () => null | AbortSignal,
   addToLedger?: (ledger: Ledger<empty>, entry: mixed) => void,
   // DEV-only
   getOwner: () => null | Fiber | ReactComponentInfo | ComponentStackNode,
