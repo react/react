@@ -203,6 +203,251 @@ describe('ReactCache', () => {
     expect(z).not.toBe(x);
   });
 
+  // Flush microtasks so settled thenables ping and retry the Flight render.
+  async function flushPings() {
+    for (let i = 0; i < 5; i++) {
+      await 0;
+    }
+  }
+
+  async function renderOnClient(result) {
+    const ReactNoop = require('react-noop-renderer');
+    const {act} = require('internal-test-utils');
+    const root = ReactNoop.createRoot();
+    const model = await ReactNoopFlightClient.read(result);
+    await act(() => root.render(model));
+    return root;
+  }
+
+  it('retries a cached function that suspended once its promise resolves', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let calls = 0;
+    const read = cache(() => {
+      calls++;
+      return React.use(promise);
+    });
+    function Test() {
+      return read();
+    }
+
+    const errors = [];
+    const result = ReactNoopFlightServer.render(<Test />, {
+      onError(x) {
+        errors.push(x);
+      },
+    });
+    expect(calls).toBe(1);
+    resolve('Hi');
+    await flushPings();
+
+    expect(await ReactNoopFlightClient.read(result)).toBe('Hi');
+    expect(errors).toEqual([]);
+    expect(calls).toBe(2);
+  });
+
+  it('isolates use() calls inside a cached function from its caller', async () => {
+    let resolveA;
+    let resolveB;
+    const a = new Promise(r => (resolveA = r));
+    const b = new Promise(r => (resolveB = r));
+    const read = cache(() => React.use(a));
+    function Test() {
+      return read() + React.use(b);
+    }
+
+    const result = ReactNoopFlightServer.render(<Test />);
+    resolveA('A');
+    await flushPings();
+    // When `Test` retries after `b` resolves, `read()` hits the cache and skips
+    // `use(a)`. `Test`'s `use(b)` must still read `b`, not `a`.
+    resolveB('B');
+    await flushPings();
+    expect(await ReactNoopFlightClient.read(result)).toBe('AB');
+  });
+
+  it('reuses tracked thenables when a cached function retries', async () => {
+    let calls = 0;
+    const read = cache(() => {
+      calls++;
+      if (calls > 2) {
+        throw new Error(
+          'Expected retry to reuse the first promise instead of suspending again',
+        );
+      }
+      return React.use(Promise.resolve(calls));
+    });
+    function Test() {
+      return read();
+    }
+
+    const result = ReactNoopFlightServer.render(<Test />);
+    await flushPings();
+    expect(await ReactNoopFlightClient.read(result)).toBe(1);
+    expect(calls).toBe(2);
+  });
+
+  it('replays use() when a fresh argument misses the cache on every attempt', async () => {
+    let calls = 0;
+    const read = cache(options => {
+      if (++calls > 2) {
+        return 'Retried forever';
+      }
+      return React.use(Promise.resolve(calls));
+    });
+    function Test() {
+      return read({});
+    }
+
+    const result = ReactNoopFlightServer.render(<Test />);
+    await flushPings();
+    expect(await ReactNoopFlightClient.read(result)).toBe(1);
+    expect(calls).toBe(2);
+  });
+
+  it('skips only the use() calls that ran inside a cache hit on replay', async () => {
+    const inner = cache(() => React.use(Promise.resolve('A')));
+    const outer = cache(() => inner() + React.use(Promise.resolve('B')));
+    let renders = 0;
+    function Test() {
+      if (++renders > 5) {
+        return 'Retried forever';
+      }
+      const first = outer();
+      const second = React.use(Promise.resolve('C'));
+      return first + second + inner() + React.use(Promise.resolve('D'));
+    }
+
+    const result = ReactNoopFlightServer.render(<Test />);
+    await flushPings();
+    await flushPings();
+    expect(await ReactNoopFlightClient.read(result)).toBe('ABCAD');
+  });
+
+  it('forwards debug info from promises read inside a cached function', async () => {
+    if (__DEV__) {
+      const promise = Promise.resolve('A');
+      promise._debugInfo = [{name: 'CachedDependency', env: 'Server'}];
+      const read = cache(() => React.use(promise));
+      const Test = () => read() + React.use(Promise.resolve('B'));
+      const result = ReactNoopFlightServer.render(<Test />);
+      await flushPings();
+      expect(await ReactNoopFlightClient.read(result)).toBe('AB');
+      const rows = result.map(chunk => Buffer.from(chunk).toString()).join('');
+      expect(rows).toContain('CachedDependency');
+    }
+  });
+
+  it('dedupes concurrent callers of a cached function while it is suspended', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let calls = 0;
+    const read = cache(() => {
+      calls++;
+      return React.use(promise);
+    });
+    function Test() {
+      return read();
+    }
+
+    const errors = [];
+    const result = ReactNoopFlightServer.render(
+      <>
+        <Test />
+        <Test />
+      </>,
+      {
+        onError(x) {
+          errors.push(x);
+        },
+      },
+    );
+    // Second caller suspends on the cached thenable instead of re-running.
+    expect(calls).toBe(1);
+    resolve('Hi');
+    await flushPings();
+
+    expect(await renderOnClient(result)).toMatchRenderedOutput('HiHi');
+    expect(errors).toEqual([]);
+    // First retry recomputes and caches the value for the second caller.
+    expect(calls).toBe(2);
+  });
+
+  it('caches the rejected error after a suspended cached function retries', async () => {
+    let reject;
+    const promise = new Promise((_, r) => (reject = r));
+    let calls = 0;
+    const read = cache(() => {
+      calls++;
+      return React.use(promise);
+    });
+    function Test() {
+      return read();
+    }
+
+    const errors = [];
+    ReactNoopFlightServer.render(
+      <>
+        <Test />
+        <Test />
+      </>,
+      {
+        onError(x) {
+          errors.push(x.message);
+        },
+      },
+    );
+    reject(new Error('Oops'));
+    await flushPings();
+
+    expect(errors).toEqual(['Oops', 'Oops']);
+    expect(calls).toBe(2);
+  });
+
+  it('retries a cached function that throws a thenable directly once it resolves', async () => {
+    let resolve;
+    let value = null;
+    const promise = new Promise(r => (resolve = r)).then(v => {
+      value = v;
+    });
+    let calls = 0;
+    const read = cache(() => {
+      calls++;
+      if (value === null) {
+        throw promise;
+      }
+      return value;
+    });
+    // Stop an infinite retry loop if the settled thenable stayed cached.
+    let renders = 0;
+    function Test() {
+      if (++renders > 10) {
+        return 'Retried forever';
+      }
+      return read();
+    }
+
+    const errors = [];
+    const result = ReactNoopFlightServer.render(
+      <>
+        <Test />
+        <Test />
+      </>,
+      {
+        onError(x) {
+          errors.push(x);
+        },
+      },
+    );
+    expect(calls).toBe(1);
+    resolve('Hi');
+    await flushPings();
+
+    expect(await renderOnClient(result)).toMatchRenderedOutput('HiHi');
+    expect(errors).toEqual([]);
+    expect(calls).toBe(2);
+  });
+
   it('introspection of returned wrapper function is same on client and server', async () => {
     // When the variant flag is true, test the client version of `cache`.
     if (gate(flags => flags.variant)) {

@@ -8,14 +8,10 @@
  */
 
 import * as React from 'react';
-import {
-  useCallback,
-  useContext,
-  unstable_useCacheRefresh as useCacheRefresh,
-} from 'react';
+import {useCallback, useContext, startTransition} from 'react';
 import ErrorBoundary from '../ErrorBoundary';
 import {TreeStateContext} from './TreeContext';
-import {clearCacheBecauseOfError} from '../../../inspectedElementCache';
+import {InspectedElementContext} from './InspectedElementContext';
 import styles from './InspectedElementErrorBoundary.css';
 
 type WrapperProps = {
@@ -29,9 +25,9 @@ export default function InspectedElementErrorBoundaryWrapper({
   // This seems best since an error inspecting one element isn't likely to be relevant to another element.
   const {inspectedElementID} = useContext(TreeStateContext);
 
-  const refresh = useCacheRefresh();
+  const {refresh} = useContext(InspectedElementContext);
   const handleDsmiss = useCallback(() => {
-    clearCacheBecauseOfError(refresh);
+    startTransition(refresh);
   }, [refresh]);
 
   return (
