@@ -601,6 +601,44 @@ describe('ReactFlightDOMEdge', () => {
     expect(value).toBe('done');
   });
 
+  it('delivers a Set containing itself with its entries already installed', async () => {
+    const set = new Set();
+    set.add(set);
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(set),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => {
+        const self = Array.from(value)[0];
+        observed.push([value.size, self instanceof Set && self.size]);
+      });
+    });
+    expect(observed).toEqual([[1, 1]]);
+  });
+
+  it('delivers a Map containing itself with its entries already installed', async () => {
+    const map = new Map();
+    map.set('self', map);
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(map),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => {
+        const self = value.get('self');
+        observed.push([value.size, self instanceof Map && self.size]);
+      });
+    });
+    expect(observed).toEqual([[1, 1]]);
+  });
+
   // @gate __DEV__
   it('fills in the cause of an Error that loads after the Error', async () => {
     let resolveCause;
@@ -4022,6 +4060,44 @@ describe('ReactFlightDOMEdge', () => {
     });
     expect(React.isValidElement(root.first)).toBe(true);
     expect(root.second).toBe(root.first);
+  });
+
+  it('reads a cyclic model of another response while a client module is evaluated', async () => {
+    // The Map is sent in a row of its own, so the two rows refer to each other.
+    const cyclic = {};
+    cyclic.map = new Map([['self', cyclic]]);
+    const cyclicStream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(cyclic, webpackMap),
+    );
+    const other = ReactServerDOMClient.createFromReadableStream(cyclicStream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    // Every row of the other response has arrived, and nothing has read it.
+    await flushImmediates();
+
+    let read = 'not read';
+    const clientModule = clientExports({
+      get value() {
+        other.then(result => {
+          read = result;
+        });
+        return 'client value';
+      },
+    });
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {value: clientModule.value},
+        webpackMap,
+      ),
+    );
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    // The rows arrive before the model is read, so the export is read while
+    // the model is parsed.
+    await flushImmediates();
+    expect((await root).value).toBe('client value');
+    expect(read.map.get('self')).toBe(read);
   });
 
   it('initializes elements whose props refer to each other together', async () => {
