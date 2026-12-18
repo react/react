@@ -293,20 +293,130 @@ let focusedActivity: null | Fiber = null;
 const idToSuspenseNodeMap: Map<FiberInstance['id'], SuspenseNode> = new Map();
 
 // Map of canonical HostInstances to the nearest parent DevToolsInstance.
-const publicInstanceToDevToolsInstanceMap: Map<HostInstance, DevToolsInstance> =
-  new Map();
+// WeakMap for object keys; Map fallback only for legacy RN Paper numeric tags.
+const publicInstanceToDevToolsInstanceWeakMap: WeakMap<
+  Object,
+  DevToolsInstance,
+> = new WeakMap();
+const primitivePublicInstanceToDevToolsInstanceMap: Map<
+  HostInstance,
+  DevToolsInstance,
+> = new Map();
 // Map of resource DOM nodes to all the nearest DevToolsInstances that depend on it.
-const hostResourceToDevToolsInstanceMap: Map<
+const hostResourceToDevToolsInstanceWeakMap: WeakMap<
+  Object,
+  Set<DevToolsInstance>,
+> = new WeakMap();
+const primitiveHostResourceToDevToolsInstanceMap: Map<
   HostInstance,
   Set<DevToolsInstance>,
 > = new Map();
+
+function isWeakMapKey(value: HostInstance): boolean {
+  return (
+    (typeof value === 'object' && value !== null) || typeof value === 'function'
+  );
+}
+
+function getDevToolsInstanceForPublicInstance(
+  publicInstance: HostInstance,
+): DevToolsInstance | void {
+  if (isWeakMapKey(publicInstance)) {
+    return publicInstanceToDevToolsInstanceWeakMap.get(publicInstance);
+  }
+  return primitivePublicInstanceToDevToolsInstanceMap.get(publicInstance);
+}
+
+function setDevToolsInstanceForPublicInstance(
+  publicInstance: HostInstance,
+  nearestInstance: DevToolsInstance,
+): void {
+  if (isWeakMapKey(publicInstance)) {
+    publicInstanceToDevToolsInstanceWeakMap.set(
+      publicInstance,
+      nearestInstance,
+    );
+  } else {
+    primitivePublicInstanceToDevToolsInstanceMap.set(
+      publicInstance,
+      nearestInstance,
+    );
+  }
+}
+
+function deleteDevToolsInstanceForPublicInstance(
+  publicInstance: HostInstance,
+): void {
+  if (isWeakMapKey(publicInstance)) {
+    publicInstanceToDevToolsInstanceWeakMap.delete(publicInstance);
+  } else {
+    primitivePublicInstanceToDevToolsInstanceMap.delete(publicInstance);
+  }
+}
+
+function getHostResourceInstances(
+  publicInstance: HostInstance,
+): Set<DevToolsInstance> | void {
+  if (isWeakMapKey(publicInstance)) {
+    return hostResourceToDevToolsInstanceWeakMap.get(publicInstance);
+  }
+  return primitiveHostResourceToDevToolsInstanceMap.get(publicInstance);
+}
+
+function setHostResourceInstances(
+  publicInstance: HostInstance,
+  resourceInstances: Set<DevToolsInstance>,
+): void {
+  if (isWeakMapKey(publicInstance)) {
+    hostResourceToDevToolsInstanceWeakMap.set(
+      publicInstance,
+      resourceInstances,
+    );
+  } else {
+    primitiveHostResourceToDevToolsInstanceMap.set(
+      publicInstance,
+      resourceInstances,
+    );
+  }
+}
+
+function deleteHostResourceInstances(publicInstance: HostInstance): void {
+  if (isWeakMapKey(publicInstance)) {
+    hostResourceToDevToolsInstanceWeakMap.delete(publicInstance);
+  } else {
+    primitiveHostResourceToDevToolsInstanceMap.delete(publicInstance);
+  }
+}
+
+function getMountedDevToolsInstanceForPublicInstance(
+  publicInstance: HostInstance,
+): DevToolsInstance | void {
+  const instance = getDevToolsInstanceForPublicInstance(publicInstance);
+  if (instance === undefined) {
+    return undefined;
+  }
+  let mountedInstance: null | DevToolsInstance = instance;
+  while (
+    mountedInstance !== null &&
+    mountedInstance.kind === FILTERED_FIBER_INSTANCE
+  ) {
+    mountedInstance = mountedInstance.parent;
+  }
+  if (
+    mountedInstance === null ||
+    !idToDevToolsInstanceMap.has(mountedInstance.id)
+  ) {
+    return undefined;
+  }
+  return instance;
+}
 
 function aquireHostInstance(
   nearestInstance: DevToolsInstance,
   hostInstance: HostInstance,
 ): void {
   const publicInstance = getPublicInstance(hostInstance);
-  publicInstanceToDevToolsInstanceMap.set(publicInstance, nearestInstance);
+  setDevToolsInstanceForPublicInstance(publicInstance, nearestInstance);
 }
 
 function releaseHostInstance(
@@ -315,9 +425,15 @@ function releaseHostInstance(
 ): void {
   const publicInstance = getPublicInstance(hostInstance);
   if (
-    publicInstanceToDevToolsInstanceMap.get(publicInstance) === nearestInstance
+    getDevToolsInstanceForPublicInstance(publicInstance) === nearestInstance
   ) {
-    publicInstanceToDevToolsInstanceMap.delete(publicInstance);
+    deleteDevToolsInstanceForPublicInstance(publicInstance);
+  }
+  if (
+    publicInstance !== hostInstance &&
+    getDevToolsInstanceForPublicInstance(hostInstance) === nearestInstance
+  ) {
+    deleteDevToolsInstanceForPublicInstance(hostInstance);
   }
 }
 
@@ -328,13 +444,12 @@ function aquireHostResource(
   const hostInstance = resource && resource.instance;
   if (hostInstance) {
     const publicInstance = getPublicInstance(hostInstance);
-    let resourceInstances =
-      hostResourceToDevToolsInstanceMap.get(publicInstance);
+    let resourceInstances = getHostResourceInstances(publicInstance);
     if (resourceInstances === undefined) {
       resourceInstances = new Set();
-      hostResourceToDevToolsInstanceMap.set(publicInstance, resourceInstances);
+      setHostResourceInstances(publicInstance, resourceInstances);
       // Store the first match in the main map for quick access when selecting DOM node.
-      publicInstanceToDevToolsInstanceMap.set(publicInstance, nearestInstance);
+      setDevToolsInstanceForPublicInstance(publicInstance, nearestInstance);
     }
     resourceInstances.add(nearestInstance);
   }
@@ -347,24 +462,19 @@ function releaseHostResource(
   const hostInstance = resource && resource.instance;
   if (hostInstance) {
     const publicInstance = getPublicInstance(hostInstance);
-    const resourceInstances =
-      hostResourceToDevToolsInstanceMap.get(publicInstance);
+    const resourceInstances = getHostResourceInstances(publicInstance);
     if (resourceInstances !== undefined) {
       resourceInstances.delete(nearestInstance);
       if (resourceInstances.size === 0) {
-        hostResourceToDevToolsInstanceMap.delete(publicInstance);
-        publicInstanceToDevToolsInstanceMap.delete(publicInstance);
+        deleteHostResourceInstances(publicInstance);
+        deleteDevToolsInstanceForPublicInstance(publicInstance);
       } else if (
-        publicInstanceToDevToolsInstanceMap.get(publicInstance) ===
-        nearestInstance
+        getDevToolsInstanceForPublicInstance(publicInstance) === nearestInstance
       ) {
         // This was the first one. Store the next first one in the main map for easy access.
         // eslint-disable-next-line no-for-of-loops/no-for-of-loops
         for (const firstInstance of resourceInstances) {
-          publicInstanceToDevToolsInstanceMap.set(
-            publicInstance,
-            firstInstance,
-          );
+          setDevToolsInstanceForPublicInstance(publicInstance, firstInstance);
           break;
         }
       }
@@ -1251,10 +1361,6 @@ export function attach(
         setSuspenseHandler(shouldSuspendFiberAlwaysFalse);
       }
     }
-
-    // TODO: Consider using a WeakMap instead. The only thing where that doesn't work
-    // is React Native Paper which tracks tags but that support is eventually going away
-    // and can use the old findFiberByHostInstance strategy.
 
     if (fiber.tag === HostHoistable) {
       releaseHostResource(nearestInstance, fiber.memoizedState);
@@ -5314,7 +5420,10 @@ export function attach(
 
   function getNearestMountedDOMNode(publicInstance: Element): null | Element {
     let domNode: null | Element = publicInstance;
-    while (domNode && !publicInstanceToDevToolsInstanceMap.has(domNode)) {
+    while (
+      domNode &&
+      getMountedDevToolsInstanceForPublicInstance(domNode) === undefined
+    ) {
       // $FlowFixMe[incompatible-type]: In practice this is either null or Element.
       domNode = domNode.parentNode;
     }
@@ -5324,7 +5433,8 @@ export function attach(
   function getElementIDForHostInstance(
     publicInstance: HostInstance,
   ): number | null {
-    const instance = publicInstanceToDevToolsInstanceMap.get(publicInstance);
+    const instance =
+      getMountedDevToolsInstanceForPublicInstance(publicInstance);
     if (instance !== undefined) {
       if (instance.kind === FILTERED_FIBER_INSTANCE) {
         // A Filtered Fiber Instance will always have a Virtual Instance as a parent.
@@ -5338,7 +5448,8 @@ export function attach(
   function getSuspenseNodeIDForHostInstance(
     publicInstance: HostInstance,
   ): number | null {
-    const instance = publicInstanceToDevToolsInstanceMap.get(publicInstance);
+    const instance =
+      getMountedDevToolsInstanceForPublicInstance(publicInstance);
     if (instance !== undefined) {
       // Pick nearest unfiltered SuspenseNode instance.
       let suspenseInstance = instance;
