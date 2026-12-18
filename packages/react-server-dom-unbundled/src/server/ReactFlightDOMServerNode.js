@@ -593,7 +593,15 @@ function decodeReplyFromBusboy<T>(
     }
   }
 
-  busboyStream.on('field', (name, value) => {
+  busboyStream.on('field', (name, value, {nameTruncated, valueTruncated}) => {
+    if (nameTruncated || valueTruncated) {
+      busboyStream.destroy(
+        new Error(
+          'A form field exceeded the configured size limit and was truncated.',
+        ),
+      );
+      return;
+    }
     if (tail !== null) {
       // A file is in flight; queue the field on the tail (most recent) pending
       // file so it resolves after that file, preserving payload order.
@@ -644,6 +652,19 @@ function decodeReplyFromBusboy<T>(
     value.on('error', error => {
       busboyStream.destroy(error);
     });
+    value.on('limit', () => {
+      // The file exceeded the configured size limit and busboy truncated it.
+      // Don't resolve the reply with partial data. Busboy still touches the
+      // file stream after emitting 'limit', so it can't be destroyed
+      // synchronously from here. Fail the reply now and tear down the parser
+      // on the next tick.
+      const error = new Error('A file exceeded the configured size limit.');
+      closed = true;
+      head = null;
+      tail = null;
+      reportGlobalError(response, error);
+      process.nextTick(() => busboyStream.destroy(error));
+    });
     value.on('end', () => {
       pendingFile.complete = true;
       flush();
@@ -661,7 +682,29 @@ function decodeReplyFromBusboy<T>(
       );
     }
   });
+  busboyStream.on('partsLimit', () => {
+    busboyStream.destroy(new Error('The reply exceeded the parts limit.'));
+  });
+  busboyStream.on('filesLimit', () => {
+    busboyStream.destroy(new Error('The reply exceeded the files limit.'));
+  });
+  busboyStream.on('fieldsLimit', () => {
+    busboyStream.destroy(new Error('The reply exceeded the fields limit.'));
+  });
+  busboyStream.on('close', () => {
+    // If the parser is destroyed before it finishes and without an error, there
+    // will be no 'finish' or 'error' event so the reply would never settle.
+    if (!bodyFinished && !closed) {
+      closed = true;
+      head = null;
+      tail = null;
+      reportGlobalError(response, new Error('Connection closed.'));
+    }
+  });
   busboyStream.on('error', err => {
+    closed = true;
+    head = null;
+    tail = null;
     reportGlobalError(
       response,
       // $FlowFixMe[incompatible-type] types Error and mixed are incompatible
