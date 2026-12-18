@@ -2183,6 +2183,111 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(container.textContent).toBe('Hi');
   });
 
+  it('commits a transition that gave up hydrating after a throttled retry is interrupted by a ping', async () => {
+    // This test intentionally flushes work without `act`. Inside an `act`
+    // scope, React commits retries immediately instead of throttling them, so
+    // the throttled retry that this test depends on would never happen.
+    const Context = React.createContext('Hello');
+
+    let resolveChild;
+    const childPromise = new Promise(resolve => (resolveChild = resolve));
+    let resolveSibling;
+    const siblingPromise = new Promise(resolve => (resolveSibling = resolve));
+
+    function Child() {
+      return 'World';
+    }
+    let LazyChild = Child;
+
+    function Sibling() {
+      return <p>Sibling</p>;
+    }
+    const LazySibling = React.lazy(() =>
+      siblingPromise.then(() => ({default: Sibling})),
+    );
+
+    function Text() {
+      return <span>{React.useContext(Context)}</span>;
+    }
+
+    function ChildSlot() {
+      return <LazyChild />;
+    }
+
+    const boundary = (
+      <Suspense fallback="Loading...">
+        <Text />
+        <ChildSlot />
+      </Suspense>
+    );
+
+    let setCount;
+    const Parent = React.memo(function Parent() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return (
+        <div>
+          {count}
+          {boundary}
+        </div>
+      );
+    });
+
+    function App({text}) {
+      return (
+        <Context.Provider value={text}>
+          <Parent />
+          {text === 'Hello' ? null : (
+            <Suspense fallback={null}>
+              <LazySibling />
+            </Suspense>
+          )}
+        </Context.Provider>
+      );
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App text="Hello" />);
+    const span = container.getElementsByTagName('span')[0];
+
+    LazyChild = React.lazy(() => childPromise.then(() => ({default: Child})));
+    const root = ReactDOMClient.hydrateRoot(container, <App text="Hello" />, {
+      onRecoverableError(error) {
+        Scheduler.log('onRecoverableError: ' + normalizeError(error.message));
+      },
+    });
+    await waitForPaint([]);
+
+    // The context change reaches the dehydrated boundary. Hydrating it at a
+    // higher priority suspends on the lazy child, so the transition gives up
+    // on hydrating the boundary and waits for it.
+    React.startTransition(() => root.render(<App text="Hi" />));
+    await waitForAll([]);
+
+    // An unrelated update re-renders the parent of the dehydrated boundary.
+    setCount(1);
+    await waitForAll([]);
+
+    // The boundary hydrates in a retry, whose commit is throttled.
+    resolveChild();
+    await childPromise;
+    await waitForAll([]);
+
+    // Before the throttled retry commits, the transition is pinged by other
+    // data it was waiting on.
+    resolveSibling();
+    await siblingPromise;
+    await waitForAll([]);
+
+    jest.advanceTimersByTime(5000);
+    await waitForAll([]);
+
+    expect(container.getElementsByTagName('span')[0]).toBe(span);
+    expect(span.textContent).toBe('Hi');
+    expect(container.getElementsByTagName('p')[0].textContent).toBe('Sibling');
+    expect(container.firstChild.firstChild.textContent).toBe('1');
+  });
+
   it('replaces the fallback with client content if it is not rendered by the server', async () => {
     let suspend = false;
     const promise = new Promise(resolvePromise => {});
@@ -4135,7 +4240,7 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(ref.current).toBe(span);
   });
 
-  // Regression for https://github.com/facebook/react/issues/35210 and other issues where lazy elements created in flight
+  // Regression for https://github.com/react/react/issues/35210 and other issues where lazy elements created in flight
   // caused hydration issues b/c the replay pathway did not correctly reset the hydration cursor
   it('Can hydrate even when lazy content resumes immediately inside a HostComponent', async () => {
     let resolve;
@@ -4302,6 +4407,14 @@ describe('ReactDOMServerPartialHydration', () => {
   });
 
   it('recovers when an update changes a dehydrated boundary inside a suspended parent boundary', async () => {
+    await recoverDehydratedChild(undefined);
+  });
+
+  it('does not count a dehydrated child as a faster reveal than its parent', async () => {
+    await recoverDehydratedChild(0);
+  });
+
+  async function recoverDehydratedChild(throttle) {
     let suspend = false;
     let resolve;
     const promise = new Promise(resolvePromise => (resolve = resolvePromise));
@@ -4326,7 +4439,7 @@ describe('ReactDOMServerPartialHydration', () => {
         <div>
           <Suspense fallback={null}>
             {showSibling ? <Sibling /> : null}
-            <Suspense fallback={null}>
+            <Suspense fallback={null} unstable_throttle={throttle}>
               <span id="content">{showSibling ? 'b' : 'a'}</span>
             </Suspense>
           </Suspense>
@@ -4368,7 +4481,7 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(content).not.toBe(null);
     expect(content.style.display).not.toBe('none');
     expect(content.textContent).toBe('b');
-  });
+  }
 
   it('recovers when a transition changes a dehydrated boundary inside a suspended parent boundary', async () => {
     // Same as the previous test, except the update is wrapped
@@ -4431,5 +4544,166 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(content).not.toBe(null);
     expect(content.style.display).not.toBe('none');
     expect(content.textContent).toBe('b');
+  });
+
+  // Regression for https://github.com/facebook/react/issues/37551. `<head>` is
+  // the only "scoped" singleton: claiming it saves the outer hydration cursor so
+  // it can be restored when the scope is exited. Replaying the singleton
+  // re-claimed it and overwrote that saved cursor with one from inside <head>,
+  // so the content after the scope was not hydrated.
+  it('Can hydrate even when lazy content resumes immediately inside a scoped HostSingleton', async () => {
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = () => r({default: null});
+    });
+
+    const lazyContent = React.lazy(() => {
+      Scheduler.log('Lazy initializer called');
+      return promise;
+    });
+
+    function App() {
+      return (
+        <html>
+          <head>{lazyContent}</head>
+          <body>
+            <div>hello</div>
+          </body>
+        </html>
+      );
+    }
+
+    // Server-rendered HTML
+    document.head.innerHTML = '';
+    document.body.innerHTML = '<div>hello</div>';
+    const serverRenderedDiv = document.body.firstChild;
+
+    const hydrationErrors = [];
+
+    React.startTransition(() => {
+      ReactDOMClient.hydrateRoot(document, <App />, {
+        onRecoverableError(error) {
+          hydrationErrors.push(normalizeError(error.message));
+        },
+      });
+    });
+
+    await waitFor(['Lazy initializer called']);
+    resolve();
+    await waitForAll([]);
+
+    expect(hydrationErrors).toEqual([]);
+    expect(document.documentElement.outerHTML).toEqual(
+      '<html><head></head><body><div>hello</div></body></html>',
+    );
+    // The server node must be hydrated, not discarded and re-created.
+    expect(document.body.firstChild).toBe(serverRenderedDiv);
+  });
+
+  it('Can hydrate when a scoped HostSingleton with existing content is replayed', async () => {
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = () => r({default: <title>t</title>});
+    });
+
+    const lazyContent = React.lazy(() => {
+      Scheduler.log('Lazy initializer called');
+      return promise;
+    });
+
+    function App() {
+      return (
+        <html>
+          <head>{lazyContent}</head>
+          <body>
+            <div>hello</div>
+          </body>
+        </html>
+      );
+    }
+
+    // Server-rendered HTML
+    document.head.innerHTML = '<title>t</title>';
+    document.body.innerHTML = '<div>hello</div>';
+    const serverRenderedDiv = document.body.firstChild;
+
+    const hydrationErrors = [];
+
+    React.startTransition(() => {
+      ReactDOMClient.hydrateRoot(document, <App />, {
+        onRecoverableError(error) {
+          hydrationErrors.push(normalizeError(error.message));
+        },
+      });
+    });
+
+    await waitFor(['Lazy initializer called']);
+    resolve();
+    await waitForAll([]);
+
+    expect(hydrationErrors).toEqual([]);
+    expect(document.head.innerHTML).toEqual('<title>t</title>');
+    expect(document.body.firstChild).toBe(serverRenderedDiv);
+  });
+
+  it('Can hydrate when a scoped HostSingleton is replayed more than once', async () => {
+    let resolveA;
+    let resolveB;
+    const promiseA = new Promise(r => {
+      resolveA = () => r({default: null});
+    });
+    const promiseB = new Promise(r => {
+      resolveB = () => r({default: null});
+    });
+
+    const lazyA = React.lazy(() => {
+      Scheduler.log('A');
+      return promiseA;
+    });
+    const lazyB = React.lazy(() => {
+      Scheduler.log('B');
+      return promiseB;
+    });
+
+    function App() {
+      return (
+        <html>
+          <head>
+            {lazyA}
+            {lazyB}
+          </head>
+          <body>
+            <div>hello</div>
+          </body>
+        </html>
+      );
+    }
+
+    // Server-rendered HTML
+    document.head.innerHTML = '';
+    document.body.innerHTML = '<div>hello</div>';
+    const serverRenderedDiv = document.body.firstChild;
+
+    const hydrationErrors = [];
+
+    React.startTransition(() => {
+      ReactDOMClient.hydrateRoot(document, <App />, {
+        onRecoverableError(error) {
+          hydrationErrors.push(normalizeError(error.message));
+        },
+      });
+    });
+
+    await waitFor(['A']);
+    resolveA();
+    await waitFor(['B']);
+    resolveB();
+    await waitForAll([]);
+
+    expect(hydrationErrors).toEqual([]);
+    expect(document.documentElement.outerHTML).toEqual(
+      '<html><head></head><body><div>hello</div></body></html>',
+    );
+    expect(document.body.firstChild).toBe(serverRenderedDiv);
   });
 });

@@ -19,14 +19,12 @@ let useLayoutEffect;
 let useTransition;
 let startTransition;
 let act;
-let getCacheForType;
+let readText;
+let resolveText;
 let waitForAll;
 let waitFor;
 let waitForPaint;
 let assertLog;
-
-let caches;
-let seededCache;
 
 describe('ReactTransition', () => {
   beforeEach(() => {
@@ -39,7 +37,8 @@ describe('ReactTransition', () => {
     useTransition = React.useTransition;
     Suspense = React.Suspense;
     startTransition = React.startTransition;
-    getCacheForType = React.unstable_getCacheForType;
+    const {createTextCache} = require('internal-test-utils/createTextCache');
+    ({readText, resolveText} = createTextCache());
     act = require('internal-test-utils').act;
 
     const InternalTestUtils = require('internal-test-utils');
@@ -47,98 +46,7 @@ describe('ReactTransition', () => {
     waitFor = InternalTestUtils.waitFor;
     waitForPaint = InternalTestUtils.waitForPaint;
     assertLog = InternalTestUtils.assertLog;
-
-    caches = [];
-    seededCache = null;
   });
-
-  function createTextCache() {
-    if (seededCache !== null) {
-      // Trick to seed a cache before it exists.
-      // TODO: Need a built-in API to seed data before the initial render (i.e.
-      // not a refresh because nothing has mounted yet).
-      const cache = seededCache;
-      seededCache = null;
-      return cache;
-    }
-
-    const data = new Map();
-    const version = caches.length + 1;
-    const cache = {
-      version,
-      data,
-      resolve(text) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'resolved',
-            value: text,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'resolved';
-          record.value = text;
-          thenable.pings.forEach(t => t());
-        }
-      },
-      reject(text, error) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'rejected',
-            value: error,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'rejected';
-          record.value = error;
-          thenable.pings.forEach(t => t());
-        }
-      },
-    };
-    caches.push(cache);
-    return cache;
-  }
-
-  function readText(text) {
-    const textCache = getCacheForType(createTextCache);
-    const record = textCache.data.get(text);
-    if (record !== undefined) {
-      switch (record.status) {
-        case 'pending':
-          Scheduler.log(`Suspend! [${text}]`);
-          throw record.value;
-        case 'rejected':
-          Scheduler.log(`Error! [${text}]`);
-          throw record.value;
-        case 'resolved':
-          return textCache.version;
-      }
-    } else {
-      Scheduler.log(`Suspend! [${text}]`);
-
-      const thenable = {
-        pings: [],
-        then(resolve) {
-          if (newRecord.status === 'pending') {
-            thenable.pings.push(resolve);
-          } else {
-            Promise.resolve().then(() => resolve(newRecord.value));
-          }
-        },
-      };
-
-      const newRecord = {
-        status: 'pending',
-        value: thenable,
-      };
-      textCache.data.set(text, newRecord);
-
-      throw thenable;
-    }
-  }
 
   function Text({text}) {
     Scheduler.log(text);
@@ -151,24 +59,6 @@ describe('ReactTransition', () => {
     return text;
   }
 
-  function seedNextTextCache(text) {
-    if (seededCache === null) {
-      seededCache = createTextCache();
-    }
-    seededCache.resolve(text);
-  }
-
-  function resolveText(text) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].resolve(text)`.
-      caches[caches.length - 1].resolve(text);
-    }
-  }
-
-  // @gate enableLegacyCache
   it('isPending works even if called from outside an input event', async () => {
     let start;
     function App() {
@@ -209,7 +99,6 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Async');
   });
 
-  // @gate enableLegacyCache
   it('when multiple transitions update different queues, they entangle', async () => {
     let setA;
     let startTransitionA;
@@ -332,36 +221,21 @@ describe('ReactTransition', () => {
     await act(() => {
       resolveText('B: 1');
     });
-    assertLog(
-      gate('enableParallelTransitions')
-        ? ['B: 1', 'Suspend! [A: 1]']
-        : ['Suspend! [A: 1]', 'B: 1'],
-    );
+    assertLog(['B: 1', 'Suspend! [A: 1]']);
     expect(root).toMatchRenderedOutput(
-      gate('enableParallelTransitions') ? (
-        <>
-          <span>
-            <span>Pending A...</span>A: 0
-          </span>
-          <span>B: 1</span>
-        </>
-      ) : (
-        <>
-          <span>
-            <span>Pending A...</span>A: 0
-          </span>
-          <span>
-            <span>Pending B...</span>B: 0
-          </span>
-        </>
-      ),
+      <>
+        <span>
+          <span>Pending A...</span>A: 0
+        </span>
+        <span>B: 1</span>
+      </>,
     );
 
     // Resolve A
     await act(() => {
       resolveText('A: 1');
     });
-    assertLog(gate('enableParallelTransitions') ? ['A: 1'] : ['A: 1', 'B: 1']);
+    assertLog(['A: 1']);
     expect(root).toMatchRenderedOutput(
       <>
         <span>A: 1</span>
@@ -370,7 +244,6 @@ describe('ReactTransition', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('when multiple transitions update different queues, but suspend the same boundary, they do entangle', async () => {
     let setA;
     let startTransitionA;
@@ -484,36 +357,21 @@ describe('ReactTransition', () => {
     await act(() => {
       resolveText('B: 1');
     });
-    assertLog(
-      gate('enableParallelTransitions')
-        ? ['B: 1', 'Suspend! [A: 1]']
-        : ['Suspend! [A: 1]', 'B: 1'],
-    );
+    assertLog(['B: 1', 'Suspend! [A: 1]']);
     expect(root).toMatchRenderedOutput(
-      gate('enableParallelTransitions') ? (
-        <>
-          <span>
-            <span>Pending A...</span>A: 0
-          </span>
-          <span>B: 1</span>
-        </>
-      ) : (
-        <>
-          <span>
-            <span>Pending A...</span>A: 0
-          </span>
-          <span>
-            <span>Pending B...</span>B: 0
-          </span>
-        </>
-      ),
+      <>
+        <span>
+          <span>Pending A...</span>A: 0
+        </span>
+        <span>B: 1</span>
+      </>,
     );
 
     // Resolve A
     await act(() => {
       resolveText('A: 1');
     });
-    assertLog(gate('enableParallelTransitions') ? ['A: 1'] : ['A: 1', 'B: 1']);
+    assertLog(['A: 1']);
     expect(root).toMatchRenderedOutput(
       <>
         <span>A: 1</span>
@@ -522,7 +380,6 @@ describe('ReactTransition', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it(
     'when multiple transitions update the same queue, only the most recent ' +
       'one is allowed to finish (no intermediate states)',
@@ -559,7 +416,7 @@ describe('ReactTransition', () => {
       // Initial render
       const root = ReactNoop.createRoot();
       await act(() => {
-        seedNextTextCache('A content');
+        resolveText('A content');
         root.render(<App />);
       });
       assertLog(['A label', 'A content']);
@@ -641,7 +498,6 @@ describe('ReactTransition', () => {
   );
 
   // Same as previous test, but for class update queue.
-  // @gate enableLegacyCache
   it(
     'when multiple transitions update the same queue, only the most recent ' +
       'one is allowed to finish (no intermediate states) (classes)',
@@ -684,7 +540,7 @@ describe('ReactTransition', () => {
       // Initial render
       const root = ReactNoop.createRoot();
       await act(() => {
-        seedNextTextCache('A content');
+        resolveText('A content');
         root.render(<App />);
       });
       assertLog(['A label', 'A content']);
@@ -765,7 +621,6 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it(
     'when multiple transitions update overlapping queues, all the transitions ' +
       'across all the queues are entangled',
@@ -870,7 +725,6 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it('interrupt a refresh transition if a new transition is scheduled', async () => {
     const root = ReactNoop.createRoot();
 
@@ -925,7 +779,6 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Updated');
   });
 
-  // @gate enableLegacyCache
   it(
     "interrupt a refresh transition when something suspends and we've " +
       'already bailed out on another transition in a parent',
@@ -1017,7 +870,6 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it(
     'interrupt a refresh transition when something suspends and a parent ' +
       'component received an interleaved update after its queue was processed',
@@ -1133,7 +985,6 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Transition pri: 1, Normal pri: 1');
   });
 
-  // @gate enableLegacyCache
   it('should render normal pri updates before transition suspense retries', async () => {
     let updateTransitionPri;
     let updateNormalPri;
@@ -1291,5 +1142,121 @@ describe('ReactTransition', () => {
     });
     assertLog([0, 'A true', 'B true', 1, 'A false', 'B false']);
     expect(root).toMatchRenderedOutput('1, A false, B false');
+  });
+
+  it('transitions that update the same queue entangle when one is dispatched during a render', async () => {
+    const promise = new Promise(() => {});
+
+    let setStep;
+    function Counter() {
+      const [step, _setStep] = useState(1);
+      setStep = _setStep;
+      if (step === 2) {
+        Scheduler.log('Suspend!');
+        React.use(promise);
+      }
+      return <Text text={'Step ' + step} />;
+    }
+
+    function App({label}) {
+      return (
+        <>
+          <Text text={label} />
+          <Counter />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App label="A" />);
+    });
+    assertLog(['A', 'Step 1']);
+    expect(root).toMatchRenderedOutput('AStep 1');
+
+    await act(async () => {
+      // A transition renders App, and yields before it gets to Counter.
+      startTransition(() => {
+        root.render(<App label="B" />);
+      });
+      await waitFor(['B']);
+
+      // While that render is in progress, a second transition updates
+      // Counter. It will suspend.
+      startTransition(() => {
+        setStep(n => n + 1);
+      });
+    });
+    assertLog(['Step 1', 'Suspend!']);
+    expect(root).toMatchRenderedOutput('BStep 1');
+
+    // A third transition updates the same state. It is entangled with the
+    // second one, so it does not commit without it.
+    await act(() => {
+      startTransition(() => {
+        setStep(n => n * 10);
+      });
+    });
+    assertLog(['Step 20']);
+    expect(root).toMatchRenderedOutput('BStep 20');
+  });
+
+  it('entanglement is transitive when a transition is dispatched during a render', async () => {
+    const promise = new Promise(() => {});
+
+    let setX;
+    let setY;
+    function App() {
+      const [x, _setX] = useState(0);
+      const [y, _setY] = useState(0);
+      setX = _setX;
+      setY = _setY;
+      Scheduler.log('App');
+      return <Child text={`x${x} y${y}`} />;
+    }
+
+    function Child({text}) {
+      if (text === 'x1 y0' || text === 'x11 y1') {
+        Scheduler.log('Suspend! [' + text + ']');
+        React.use(promise);
+      }
+      return <Text text={text} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['App', 'x0 y0']);
+    expect(root).toMatchRenderedOutput('x0 y0');
+
+    // The first transition updates x. It suspends.
+    await act(() => {
+      startTransition(() => {
+        setX(n => n + 1);
+      });
+    });
+    assertLog(['App', 'Suspend! [x1 y0]']);
+
+    await act(async () => {
+      // The second transition updates x and y. It is entangled with the first
+      // one, because both update x.
+      startTransition(() => {
+        setX(n => n + 10);
+        setY(1);
+      });
+      await waitFor(['App']);
+
+      // While that render is in progress, the third transition updates y. It
+      // is entangled with the second one, because both update y. So it is
+      // entangled with the first one, too.
+      startTransition(() => {
+        setY(2);
+      });
+    });
+    // The render in progress suspends. The third transition does not render
+    // without the first two: x10 is never on the screen.
+    assertLog(['Suspend! [x11 y1]', 'App', 'x11 y2']);
+    expect(root).toMatchRenderedOutput('x11 y2');
   });
 });

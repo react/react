@@ -66,6 +66,7 @@ import {
   validateHydratableTextInstance,
 } from './ReactFiberConfig';
 import {OffscreenLane} from './ReactFiberLane';
+import {getLaneStorageOfPosition} from './ReactFiberLaneStorage';
 import {
   getSuspendedTreeContext,
   restoreSuspendedTreeContext,
@@ -160,7 +161,6 @@ export function markDidThrowWhileHydratingDEV() {
 }
 
 function enterHydrationState(fiber: Fiber): boolean {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     return false;
   }
@@ -183,7 +183,6 @@ function reenterHydrationStateFromDehydratedActivityInstance(
   activityInstance: ActivityInstance,
   treeContext: TreeContext | null,
 ): boolean {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     return false;
   }
@@ -206,7 +205,6 @@ function reenterHydrationStateFromDehydratedSuspenseInstance(
   suspenseInstance: SuspenseInstance,
   treeContext: TreeContext | null,
 ): boolean {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     return false;
   }
@@ -327,6 +325,9 @@ function tryHydrateActivity(
       treeContext: getSuspendedTreeContext(),
       retryLane: OffscreenLane,
       hydrationErrors: null,
+      // Capture this render's storage so hydrating the boundary later continues
+      // with it. Discarded with the work-in-progress fiber if this render aborts.
+      laneStorage: getLaneStorageOfPosition(),
     };
     fiber.memoizedState = activityState;
     // Store the dehydrated fragment as a child fiber.
@@ -362,6 +363,9 @@ function tryHydrateSuspense(
       treeContext: getSuspendedTreeContext(),
       retryLane: OffscreenLane,
       hydrationErrors: null,
+      // Capture this render's storage so hydrating the boundary later continues
+      // with it. Discarded with the work-in-progress fiber if this render aborts.
+      laneStorage: getLaneStorageOfPosition(),
     };
     fiber.memoizedState = suspenseState;
     // Store the dehydrated fragment as a child fiber.
@@ -416,7 +420,6 @@ function throwOnHydrationMismatch(fiber: Fiber, fromText: boolean = false) {
 }
 
 function claimHydratableSingleton(fiber: Fiber): void {
-  // $FlowFixMe[constant-condition]
   if (supportsSingletons) {
     if (!isHydrating) {
       return;
@@ -559,7 +562,6 @@ function prepareToHydrateHostInstance(
   fiber: Fiber,
   hostContext: HostContext,
 ): void {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     throw new Error(
       'Expected prepareToHydrateHostInstance() to never be called. ' +
@@ -581,7 +583,6 @@ function prepareToHydrateHostInstance(
 }
 
 function prepareToHydrateHostTextInstance(fiber: Fiber): void {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     throw new Error(
       'Expected prepareToHydrateHostTextInstance() to never be called. ' +
@@ -652,7 +653,6 @@ function prepareToHydrateHostTextInstance(fiber: Fiber): void {
 }
 
 function prepareToHydrateHostActivityInstance(fiber: Fiber): void {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     throw new Error(
       'Expected prepareToHydrateHostActivityInstance() to never be called. ' +
@@ -674,7 +674,6 @@ function prepareToHydrateHostActivityInstance(fiber: Fiber): void {
 }
 
 function prepareToHydrateHostSuspenseInstance(fiber: Fiber): void {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     throw new Error(
       'Expected prepareToHydrateHostSuspenseInstance() to never be called. ' +
@@ -716,7 +715,6 @@ function skipPastDehydratedActivityInstance(
 function skipPastDehydratedSuspenseInstance(
   fiber: Fiber,
 ): null | HydratableInstance {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     throw new Error(
       'Expected skipPastDehydratedSuspenseInstance() to never be called. ' +
@@ -757,7 +755,6 @@ function popToNextHostParent(fiber: Fiber): void {
 }
 
 function popHydrationState(fiber: Fiber): boolean {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     return false;
   }
@@ -777,7 +774,6 @@ function popHydrationState(fiber: Fiber): boolean {
 
   const tag = fiber.tag;
 
-  // $FlowFixMe[constant-condition]
   if (supportsSingletons) {
     // With float we never clear the Root, or Singleton instances. We also do not clear Instances
     // that have singleton text content
@@ -819,7 +815,6 @@ function popHydrationState(fiber: Fiber): boolean {
     nextHydratableInstance = skipPastDehydratedSuspenseInstance(fiber);
   } else if (tag === ActivityComponent) {
     nextHydratableInstance = skipPastDehydratedActivityInstance(fiber);
-    // $FlowFixMe[constant-condition]
   } else if (supportsSingletons && tag === HostSingleton) {
     nextHydratableInstance = getNextHydratableSiblingAfterSingleton(
       fiber.type,
@@ -855,7 +850,6 @@ function warnIfUnhydratedTailNodes(fiber: Fiber) {
 }
 
 function resetHydrationState(): void {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     return;
   }
@@ -867,16 +861,16 @@ function resetHydrationState(): void {
 }
 
 // Restore the hydration cursor when unwinding a HostComponent that already
-// claimed a DOM node. This is a fork of popHydrationState that does all the
-// same validity checks but restores the cursor to this fiber's DOM node
-// instead of advancing past it. It also does NOT clear unhydrated tail nodes
-// or throw on mismatches since we're unwinding, not completing.
+// claimed a DOM node, or a HostSingleton that already entered its scope. This
+// is a fork of popHydrationState that does all the same validity checks but
+// restores the cursor instead of advancing past it. It also does NOT clear
+// unhydrated tail nodes or throw on mismatches since we're unwinding, not
+// completing.
 //
 // This is needed when replaySuspendedUnitOfWork calls unwindInterruptedWork
 // before re-running beginWork on the same fiber, or when throwAndUnwindWorkLoop
 // calls unwindWork on ancestor fibers.
 function popHydrationStateOnInterruptedWork(fiber: Fiber): void {
-  // $FlowFixMe[constant-condition]
   if (!supportsHydration) {
     return;
   }
@@ -901,6 +895,17 @@ function popHydrationStateOnInterruptedWork(fiber: Fiber): void {
   popToNextHostParent(fiber);
   if (fiber.tag === HostComponent && fiber.stateNode != null) {
     nextHydratableInstance = fiber.stateNode;
+    // $FlowFixMe[constant-condition]
+  } else if (supportsSingletons && fiber.tag === HostSingleton) {
+    // Leave the singleton scope, exactly as popHydrationState would. For a
+    // scoped singleton (<head>) this restores the cursor that was saved on
+    // entry and clears the saved slot, so that when beginWork re-claims the
+    // singleton it saves the correct outer cursor again instead of
+    // overwriting it with a cursor from inside the scope.
+    nextHydratableInstance = getNextHydratableSiblingAfterSingleton(
+      fiber.type,
+      nextHydratableInstance,
+    );
   }
 }
 

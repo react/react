@@ -1144,7 +1144,7 @@ export function attach(
       }
     }
 
-    /* DISABLED: https://github.com/facebook/react/pull/28417
+    /* DISABLED: https://github.com/react/react/pull/28417
     if (hideElementsWithPaths.size > 0) {
       const source = getSourceForFiber(fiber);
 
@@ -3933,6 +3933,7 @@ export function attach(
         nextFirstChild,
         nextLastChild,
         prevFirstChild,
+        null,
         traceNearestHostComponentUpdate,
         virtualLevel + 1,
       );
@@ -3971,6 +3972,7 @@ export function attach(
     nextFirstChild: Fiber,
     nextLastChild: null | Fiber, // non-inclusive
     prevFirstChild: null | Fiber,
+    prevLastChild: null | Fiber, // non-inclusive
     traceNearestHostComponentUpdate: boolean,
     virtualLevel: number, // the nth level of virtual instances
   ): UpdateFlags {
@@ -4247,7 +4249,10 @@ export function attach(
       }
     }
     // If we have no more children, but used to, they don't line up.
-    if (prevChildAtSameIndex !== null) {
+    if (
+      prevChildAtSameIndex !== null &&
+      prevChildAtSameIndex !== prevLastChild
+    ) {
       updateFlags |= ShouldResetChildren | ShouldResetSuspenseChildren;
     }
     return updateFlags;
@@ -4266,6 +4271,7 @@ export function attach(
       nextFirstChild,
       null,
       prevFirstChild,
+      null,
       traceNearestHostComponentUpdate,
       0,
     );
@@ -4284,10 +4290,14 @@ export function attach(
     const nextFallbackFiber = nextContentFiber.sibling;
 
     // First update only the Offscreen boundary. I.e. the main content.
+    // The previous set is bounded by the previous fallback fragment since the
+    // fallback is reconciled separately below. Without the bound, a boundary
+    // that stays suspended would always report its content set as changed.
     updateFlags |= updateVirtualChildrenRecursively(
       nextContentFiber,
       nextFallbackFiber,
       prevContentFiber,
+      prevFallbackFiber,
       traceNearestHostComponentUpdate,
       0,
     );
@@ -4306,6 +4316,7 @@ export function attach(
           nextFallbackFiber,
           null,
           prevFallbackFiber,
+          null,
           traceNearestHostComponentUpdate,
           0,
         );
@@ -5758,6 +5769,33 @@ export function attach(
 
   const FALLBACK_THROTTLE_MS: number = 300;
 
+  function isValidSuspenseThrottle(value: mixed): boolean {
+    return typeof value === 'number' && value >= 0 && value !== Infinity;
+  }
+
+  // The throttle that applies to a Suspense boundary. Newer versions of React
+  // let you configure it per boundary with <Suspense unstable_throttle={ms}>,
+  // or for the whole root with the `unstable_suspenseThrottle` root option.
+  function getSuspenseThrottle(suspenseNode: SuspenseNode): number {
+    let rootNode = suspenseNode;
+    while (rootNode.parent !== null) {
+      rootNode = rootNode.parent;
+    }
+    const root = rootNode.instance.data.stateNode;
+    if (root != null && isValidSuspenseThrottle(root.suspenseThrottle)) {
+      // Check the inspected renderer, which may have different feature
+      // flags than DevTools. Only prop-aware roots have this field.
+      if (root.pendingRevealThrottleCutoff !== undefined) {
+        const props = suspenseNode.instance.data.memoizedProps;
+        if (props != null && isValidSuspenseThrottle(props.unstable_throttle)) {
+          return props.unstable_throttle;
+        }
+      }
+      return root.suspenseThrottle;
+    }
+    return FALLBACK_THROTTLE_MS;
+  }
+
   function getSuspendedByRange(
     suspenseNode: SuspenseNode,
   ): null | [number, number] {
@@ -5780,8 +5818,10 @@ export function attach(
         }
       });
       // The parent max is theoretically the earlier the parent could've committed.
-      // Therefore, the theoretical max that the child could be throttled is that plus 300ms.
-      const throttleTime = parentMax + FALLBACK_THROTTLE_MS;
+      // Therefore, the theoretical max that the child could be throttled is that plus
+      // the throttle (300ms by default).
+      const throttle = getSuspenseThrottle(suspenseNode);
+      const throttleTime = parentMax + throttle;
       if (throttleTime > max) {
         // If the theoretical throttle time is later than the earliest reveal then we extend
         // the max time to show that this is timespan could possibly get throttled.
@@ -5791,7 +5831,7 @@ export function attach(
       // We use the end of the previous boundary as the start time for this boundary unless,
       // that's earlier than we'd need to expand to the full fallback throttle range. It
       // suggests that the parent was loaded earlier than this one.
-      let startTime = max - FALLBACK_THROTTLE_MS;
+      let startTime = max - throttle;
       if (parentMax > startTime) {
         startTime = parentMax;
       }

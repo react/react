@@ -24,6 +24,7 @@ import {
   processBinaryChunk,
   processStringChunk,
   close,
+  resolveLedgerTotals,
   injectIntoDevTools,
 } from 'react-client/src/ReactFlightClient';
 
@@ -137,6 +138,7 @@ function createResponseFromOptions(options: void | Options) {
       : undefined,
     __DEV__ && options && options.endTime != null ? options.endTime : undefined,
     debugChannel,
+    __DEV__ && options ? options.unstable_requestId : undefined,
   );
 }
 
@@ -213,6 +215,7 @@ export type Options = {
   unstable_allowPartialStream?: boolean,
   replayConsoleLogs?: boolean,
   environmentName?: string,
+  unstable_requestId?: string,
   startTime?: number,
   endTime?: number,
 };
@@ -234,12 +237,16 @@ export function createFromReadableStream<T>(
         close(response);
       }
     };
+    const handleMainDone = () => {
+      resolveLedgerTotals(response);
+      handleDone();
+    };
     startReadingFromUniversalStream(
       response,
       options.debugChannel.readable,
       handleDone,
     );
-    startReadingFromStream(response, stream, handleDone, stream);
+    startReadingFromStream(response, stream, handleMainDone, stream);
   } else {
     startReadingFromStream(
       response,
@@ -270,12 +277,16 @@ export function createFromFetch<T>(
             close(response);
           }
         };
+        const handleMainDone = () => {
+          resolveLedgerTotals(response);
+          handleDone();
+        };
         startReadingFromUniversalStream(
           response,
           options.debugChannel.readable,
           handleDone,
         );
-        startReadingFromStream(response, r.body as any, handleDone, r);
+        startReadingFromStream(response, r.body as any, handleMainDone, r);
       } else {
         startReadingFromStream(
           response,
@@ -299,7 +310,7 @@ export function encodeReply(
   string | URLSearchParams | FormData,
 > /* We don't use URLSearchParams yet but maybe */ {
   return new Promise((resolve, reject) => {
-    const abort = processReply(
+    processReply(
       value,
       '', // formFieldPrefix
       options && options.temporaryReferences
@@ -307,19 +318,8 @@ export function encodeReply(
         : undefined,
       resolve,
       reject,
+      options ? options.signal : undefined,
     );
-    if (options && options.signal) {
-      const signal = options.signal;
-      if (signal.aborted) {
-        abort((signal as any).reason);
-      } else {
-        const listener = () => {
-          abort((signal as any).reason);
-          signal.removeEventListener('abort', listener);
-        };
-        signal.addEventListener('abort', listener);
-      }
-    }
   });
 }
 

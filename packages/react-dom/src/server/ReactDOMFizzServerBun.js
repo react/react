@@ -23,10 +23,13 @@ import {
   startFlowing,
   stopFlowing,
   abort,
+  attachAbortSignal,
 } from 'react-server/src/ReactFizzServer';
 
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 import {
   createResumableState,
+  setResumableStateSuspenseThrottle,
   createRenderState,
   createRootFormatContext,
 } from 'react-dom-bindings/src/server/ReactFizzConfigDOM';
@@ -55,6 +58,7 @@ type Options = {
   formState?: ReactFormState<any, any> | null,
   onHeaders?: (headers: Headers) => void,
   maxHeadersLength?: number,
+  unstable_suspenseThrottle?: number,
 };
 
 // TODO: Move to sub-classing ReadableStream.
@@ -118,6 +122,12 @@ function renderToReadableStream(
       options ? options.bootstrapScripts : undefined,
       options ? options.bootstrapModules : undefined,
     );
+    if (enableSuspenseThrottleConfig && options) {
+      setResumableStateSuspenseThrottle(
+        resumableState,
+        options.unstable_suspenseThrottle,
+      );
+    }
     const request = createRequest(
       children,
       resumableState,
@@ -140,16 +150,7 @@ function renderToReadableStream(
       options ? options.formState : undefined,
     );
     if (options && options.signal) {
-      const signal = options.signal;
-      if (signal.aborted) {
-        abort(request, (signal as any).reason);
-      } else {
-        const listener = () => {
-          abort(request, (signal as any).reason);
-          signal.removeEventListener('abort', listener);
-        };
-        signal.addEventListener('abort', listener);
-      }
+      attachAbortSignal(request, options.signal);
     }
     startWork(request);
   });

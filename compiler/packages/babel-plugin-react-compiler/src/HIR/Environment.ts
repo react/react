@@ -551,6 +551,7 @@ export class Environment {
 
   #contextIdentifiers: Set<t.Identifier>;
   #hoistedIdentifiers: Set<t.Identifier>;
+  #shadowedGlobals: Map<string, boolean> = new Map();
   parentFunction: NodePath<t.Function>;
 
   #flowTypeEnvironment: FlowTypeEnv | null;
@@ -766,6 +767,31 @@ export class Environment {
 
   isContextIdentifier(node: t.Identifier): boolean {
     return this.#contextIdentifiers.has(node);
+  }
+
+  /**
+   * Whether a reference to the global `name` in the compiled function could
+   * resolve to a local declaration instead. This includes declarations in nested
+   * scopes, since inlining (eg of useMemo callbacks) can move them into the body.
+   *
+   * The result is cached, so the function's AST is walked at most once per name.
+   */
+  isGlobalShadowed(name: string): boolean {
+    const cached = this.#shadowedGlobals.get(name);
+    if (cached !== undefined) {
+      return cached;
+    }
+    let isShadowed = false;
+    if (this.programContext.scope.hasReference(name)) {
+      isShadowed = this.parentFunction.scope.getBinding(name) != null;
+      this.parentFunction.traverse({
+        Scopable(path) {
+          isShadowed ||= path.scope.hasOwnBinding(name);
+        },
+      });
+    }
+    this.#shadowedGlobals.set(name, isShadowed);
+    return isShadowed;
   }
 
   isHoistedIdentifier(node: t.Identifier): boolean {
@@ -1038,7 +1064,7 @@ export class Environment {
 
 const REANIMATED_MODULE_NAME = 'react-native-reanimated';
 
-// From https://github.com/facebook/react/blob/main/packages/eslint-plugin-react-hooks/src/RulesOfHooks.js#LL18C1-L23C2
+// From https://github.com/react/react/blob/main/packages/eslint-plugin-react-hooks/src/RulesOfHooks.js#LL18C1-L23C2
 export function isHookName(name: string): boolean {
   return /^use[A-Z0-9]/.test(name);
 }

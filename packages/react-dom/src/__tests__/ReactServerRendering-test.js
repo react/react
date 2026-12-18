@@ -28,6 +28,24 @@ describe('ReactDOMServer', () => {
       React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
   });
 
+  it('can call a cached function in Node after importing react-dom/client', async () => {
+    const read = React.cache(() => 42);
+    require('react-dom/client');
+    expect(read()).toBe(42);
+    let value;
+    React.startTransition(() => {
+      value = read();
+    });
+    expect(value).toBe(42);
+    await Promise.resolve();
+  });
+
+  it('does not share cache entries outside a render in Node', () => {
+    require('react-dom/client');
+    const read = React.cache(() => ({}));
+    expect(read()).not.toBe(read());
+  });
+
   describe('renderToString', () => {
     it('should generate simple markup', () => {
       const response = ReactDOMServer.renderToString(<span>hello world</span>);
@@ -147,7 +165,7 @@ describe('ReactDOMServer', () => {
     it('should throw with silly args', () => {
       expect(
         ReactDOMServer.renderToString.bind(ReactDOMServer, {x: 123}),
-      ).toThrowError(
+      ).toThrow(
         'Objects are not valid as a React child (found: object with keys {x})',
       );
     });
@@ -155,7 +173,7 @@ describe('ReactDOMServer', () => {
     it('should throw prop mapping error for an <iframe /> with invalid props', () => {
       expect(() => {
         ReactDOMServer.renderToString(<iframe style="border:none;" />);
-      }).toThrowError(
+      }).toThrow(
         'The `style` prop expects a mapping from style properties to values, not ' +
           "a string. For example, style={{marginRight: spacing + 'em'}} when using JSX.",
       );
@@ -290,7 +308,7 @@ describe('ReactDOMServer', () => {
     it('should throw with silly args', () => {
       expect(
         ReactDOMServer.renderToStaticMarkup.bind(ReactDOMServer, {x: 123}),
-      ).toThrowError(
+      ).toThrow(
         'Objects are not valid as a React child (found: object with keys {x})',
       );
     });
@@ -715,7 +733,7 @@ describe('ReactDOMServer', () => {
             <span key={2} />
           </Wrapper>,
         );
-      }).toThrowError(/Cannot assign to read only property.*/);
+      }).toThrow(/Cannot assign to read only property.*/);
     } else {
       expect(
         ReactDOMServer.renderToStaticMarkup(
@@ -966,13 +984,13 @@ describe('ReactDOMServer', () => {
 
     expect(() => {
       ReactDOMServer.renderToString(<Foo />);
-    }).toThrow("Cannot read property 'world' of undefined");
+    }).toThrow("Cannot read properties of undefined (reading 'world')");
   });
 
   it('should warn when class contextType is undefined', () => {
     class Foo extends React.Component {
       // This commonly happens with circular deps
-      // https://github.com/facebook/react/issues/13969
+      // https://github.com/react/react/issues/13969
       static contextType = undefined;
       render() {
         return this.context.hello.world;
@@ -981,7 +999,7 @@ describe('ReactDOMServer', () => {
 
     expect(() => {
       ReactDOMServer.renderToString(<Foo />);
-    }).toThrow("Cannot read property 'world' of undefined");
+    }).toThrow("Cannot read properties of undefined (reading 'world')");
     assertConsoleErrorDev([
       'Foo defines an invalid contextType. ' +
         'contextType should point to the Context object returned by React.createContext(). ' +
@@ -1007,7 +1025,7 @@ describe('ReactDOMServer', () => {
 
     expect(() => {
       ReactDOMServer.renderToString(<Foo />);
-    }).toThrow("Cannot read property 'hello' of undefined");
+    }).toThrow("Cannot read properties of undefined (reading 'hello')");
     assertConsoleErrorDev([
       'Foo defines an invalid contextType. ' +
         'contextType should point to the Context object returned by React.createContext(). ' +
@@ -1026,7 +1044,7 @@ describe('ReactDOMServer', () => {
 
     expect(() => {
       ReactDOMServer.renderToString(<Foo />);
-    }).toThrow("Cannot read property 'world' of undefined");
+    }).toThrow("Cannot read properties of undefined (reading 'world')");
     assertConsoleErrorDev([
       'Foo defines an invalid contextType. ' +
         'contextType should point to the Context object returned by React.createContext(). ' +

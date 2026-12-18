@@ -12,6 +12,7 @@ const stripBanner = require('rollup-plugin-strip-banner');
 const chalk = require('chalk');
 const resolve = require('@rollup/plugin-node-resolve').nodeResolve;
 const fs = require('fs');
+const {performance} = require('perf_hooks');
 const childProcess = require('child_process');
 const argv = require('minimist')(process.argv.slice(2));
 const Modules = require('./modules');
@@ -20,9 +21,11 @@ const Stats = require('./stats');
 const Sync = require('./sync');
 const sizes = require('./plugins/sizes-plugin');
 const useForks = require('./plugins/use-forks-plugin');
+const resolveDynamicFeatureFlags = require('../shared/resolveDynamicFeatureFlags');
 const dynamicImports = require('./plugins/dynamic-imports');
 const externalRuntime = require('./plugins/external-runtime-plugin');
 const Packaging = require('./packaging');
+const {selectShard, writeShardTimings} = require('./sharding');
 const {asyncRimRaf} = require('./utils');
 const codeFrame = require('@babel/code-frame').default;
 const Wrappers = require('./wrappers');
@@ -397,6 +400,14 @@ function getPlugins(
       bundle.tsconfig != null ? commonjs({strictRequires: true}) : false,
       // Shim any modules that need forking in this environment.
       useForks(forks),
+      {
+        name: 'experimental-feature-flags',
+        resolveId(id) {
+          return id === 'ReactFeatureFlagsDynamic'
+            ? resolveDynamicFeatureFlags()
+            : null;
+        },
+      },
       // Ensure we don't try to bundle any fbjs modules.
       forbidFBJSImports(),
       // Use Node resolution mechanism.
@@ -492,7 +503,7 @@ function getPlugins(
           allow_dynamic_import: true,
 
           // Don't let it create global variables in the browser.
-          // https://github.com/facebook/react/issues/10909
+          // https://github.com/react/react/issues/10909
           assume_function_wrapper: true,
 
           // Don't rename symbols (variable names, functions, etc). We leave
@@ -866,19 +877,36 @@ async function buildEverything() {
     return !shouldSkipBundle(bundle, bundleType);
   });
 
+  // Prefixed with the channel because feature-flag forks change the cost of
+  // some heavy bundles.
+  const shardKeyOf = ([bundle, bundleType]) =>
+    process.env.RELEASE_CHANNEL +
+    '/' +
+    getFilename(bundle, bundleType) +
+    ' (' +
+    bundleType.toLowerCase() +
+    ')';
+
   if (process.env.CI_TOTAL && process.env.CI_INDEX) {
     const nodeTotal = parseInt(process.env.CI_TOTAL, 10);
     const nodeIndex = parseInt(process.env.CI_INDEX, 10);
-    bundles = bundles.filter((_, i) => i % nodeTotal === nodeIndex);
+    bundles = selectShard(bundles, shardKeyOf, nodeTotal, nodeIndex);
   }
 
+  const shardTimings = [];
   // eslint-disable-next-line no-for-of-loops/no-for-of-loops
   for (const [bundle, bundleType] of bundles) {
     if (bundle.prebuild) {
       runShellCommand(bundle.prebuild);
     }
+    const start = performance.now();
     await createBundle(bundle, bundleType);
+    shardTimings.push({
+      key: shardKeyOf([bundle, bundleType]),
+      seconds: (performance.now() - start) / 1000,
+    });
   }
+  writeShardTimings(shardTimings);
 
   await Packaging.copyAllShims();
   await Packaging.prepareNpmPackages();

@@ -2143,6 +2143,31 @@ describe('ReactDOMForm', () => {
     },
   );
 
+  it('does not mark a form pending when a transition only reads the cache', async () => {
+    const read = React.cache(() => 'value');
+    function Status() {
+      Scheduler.log(useFormStatus().pending);
+      return null;
+    }
+    function onSubmit(event) {
+      event.preventDefault();
+      startTransition(() => {
+        Scheduler.log(read());
+      });
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <form onSubmit={onSubmit}>
+          <Status />
+        </form>,
+      ),
+    );
+    assertLog([false]);
+    await submit(container.firstChild);
+    assertLog(['value']);
+  });
+
   it('useFormStatus is not activated if startTransition is not called', async () => {
     function Output({value}) {
       const {pending} = useFormStatus();
@@ -2328,7 +2353,8 @@ describe('ReactDOMForm', () => {
     await submit(formRef.current);
     assertLog([actionFn]);
 
-    // Everything else is toString-ed, unless trusted types are enabled.
+    // Everything else is passed through without being stringified, so that
+    // Trusted Types values reach the DOM as-is.
     class MyAction {
       toString() {
         return 'stringified action';
@@ -2338,11 +2364,7 @@ describe('ReactDOMForm', () => {
 
     await act(() => root.render(<Form action={instance} />));
     await submit(formRef.current);
-    assertLog(
-      gate('enableTrustedTypesIntegration')
-        ? [instance]
-        : ['stringified action'],
-    );
+    assertLog([instance]);
   });
 
   it('form actions should retain status when nested state changes', async () => {

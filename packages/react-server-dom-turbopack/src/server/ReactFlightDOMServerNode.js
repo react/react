@@ -17,6 +17,7 @@ import type {ServerManifest} from 'react-client/src/ReactFlightClientConfig';
 import type {Busboy} from 'busboy';
 import type {Writable} from 'stream';
 import type {Thenable} from 'shared/ReactTypes';
+import type {FlightTee} from 'shared/ReactFlightTee';
 
 import type {Duplex} from 'stream';
 
@@ -33,6 +34,8 @@ import {
   startFlowingDebug,
   stopFlowing,
   abort,
+  attachAbortSignal,
+  attachTee,
   resolveDebugMessage,
   closeDebugChannel,
 } from 'react-server/src/ReactFlightServer';
@@ -56,6 +59,7 @@ import {
 
 export {
   registerServerReference,
+  registerServerObjectReference,
   registerClientReference,
   createClientModuleProxy,
 } from '../ReactFlightTurbopackReferences';
@@ -155,6 +159,7 @@ type Options = {
   identifierPrefix?: string,
   temporaryReferences?: TemporaryReferenceSet,
   startTime?: number,
+  tee?: FlightTee,
 };
 
 type PipeableStream = {
@@ -197,6 +202,9 @@ function renderToPipeableStream(
     __DEV__ && options ? options.filterStackFrame : undefined,
     debugChannelReadable !== undefined,
   );
+  if (options && options.tee) {
+    attachTee(request, options.tee);
+  }
   let hasStartedFlowing = false;
   startWork(request);
   if (debugChannelWritable !== undefined) {
@@ -356,17 +364,11 @@ function renderToReadableStream(
     __DEV__ && options ? options.filterStackFrame : undefined,
     debugChannelReadable !== undefined,
   );
+  if (options && options.tee) {
+    attachTee(request, options.tee);
+  }
   if (options && options.signal) {
-    const signal = options.signal;
-    if (signal.aborted) {
-      abort(request, (signal as any).reason);
-    } else {
-      const listener = () => {
-        abort(request, (signal as any).reason);
-        signal.removeEventListener('abort', listener);
-      };
-      signal.addEventListener('abort', listener);
-    }
+    attachAbortSignal(request, options.signal);
   }
   if (debugChannelWritable !== undefined) {
     let debugWritable: Writable;
@@ -437,6 +439,7 @@ type PrerenderOptions = {
   temporaryReferences?: TemporaryReferenceSet,
   signal?: AbortSignal,
   startTime?: number,
+  tee?: FlightTee,
 };
 
 type StaticResult = {
@@ -473,19 +476,11 @@ function prerenderToNodeStream(
       __DEV__ && options ? options.filterStackFrame : undefined,
       false,
     );
+    if (options && options.tee) {
+      attachTee(request, options.tee);
+    }
     if (options && options.signal) {
-      const signal = options.signal;
-      if (signal.aborted) {
-        const reason = (signal as any).reason;
-        abort(request, reason);
-      } else {
-        const listener = () => {
-          const reason = (signal as any).reason;
-          abort(request, reason);
-          signal.removeEventListener('abort', listener);
-        };
-        signal.addEventListener('abort', listener);
-      }
+      attachAbortSignal(request, options.signal);
     }
     startWork(request);
   });
@@ -538,19 +533,11 @@ function prerender(
       __DEV__ && options ? options.filterStackFrame : undefined,
       false,
     );
+    if (options && options.tee) {
+      attachTee(request, options.tee);
+    }
     if (options && options.signal) {
-      const signal = options.signal;
-      if (signal.aborted) {
-        const reason = (signal as any).reason;
-        abort(request, reason);
-      } else {
-        const listener = () => {
-          const reason = (signal as any).reason;
-          abort(request, reason);
-          signal.removeEventListener('abort', listener);
-        };
-        signal.addEventListener('abort', listener);
-      }
+      attachAbortSignal(request, options.signal);
     }
     startWork(request);
   });

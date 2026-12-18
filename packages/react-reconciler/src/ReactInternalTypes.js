@@ -20,6 +20,7 @@ import type {
   ReactKey,
 } from 'shared/ReactTypes';
 import type {TransitionTypes} from 'react/src/ReactTransitionType';
+import type {Ledger} from 'react-server/src/ReactFlightLedgers';
 import type {WorkTag} from './ReactWorkTags';
 import type {TypeOfMode} from './ReactTypeOfMode';
 import type {Flags} from './ReactFiberFlags';
@@ -34,7 +35,6 @@ import type {
   SuspenseInstance,
   TransitionStatus,
 } from './ReactFiberConfig';
-import type {Cache} from './ReactFiberCacheComponent';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
@@ -60,7 +60,6 @@ export type HookType =
   | 'useTransition'
   | 'useSyncExternalStore'
   | 'useId'
-  | 'useCacheRefresh'
   | 'useOptimistic'
   | 'useFormState'
   | 'useActionState';
@@ -229,6 +228,9 @@ type BaseFiberRootProperties = {
   // cancel it.
   // TODO: Can this be consolidated with timeoutHandle?
   cancelPendingCommit: null | (() => void),
+  // The lanes of the finished tree that timeoutHandle or cancelPendingCommit
+  // is holding back. Only meaningful while one of them is set.
+  suspendedCommitLanes: Lanes,
   // Top context object, used by renderSubtreeIntoContainer
   context: Object | null,
   pendingContext: Object | null,
@@ -256,9 +258,6 @@ type BaseFiberRootProperties = {
   entangledLanes: Lanes,
   entanglements: LaneMap<Lanes>,
 
-  pooledCache: Cache | null,
-  pooledCacheLanes: Lanes,
-
   // TODO: In Fizz, id generation is specific to each server config. Maybe we
   // should do this in Fiber, too? Deferring this decision for now because
   // there's no other place to store the prefix except for an internal field on
@@ -285,6 +284,11 @@ type BaseFiberRootProperties = {
   // enableDefaultTransitionIndicator only
   onDefaultTransitionIndicator: () => void | (() => void),
   pendingIndicator: null | (() => void),
+
+  // enableSuspenseThrottleConfig only. The default throttle (in ms) for
+  // Suspense boundaries in this root that don't specify their own.
+  suspenseThrottle: number,
+  pendingRevealThrottleCutoff: number,
 
   formState: ReactFormState<any, any> | null,
 
@@ -437,7 +441,6 @@ export type Dispatcher = {
     getServerSnapshot?: () => T,
   ): T,
   useId(): string,
-  useCacheRefresh: () => <T>(?() => T, ?T) => void,
   useMemoCache: (size: number) => Array<any>,
   useHostTransitionStatus: () => TransitionStatus,
   useOptimistic: <S, A>(
@@ -456,9 +459,17 @@ export type Dispatcher = {
   ) => [Awaited<S>, (P) => void, boolean],
 };
 
+// WeakMap storage keyed by consumer-owned objects or functions.
+export type LaneStorage = WeakMap<Object, any>;
+
+export type CacheCall = (fn: Function, args: $ReadOnlyArray<mixed>) => mixed;
+
 export type AsyncDispatcher = {
-  getCacheForType: <T>(resourceType: () => T) => T,
-  cacheSignal: () => null | AbortSignal,
+  cache?: CacheCall,
+  // Flight cache storage. Absent on Fizz and Fiber.
+  getCacheForType?: <T>(resourceType: () => T) => T,
+  cacheSignal?: () => null | AbortSignal,
+  addToLedger?: (ledger: Ledger<empty>, entry: mixed) => void,
   // DEV-only
   getOwner: () => null | Fiber | ReactComponentInfo | ComponentStackNode,
 };

@@ -8,6 +8,7 @@
 // Imports are resolved statically by the closure compiler in release bundles
 // and by rollup in jest unit tests
 import './fizz-instruction-set/ReactDOMFizzInstructionSetExternalRuntime';
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 
 if (document.body != null) {
   if (document.readyState === 'loading') {
@@ -87,10 +88,27 @@ function handleNode(node_: Node) {
     node.remove();
   } else if (dataset['rri'] != null) {
     // Convert styles here, since its type is Array<Array<string>>
-    window['$RR'](dataset['bid'], dataset['sid'], JSON.parse(dataset['sty']));
+    if (enableSuspenseThrottleConfig) {
+      window['$RR'](
+        dataset['bid'],
+        dataset['sid'],
+        JSON.parse(dataset['sty']),
+        dataset['thr'] != null ? +dataset['thr'] : undefined,
+      );
+    } else {
+      window['$RR'](dataset['bid'], dataset['sid'], JSON.parse(dataset['sty']));
+    }
     node.remove();
   } else if (dataset['rci'] != null) {
-    window['$RC'](dataset['bid'], dataset['sid']);
+    if (enableSuspenseThrottleConfig) {
+      window['$RC'](
+        dataset['bid'],
+        dataset['sid'],
+        dataset['thr'] != null ? +dataset['thr'] : undefined,
+      );
+    } else {
+      window['$RC'](dataset['bid'], dataset['sid']);
+    }
     node.remove();
   } else if (dataset['rsi'] != null) {
     window['$RS'](dataset['sid'], dataset['pid']);
