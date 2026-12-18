@@ -898,7 +898,7 @@ it('reveals a suspended tree with the hidden hook update included by its compani
     block = setBlocked;
     setRevision = set;
     const value = React.use(store);
-    if (value === 1) Scheduler.log(1);
+    if (revision !== value) Scheduler.log([revision, value]);
     if (blocked) React.use(pending);
     React.useLayoutEffect(() => {
       commits.push([revision, value]);
@@ -916,12 +916,17 @@ it('reveals a suspended tree with the hidden hook update included by its compani
   expect(root).toMatchRenderedOutput('waiting');
   await act(async () => {
     React.startTransition(() => store.set(1));
-    await waitFor([1]);
-    // The hook update is marked hidden by the boundary showing its fallback.
-    setRevision(2);
-    store.set(2);
+    await waitFor([[0, 1]]);
+    // The store entangles the two transitions. The second transition's
+    // hook update must be included even though the fallback hides Child.
+    // Outside startTransition, setRevision could reveal Child on its own.
+    React.startTransition(() => {
+      setRevision(2);
+      store.set(2);
+    });
     resolve();
   });
+  assertLog([]);
   expect(commits).toEqual([
     [0, 0],
     [2, 2],
