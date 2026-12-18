@@ -1,13 +1,13 @@
 ---
 description: Compiler commit message convention
-globs:
-  - compiler/**/*.js
-  - compiler/**/*.jsx
-  - compiler/**/*.ts
-  - compiler/**/*.tsx
-  - compiler/**/*.rs
-  - compiler/**/*.json
-  - compiler/**/*.md
+paths:
+  - "**/*.js"
+  - "**/*.jsx"
+  - "**/*.ts"
+  - "**/*.tsx"
+  - "**/*.rs"
+  - "**/*.json"
+  - "**/*.md"
 ---
 
 When committing changes in the compiler directory, follow this convention:
