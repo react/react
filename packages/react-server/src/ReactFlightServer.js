@@ -126,6 +126,7 @@ import {getOwnerStackByComponentInfoInDev} from 'shared/ReactComponentInfoStack'
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
 
 import noop from 'shared/noop';
+import reportGlobalError from 'shared/reportGlobalError';
 
 import {
   callComponentInDEV,
@@ -683,6 +684,7 @@ export type Request = {
   bundlerConfig: ClientManifest,
   cache: Map<Function, mixed>,
   cacheController: AbortController,
+  cacheAbortCallbacks: Set<() => void>,
   nextChunkId: number,
   pendingChunks: number,
   hints: Hints,
@@ -852,6 +854,7 @@ function RequestInstance(
   this.bundlerConfig = bundlerConfig;
   this.cache = new Map();
   this.cacheController = new AbortController();
+  this.cacheAbortCallbacks = new Set();
   this.nextChunkId = 0;
   this.pendingChunks = 0;
   this.hints = hints;
@@ -1859,6 +1862,27 @@ function serializeThenable(
   }
 }
 
+function callCacheAbortCallback(callback: () => void): void {
+  try {
+    callback();
+  } catch (error) {
+    reportGlobalError(error);
+  }
+}
+
+// Streams, async iterables and blobs need to be cancelled when the cache signal
+// aborts. They're tracked on the request instead of each adding its own
+// listener to the signal, since many concurrent listeners trigger a leak
+// warning in Node.js.
+function abortCacheSignal(request: Request, reason: mixed): void {
+  request.cacheController.abort(reason);
+  const callbacks = request.cacheAbortCallbacks;
+  if (callbacks.size > 0) {
+    callbacks.forEach(callCacheAbortCallback);
+    callbacks.clear();
+  }
+}
+
 function serializeReadableStream(
   request: Request,
   task: Task,
@@ -1914,7 +1938,7 @@ function serializeReadableStream(
       const endStreamRow = streamTask.id.toString(16) + ':C\n';
       queueRegularRow(request, endStreamRow);
       request.abortableTasks.delete(streamTask);
-      request.cacheController.signal.removeEventListener('abort', abortStream);
+      request.cacheAbortCallbacks.delete(abortStream);
       completeWork(request);
       enqueueFlush(request);
       callOnAllReadyIfReady(request);
@@ -1941,7 +1965,7 @@ function serializeReadableStream(
     if (streamTask.status !== PENDING) {
       return;
     }
-    request.cacheController.signal.removeEventListener('abort', abortStream);
+    request.cacheAbortCallbacks.delete(abortStream);
     erroredTask(request, streamTask, reason);
     completeWork(request);
     enqueueFlush(request);
@@ -1954,9 +1978,7 @@ function serializeReadableStream(
     if (streamTask.status !== PENDING) {
       return;
     }
-    const signal = request.cacheController.signal;
-    signal.removeEventListener('abort', abortStream);
-    const reason = signal.reason;
+    const reason = request.cacheController.signal.reason;
     if (request.type === PRERENDER) {
       request.abortableTasks.delete(streamTask);
       haltTask(streamTask, request);
@@ -1974,7 +1996,7 @@ function serializeReadableStream(
   if (request.cacheController.signal.aborted) {
     abortStream();
   } else {
-    request.cacheController.signal.addEventListener('abort', abortStream);
+    request.cacheAbortCallbacks.add(abortStream);
     reader.read().then(progress, error);
   }
   return serializeByValueID(streamTask.id);
@@ -2050,10 +2072,7 @@ function serializeAsyncIterable(
       }
       queueRegularRow(request, endStreamRow);
       request.abortableTasks.delete(streamTask);
-      request.cacheController.signal.removeEventListener(
-        'abort',
-        abortIterable,
-      );
+      request.cacheAbortCallbacks.delete(abortIterable);
       completeWork(request);
       enqueueFlush(request);
       callOnAllReadyIfReady(request);
@@ -2079,7 +2098,7 @@ function serializeAsyncIterable(
     if (streamTask.status !== PENDING) {
       return;
     }
-    request.cacheController.signal.removeEventListener('abort', abortIterable);
+    request.cacheAbortCallbacks.delete(abortIterable);
     erroredTask(request, streamTask, reason);
     completeWork(request);
     enqueueFlush(request);
@@ -2093,16 +2112,14 @@ function serializeAsyncIterable(
     if (streamTask.status !== PENDING) {
       return;
     }
-    const signal = request.cacheController.signal;
-    signal.removeEventListener('abort', abortIterable);
-    const reason = signal.reason;
+    const reason = request.cacheController.signal.reason;
     if (request.type === PRERENDER) {
       request.abortableTasks.delete(streamTask);
       haltTask(streamTask, request);
       finishHaltedTask(streamTask, request);
     } else {
       // TODO: Make this use abortTask() instead.
-      erroredTask(request, streamTask, signal.reason);
+      erroredTask(request, streamTask, reason);
       completeWork(request);
       enqueueFlush(request);
     }
@@ -2117,7 +2134,7 @@ function serializeAsyncIterable(
   if (request.cacheController.signal.aborted) {
     abortIterable();
   } else {
-    request.cacheController.signal.addEventListener('abort', abortIterable);
+    request.cacheAbortCallbacks.add(abortIterable);
     if (__DEV__) {
       callIteratorInDEV(iterator, progress, error);
     } else {
@@ -4509,7 +4526,7 @@ function serializeBlob(request: Request, blob: Blob): string {
       return;
     }
     if (entry.done) {
-      request.cacheController.signal.removeEventListener('abort', abortBlob);
+      request.cacheAbortCallbacks.delete(abortBlob);
       pingTask(request, newTask);
       return;
     }
@@ -4522,7 +4539,7 @@ function serializeBlob(request: Request, blob: Blob): string {
     if (newTask.status !== PENDING) {
       return;
     }
-    request.cacheController.signal.removeEventListener('abort', abortBlob);
+    request.cacheAbortCallbacks.delete(abortBlob);
     erroredTask(request, newTask, reason);
     completeWork(request);
     enqueueFlush(request);
@@ -4534,9 +4551,7 @@ function serializeBlob(request: Request, blob: Blob): string {
     if (newTask.status !== PENDING) {
       return;
     }
-    const signal = request.cacheController.signal;
-    signal.removeEventListener('abort', abortBlob);
-    const reason = signal.reason;
+    const reason = request.cacheController.signal.reason;
     if (request.type === PRERENDER) {
       request.abortableTasks.delete(newTask);
       haltTask(newTask, request);
@@ -4554,7 +4569,7 @@ function serializeBlob(request: Request, blob: Blob): string {
   if (request.cacheController.signal.aborted) {
     abortBlob();
   } else {
-    request.cacheController.signal.addEventListener('abort', abortBlob);
+    request.cacheAbortCallbacks.add(abortBlob);
 
     // $FlowFixMe[incompatible-type]
     reader.read().then(progress).catch(error);
@@ -5495,7 +5510,7 @@ function fatalError(request: Request, error: mixed): void {
       cause: error,
     },
   );
-  request.cacheController.abort(abortReason);
+  abortCacheSignal(request, abortReason);
 }
 
 function serializeErrorValue(request: Request, error: Error): string {
@@ -8266,7 +8281,7 @@ function flushCompletedChunks(request: Request): void {
       const abortReason = new Error(
         'This render completed successfully. All cacheSignals are now aborted to allow clean up of any unused resources.',
       );
-      request.cacheController.abort(abortReason);
+      abortCacheSignal(request, abortReason);
     }
     if (__DEV__) {
       const debugDestination = request.debugDestination;
@@ -8519,7 +8534,7 @@ export function abort(request: Request, reason: mixed): void {
     if (enableProfilerTimer) {
       request.abortTime = performance.now();
     }
-    request.cacheController.abort(reason);
+    abortCacheSignal(request, reason);
     const abortableTasks = request.abortableTasks;
     if (abortableTasks.size > 0) {
       if (request.type === PRERENDER) {
