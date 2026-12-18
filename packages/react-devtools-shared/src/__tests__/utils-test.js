@@ -14,7 +14,11 @@ import {
   printOperationsArray,
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
-import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
+import {
+  sanitizeForParse,
+  smartParse,
+  stackToComponentLocations,
+} from 'react-devtools-shared/src/devtools/utils';
 import {
   formatConsoleArguments,
   formatConsoleArgumentsToSingleString,
@@ -34,6 +38,49 @@ import {createElement} from 'react';
 import {symbolicateSource} from '../symbolicateSource';
 
 describe('utils', () => {
+  describe('sanitizeForParse', () => {
+    it.each([
+      ['embedded double quotes', '\'He said "hello"\'', 'He said "hello"'],
+      ['escaped apostrophes', "'it\\'s ready'", "it's ready"],
+      ['hexadecimal escapes', "'\\x41'", 'A'],
+      ['an empty string', "''", ''],
+      ['an ordinary string', "'hello'", 'hello'],
+    ])(
+      'should preserve %s when normalizing JSON text',
+      (name, input, expected) => {
+        expect(JSON.parse(sanitizeForParse(input))).toEqual(expected);
+      },
+    );
+
+    it('should let callers validate incomplete or invalid string input', () => {
+      const incomplete = "'hello";
+      expect(sanitizeForParse(incomplete)).toEqual(incomplete);
+      expect(() => smartParse(incomplete)).toThrow();
+      const invalid = "'\\u00'";
+      expect(() => sanitizeForParse(invalid)).not.toThrow();
+      expect(() => smartParse(invalid)).toThrow();
+    });
+
+    it('should preserve other JSON5 input', () => {
+      const input = '{key: "value"}';
+      expect(sanitizeForParse(input)).toEqual(input);
+      expect(smartParse(input)).toEqual({key: 'value'});
+    });
+  });
+
+  describe('smartParse', () => {
+    it('should parse single-quoted strings containing double quotes', () => {
+      expect(smartParse('\'He said "hello"\'')).toEqual('He said "hello"');
+    });
+
+    it('should preserve the special primitive values', () => {
+      expect(smartParse('Infinity')).toBe(Infinity);
+      expect(smartParse('-Infinity')).toBe(-Infinity);
+      expect(smartParse('NaN')).toBeNaN();
+      expect(smartParse('undefined')).toBeUndefined();
+    });
+  });
+
   describe('getDisplayName', () => {
     // @reactVersion >= 16.0
     it('should return a function name', () => {
