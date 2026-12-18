@@ -1070,6 +1070,131 @@ describe('ReactDOMViewTransition', () => {
     });
 
     // @gate enableViewTransition
+    it('does not start a View Transition for a ViewTransition in a hidden Activity', async () => {
+      const mockStartViewTransition = document.startViewTransition;
+      const startViewTransition = jest.fn(mockStartViewTransition);
+      document.startViewTransition = startViewTransition;
+
+      let setTitle;
+      function Title() {
+        const [title, _setTitle] = React.useState('Title');
+        setTitle = _setTitle;
+        return <div>{title}</div>;
+      }
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useState('hidden');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <ViewTransition>
+              <div>Details</div>
+            </ViewTransition>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <div>
+              <Title />
+              <Details />
+            </div>,
+          );
+        });
+
+        // Nothing on the screen is inside a ViewTransition.
+        await act(() => {
+          startTransition(() => {
+            setTitle('New title');
+          });
+        });
+        expect(container.textContent).toBe('New titleDetails');
+        expect(startViewTransition).toHaveBeenCalledTimes(0);
+
+        // Once it is on the screen, React has to measure it.
+        await act(() => {
+          setMode('visible');
+        });
+        expect(startViewTransition).toHaveBeenCalledTimes(0);
+        await act(() => {
+          startTransition(() => {
+            setTitle('Newer title');
+          });
+        });
+        expect(startViewTransition).toHaveBeenCalledTimes(1);
+      } finally {
+        document.startViewTransition = mockStartViewTransition;
+      }
+    });
+
+    // @gate enableViewTransition
+    it('does not start a View Transition when a revealed or inserted tree only has a ViewTransition in a hidden Activity', async () => {
+      const mockStartViewTransition = document.startViewTransition;
+      const startViewTransition = jest.fn(mockStartViewTransition);
+      document.startViewTransition = startViewTransition;
+
+      const hidden = (
+        <Activity mode="hidden">
+          <ViewTransition>
+            <div>Hidden</div>
+          </ViewTransition>
+        </Activity>
+      );
+
+      function App({show, mode, inner}) {
+        return (
+          <div>
+            <Activity mode={mode}>{hidden}</Activity>
+            {show ? (
+              <Activity mode={inner}>
+                <ViewTransition>
+                  <div>Inserted</div>
+                </ViewTransition>
+              </Activity>
+            ) : null}
+          </div>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(<App show={false} mode="hidden" inner="hidden" />);
+        });
+
+        // Reveal the outer Activity. The boundary inside it stays hidden.
+        await act(() => {
+          startTransition(() => {
+            root.render(<App show={false} mode="visible" inner="hidden" />);
+          });
+        });
+        expect(startViewTransition).toHaveBeenCalledTimes(0);
+
+        // Insert a tree whose only boundary is hidden.
+        await act(() => {
+          startTransition(() => {
+            root.render(<App show={true} mode="visible" inner="hidden" />);
+          });
+        });
+        expect(startViewTransition).toHaveBeenCalledTimes(0);
+
+        // Once it is revealed, the boundary enters.
+        await act(() => {
+          startTransition(() => {
+            root.render(<App show={true} mode="visible" inner="visible" />);
+          });
+        });
+        expect(startViewTransition).toHaveBeenCalledTimes(1);
+      } finally {
+        document.startViewTransition = mockStartViewTransition;
+      }
+    });
+
+    // @gate enableViewTransition
     it('fires onShare for paired named transitions instead of onEnter/onExit', async () => {
       const onShareA = jest.fn();
       const onExitA = jest.fn();
