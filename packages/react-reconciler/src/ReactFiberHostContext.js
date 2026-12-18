@@ -104,7 +104,18 @@ function pushHostContext(fiber: Fiber): void {
     // and forms cannot be nested. If we did support nested providers, then
     // we would need to push a context value even for host fibers that
     // haven't been upgraded yet.
-    const transitionStatus: TransitionStatus = stateHook.memoizedState;
+    //
+    // After an async action finishes, the state is the thenable that the
+    // action resolved, not the status itself. Rendering this fiber unwraps
+    // it. Do the same here so that children read the same status when this
+    // fiber bails out.
+    const state: any = stateHook.memoizedState;
+    const transitionStatus: TransitionStatus =
+      typeof state.then === 'function'
+        ? state.status === 'fulfilled'
+          ? state.value
+          : NotPendingTransition
+        : state;
     // $FlowFixMe[constant-condition]
     if (isPrimaryRenderer) {
       HostTransitionContext._currentValue = transitionStatus;
