@@ -4258,7 +4258,8 @@ function resolveErrorProd(response: Response): Error {
   return error;
 }
 
-function resolveErrorDev(
+// Creates the Error without its cause and its errors.
+function createErrorDev(
   response: Response,
   errorInfo: ReactErrorInfoDev,
 ): Error {
@@ -4324,6 +4325,14 @@ function resolveErrorDev(
 
   (error as any).name = name;
   (error as any).environmentName = env;
+  return error;
+}
+
+function resolveErrorDev(
+  response: Response,
+  errorInfo: ReactErrorInfoDev,
+): Error {
+  const error = createErrorDev(response, errorInfo);
   // We don't serialize Error.cause or AggregateError.errors in prod so we
   // never need to deserialize them there.
   // $FlowFixMe[constant-condition]
@@ -4342,7 +4351,11 @@ function resolveErrorDev(
       ),
     });
   }
-  if (__DEV__ && isAggregateError) {
+  if (
+    __DEV__ &&
+    typeof AggregateError !== 'undefined' &&
+    'errors' in errorInfo
+  ) {
     (error as any).errors = reviveModel(
       response,
       // $FlowFixMe[incompatible-type]
@@ -4352,6 +4365,52 @@ function resolveErrorDev(
     );
   }
   return error;
+}
+
+// The cause and the errors of an Error are rows of their own. An Error row is
+// handed out right away, so each is assigned when its row is initialized.
+function assignErrorReference(
+  response: Response,
+  error: Error,
+  key: 'cause' | 'errors',
+  reference: string,
+): void {
+  const chunk = getChunk(response, parseInt(reference.slice(1), 16));
+  if (chunk.status === RESOLVED_MODEL) {
+    initializeModelChunk(chunk);
+  }
+  switch (chunk.status) {
+    case INITIALIZED:
+      defineErrorProperty(error, key, chunk.value);
+      break;
+    case PENDING:
+    case PENDING_WEAK:
+    case BLOCKED: {
+      // This doesn't use `then`, because that would unwrap a cause that is a
+      // Promise. If the row fails to load, the Error is left without it.
+      const listener = defineErrorProperty.bind(null, error, key);
+      if (chunk.value === null) {
+        chunk.value = [listener];
+      } else {
+        chunk.value.push(listener);
+      }
+      break;
+    }
+  }
+}
+
+function defineErrorProperty(
+  error: Error,
+  key: 'cause' | 'errors',
+  value: mixed,
+): void {
+  // Not enumerable, like the property that the Error constructor sets.
+  Object.defineProperty(error, key, {
+    configurable: true,
+    enumerable: false,
+    writable: true,
+    value,
+  });
 }
 
 function resolveErrorModel(
@@ -4365,7 +4424,13 @@ function resolveErrorModel(
   const errorInfo = JSON.parse(row);
   let error;
   if (__DEV__) {
-    error = resolveErrorDev(response, errorInfo);
+    error = createErrorDev(response, errorInfo);
+    if ('cause' in errorInfo) {
+      assignErrorReference(response, error, 'cause', errorInfo.cause as any);
+    }
+    if (typeof AggregateError !== 'undefined' && 'errors' in errorInfo) {
+      assignErrorReference(response, error, 'errors', errorInfo.errors as any);
+    }
   } else {
     error = resolveErrorProd(response);
   }
