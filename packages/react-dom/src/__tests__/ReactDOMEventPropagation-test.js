@@ -1320,39 +1320,30 @@ describe('ReactDOMEventListener', () => {
       });
     });
 
-    it('onBeforeToggle Popover API', async () => {
-      await testNonBubblingEvent({
-        type: 'div',
-        targetProps: {popover: 'any'},
-        reactEvent: 'onBeforeToggle',
-        reactEventType: 'beforetoggle',
-        nativeEvent: 'beforetoggle',
-        dispatch(node) {
-          const e = new Event('beforetoggle', {
-            bubbles: false,
-            cancelable: true,
-          });
-          node.dispatchEvent(e);
-        },
-      });
-    });
-
-    it('onToggle Popover API', async () => {
-      await testNonBubblingEvent({
-        type: 'div',
-        targetProps: {popover: 'any'},
-        reactEvent: 'onToggle',
-        reactEventType: 'toggle',
-        nativeEvent: 'toggle',
-        dispatch(node) {
-          const e = new Event('toggle', {
-            bubbles: false,
-            cancelable: true,
-          });
-          node.dispatchEvent(e);
-        },
-      });
-    });
+    it.each([
+      ['div', 'onBeforeToggle', 'beforetoggle'],
+      ['div', 'onToggle', 'toggle'],
+      ['settings-popover', 'onBeforeToggle', 'beforetoggle'],
+      ['settings-popover', 'onToggle', 'toggle'],
+    ])(
+      'Popover API on <%s> delivers %s',
+      async (type, reactEvent, nativeEvent) => {
+        await testNonBubblingEvent({
+          type,
+          targetProps: {popover: 'any'},
+          reactEvent,
+          reactEventType: nativeEvent,
+          nativeEvent,
+          dispatch(node) {
+            const e = new Event(nativeEvent, {
+              bubbles: false,
+              cancelable: true,
+            });
+            node.dispatchEvent(e);
+          },
+        });
+      },
+    );
 
     it('onBeforeToggle Dialog API', async () => {
       await testNonBubblingEvent({
