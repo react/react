@@ -670,6 +670,304 @@ describe('ReactDOMFiberAsync', () => {
     });
   });
 
+  it('transition in popState does not show the fallback of a boundary that is showing content', async () => {
+    let resolvePromise;
+    const promise = new Promise(res => {
+      resolvePromise = res;
+    });
+
+    function Text({text}) {
+      Scheduler.log(text);
+      return text;
+    }
+
+    function Page({pathname}) {
+      if (pathname !== '/path/a') {
+        try {
+          React.use(promise);
+        } catch (e) {
+          Scheduler.log(`Suspend! [${pathname}]`);
+          throw e;
+        }
+      }
+      return <Text text={pathname} />;
+    }
+
+    function App() {
+      const [pathname, setPathname] = React.useState('/path/a');
+
+      React.useEffect(() => {
+        function onPopstate() {
+          React.startTransition(() => {
+            setPathname('/path/b');
+          });
+        }
+        window.addEventListener('popstate', onPopstate);
+        return () => window.removeEventListener('popstate', onPopstate);
+      }, []);
+
+      return (
+        <div>
+          <React.Suspense fallback={<Text text="Loading..." />}>
+            <Page pathname={pathname} />
+          </React.Suspense>
+        </div>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    assertLog(['/path/a']);
+
+    const div = container.getElementsByTagName('div')[0];
+    expect(div.textContent).toBe('/path/a');
+
+    await act(async () => {
+      const popStateEvent = new Event('popstate');
+
+      // Simulate a popstate event
+      window.event = popStateEvent;
+      window.dispatchEvent(popStateEvent);
+      await waitForMicrotasks();
+      window.event = undefined;
+
+      // The transition was attempted synchronously (in a microtask).
+      assertLog(['Suspend! [/path/b]']);
+      // It suspended, so the content that was already showing stays.
+      expect(div.textContent).toBe('/path/a');
+    });
+    // pre-warming
+    assertLog(['Suspend! [/path/b]', 'Loading...']);
+    expect(div.textContent).toBe('/path/a');
+
+    await act(async () => {
+      resolvePromise();
+    });
+    assertLog(['/path/b']);
+    expect(div.textContent).toBe('/path/b');
+  });
+
+  it('transition in popState does not show the fallback when a new boundary inside it suspends too', async () => {
+    let resolvePromise;
+    const promise = new Promise(res => {
+      resolvePromise = res;
+    });
+
+    function Text({text}) {
+      Scheduler.log(text);
+      return text;
+    }
+
+    function Async({text}) {
+      try {
+        React.use(promise);
+      } catch (e) {
+        Scheduler.log(`Suspend! [${text}]`);
+        throw e;
+      }
+      return <Text text={text} />;
+    }
+
+    function App() {
+      const [pathname, setPathname] = React.useState('/path/a');
+
+      React.useEffect(() => {
+        function onPopstate() {
+          React.startTransition(() => {
+            setPathname('/path/b');
+          });
+        }
+        window.addEventListener('popstate', onPopstate);
+        return () => window.removeEventListener('popstate', onPopstate);
+      }, []);
+
+      return (
+        <div>
+          <React.Suspense fallback={<Text text="Loading..." />}>
+            {pathname === '/path/a' ? (
+              <Text text={pathname} />
+            ) : (
+              <>
+                <React.Suspense fallback={<Text text="Loading sidebar..." />}>
+                  <Async text="Sidebar" />
+                </React.Suspense>
+                <Async text={pathname} />
+              </>
+            )}
+          </React.Suspense>
+        </div>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    assertLog(['/path/a']);
+
+    const div = container.getElementsByTagName('div')[0];
+    expect(div.textContent).toBe('/path/a');
+
+    await act(async () => {
+      const popStateEvent = new Event('popstate');
+
+      // Simulate a popstate event
+      window.event = popStateEvent;
+      window.dispatchEvent(popStateEvent);
+      await waitForMicrotasks();
+      window.event = undefined;
+
+      // The transition was attempted synchronously (in a microtask). The new
+      // boundary suspended first, and then the page.
+      assertLog([
+        'Suspend! [Sidebar]',
+        'Loading sidebar...',
+        'Suspend! [/path/b]',
+        'Loading...',
+      ]);
+      // The content that was already showing stays.
+      expect(div.textContent).toBe('/path/a');
+    });
+    Scheduler.unstable_clearLog();
+    expect(div.textContent).toBe('/path/a');
+
+    await act(async () => {
+      resolvePromise();
+    });
+    Scheduler.unstable_clearLog();
+    expect(div.textContent).toBe('Sidebar/path/b');
+  });
+
+  it('transition in popState does not show a fallback when it needs a stylesheet', async () => {
+    function App() {
+      const [pathname, setPathname] = React.useState('/path/a');
+
+      React.useEffect(() => {
+        function onPopstate() {
+          React.startTransition(() => {
+            setPathname('/path/b');
+          });
+        }
+        window.addEventListener('popstate', onPopstate);
+        return () => window.removeEventListener('popstate', onPopstate);
+      }, []);
+
+      return (
+        <div>
+          <React.Suspense fallback="Loading...">
+            {pathname === '/path/a' ? null : (
+              <link rel="stylesheet" href="b.css" precedence="default" />
+            )}
+            {pathname}
+          </React.Suspense>
+        </div>
+      );
+    }
+
+    try {
+      const root = ReactDOMClient.createRoot(container);
+      await act(async () => {
+        root.render(<App />);
+      });
+
+      const div = container.getElementsByTagName('div')[0];
+      expect(div.textContent).toBe('/path/a');
+
+      await act(async () => {
+        const popStateEvent = new Event('popstate');
+
+        // Simulate a popstate event
+        window.event = popStateEvent;
+        window.dispatchEvent(popStateEvent);
+        await waitForMicrotasks();
+        window.event = undefined;
+
+        // The stylesheet has not loaded, so the transition did not finish
+        // synchronously. The content that was already showing stays.
+        expect(div.textContent).toBe('/path/a');
+      });
+      // The new page is shown with its stylesheet. The fallback never was.
+      expect(div.textContent).toBe('/path/b');
+      expect(document.querySelectorAll('link[rel="stylesheet"]').length).toBe(
+        1,
+      );
+      root.unmount();
+    } finally {
+      const links = document.querySelectorAll('link');
+      for (let i = 0; i < links.length; i++) {
+        links[i].parentNode.removeChild(links[i]);
+      }
+    }
+  });
+
+  it('urgent update in popState shows the fallback even with a transition in the same event', async () => {
+    const promise = new Promise(() => {});
+
+    function Text({text}) {
+      Scheduler.log(text);
+      return text;
+    }
+
+    function Page({pathname}) {
+      if (pathname !== '/path/a') {
+        try {
+          React.use(promise);
+        } catch (e) {
+          Scheduler.log(`Suspend! [${pathname}]`);
+          throw e;
+        }
+      }
+      return <Text text={pathname} />;
+    }
+
+    function App() {
+      const [pathname, setPathname] = React.useState('/path/a');
+      const [, setOther] = React.useState(0);
+
+      React.useEffect(() => {
+        function onPopstate() {
+          React.startTransition(() => {
+            setOther(1);
+          });
+          setPathname('/path/b');
+        }
+        window.addEventListener('popstate', onPopstate);
+        return () => window.removeEventListener('popstate', onPopstate);
+      }, []);
+
+      return (
+        <div>
+          <React.Suspense fallback={<Text text="Loading..." />}>
+            <Page pathname={pathname} />
+          </React.Suspense>
+        </div>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(async () => {
+      root.render(<App />);
+    });
+    assertLog(['/path/a']);
+
+    const div = container.getElementsByTagName('div')[0];
+    await act(async () => {
+      const popStateEvent = new Event('popstate');
+      window.event = popStateEvent;
+      window.dispatchEvent(popStateEvent);
+      await waitForMicrotasks();
+      window.event = undefined;
+
+      // The update to the path is urgent, so it does not wait.
+      assertLog(['Suspend! [/path/b]', 'Loading...']);
+      expect(div.textContent).toBe('Loading...');
+    });
+    Scheduler.unstable_clearLog();
+    expect(div.textContent).toBe('Loading...');
+  });
+
   it('transition lane in popState should be allowed to suspend', async () => {
     let resolvePromise;
     const promise = new Promise(res => {
