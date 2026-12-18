@@ -1121,6 +1121,13 @@ describe('ReactHooks', () => {
         'To locate the bad setState() call inside `Cls`, ' +
         'follow the stack trace as described in https://react.dev/link/setstate-in-render\n' +
         '    in Cls (at **)',
+      // The update was dispatched while a render was in progress, so its
+      // result is not reused. The updater runs again when Fn renders.
+      'Context can only be read while React is rendering. ' +
+        'In classes, you can read it in the render method or getDerivedStateFromProps. ' +
+        'In function components, you can read it directly in the function body, ' +
+        'but not inside Hooks like useReducer() or useMemo().\n' +
+        '    in Fn (at **)',
     ]);
   });
 

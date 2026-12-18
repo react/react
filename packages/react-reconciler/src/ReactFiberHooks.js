@@ -3819,12 +3819,6 @@ function dispatchSetStateInternal<S, A>(
         try {
           const currentState: S = queue.lastRenderedState as any;
           const eagerState = lastRenderedReducer(currentState, action);
-          // Stash the eagerly computed state, and the reducer used to compute
-          // it, on the update object. If the reducer hasn't changed by the
-          // time we enter the render phase, then the eager state can be used
-          // without calling the reducer again.
-          update.hasEagerState = true;
-          update.eagerState = eagerState;
           if (is(eagerState, currentState)) {
             // Fast path. The queue is empty and this update does not change
             // the state, so it is already applied. We do not schedule a
@@ -3835,6 +3829,19 @@ function dispatchSetStateInternal<S, A>(
             // after it, and a render that had already started could change
             // the state before it.
             return false;
+          }
+          if (getWorkInProgressRoot() === null) {
+            // Stash the eagerly computed state on the update object, so
+            // that the render phase can use it without calling the reducer
+            // again.
+            //
+            // We can only do this if no render is in progress. A render
+            // that has already started does not include this update, but
+            // it may still change this state with an update during the
+            // render phase. This update is then applied on top of that,
+            // and the state we computed here is not its result.
+            update.hasEagerState = true;
+            update.eagerState = eagerState;
           }
         } catch (error) {
           // Suppress the error. It will throw again in the render phase.
