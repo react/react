@@ -74,8 +74,6 @@ export const enableYieldingBeforePassive: boolean = false;
 // Experiment to intentionally yield less to block high framerate animations.
 export const enableThrottledScheduling: boolean = false;
 
-export const enableLegacyCache = __EXPERIMENTAL__;
-
 export const enableAsyncIterableChildren = __EXPERIMENTAL__;
 
 // Support thenables with status 'pending_weak' in Flight. A weak-pending
@@ -201,7 +199,7 @@ export const disableLegacyContextForFunctionComponents: boolean = true;
 export const enableMoveBefore: boolean = false;
 
 // Disabled caching behavior of `react/cache` in client runtimes.
-export const disableClientCache: boolean = true;
+export const disableClientCache: boolean = !__EXPERIMENTAL__;
 
 // Warn on any usage of ReactTestRenderer
 export const enableReactTestRendererWarning: boolean = true;
