@@ -241,6 +241,8 @@ function createVirtualInstance(
     suspendedBy: null,
     suspenseNode: null,
     data: debugEntry,
+    firstFiber: null,
+    lastFiber: null,
   };
 }
 
@@ -2582,14 +2584,18 @@ export function attach(
     }
   }
 
-  function unmountRemainingChildren() {
-    if (
+  function isReconcilingHiddenOffscreen(): boolean {
+    return (
       reconcilingParent !== null &&
       (reconcilingParent.kind === FIBER_INSTANCE ||
         reconcilingParent.kind === FILTERED_FIBER_INSTANCE) &&
       isSuspendedOffscreen(reconcilingParent.data) &&
       !isInDisconnectedSubtree
-    ) {
+    );
+  }
+
+  function unmountRemainingChildren() {
+    if (isReconcilingHiddenOffscreen()) {
       // This is a hidden offscreen, we need to execute this in the context of a disconnected subtree.
       isInDisconnectedSubtree = true;
       try {
@@ -2778,6 +2784,8 @@ export function attach(
     const stashedParent = reconcilingParent;
     const stashedPrevious = previouslyReconciledSibling;
     const stashedRemaining = remainingReconcilingChildren;
+    virtualInstance.firstFiber = firstChild;
+    virtualInstance.lastFiber = lastChild;
     // Push a new DevTools instance parent while reconciling this subtree.
     reconcilingParent = virtualInstance;
     previouslyReconciledSibling = null;
@@ -3205,7 +3213,7 @@ export function attach(
       mountVirtualInstanceRecursively(
         previousVirtualInstance,
         previousVirtualInstanceFirstFiber,
-        null,
+        lastChild,
         traceNearestHostComponentUpdate,
         virtualLevel,
       );
@@ -3920,6 +3928,8 @@ export function attach(
     const stashedPrevious = previouslyReconciledSibling;
     const stashedRemaining = remainingReconcilingChildren;
     const previousSuspendedBy = virtualInstance.suspendedBy;
+    virtualInstance.firstFiber = nextFirstChild;
+    virtualInstance.lastFiber = nextLastChild;
     // Push a new DevTools instance parent while reconciling this subtree.
     reconcilingParent = virtualInstance;
     previouslyReconciledSibling = null;
@@ -4049,23 +4059,92 @@ export function attach(
                   );
                 }
               }
-              let previousSiblingOfBestMatch = null;
-              let bestMatch = remainingReconcilingChildren;
-              if (
+              const isKeyed =
                 componentInfo.key != null &&
-                componentInfo.key !== REACT_OPTIMISTIC_KEY
+                componentInfo.key !== REACT_OPTIMISTIC_KEY;
+              // Look for the instance that this sequence of children rendered
+              // into last time. It isn't necessarily first in the remaining
+              // set: instances of siblings deleted in this commit stay there
+              // until the end, and filtered parents share the set.
+              let previousSiblingOfBestMatch = null;
+              let bestMatch = null;
+              let sequenceChild: null | Fiber = nextChild;
+              while (
+                bestMatch === null &&
+                sequenceChild !== null &&
+                sequenceChild !== nextLastChild &&
+                (sequenceChild === nextChild ||
+                  (sequenceChild._debugInfo != null &&
+                    sequenceChild._debugInfo.indexOf(componentInfo) !== -1))
               ) {
-                // If there is a key try to find a matching key in the set.
-                bestMatch = remainingReconcilingChildren;
-                while (bestMatch !== null) {
-                  if (
-                    bestMatch.kind === VIRTUAL_INSTANCE &&
-                    bestMatch.data.key === componentInfo.key
+                const prevFiber =
+                  prevChildAtSameIndex === nextChild
+                    ? sequenceChild
+                    : sequenceChild.alternate;
+                if (prevFiber !== null) {
+                  previousSiblingOfBestMatch = null;
+                  bestMatch = remainingReconcilingChildren;
+                  while (
+                    bestMatch !== null &&
+                    (bestMatch.kind !== VIRTUAL_INSTANCE ||
+                      (isKeyed &&
+                        !isSameComponent(bestMatch.data, componentInfo)) ||
+                      !didRenderInto(bestMatch, prevFiber))
                   ) {
-                    break;
+                    previousSiblingOfBestMatch = bestMatch;
+                    bestMatch = bestMatch.nextSibling;
                   }
-                  previousSiblingOfBestMatch = bestMatch;
-                  bestMatch = bestMatch.nextSibling;
+                }
+                sequenceChild = sequenceChild.sibling;
+              }
+              if (bestMatch !== null) {
+                if (previousSiblingOfBestMatch !== null) {
+                  // The instances before the match that were deleted in this
+                  // commit would be unmounted at the end. Do it now so that
+                  // the next children don't have to step over them again.
+                  unmountDeletedRemainingChildren(bestMatch);
+                  if (remainingReconcilingChildren === bestMatch) {
+                    previousSiblingOfBestMatch = null;
+                  }
+                }
+              } else {
+                // These Fibers are new. Fall back to an instance that no
+                // mounted Fiber is going to ask for: with a key the first one
+                // of this component with that key, otherwise the next one in
+                // the set past the Fibers that were deleted in this commit.
+                previousSiblingOfBestMatch = null;
+                let candidate = remainingReconcilingChildren;
+                while (
+                  candidate !== null &&
+                  (isKeyed
+                    ? candidate.kind !== VIRTUAL_INSTANCE ||
+                      !isSameComponent(candidate.data, componentInfo) ||
+                      !canClaimInstance(
+                        candidate,
+                        nextChild,
+                        nextLastChild,
+                        componentInfo,
+                        virtualLevel,
+                      )
+                    : candidate.kind !== VIRTUAL_INSTANCE &&
+                      isDeletedFiber(candidate.data))
+                ) {
+                  previousSiblingOfBestMatch = candidate;
+                  candidate = candidate.nextSibling;
+                }
+                if (
+                  candidate !== null &&
+                  candidate.kind === VIRTUAL_INSTANCE &&
+                  (isKeyed ||
+                    canClaimInstance(
+                      candidate,
+                      nextChild,
+                      nextLastChild,
+                      componentInfo,
+                      virtualLevel,
+                    ))
+                ) {
+                  bestMatch = candidate;
                 }
               }
               if (
@@ -4080,6 +4159,23 @@ export function attach(
                 // Update it with the latest entry.
                 bestMatch.data = componentInfo;
                 moveChild(bestMatch, previousSiblingOfBestMatch);
+                // The match isn't necessarily first in the remaining set, so
+                // like with Fibers, compare positions in the previous set of
+                // children to know whether they got reordered.
+                const prevChild =
+                  prevChildAtSameIndex === nextChild
+                    ? nextChild
+                    : nextChild.alternate;
+                if (
+                  prevChild !== prevChildAtSameIndex ||
+                  // Outside of a bailout, a match that wasn't first in the
+                  // remaining set has moved in front of another instance.
+                  (prevChildAtSameIndex !== nextChild &&
+                    previousSiblingOfBestMatch !== null)
+                ) {
+                  updateFlags |=
+                    ShouldResetChildren | ShouldResetSuspenseChildren;
+                }
                 previousVirtualInstance = bestMatch;
                 previousVirtualInstanceWasMount = false;
               } else {
@@ -4232,7 +4328,7 @@ export function attach(
         mountVirtualInstanceRecursively(
           previousVirtualInstance,
           previousVirtualInstanceNextFirstFiber,
-          null,
+          nextLastChild,
           traceNearestHostComponentUpdate,
           virtualLevel,
         );
@@ -4241,7 +4337,7 @@ export function attach(
         updateFlags |= updateVirtualInstanceRecursively(
           previousVirtualInstance,
           previousVirtualInstanceNextFirstFiber,
-          null,
+          nextLastChild,
           previousVirtualInstancePrevFirstFiber,
           traceNearestHostComponentUpdate,
           virtualLevel,
@@ -7417,6 +7513,120 @@ export function attach(
   // Automatically start profiling so that we don't miss timing info from initial "mount".
   if (shouldStartProfilingNow) {
     startProfiling(profilingSettings.recordChangeDescriptions);
+  }
+
+  function isDeletedFiber(fiber: Fiber): boolean {
+    // React detaches the root of a deleted subtree in the mutation phase,
+    // before DevTools sees the commit. Live Fibers, current or alternate,
+    // lead up to a HostRoot.
+    let node = fiber;
+    while (node.return !== null) {
+      node = node.return;
+    }
+    return node.tag !== HostRoot;
+  }
+
+  function isDeletedInstance(instance: DevToolsInstance): boolean {
+    if (instance.kind !== VIRTUAL_INSTANCE) {
+      return isDeletedFiber(instance.data);
+    }
+    const lastFiber = instance.lastFiber;
+    let fiber = instance.firstFiber;
+    while (fiber !== null && fiber !== lastFiber) {
+      if (!isDeletedFiber(fiber)) {
+        return false;
+      }
+      fiber = fiber.sibling;
+    }
+    return true;
+  }
+
+  function unmountDeletedRemainingChildren(until: DevToolsInstance): void {
+    if (isReconcilingHiddenOffscreen()) {
+      // unmountRemainingChildren() unmounts these as a disconnected subtree.
+      return;
+    }
+    let child = remainingReconcilingChildren;
+    while (child !== null && child !== until && isDeletedInstance(child)) {
+      unmountInstanceRecursively(child);
+      child = remainingReconcilingChildren;
+    }
+  }
+
+  function didRenderInto(instance: VirtualInstance, fiber: Fiber): boolean {
+    const lastFiber = instance.lastFiber;
+    let node = instance.firstFiber;
+    while (node !== null && node !== lastFiber) {
+      if (node === fiber) {
+        return true;
+      }
+      node = node.sibling;
+    }
+    return false;
+  }
+
+  function isSameComponent(
+    a: ReactComponentInfo,
+    b: ReactComponentInfo,
+  ): boolean {
+    return a.key === b.key && a.name === b.name && a.env === b.env;
+  }
+
+  function canClaimInstance(
+    instance: VirtualInstance,
+    nextChild: Fiber,
+    lastChild: null | Fiber, // non-inclusive
+    componentInfo: ReactComponentInfo,
+    virtualLevel: number,
+  ): boolean {
+    // An instance is free unless a Fiber it rendered into is still mounted
+    // and is going to ask for it.
+    const parent = nextChild.return;
+    const lastFiber = instance.lastFiber;
+    let fiber = instance.firstFiber;
+    while (fiber !== null && fiber !== lastFiber) {
+      if (!isDeletedFiber(fiber)) {
+        if (
+          fiber.return !== parent &&
+          (parent === null || fiber.return !== parent.alternate)
+        ) {
+          // It's under another parent. Filtered parents share the set, a
+          // virtual parent has its own.
+          return virtualLevel > 0;
+        }
+        let child = nextChild.sibling;
+        while (child !== null && (child !== lastChild || virtualLevel === 0)) {
+          if (child === fiber || child.alternate === fiber) {
+            if (hasSameComponent(child._debugInfo, componentInfo)) {
+              // It still renders this component, so it asks for it.
+              return false;
+            }
+            break;
+          }
+          child = child.sibling;
+        }
+      }
+      fiber = fiber.sibling;
+    }
+    return true;
+  }
+
+  function hasSameComponent(
+    debugInfo: void | null | ReactDebugInfo,
+    componentInfo: ReactComponentInfo,
+  ): boolean {
+    if (debugInfo != null) {
+      for (let i = 0; i < debugInfo.length; i++) {
+        const entry: any = debugInfo[i];
+        if (
+          typeof entry.name === 'string' &&
+          isSameComponent(entry, componentInfo)
+        ) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   function getNearestFiber(devtoolsInstance: DevToolsInstance): null | Fiber {
