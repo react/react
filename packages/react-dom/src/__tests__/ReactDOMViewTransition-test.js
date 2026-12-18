@@ -286,6 +286,61 @@ describe('ReactDOMViewTransition', () => {
     });
 
     // @gate enableViewTransition
+    it('encodes non-Latin-1 view transition names as valid CSS identifiers', async () => {
+      const originalEscape = CSS.escape;
+      // CSS.escape escapes whitespace, which makes this name require encoding.
+      CSS.escape = str => str.replace(/ /g, '\\ ');
+      const btoaSpy = jest.spyOn(window, 'btoa');
+      let updateError = null;
+      document.startViewTransition = jest.fn(function ({update}) {
+        try {
+          update();
+        } catch (error) {
+          updateError = error;
+        }
+        return {
+          ready: Promise.resolve(),
+          finished: Promise.resolve(),
+          skipTransition() {},
+        };
+      });
+
+      function App({show}) {
+        if (!show) {
+          return null;
+        }
+        return (
+          <ViewTransition name="卡片 1" enter="auto">
+            <div>Hello</div>
+          </ViewTransition>
+        );
+      }
+
+      try {
+        const root = ReactDOMClient.createRoot(container);
+
+        await act(() => {
+          root.render(<App show={false} />);
+        });
+        await act(() => {
+          startTransition(() => {
+            root.render(<App show={true} />);
+          });
+        });
+
+        expect(updateError).toBe(null);
+        expect(btoaSpy).toHaveBeenCalledTimes(1);
+        // btoa only accepts Latin-1, so the name is encoded as UTF-16 bytes.
+        expect(btoaSpy.mock.calls[0][0]).toBe(
+          String.fromCharCode(0x61, 0x53, 0x47, 0x72, 0x20, 0x00, 0x31, 0x00),
+        );
+      } finally {
+        CSS.escape = originalEscape;
+        btoaSpy.mockRestore();
+      }
+    });
+
+    // @gate enableViewTransition
     it('fires onExit when a ViewTransition unmounts', async () => {
       const onExit = jest.fn();
 
