@@ -1100,6 +1100,12 @@ type InitializationReference = {
   pathIndex: number,
   // The references whose paths wait for this one's slot.
   listeners: null | Array<InitializationReference>,
+  // For a reference whose value is built by `map`, like a Map: the value that
+  // `map` reads, while a slot in it is not fulfilled yet, and how far the
+  // search for such a slot has got.
+  input: any,
+  inputIndex: number,
+  inputNames: null | Array<string>,
   isDebug?: boolean, // DEV-only
 };
 type PendingInitializationHandler = {
@@ -2281,6 +2287,12 @@ function fulfillReference(
       break;
     }
 
+    if ((map as any) !== createModel) {
+      // `map` reads its input, so it is called once the input is complete.
+      reference.input = value;
+      constructReference(response, reference);
+      return;
+    }
     const mappedValue = map(response, value, parentObject, key);
     fulfillReferenceSlot(response, reference, mappedValue);
   } catch (error) {
@@ -2288,6 +2300,102 @@ function fulfillReference(
     return;
   }
   releaseReference(response, reference);
+}
+
+function constructReference(
+  response: Response,
+  reference: InitializationReference,
+): void {
+  if (!waitForInputSlots(reference, reference.input)) {
+    return;
+  }
+  const input = reference.input;
+  reference.input = null;
+  fulfillReferenceSlot(
+    response,
+    reference,
+    reference.map(response, input, reference.parentObject, reference.key),
+  );
+  releaseReference(response, reference);
+}
+
+function waitForInputSlots(
+  reference: InitializationReference,
+  input: any,
+): boolean {
+  if (
+    reference.map !== extractIterator &&
+    typeof input === 'object' &&
+    input !== null
+  ) {
+    // `map` reads its input. A Map, for example, copies its entries. So
+    // every slot of the input has to be fulfilled first. An iterator does
+    // not read its entries when it is created.
+    const pending = findPendingInput(reference, input);
+    if (pending !== null) {
+      reference.pathIndex = CONSTRUCT;
+      addSlotListener(pending, reference);
+      return false;
+    }
+  }
+  return true;
+}
+
+// The `pathIndex` of a reference that has finished its path and is waiting to
+// call `map`.
+const CONSTRUCT = -1;
+
+// A fulfilled slot stays fulfilled, so the search continues from where the
+// last one stopped.
+function findPendingInput(
+  reference: InitializationReference,
+  input: any,
+): null | InitializationReference {
+  if (isArray(input)) {
+    // A Map reads the key and value of each entry, and FormData the name
+    // and value.
+    const hasEntryPairs =
+      (reference.map as any) === createMap ||
+      (reference.map as any) === createFormData;
+    for (let i = reference.inputIndex; i < input.length; i++) {
+      const slot = input[i];
+      if (isUnfulfilledReference(slot)) {
+        reference.inputIndex = i;
+        return slot;
+      }
+      if (hasEntryPairs && typeof slot === 'object' && slot !== null) {
+        const entryKey = slot[0];
+        if (isUnfulfilledReference(entryKey)) {
+          reference.inputIndex = i;
+          return entryKey;
+        }
+        const entryValue = slot[1];
+        if (isUnfulfilledReference(entryValue)) {
+          reference.inputIndex = i;
+          return entryValue;
+        }
+      }
+    }
+    reference.inputIndex = input.length;
+    return null;
+  }
+  if (getPrototypeOf(input) !== ObjectPrototype) {
+    return null;
+  }
+  let names = reference.inputNames;
+  if (names === null) {
+    const keys: Array<string> = Object.keys(input) as any;
+    names = reference.inputNames = keys;
+  }
+  for (let i = reference.inputIndex; i < names.length; i++) {
+    const slot = input[names[i]];
+    if (isUnfulfilledReference(slot)) {
+      reference.inputIndex = i;
+      return slot;
+    }
+  }
+  reference.inputIndex = names.length;
+  return null;
 }
 
 function assignReferenceSlot(
@@ -2367,8 +2475,24 @@ function fulfillReferenceSlot(
     reference.listeners = null;
     for (let i = 0; i < waiters.length; i++) {
       const waiter = waiters[i];
-      fulfillReference(response, waiter, value, waiter.pathIndex);
+      continueReference(response, waiter, value);
     }
+  }
+}
+
+function continueReference(
+  response: Response,
+  reference: InitializationReference,
+  value: any,
+): void {
+  if (reference.pathIndex === CONSTRUCT) {
+    try {
+      constructReference(response, reference);
+    } catch (error) {
+      rejectReference(response, reference.handler, error);
+    }
+  } else {
+    fulfillReference(response, reference, value, reference.pathIndex);
   }
 }
 
@@ -2504,6 +2628,9 @@ function createInitializationReference<T>(
     chunk,
     pathIndex: 0,
     listeners: null,
+    input: null,
+    inputIndex: 0,
+    inputNames: null,
   };
   if (__DEV__) {
     reference.isDebug = isAwaitingDebugInfo;
