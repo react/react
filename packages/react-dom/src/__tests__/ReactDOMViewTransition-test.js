@@ -248,6 +248,43 @@ describe('ReactDOMViewTransition', () => {
       }
     });
 
+// @gate enableViewTransition
+it('gets ViewTransition animations from documentElement including subtree', async () =>  {
+  const container = document.createElement('div');
+const root = ReactDOMClient.createRoot(container);
+  
+  const getAnimationsSpy = jest.fn(() => []);
+  Element.prototype.getAnimations = getAnimationsSpy;
+
+  function App({show}) {
+    if (!show) {
+      return null;
+    }
+    return (
+      <ViewTransition>
+        <div>Hello</div>
+      </ViewTransition>
+    );
+  }
+
+  await act(() => {
+    root.render(<App show={false} />);
+  });
+
+  await act(() => {
+    startTransition(() => {
+      root.render(<App show={true} />);
+    });
+  });
+
+  expect(getAnimationsSpy).toHaveBeenCalled();
+  expect(getAnimationsSpy.mock.contexts).toContain(
+    document.documentElement,
+  );
+expect(getAnimationsSpy).toHaveBeenCalledWith({subtree: true});
+  root.unmount();
+});
+
     // @gate enableViewTransition
     it('fires onEnter when a ViewTransition mounts', async () => {
       const onEnter = jest.fn();
