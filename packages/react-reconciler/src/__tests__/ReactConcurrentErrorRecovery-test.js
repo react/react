@@ -3,12 +3,11 @@ let ReactNoop;
 let Scheduler;
 let act;
 let Suspense;
-let getCacheForType;
+let readText;
+let resolveText;
+let rejectText;
 let startTransition;
 let assertLog;
-
-let caches;
-let seededCache;
 
 describe('ReactConcurrentErrorRecovery', () => {
   beforeEach(() => {
@@ -24,144 +23,21 @@ describe('ReactConcurrentErrorRecovery', () => {
     const InternalTestUtils = require('internal-test-utils');
     assertLog = InternalTestUtils.assertLog;
 
-    getCacheForType = React.unstable_getCacheForType;
-
-    caches = [];
-    seededCache = null;
+    const {createTextCache} = require('internal-test-utils/createTextCache');
+    ({readText, resolveText, rejectText} = createTextCache());
   });
-
-  function createTextCache() {
-    if (seededCache !== null) {
-      // Trick to seed a cache before it exists.
-      // TODO: Need a built-in API to seed data before the initial render (i.e.
-      // not a refresh because nothing has mounted yet).
-      const cache = seededCache;
-      seededCache = null;
-      return cache;
-    }
-
-    const data = new Map();
-    const version = caches.length + 1;
-    const cache = {
-      version,
-      data,
-      resolve(text) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'resolved',
-            value: text,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'resolved';
-          record.value = text;
-          thenable.pings.forEach(t => t());
-        }
-      },
-      reject(text, error) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'rejected',
-            value: error,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'rejected';
-          record.value = error;
-          thenable.pings.forEach(t => t());
-        }
-      },
-    };
-    caches.push(cache);
-    return cache;
-  }
-
-  function readText(text) {
-    const textCache = getCacheForType(createTextCache);
-    const record = textCache.data.get(text);
-    if (record !== undefined) {
-      switch (record.status) {
-        case 'pending':
-          Scheduler.log(`Suspend! [${text}]`);
-          throw record.value;
-        case 'rejected':
-          Scheduler.log(`Error! [${text}]`);
-          throw record.value;
-        case 'resolved':
-          return textCache.version;
-      }
-    } else {
-      Scheduler.log(`Suspend! [${text}]`);
-
-      const thenable = {
-        pings: [],
-        then(resolve) {
-          if (newRecord.status === 'pending') {
-            thenable.pings.push(resolve);
-          } else {
-            Promise.resolve().then(() => resolve(newRecord.value));
-          }
-        },
-      };
-
-      const newRecord = {
-        status: 'pending',
-        value: thenable,
-      };
-      textCache.data.set(text, newRecord);
-
-      throw thenable;
-    }
-  }
 
   function Text({text}) {
     Scheduler.log(text);
     return text;
   }
 
-  function AsyncText({text, showVersion}) {
-    const version = readText(text);
-    const fullText = showVersion ? `${text} [v${version}]` : text;
-    Scheduler.log(fullText);
-    return fullText;
+  function AsyncText({text}) {
+    readText(text);
+    Scheduler.log(text);
+    return text;
   }
 
-  function seedNextTextCache(text) {
-    if (seededCache === null) {
-      seededCache = createTextCache();
-    }
-    seededCache.resolve(text);
-  }
-
-  function resolveMostRecentTextCache(text) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].resolve(text)`.
-      caches[caches.length - 1].resolve(text);
-    }
-  }
-
-  const resolveText = resolveMostRecentTextCache;
-
-  function rejectMostRecentTextCache(text, error) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].reject(text, error)`.
-      caches[caches.length - 1].reject(text, error);
-    }
-  }
-
-  const rejectText = rejectMostRecentTextCache;
-
-  // @gate enableLegacyCache
   it('errors during a refresh transition should not force fallbacks to display (suspend then error)', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
@@ -195,8 +71,8 @@ describe('ReactConcurrentErrorRecovery', () => {
 
     // Initial render
     const root = ReactNoop.createRoot();
-    seedNextTextCache('A1');
-    seedNextTextCache('B1');
+    resolveText('A1');
+    resolveText('B1');
     await act(() => {
       root.render(<App step={1} />);
     });
@@ -233,7 +109,6 @@ describe('ReactConcurrentErrorRecovery', () => {
     expect(root).toMatchRenderedOutput('A2Oops!');
   });
 
-  // @gate enableLegacyCache
   it('errors during a refresh transition should not force fallbacks to display (error then suspend)', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
@@ -267,8 +142,8 @@ describe('ReactConcurrentErrorRecovery', () => {
 
     // Initial render
     const root = ReactNoop.createRoot();
-    seedNextTextCache('A1');
-    seedNextTextCache('B1');
+    resolveText('A1');
+    resolveText('B1');
     await act(() => {
       root.render(<App step={1} />);
     });
@@ -305,7 +180,6 @@ describe('ReactConcurrentErrorRecovery', () => {
     expect(root).toMatchRenderedOutput('Oops!B2');
   });
 
-  // @gate enableLegacyCache
   it('suspending in the shell (outside a Suspense boundary) should not throw, warn, or log during a transition', async () => {
     class ErrorBoundary extends React.Component {
       state = {error: null};
@@ -355,7 +229,6 @@ describe('ReactConcurrentErrorRecovery', () => {
     expect(root).toMatchRenderedOutput('Async');
   });
 
-  // @gate enableLegacyCache
   it(
     'errors during a suspended transition at the shell should not force ' +
       'fallbacks to display (error then suspend)',
