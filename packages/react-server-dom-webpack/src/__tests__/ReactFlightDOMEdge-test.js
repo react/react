@@ -504,7 +504,7 @@ describe('ReactFlightDOMEdge', () => {
         }),
       );
       // Each object holds the previous one.
-      const size = 2500;
+      const size = 5000;
       const resolvers = [];
       const model = Array.from(
         {length: size},
