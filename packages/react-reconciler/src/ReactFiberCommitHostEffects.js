@@ -453,7 +453,7 @@ function commitPlacement(finishedWork: Fiber): void {
   const parentFragmentInstances = getParentFragmentInstances(finishedWork);
 
   if (!supportsMutation) {
-    commitImmutablePlacementNodeToFragmentInstances(
+    commitHostChildrenToFragmentInstances(
       finishedWork,
       parentFragmentInstances,
     );
@@ -524,7 +524,7 @@ function commitPlacement(finishedWork: Fiber): void {
   }
 }
 
-function commitImmutablePlacementNodeToFragmentInstances(
+function commitHostChildrenToFragmentInstances(
   finishedWork: Fiber,
   parentFragmentInstances: null | Array<FragmentInstanceType>,
 ): void {
@@ -546,16 +546,10 @@ function commitImmutablePlacementNodeToFragmentInstances(
 
   const child = finishedWork.child;
   if (child !== null) {
-    commitImmutablePlacementNodeToFragmentInstances(
-      child,
-      parentFragmentInstances,
-    );
+    commitHostChildrenToFragmentInstances(child, parentFragmentInstances);
     let sibling = child.sibling;
     while (sibling !== null) {
-      commitImmutablePlacementNodeToFragmentInstances(
-        sibling,
-        parentFragmentInstances,
-      );
+      commitHostChildrenToFragmentInstances(sibling, parentFragmentInstances);
       sibling = sibling.sibling;
     }
   }
@@ -578,7 +572,7 @@ function commitHydration(finishedWork: Fiber): void {
   // insert. They are still new children of the fragment instances above.
   const parentFragmentInstances = getParentFragmentInstances(finishedWork);
   if (parentFragmentInstances !== null) {
-    commitImmutablePlacementNodeToFragmentInstances(
+    commitHostChildrenToFragmentInstances(
       finishedWork,
       parentFragmentInstances,
     );
