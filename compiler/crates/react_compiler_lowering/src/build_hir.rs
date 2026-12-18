@@ -1689,10 +1689,32 @@ fn lower_expression(
                         p,
                     ) => {
                         let key = lower_object_property_key(builder, &p.key, p.computed)?;
-                        let key = match key {
+                        let mut key = match key {
                             Some(k) => k,
                             None => continue,
                         };
+                        if p.shorthand
+                            && matches!(&key, ObjectPropertyKey::Identifier { name } if name == "__proto__")
+                        {
+                            // `{__proto__}` defines an own property named "__proto__" while
+                            // `{__proto__: value}` sets the prototype. Keys don't record whether
+                            // they were written in shorthand form, and codegen prints the
+                            // shorthand form whenever the key and the value are identifiers with
+                            // the same name, so lower the shorthand form as a computed key to keep
+                            // it an own property.
+                            let key_loc = match &*p.key {
+                                Expression::Identifier(ident) => convert_base_loc(&ident.base),
+                                _ => loc,
+                            };
+                            let place = lower_value_to_temporary(
+                                builder,
+                                InstructionValue::Primitive {
+                                    value: PrimitiveValue::String("__proto__".into()),
+                                    loc: key_loc,
+                                },
+                            )?;
+                            key = ObjectPropertyKey::Computed { name: place };
+                        }
                         let value = lower_expression_to_temporary(builder, &p.value)?;
                         properties.push(ObjectPropertyOrSpread::Property(ObjectProperty {
                             key,
