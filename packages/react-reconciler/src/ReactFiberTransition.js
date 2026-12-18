@@ -6,27 +6,21 @@
  *
  * @flow
  */
-import type {Fiber, FiberRoot} from './ReactInternalTypes';
+import type {FiberRoot} from './ReactInternalTypes';
+import type {Transition} from 'react/src/ReactStartTransition';
 import type {
   Thenable,
   GestureProvider,
   GestureOptions,
 } from 'shared/ReactTypes';
-import {NoLane, type Lanes} from './ReactFiberLane';
-import type {StackCursor} from './ReactFiberStack';
-import type {Transition} from 'react/src/ReactStartTransition';
+import {NoLane} from './ReactFiberLane';
 import type {ScheduledGesture} from './ReactFiberGestureScheduler';
 
 import {
-  enableTransitionTracing,
   enableViewTransition,
   enableGestureTransition,
 } from 'shared/ReactFeatureFlags';
-import {createCursor, push, pop} from './ReactFiberStack';
-import {
-  getWorkInProgressTransitions,
-  markTransitionStarted,
-} from './ReactFiberWorkLoop';
+import {markTransitionStarted} from './ReactFiberWorkLoop';
 import {
   queueTransitionTypes,
   entangleAsyncTransitionTypes,
@@ -184,68 +178,4 @@ if (enableGestureTransition) {
 
 export function requestCurrentTransition(): Transition | null {
   return ReactSharedInternals.T;
-}
-
-// During the render/synchronous commit phase, we don't actually process the
-// transitions. Therefore, we want to lazily combine transitions. Instead of
-// comparing the arrays of transitions when we combine them and storing them
-// and filtering out the duplicates, we will instead store the unprocessed transitions
-// in an array and actually filter them in the passive phase.
-const transitionStack: StackCursor<Array<Transition> | null> =
-  createCursor(null);
-
-export function pushRootTransition(
-  workInProgress: Fiber,
-  root: FiberRoot,
-  renderLanes: Lanes,
-) {
-  if (enableTransitionTracing) {
-    const rootTransitions = getWorkInProgressTransitions();
-    push(transitionStack, rootTransitions, workInProgress);
-  }
-}
-
-export function popRootTransition(
-  workInProgress: Fiber,
-  root: FiberRoot,
-  renderLanes: Lanes,
-) {
-  if (enableTransitionTracing) {
-    pop(transitionStack, workInProgress);
-  }
-}
-
-export function pushTransition(
-  offscreenWorkInProgress: Fiber,
-  newTransitions: Array<Transition> | null,
-): void {
-  if (enableTransitionTracing) {
-    if (transitionStack.current === null) {
-      push(transitionStack, newTransitions, offscreenWorkInProgress);
-    } else if (newTransitions === null) {
-      push(transitionStack, transitionStack.current, offscreenWorkInProgress);
-    } else {
-      push(
-        transitionStack,
-        transitionStack.current.concat(newTransitions),
-        offscreenWorkInProgress,
-      );
-    }
-  }
-}
-
-export function popTransition(workInProgress: Fiber, current: Fiber | null) {
-  if (current !== null) {
-    if (enableTransitionTracing) {
-      pop(transitionStack, workInProgress);
-    }
-  }
-}
-
-export function getPendingTransitions(): Array<Transition> | null {
-  if (!enableTransitionTracing) {
-    return null;
-  }
-
-  return transitionStack.current;
 }

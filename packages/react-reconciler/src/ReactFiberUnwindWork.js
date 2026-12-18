@@ -8,7 +8,7 @@
  */
 
 import type {ReactContext} from 'shared/ReactTypes';
-import type {Fiber, FiberRoot} from './ReactInternalTypes';
+import type {Fiber} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
 import type {ActivityState} from './ReactFiberActivityComponent';
 import type {
@@ -17,7 +17,6 @@ import type {
   RetryQueue,
 } from './ReactFiberSuspenseComponent';
 import type {OffscreenQueue} from './ReactFiberOffscreenComponent';
-import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 
 import {
   ClassComponent,
@@ -32,14 +31,10 @@ import {
   SuspenseListComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
-  TracingMarkerComponent,
 } from './ReactWorkTags';
 import {DidCapture, NoFlags, ShouldCapture, Update} from './ReactFiberFlags';
 import {NoMode, ProfileMode} from './ReactTypeOfMode';
-import {
-  enableProfilerTimer,
-  enableTransitionTracing,
-} from 'shared/ReactFeatureFlags';
+import {enableProfilerTimer} from 'shared/ReactFeatureFlags';
 
 import {popHostContainer, popHostContext} from './ReactFiberHostContext';
 import {
@@ -57,11 +52,6 @@ import {
 import {popProvider} from './ReactFiberNewContext';
 import {transferActualDuration} from './ReactProfilerTimer';
 import {popTreeContext} from './ReactFiberTreeContext';
-import {popRootTransition, popTransition} from './ReactFiberTransition';
-import {
-  popMarkerInstance,
-  popRootMarkerInstance,
-} from './ReactFiberTracingMarkerComponent';
 
 function transferRetryQueueToCapturingBoundary(unwoundBoundary: Fiber): void {
   // This boundary is being unwound without capturing, so it is not going to
@@ -91,8 +81,6 @@ function transferRetryQueueToCapturingBoundary(unwoundBoundary: Fiber): void {
     if (offscreenQueue === null) {
       capturingRetryQueue = new Set();
       const newOffscreenQueue: OffscreenQueue = {
-        transitions: null,
-        markerInstances: null,
         retryQueue: capturingRetryQueue,
       };
       capturingBoundary.updateQueue = newOffscreenQueue;
@@ -146,12 +134,6 @@ function unwindWork(
       return null;
     }
     case HostRoot: {
-      const root: FiberRoot = workInProgress.stateNode;
-      if (enableTransitionTracing) {
-        popRootMarkerInstance(workInProgress);
-      }
-
-      popRootTransition(workInProgress, root, renderLanes);
       popHostContainer(workInProgress);
       popTopLevelLegacyContextObject(workInProgress);
       const flags = workInProgress.flags;
@@ -268,7 +250,6 @@ function unwindWork(
     case LegacyHiddenComponent: {
       popSuspenseHandler(workInProgress);
       popHiddenContext(workInProgress);
-      popTransition(workInProgress, current);
       const flags = workInProgress.flags;
       if (flags & ShouldCapture) {
         workInProgress.flags = (flags & ~ShouldCapture) | DidCapture;
@@ -283,13 +264,6 @@ function unwindWork(
       }
       return null;
     }
-    case TracingMarkerComponent:
-      if (enableTransitionTracing) {
-        if (workInProgress.stateNode !== null) {
-          popMarkerInstance(workInProgress);
-        }
-      }
-      return null;
     default:
       return null;
   }
@@ -314,12 +288,6 @@ function unwindInterruptedWork(
       break;
     }
     case HostRoot: {
-      const root: FiberRoot = interruptedWork.stateNode;
-      if (enableTransitionTracing) {
-        popRootMarkerInstance(interruptedWork);
-      }
-
-      popRootTransition(interruptedWork, root, renderLanes);
       popHostContainer(interruptedWork);
       popTopLevelLegacyContextObject(interruptedWork);
       break;
@@ -353,16 +321,6 @@ function unwindInterruptedWork(
     case LegacyHiddenComponent:
       popSuspenseHandler(interruptedWork);
       popHiddenContext(interruptedWork);
-      popTransition(interruptedWork, current);
-      break;
-    case TracingMarkerComponent:
-      if (enableTransitionTracing) {
-        const instance: TracingMarkerInstance | null =
-          interruptedWork.stateNode;
-        if (instance !== null) {
-          popMarkerInstance(interruptedWork);
-        }
-      }
       break;
     default:
       break;
