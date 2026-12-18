@@ -35,7 +35,6 @@ import type {
   OffscreenInstance,
   OffscreenQueue,
 } from './ReactFiberOffscreenComponent';
-import type {Cache} from './ReactFiberCacheComponent';
 import type {RootState} from './ReactFiberRoot';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {
@@ -80,7 +79,6 @@ import {
   ScopeComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
-  CacheComponent,
   TracingMarkerComponent,
   ViewTransitionComponent,
   Fragment,
@@ -205,7 +203,6 @@ import {
 } from './ReactHookEffectTags';
 import {doesFiberContain} from './ReactFiberTreeReflection';
 import {isDevToolsPresent, onCommitUnmount} from './ReactFiberDevToolsHook';
-import {releaseCache, retainCache} from './ReactFiberCacheComponent';
 import {clearTransitionsForLanes} from './ReactFiberLane';
 import {
   OffscreenVisible,
@@ -384,11 +381,18 @@ function commitBeforeMutationEffects_begin(isViewTransitionEligible: boolean) {
       // TODO: Should wrap this in flags check, too, as optimization
       const deletions = fiber.deletions;
       if (deletions !== null) {
+        // The children of an Offscreen that was hidden were not on the screen,
+        // so a boundary in them does not exit when it is deleted. This is so
+        // even if this commit reveals the Offscreen.
+        const wasHidden =
+          fiber.tag === OffscreenComponent &&
+          fiber.alternate !== null &&
+          fiber.alternate.memoizedState !== null;
         for (let i = 0; i < deletions.length; i++) {
           const deletion = deletions[i];
           commitBeforeMutationEffectsDeletion(
             deletion,
-            isViewTransitionEligible,
+            isViewTransitionEligible && !wasHidden,
           );
         }
       }
@@ -1219,6 +1223,40 @@ function hideOrUnhideAllChildrenOnFiber(fiber: Fiber, isHidden: boolean) {
       }
       return;
     }
+    case ViewTransitionComponent: {
+      if (enableViewTransition) {
+        // Showing or hiding the host instances of this boundary is its own
+        // enter or exit. It is not a mutation of the boundary around it, the
+        // same as when they are inserted or removed.
+        const prevMutationContext = pushMutationContext();
+        // A portal inside animates the root only if this boundary animates
+        // its updates, the same as when the portal is inserted or removed.
+        // This is only read by a commit that is a View Transition, so we
+        // don't check the lanes here.
+        const prevUpdate = inUpdateViewTransition;
+        const props = fiber.memoizedProps;
+        inUpdateViewTransition =
+          getViewTransitionClassName(props.default, props.update) !== 'none';
+        hideOrUnhideAllChildren(fiber, isHidden);
+        inUpdateViewTransition = prevUpdate;
+        popMutationContext(prevMutationContext);
+        return;
+      }
+      hideOrUnhideAllChildren(fiber, isHidden);
+      return;
+    }
+    case HostPortal: {
+      // A portal is not necessarily inside the boundary around it, so its
+      // host instances are not a mutation of that boundary. Like when they
+      // are inserted or removed, we treat it as a change to the root.
+      const prevMutationContext = pushMutationContext();
+      hideOrUnhideAllChildren(fiber, isHidden);
+      if (viewTransitionMutationContext && inUpdateViewTransition) {
+        rootViewTransitionAffected = true;
+      }
+      popMutationContext(prevMutationContext);
+      return;
+    }
     default: {
       hideOrUnhideAllChildren(fiber, isHidden);
       return;
@@ -1258,6 +1296,21 @@ function hideOrUnhideNearestPortalsOnFiber(fiber: Fiber, isHidden: boolean) {
       } else {
         hideOrUnhideNearestPortals(fiber, isHidden);
       }
+      return;
+    }
+    case ViewTransitionComponent: {
+      if (enableViewTransition) {
+        // A portal inside animates the root only if this boundary animates
+        // its updates. See hideOrUnhideAllChildrenOnFiber.
+        const prevUpdate = inUpdateViewTransition;
+        const props = fiber.memoizedProps;
+        inUpdateViewTransition =
+          getViewTransitionClassName(props.default, props.update) !== 'none';
+        hideOrUnhideNearestPortals(fiber, isHidden);
+        inUpdateViewTransition = prevUpdate;
+        return;
+      }
+      hideOrUnhideNearestPortals(fiber, isHidden);
       return;
     }
     default: {
@@ -3519,38 +3572,9 @@ function recursivelyTraverseReappearLayoutEffects(
 }
 
 function commitOffscreenPassiveMountEffects(
-  current: Fiber | null,
   finishedWork: Fiber,
   instance: OffscreenInstance,
 ) {
-  let previousCache: Cache | null = null;
-  if (
-    current !== null &&
-    current.memoizedState !== null &&
-    current.memoizedState.cachePool !== null
-  ) {
-    previousCache = current.memoizedState.cachePool.pool;
-  }
-  let nextCache: Cache | null = null;
-  if (
-    finishedWork.memoizedState !== null &&
-    finishedWork.memoizedState.cachePool !== null
-  ) {
-    nextCache = finishedWork.memoizedState.cachePool.pool;
-  }
-  // Retain/release the cache used for pending (suspended) nodes.
-  // Note that this is only reached in the non-suspended/visible case:
-  // when the content is suspended/hidden, the retain/release occurs
-  // via the parent Suspense component (see case above).
-  if (nextCache !== previousCache) {
-    if (nextCache != null) {
-      retainCache(nextCache);
-    }
-    if (previousCache != null) {
-      releaseCache(previousCache);
-    }
-  }
-
   if (enableTransitionTracing) {
     // TODO: Pre-rendering should not be counted as part of a transition. We
     // may add separate logs for pre-rendering, but it's not part of the
@@ -3611,28 +3635,6 @@ function commitOffscreenPassiveMountEffects(
     if (!isHidden) {
       instance._transitions = null;
       instance._pendingMarkers = null;
-    }
-  }
-}
-
-function commitCachePassiveMountEffect(
-  current: Fiber | null,
-  finishedWork: Fiber,
-) {
-  let previousCache: Cache | null = null;
-  if (finishedWork.alternate !== null) {
-    previousCache = finishedWork.alternate.memoizedState.cache;
-  }
-  const nextCache = finishedWork.memoizedState.cache;
-  // Retain/release the cache. In theory the cache component
-  // could be "borrowing" a cache instance owned by some parent,
-  // in which case we could avoid retaining/releasing. But it
-  // is non-trivial to determine when that is the case, so we
-  // always retain/release.
-  if (nextCache !== previousCache) {
-    retainCache(nextCache);
-    if (previousCache != null) {
-      releaseCache(previousCache);
     }
   }
 }
@@ -3879,24 +3881,6 @@ function commitPassiveMountOnFiber(
       }
 
       if (flags & Passive) {
-        let previousCache: Cache | null = null;
-        if (finishedWork.alternate !== null) {
-          previousCache = finishedWork.alternate.memoizedState.cache;
-        }
-        const nextCache = finishedWork.memoizedState.cache;
-        // Retain/release the root cache.
-        // Note that on initial mount, previousCache and nextCache will be the same
-        // and this retain won't occur. To counter this, we instead retain the HostRoot's
-        // initial cache when creating the root itself (see createFiberRoot() in
-        // ReactFiberRoot.js). Subsequent updates that change the cache are reflected
-        // here, such that previous/next caches are retained correctly.
-        if (nextCache !== previousCache) {
-          retainCache(nextCache);
-          if (previousCache != null) {
-            releaseCache(previousCache);
-          }
-        }
-
         if (enableTransitionTracing) {
           // Get the transitions that were initiatized during the render
           // and add a start transition callback for each of them
@@ -4096,9 +4080,8 @@ function commitPassiveMountOnFiber(
         );
 
         if (flags & Passive) {
-          const current = finishedWork.alternate;
           const instance: OffscreenInstance = finishedWork.stateNode;
-          commitOffscreenPassiveMountEffects(current, finishedWork, instance);
+          commitOffscreenPassiveMountEffects(finishedWork, instance);
         }
       }
       break;
@@ -4135,8 +4118,7 @@ function commitPassiveMountOnFiber(
           // The effects are currently disconnected. Since the tree is hidden,
           // don't connect them. This also applies to the initial render.
           // "Atomic" effects are ones that need to fire on every commit,
-          // even during pre-rendering. An example is updating the reference
-          // count on cache instances.
+          // even during pre-rendering.
           recursivelyTraverseAtomicPassiveEffects(
             finishedRoot,
             finishedWork,
@@ -4216,22 +4198,7 @@ function commitPassiveMountOnFiber(
       }
 
       if (flags & Passive) {
-        commitOffscreenPassiveMountEffects(current, finishedWork, instance);
-      }
-      break;
-    }
-    case CacheComponent: {
-      recursivelyTraversePassiveMountEffects(
-        finishedRoot,
-        finishedWork,
-        committedLanes,
-        committedTransitions,
-        endTime,
-      );
-      if (flags & Passive) {
-        // TODO: Pass `current` as argument to this function
-        const current = finishedWork.alternate;
-        commitCachePassiveMountEffect(current, finishedWork);
+        commitOffscreenPassiveMountEffects(finishedWork, instance);
       }
       break;
     }
@@ -4456,10 +4423,8 @@ export function reconnectPassiveEffects(
         );
 
         if (includeWorkInProgressEffects && flags & Passive) {
-          // TODO: Pass `current` as argument to this function
-          const current: Fiber | null = finishedWork.alternate;
           const instance: OffscreenInstance = finishedWork.stateNode;
-          commitOffscreenPassiveMountEffects(current, finishedWork, instance);
+          commitOffscreenPassiveMountEffects(finishedWork, instance);
         }
       }
       break;
@@ -4485,8 +4450,7 @@ export function reconnectPassiveEffects(
           // The effects are currently disconnected. Since the tree is hidden,
           // don't connect them. This also applies to the initial render.
           // "Atomic" effects are ones that need to fire on every commit,
-          // even during pre-rendering. An example is updating the reference
-          // count on cache instances.
+          // even during pre-rendering.
           recursivelyTraverseAtomicPassiveEffects(
             finishedRoot,
             finishedWork,
@@ -4516,25 +4480,7 @@ export function reconnectPassiveEffects(
       }
 
       if (includeWorkInProgressEffects && flags & Passive) {
-        // TODO: Pass `current` as argument to this function
-        const current: Fiber | null = finishedWork.alternate;
-        commitOffscreenPassiveMountEffects(current, finishedWork, instance);
-      }
-      break;
-    }
-    case CacheComponent: {
-      recursivelyTraverseReconnectPassiveEffects(
-        finishedRoot,
-        finishedWork,
-        committedLanes,
-        committedTransitions,
-        includeWorkInProgressEffects,
-        endTime,
-      );
-      if (includeWorkInProgressEffects && flags & Passive) {
-        // TODO: Pass `current` as argument to this function
-        const current = finishedWork.alternate;
-        commitCachePassiveMountEffect(current, finishedWork);
+        commitOffscreenPassiveMountEffects(finishedWork, instance);
       }
       break;
     }
@@ -4681,25 +4627,8 @@ function commitAtomicPassiveEffects(
         endTime,
       );
       if (flags & Passive) {
-        // TODO: Pass `current` as argument to this function
-        const current = finishedWork.alternate;
         const instance: OffscreenInstance = finishedWork.stateNode;
-        commitOffscreenPassiveMountEffects(current, finishedWork, instance);
-      }
-      break;
-    }
-    case CacheComponent: {
-      recursivelyTraverseAtomicPassiveEffects(
-        finishedRoot,
-        finishedWork,
-        committedLanes,
-        committedTransitions,
-        endTime,
-      );
-      if (flags & Passive) {
-        // TODO: Pass `current` as argument to this function
-        const current = finishedWork.alternate;
-        commitCachePassiveMountEffect(current, finishedWork);
+        commitOffscreenPassiveMountEffects(finishedWork, instance);
       }
       break;
     }
@@ -5307,32 +5236,6 @@ function commitPassiveUnmountInsideDeletedTreeOnFiber(
       );
       break;
     }
-    // TODO: run passive unmount effects when unmounting a root.
-    // Because passive unmount effects are not currently run,
-    // the cache instance owned by the root will never be freed.
-    // When effects are run, the cache should be freed here:
-    // case HostRoot: {
-    //   const cache = current.memoizedState.cache;
-    //   releaseCache(cache);
-    //   break;
-    // }
-    case LegacyHiddenComponent:
-    case OffscreenComponent: {
-      if (
-        current.memoizedState !== null &&
-        current.memoizedState.cachePool !== null
-      ) {
-        const cache: Cache = current.memoizedState.cachePool.pool;
-        // Retain/release the cache used for pending (suspended) nodes.
-        // Note that this is only reached in the non-suspended/visible case:
-        // when the content is suspended/hidden, the retain/release occurs
-        // via the parent Suspense component (see case above).
-        if (cache != null) {
-          retainCache(cache);
-        }
-      }
-      break;
-    }
     case SuspenseComponent: {
       if (enableTransitionTracing) {
         // We need to mark this fiber's parents as deleted
@@ -5368,11 +5271,6 @@ function commitPassiveUnmountInsideDeletedTreeOnFiber(
           }
         }
       }
-      break;
-    }
-    case CacheComponent: {
-      const cache = current.memoizedState.cache;
-      releaseCache(cache);
       break;
     }
     case TracingMarkerComponent: {
