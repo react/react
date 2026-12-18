@@ -6584,9 +6584,16 @@ fn lower_object_property_key(
     match key {
         // Property keys stay String-typed; the marker wire form preserves the
         // pre-JsString behavior for pathological surrogate keys end to end.
-        Expression::StringLiteral(lit) => Ok(Some(ObjectPropertyKey::String {
-            name: lit.value.to_marker_string(),
-        })),
+        // A computed `['__proto__']` key creates an own property, while a
+        // non-computed `__proto__` key sets the prototype, so it has to stay
+        // computed.
+        Expression::StringLiteral(lit)
+            if !(computed && lit.value.to_marker_string() == "__proto__") =>
+        {
+            Ok(Some(ObjectPropertyKey::String {
+                name: lit.value.to_marker_string(),
+            }))
+        }
         Expression::Identifier(ident) if !computed => Ok(Some(ObjectPropertyKey::Identifier {
             name: ident.name.clone(),
         })),
