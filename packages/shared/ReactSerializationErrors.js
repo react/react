@@ -186,6 +186,43 @@ export function describeObjectForErrorMessage(
   objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
   expandedName?: string,
 ): string {
+  const activeAncestors: WeakSet<Object> = new WeakSet();
+  activeAncestors.add(objectOrArray);
+  try {
+    return describeObjectForErrorMessageImpl(
+      objectOrArray,
+      expandedName,
+      activeAncestors,
+    );
+  } finally {
+    activeAncestors.delete(objectOrArray);
+  }
+}
+
+function describeChildForErrorMessage(
+  objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
+  activeAncestors: WeakSet<Object>,
+): string {
+  if (activeAncestors.has(objectOrArray)) {
+    return '...';
+  }
+  activeAncestors.add(objectOrArray);
+  try {
+    return describeObjectForErrorMessageImpl(
+      objectOrArray,
+      undefined,
+      activeAncestors,
+    );
+  } finally {
+    activeAncestors.delete(objectOrArray);
+  }
+}
+
+function describeObjectForErrorMessageImpl(
+  objectOrArray: {+[key: string | number]: mixed, ...} | $ReadOnlyArray<mixed>,
+  expandedName: string | void,
+  activeAncestors: WeakSet<Object>,
+): string {
   const objKind = objectName(objectOrArray);
   if (objKind !== 'Object' && objKind !== 'Array') {
     return objKind;
@@ -205,7 +242,8 @@ export function describeObjectForErrorMessage(
         if (typeof value === 'string') {
           substr = value;
         } else if (typeof value === 'object' && value !== null) {
-          substr = '{' + describeObjectForErrorMessage(value) + '}';
+          substr =
+            '{' + describeChildForErrorMessage(value, activeAncestors) + '}';
         } else {
           substr = '{' + describeValueForErrorMessage(value) + '}';
         }
@@ -231,7 +269,7 @@ export function describeObjectForErrorMessage(
         const value = array[i];
         let substr;
         if (typeof value === 'object' && value !== null) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeChildForErrorMessage(value, activeAncestors);
         } else {
           substr = describeValueForErrorMessage(value);
         }
@@ -274,7 +312,7 @@ export function describeObjectForErrorMessage(
           typeof value === 'object' &&
           value !== null
         ) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeChildForErrorMessage(value, activeAncestors);
         } else {
           substr = describeValueForErrorMessage(value);
         }
@@ -306,7 +344,7 @@ export function describeObjectForErrorMessage(
         const value = object[name];
         let substr;
         if (typeof value === 'object' && value !== null) {
-          substr = describeObjectForErrorMessage(value);
+          substr = describeChildForErrorMessage(value, activeAncestors);
         } else {
           substr = describeValueForErrorMessage(value);
         }
