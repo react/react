@@ -533,6 +533,8 @@ function initialize(): void {
   canvas = doc.createElement('canvas');
   canvas.setAttribute('popover', 'manual');
 
+  // Popovers get a default border, margin and padding from the browser.
+  // Reset them, or the drawing is offset from the page.
   // $FlowFixMe[incompatible-use]: Flow doesn't recognize Popover API
   canvas.style.cssText = `
     xx-background-color: red;
@@ -547,6 +549,8 @@ function initialize(): void {
     outline: none;
     box-shadow: none;
     border: none;
+    margin: 0;
+    padding: 0;
   `;
 
   const root = doc.documentElement;

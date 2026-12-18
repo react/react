@@ -152,6 +152,19 @@ describe('views/canvas', () => {
     expect(getCanvas()).toBe(null);
   });
 
+  it('resets the default popover margin and padding on the canvas', () => {
+    const element = createElement('', {top: 0, left: 0, width: 10, height: 10});
+
+    canvasModule.showHighlight([element], 'div');
+
+    // Browsers give popovers padding and margin, which would offset the
+    // drawing from the page. jsdom doesn't, so check the inline reset.
+    const canvas = getCanvas();
+    expect(canvas).not.toBe(null);
+    expect(canvas?.style.padding).toMatch(/^0(px)?$/);
+    expect(canvas?.style.margin).toMatch(/^0(px)?$/);
+  });
+
   it('draws margin, border and padding as rings around the content', () => {
     const element = createElement(
       'margin: 10px; border: 2px solid black; padding: 5px;',
