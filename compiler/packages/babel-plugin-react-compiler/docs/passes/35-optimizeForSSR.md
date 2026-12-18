@@ -19,7 +19,7 @@ The pass removes code that only matters on the client, and inlines initial state
 
 ## Output Guarantees
 - `useEffect`, `useLayoutEffect`, and `useInsertionEffect` calls become `undefined`
-- Function expressions that call setState or startTransition (event handlers) become `undefined`, except a `useMemo` callback, which runs during render. If a `useMemo` callback isn't a function expression the pass can identify (`useMemo(cond ? a : b, deps)`, or a reassigned variable that a closure captures), no function is replaced.
+- Function expressions that call setState or startTransition (event handlers) are emptied to `() => {}`, unless code that runs during render calls, tests, stores, or passes them along (see Phase 2)
 - `useEffectEvent(fn)` becomes `fn`
 - Event handler props (`on[A-Z]...`) and `ref` props are removed from builtin elements; custom elements (tags containing `-`) keep them
 - `const [state, setState] = useState(value)` becomes `const state = value`, `useReducer(reducer, arg)` becomes `arg`, and `useReducer(reducer, arg, init)` becomes `init(arg)`, but only if the setter (or dispatch function) is no longer read once the code above is removed. `init(arg)` is used only if `init` is known to be a function and is not a property: React calls `init` only if it is defined, and without a receiver. A module-level or imported binding may be undefined, so it keeps the hook. While the function can render more than once (any setter in it is still read, it calls a custom hook, or it is not a component), state that is read is also only inlined if it starts at a primitive literal, and `useReducer(reducer, arg, init)` is not inlined. Otherwise the hook is left in place.
@@ -33,7 +33,13 @@ A candidate is a `useState(value)` call where `value` is a primitive, plain obje
 The pass also collects `useMemo` and `useCallback` calls. SSR mode keeps them until this pass (`enableDropManualMemoization` is off), because whether they can be inlined depends on phase 3.
 
 ### Phase 2: Remove Client-Only Code
-Replace effects and event handlers with `undefined`, replace `useEffectEvent(fn)` with `fn`, and remove event handler and `ref` props from builtin elements. A `useMemo` callback is not an event handler even if it calls a setter: `useMemo` calls it during render. The pass follows a callback through local variables to its function expression. If a callback can't be followed that way (it is chosen at runtime, comes from outside the function, or is a reassigned variable that a closure captures, which may hold any of several functions), it may be any of the function's function expressions, so none of them is replaced.
+Replace effects with `undefined`, empty event handlers, replace `useEffectEvent(fn)` with `fn`, and remove event handler and `ref` props from builtin elements.
+
+An event handler is a function expression that calls setState or startTransition and that nothing running during render uses (`findRemovableFunctions`). The compiled function runs during render, and so does every function that code running during render calls, tests, stores, or passes along: a callback given to `items.map` or `items.forEach`, a `useMemo` callback, a lazy `useState` initializer, an argument of a custom hook, or a prop of a component other than `on*` and `ref` (a component may call a render prop such as `renderItem` or `children`). Functions are followed through locals, context variables, objects, arrays, and hooks that return what they are given (`useCallback`, `useRef`, ...).
+
+A few places are assumed to receive event handlers, which React does not call while rendering on the server: `on*` props of components and every prop of builtin elements, the arguments of React hooks that do not call them during render (effects, `useCallback`, `useRef`, `useImperativeHandle`, ...), and the value a component returns. A hook's return value is not one of them: its caller may call a returned function during render.
+
+An event handler is emptied rather than replaced with `undefined`: it keeps its parameters and loses its body, so code that receives it still sees a function (`disabled={!onClick}` renders as it does on the client), and calling it does nothing. Its captured variables are no longer read, so its setter can still be inlined away.
 
 ### Phase 3: Inline State Whose Setter Is Unread
 Replace `useMemo(fn, deps)` with `fn()` and `useCallback(fn, deps)` with `fn`, what they return on the first render, so that their dependency lists don't count as reads. Then find which identifiers are still read once the code removed in phase 2 is gone, the way `deadCodeElimination` would see them (`findReferencedIdentifiers`), without removing anything yet.
@@ -93,15 +99,9 @@ const [b] = useReducer(reducer, 0, helpers.init); // kept: React calls `init` wi
 const [c] = useReducer(reducer, 0, init); // kept: a module-level or imported `init` may be undefined
 ```
 
-### `useMemo` Callback Chosen at Runtime or a Method
+### `useMemo` Callback That Is a Method
 ```javascript
-const callback = cond ? updateDuringRender : fallback;
-const a = useMemo(callback, [callback]); // no function in the component is replaced
-let captured = updateDuringRender;
-const read = () => captured;
-if (cond) captured = fallback;
-const c = useMemo(captured, [captured]); // no function in the component is replaced
-const b = useMemo(obj.compute, []); // kept: React calls `compute` without a receiver
+const value = useMemo(obj.compute, []); // kept: React calls `compute` without a receiver
 ```
 
 ### Lazy Initial State With Unread State
@@ -147,10 +147,32 @@ return <div data-measured={node !== null} />;
 ```
 
 ### Event Handler Detection
-A function counts as an event handler only if its own body calls setState or startTransition. A function whose only setState call is inside a nested function is kept as is.
+A function counts as an event handler only if its own body calls setState or startTransition, and nothing that runs during render uses it. A function whose only setState call is inside a nested function is kept as is.
 
-### Event Handlers Called During Render
-The pass assumes event handlers are not called during render. A component that calls one during render (for example a local `reset()` helper that calls setState) gets `undefined` in its place and throws.
+### Functions That Update State During Render
+React supports a component updating its own state during render, including through a helper or a callback:
+```javascript
+const [groups, setGroups] = useState(new Map());
+const next = new Map(groups);
+function onRenderGroup(id, title) {
+  if (!next.has(id)) {
+    next.set(id, title);
+    setGroups(next);
+  }
+}
+sections.forEach(section => onRenderGroup(section.id, section.title)); // both functions are kept
+```
+Both functions are kept, so `setGroups` is still read and the `useState` is kept too.
+
+### Event Handler Passed to a Component
+```javascript
+const [saved, setSaved] = useState(false);
+return <Button onClick={() => setSaved(true)}>Save</Button>;
+// becomes:
+const saved = false;
+return <Button onClick={_temp}>Save</Button>; // function _temp() {}
+```
+A component that tests its `onClick` prop renders as it does on the client. If a component calls such a function during render, the call does nothing. For a state update that matches React: calling another component's setter during server rendering is ignored. Other side effects of the original function are skipped.
 
 ## TODOs
 None in the source file.
@@ -186,6 +208,6 @@ function Component() {
 ```
 
 Key observations:
-- `onChange` calls `setState`, so it is replaced with `undefined`; the `onChange` and `ref` props are removed from `<input>`
+- `onChange` calls `setState` and only reaches the `onChange` prop of `<input>`, so it is emptied; the `onChange` and `ref` props are removed from `<input>`, and dead code elimination removes `onChange`
 - `setState` is then unread, so `useState(0)` is inlined to `const state = 0`
 - The effect is removed, which leaves `ref` and the `useRef` call unused, so dead code elimination removes them
