@@ -7,14 +7,16 @@
  * @flow
  */
 
-// Transition Tracing reports the lifecycle of named transitions to a root's
-// `transitionCallbacks` (RFC reactjs/rfcs#238).
+// Transition Tracing reports the lifecycle of named transitions and tracing
+// markers to a root's `transitionCallbacks` (RFC reactjs/rfcs#238).
 //
 // Named transitions that update a root on the same lane share a batch stored
 // in that lane's storage under the root. Suspended Suspense boundaries already
 // hold the lane storage of the render that suspended them, so passive effects
 // can read directly from held storage to track which batches wait on each
-// boundary.
+// boundary. A TracingMarker tracks the batches active at the render position
+// where it mounted, and passive commit traversal maintains a stack of
+// enclosing markers so boundary updates and deletions don't walk `fiber.return`.
 //
 // Commit and passive-effect updates accumulate in a per-root report and flush
 // once the commit has painted and its passive effects have run. Commits that
@@ -24,6 +26,7 @@
 import type {
   Fiber,
   FiberRoot,
+  TransitionTracingCallbacks,
   TransitionTracingPending,
   TransitionTracingDeletion,
 } from './ReactInternalTypes';
@@ -41,7 +44,9 @@ import {
   getLaneStorage,
   peekLaneStorage,
 } from './ReactFiberLane';
+import {getLaneStorageOfPosition} from './ReactFiberLaneStorage';
 import {
+  getWorkInProgressRoot,
   getCommittingRoot,
   hasPendingCommitEffects,
   getRootWithPendingPassiveEffects,
@@ -56,30 +61,82 @@ const Incomplete = 1;
 const Complete = 2;
 type TraceStatus = 0 | 1 | 2;
 
-// Once a pending Suspense boundary is deleted, the trace becomes Incomplete
-// and never completes, though it keeps reporting progress for remaining
-// boundaries.
-type TransitionTrace = {
+// Once a pending Suspense boundary or marker is deleted, the trace becomes
+// Incomplete and never completes, though it keeps reporting progress for
+// remaining boundaries.
+type Trace = {
   status: TraceStatus,
-  // Suspense boundaries this batch is waiting on, in suspension order.
+  // Marker name, or null for a root transition batch.
+  +name: string | null,
+  // Shared with the batch so markers see transitions that join the batch.
+  +transitions: Array<Transition>,
+  // Suspense boundaries this trace is waiting on, in suspension order.
   +pending: Map<OffscreenInstance, TransitionTracingPending>,
   pendingChanged: boolean,
   deletions: Array<TransitionTracingDeletion> | null,
-  +transitions: Array<Transition>,
+};
+
+type TransitionTrace = {
+  ...Trace,
   // Number of transitions that have already reported onTransitionStart.
   started: number,
   // Earlier incomplete batches on this lane that still have pending boundaries.
   prev: TransitionTrace | null,
 };
 
+// Keyed by batch; entries are dropped once nothing is left pending so mounted
+// markers don't retain completed transitions.
+export type TracingMarkerInstance = Map<TransitionTrace, MarkerTrace>;
+
+type MarkerTrace = {
+  ...Trace,
+  +marker: TracingMarkerInstance,
+  +transition: TransitionTrace,
+};
+
 type Report = {
   // Paint timestamp from requestPostPaintCallback, or -1 until paint fires.
   time: number,
   +transitions: Set<TransitionTrace>,
+  +markers: Set<MarkerTrace>,
 };
 
 // Pending per-root reports waiting on paint or passive effects.
 const reports: Map<FiberRoot, Report> = new Map();
+
+// Enclosing TracingMarker instances on the current passive commit traversal.
+// Mounted and deleted markers are tracked separately because deleted markers
+// don't report progress when a boundary inside them unmounts.
+const mountedMarkers: Array<TracingMarkerInstance> = [];
+const deletedMarkers: Array<TracingMarkerInstance> = [];
+
+export function pushTracingMarker(fiber: Fiber): TracingMarkerInstance | null {
+  const instance: TracingMarkerInstance | null = fiber.stateNode;
+  if (instance !== null) {
+    mountedMarkers.push(instance);
+  }
+  return instance;
+}
+
+export function popTracingMarker(instance: TracingMarkerInstance | null): void {
+  if (instance !== null) {
+    mountedMarkers.pop();
+  }
+}
+
+export function pushDeletedTracingMarker(fiber: Fiber): void {
+  const instance: TracingMarkerInstance | null = fiber.stateNode;
+  if (instance !== null) {
+    deletedMarkers.push(instance);
+  }
+}
+
+export function popDeletedTracingMarker(fiber: Fiber): void {
+  const instance: TracingMarkerInstance | null = fiber.stateNode;
+  if (instance !== null) {
+    deletedMarkers.pop();
+  }
+}
 
 function prunePrevTraces(head: TransitionTrace): void {
   let prev = head;
@@ -121,10 +178,11 @@ export function traceTransition(root: FiberRoot, lane: Lane): void {
     }
     storage.set(root, {
       status: Pending,
+      name: null,
+      transitions: [transition],
       pending: new Map(),
       pendingChanged: false,
       deletions: null,
-      transitions: [transition],
       started: 0,
       prev,
     });
@@ -136,14 +194,14 @@ export function traceTransition(root: FiberRoot, lane: Lane): void {
 function getReport(root: FiberRoot): Report {
   let report = reports.get(root);
   if (report === undefined) {
-    report = {time: -1, transitions: new Set()};
+    report = {time: -1, transitions: new Set(), markers: new Set()};
     reports.set(root, report);
   }
   return report;
 }
 
 // Called while committed lanes are still held. Allocates a report for every
-// commit since passive effects may still record boundary changes or deletions.
+// commit since passive effects may still record boundary or marker changes.
 export function startTracingCommit(root: FiberRoot, lanes: Lanes): void {
   if (root.transitionCallbacks === null) {
     return;
@@ -192,8 +250,38 @@ export function finishTracingPassiveEffects(root: FiberRoot): void {
   }
 }
 
+// Captures the transition batches active at the render position where a
+// TracingMarker mounts.
+export function createTracingMarkerInstance(
+  name: string,
+): TracingMarkerInstance | null {
+  const root = getWorkInProgressRoot();
+  if (root === null || root.transitionCallbacks === null) {
+    return null;
+  }
+  const marker: TracingMarkerInstance = new Map();
+  let node = getLaneStorageOfPosition();
+  while (node !== null) {
+    const transition: TransitionTrace | void = node.storage.get(root);
+    if (transition !== undefined && transition.status !== Complete) {
+      marker.set(transition, {
+        status: Pending,
+        name,
+        transitions: transition.transitions,
+        pending: new Map(),
+        pendingChanged: false,
+        deletions: null,
+        marker,
+        transition,
+      });
+    }
+    node = node.next;
+  }
+  return marker.size > 0 ? marker : null;
+}
+
 function updatePending(
-  trace: TransitionTrace,
+  trace: {...Trace, ...},
   boundary: OffscreenInstance,
   entry: TransitionTracingPending | null,
 ): boolean {
@@ -207,6 +295,21 @@ function updatePending(
   }
   trace.pendingChanged = true;
   return true;
+}
+
+// Updates enclosing mounted markers inner-first (matching passive effect order).
+function updatePendingInMarkers(
+  report: Report,
+  transition: TransitionTrace,
+  boundary: OffscreenInstance,
+  entry: TransitionTracingPending | null,
+): void {
+  for (let i = mountedMarkers.length - 1; i >= 0; i--) {
+    const trace = mountedMarkers[i].get(transition);
+    if (trace !== undefined && updatePending(trace, boundary, entry)) {
+      report.markers.add(trace);
+    }
+  }
 }
 
 function getPrimaryChild(boundary: Fiber): Fiber | null {
@@ -256,11 +359,11 @@ export function commitSuspenseBoundaryTraces(
     }
     let transition: TransitionTrace | null = head;
     while (transition !== null) {
-      if (
-        transition.status !== Complete &&
-        updatePending(transition, instance, entry)
-      ) {
-        report.transitions.add(transition);
+      if (transition.status !== Complete) {
+        updatePendingInMarkers(report, transition, instance, entry);
+        if (updatePending(transition, instance, entry)) {
+          report.transitions.add(transition);
+        }
       }
       if (entry !== null) {
         break;
@@ -274,7 +377,7 @@ export function commitSuspenseBoundaryTraces(
 }
 
 function abortTrace(
-  trace: TransitionTrace,
+  trace: {...Trace, ...},
   deletion: TransitionTracingDeletion,
 ): void {
   trace.status = Incomplete;
@@ -283,6 +386,38 @@ function abortTrace(
   } else {
     trace.deletions.push(deletion);
   }
+}
+
+function abortMarkers(
+  report: Report,
+  markers: Array<TracingMarkerInstance>,
+  transition: TransitionTrace,
+  deletion: TransitionTracingDeletion,
+  boundary: OffscreenInstance | null,
+): void {
+  for (let i = markers.length - 1; i >= 0; i--) {
+    const trace = markers[i].get(transition);
+    if (trace !== undefined) {
+      if (boundary !== null) {
+        updatePending(trace, boundary, null);
+      }
+      abortTrace(trace, deletion);
+      report.markers.add(trace);
+    }
+  }
+}
+
+function abortTransition(
+  root: FiberRoot,
+  transition: TransitionTrace,
+  deletion: TransitionTracingDeletion,
+  boundary: OffscreenInstance | null,
+): void {
+  const report = getReport(root);
+  abortMarkers(report, deletedMarkers, transition, deletion, null);
+  abortMarkers(report, mountedMarkers, transition, deletion, boundary);
+  abortTrace(transition, deletion);
+  report.transitions.add(transition);
 }
 
 export function abortSuspenseBoundaryTraces(
@@ -307,12 +442,12 @@ export function abortSuspenseBoundaryTraces(
       if (entry !== undefined) {
         // Report the deletion via onTransitionIncomplete rather than progress.
         transition.pending.delete(instance);
-        abortTrace(transition, {
-          type: 'suspense',
-          name: entry.name,
-          endTime: -1,
-        });
-        getReport(root).transitions.add(transition);
+        abortTransition(
+          root,
+          transition,
+          {type: 'suspense', name: entry.name, endTime: -1},
+          instance,
+        );
       }
       transition = transition.prev;
     }
@@ -320,8 +455,42 @@ export function abortSuspenseBoundaryTraces(
   }
 }
 
+export function abortTracingMarkerTraces(root: FiberRoot, marker: Fiber): void {
+  const instance: TracingMarkerInstance | null = marker.stateNode;
+  if (instance === null) {
+    return;
+  }
+  instance.forEach((trace, transition) => {
+    abortTransition(
+      root,
+      transition,
+      {type: 'marker', name: trace.name, endTime: -1},
+      null,
+    );
+  });
+}
+
+// Ensures a newly mounted marker with no pending boundaries completes in its
+// mount commit.
+export function commitTracingMarkerTraces(
+  root: FiberRoot,
+  marker: Fiber,
+  isMount: boolean,
+): void {
+  const instance: TracingMarkerInstance | null = marker.stateNode;
+  if (instance === null) {
+    return;
+  }
+  if (isMount) {
+    const report = getReport(root);
+    instance.forEach(trace => {
+      report.markers.add(trace);
+    });
+  }
+}
+
 // Snapshot callback arguments before scheduling the idle task so later commits
-// or transitions joining the batch don't mutate what this report emits.
+// or transitions joining a batch don't mutate what this report emits.
 function flushReport(root: FiberRoot, report: Report): void {
   reports.delete(root);
   const callbacks = root.transitionCallbacks;
@@ -330,13 +499,7 @@ function flushReport(root: FiberRoot, report: Report): void {
   }
   const time = report.time;
   const calls: Array<() => void> = [];
-  const {
-    onTransitionStart,
-    onTransitionProgress,
-    onTransitionIncomplete,
-    onTransitionComplete,
-  } = callbacks;
-
+  const onTransitionStart = callbacks.onTransitionStart;
   report.transitions.forEach(trace => {
     const started = trace.transitions.slice(trace.started);
     trace.started = trace.transitions.length;
@@ -348,66 +511,15 @@ function flushReport(root: FiberRoot, report: Report): void {
       );
     }
   });
-
-  report.transitions.forEach(trace => {
-    if (trace.pendingChanged) {
-      trace.pendingChanged = false;
-      const pending = Array.from(trace.pending.values());
-      if (__DEV__) {
-        Object.freeze(pending);
-      }
-      if (onTransitionProgress != null) {
-        trace.transitions.forEach(transition =>
-          calls.push(() =>
-            onTransitionProgress(
-              transition.name as any,
-              transition.startTime,
-              time,
-              pending,
-            ),
-          ),
-        );
-      }
-    }
-    const deletions = trace.deletions;
-    if (deletions !== null) {
-      trace.deletions = null;
-      deletions.forEach(deletion => {
-        deletion.endTime = time;
-        if (__DEV__) {
-          Object.freeze(deletion);
-        }
-      });
-      if (__DEV__) {
-        Object.freeze(deletions);
-      }
-      if (onTransitionIncomplete != null) {
-        trace.transitions.forEach(transition =>
-          calls.push(() =>
-            onTransitionIncomplete(
-              transition.name as any,
-              transition.startTime,
-              time,
-              deletions,
-            ),
-          ),
-        );
-      }
-    } else if (trace.status === Pending && trace.pending.size === 0) {
-      trace.status = Complete;
-      if (onTransitionComplete != null) {
-        trace.transitions.forEach(transition =>
-          calls.push(() =>
-            onTransitionComplete(
-              transition.name as any,
-              transition.startTime,
-              time,
-            ),
-          ),
-        );
-      }
+  // Flush marker callbacks before transition callbacks so a transition never
+  // ends before a marker that ends in the same report.
+  reportTraces(calls, callbacks, report.markers, time);
+  report.markers.forEach(trace => {
+    if (trace.pending.size === 0) {
+      trace.marker.delete(trace.transition);
     }
   });
+  reportTraces(calls, callbacks, report.transitions, time);
 
   if (calls.length > 0) {
     scheduleCallback(IdlePriority, () => {
@@ -415,4 +527,88 @@ function flushReport(root: FiberRoot, report: Report): void {
       return null;
     });
   }
+}
+
+// Report progress for all traces before any of them completes or becomes
+// incomplete.
+function reportTraces<T: {...Trace, ...}>(
+  calls: Array<() => void>,
+  callbacks: TransitionTracingCallbacks,
+  traces: Set<T>,
+  time: number,
+): void {
+  traces.forEach(trace => {
+    if (trace.pendingChanged) {
+      trace.pendingChanged = false;
+      const pending = Array.from(trace.pending.values());
+      if (__DEV__) {
+        Object.freeze(pending);
+      }
+      reportTrace(
+        calls,
+        trace,
+        callbacks.onTransitionProgress,
+        callbacks.onMarkerProgress,
+        time,
+        pending,
+      );
+    }
+  });
+  traces.forEach(trace => {
+    const deletions = trace.deletions;
+    if (deletions !== null) {
+      trace.deletions = null;
+      deletions.forEach(deletion => {
+        // A deletion can be shared by multiple markers and the root.
+        if (deletion.endTime === -1) {
+          deletion.endTime = time;
+          if (__DEV__) {
+            Object.freeze(deletion);
+          }
+        }
+      });
+      if (__DEV__) {
+        Object.freeze(deletions);
+      }
+      reportTrace(
+        calls,
+        trace,
+        callbacks.onTransitionIncomplete,
+        callbacks.onMarkerIncomplete,
+        time,
+        deletions,
+      );
+    } else if (trace.status === Pending && trace.pending.size === 0) {
+      trace.status = Complete;
+      reportTrace(
+        calls,
+        trace,
+        callbacks.onTransitionComplete,
+        callbacks.onMarkerComplete,
+        time,
+        undefined,
+      );
+    }
+  });
+}
+
+function reportTrace<T>(
+  calls: Array<() => void>,
+  trace: {...Trace, ...},
+  onTransition: ?(string, number, number, T) => void,
+  onMarker: ?(string, string, number, number, T) => void,
+  time: number,
+  arg: T,
+): void {
+  const marker = trace.name;
+  trace.transitions.forEach(transition => {
+    const name: string = transition.name as any;
+    if (marker === null) {
+      if (onTransition != null) {
+        calls.push(() => onTransition(name, transition.startTime, time, arg));
+      }
+    } else if (onMarker != null) {
+      calls.push(() => onMarker(name, marker, transition.startTime, time, arg));
+    }
+  });
 }
