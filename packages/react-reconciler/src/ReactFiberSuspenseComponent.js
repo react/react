@@ -9,6 +9,7 @@
 
 import type {Wakeable, SuspenseListTailMode} from 'shared/ReactTypes';
 import type {Fiber} from './ReactInternalTypes';
+import type {HeldLaneStorage} from './ReactFiberLaneStorage';
 import type {SuspenseInstance} from './ReactFiberConfig';
 import type {Lane} from './ReactFiberLane';
 import type {TreeContext} from './ReactFiberTreeContext';
@@ -40,9 +41,12 @@ export type SuspenseState = {
   retryLane: Lane,
   // Stashed Errors that happened while attempting to hydrate this boundary.
   hydrationErrors: Array<CapturedValue<mixed>> | null,
+  // Storage captured when this dehydrated boundary mounted, for hydration.
+  laneStorage: HeldLaneStorage | null,
 };
 
 export type SuspenseListRenderState = {
+  laneStorage: HeldLaneStorage | null,
   isBackwards: boolean,
   // The currently rendering tail row.
   rendering: null | Fiber,

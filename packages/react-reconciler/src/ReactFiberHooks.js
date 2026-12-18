@@ -38,7 +38,6 @@ import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {
   enableSchedulingProfiler,
   enableTransitionTracing,
-  enableLegacyCache,
   enableNoCloningMemoCache,
   enableViewTransition,
   enableGestureTransition,
@@ -74,7 +73,7 @@ import {
   higherEventPriority,
 } from './ReactEventPriorities';
 import {readContext, checkIfContextChanged} from './ReactFiberNewContext';
-import {HostRoot, CacheComponent, HostComponent} from './ReactWorkTags';
+import {HostComponent} from './ReactWorkTags';
 import {
   LayoutStatic as LayoutStaticEffect,
   Passive as PassiveEffect,
@@ -123,12 +122,6 @@ import {
   startUpdateTimerByLane,
   startHostActionTimer,
 } from './ReactProfilerTimer';
-import {createCache} from './ReactFiberCacheComponent';
-import {
-  createUpdate as createLegacyQueueUpdate,
-  enqueueUpdate as enqueueLegacyQueueUpdate,
-  entangleTransitions as entangleLegacyQueueTransitions,
-} from './ReactFiberClassUpdateQueue';
 import {
   enqueueConcurrentHookUpdate,
   enqueueConcurrentHookUpdateAndEagerlyBailout,
@@ -3654,68 +3647,6 @@ function updateId(): string {
   return id;
 }
 
-function mountRefresh(): any {
-  const hook = mountWorkInProgressHook();
-  const refresh = (hook.memoizedState = refreshCache.bind(
-    null,
-    currentlyRenderingFiber,
-  ));
-  return refresh;
-}
-
-function updateRefresh(): any {
-  const hook = updateWorkInProgressHook();
-  return hook.memoizedState;
-}
-
-function refreshCache<T>(fiber: Fiber, seedKey: ?() => T, seedValue: T): void {
-  // TODO: Consider warning if the refresh is at discrete priority, or if we
-  // otherwise suspect that it wasn't batched properly.
-  let provider = fiber.return;
-  while (provider !== null) {
-    switch (provider.tag) {
-      case CacheComponent:
-      case HostRoot: {
-        // Schedule an update on the cache boundary to trigger a refresh.
-        const lane = requestUpdateLane(provider);
-        const refreshUpdate = createLegacyQueueUpdate(lane);
-        const root = enqueueLegacyQueueUpdate(provider, refreshUpdate, lane);
-        if (root !== null) {
-          startUpdateTimerByLane(lane, 'refresh()', fiber);
-          scheduleUpdateOnFiber(root, provider, lane);
-          entangleLegacyQueueTransitions(root, provider, lane);
-        }
-
-        // TODO: If a refresh never commits, the new cache created here must be
-        // released. A simple case is start refreshing a cache boundary, but then
-        // unmount that boundary before the refresh completes.
-        const seededCache = createCache();
-        if (seedKey !== null && seedKey !== undefined && root !== null) {
-          if (enableLegacyCache) {
-            // Seed the cache with the value passed by the caller. This could be
-            // from a server mutation, or it could be a streaming response.
-            seededCache.data.set(seedKey, seedValue);
-          } else {
-            if (__DEV__) {
-              console.error(
-                'The seed argument is not enabled outside experimental channels.',
-              );
-            }
-          }
-        }
-
-        const payload = {
-          cache: seededCache,
-        };
-        refreshUpdate.payload = payload;
-        return;
-      }
-    }
-    provider = provider.return;
-  }
-  // TODO: Warn if unmounted?
-}
-
 function dispatchReducerAction<S, A>(
   fiber: Fiber,
   queue: UpdateQueue<S, A>,
@@ -4071,7 +4002,6 @@ export const ContextOnlyDispatcher: Dispatcher = {
   useActionState: throwInvalidHookError,
   useOptimistic: throwInvalidHookError,
   useMemoCache: throwInvalidHookError,
-  useCacheRefresh: throwInvalidHookError,
   useEffectEvent: throwInvalidHookError,
 };
 
@@ -4099,7 +4029,6 @@ const HooksDispatcherOnMount: Dispatcher = {
   useActionState: mountActionState,
   useOptimistic: mountOptimistic,
   useMemoCache,
-  useCacheRefresh: mountRefresh,
   useEffectEvent: mountEvent,
 };
 
@@ -4127,7 +4056,6 @@ const HooksDispatcherOnUpdate: Dispatcher = {
   useActionState: updateActionState,
   useOptimistic: updateOptimistic,
   useMemoCache,
-  useCacheRefresh: updateRefresh,
   useEffectEvent: updateEvent,
 };
 
@@ -4155,7 +4083,6 @@ const HooksDispatcherOnRerender: Dispatcher = {
   useActionState: rerenderActionState,
   useOptimistic: rerenderOptimistic,
   useMemoCache,
-  useCacheRefresh: updateRefresh,
   useEffectEvent: updateEvent,
 };
 
@@ -4342,11 +4269,6 @@ if (__DEV__) {
     },
     useHostTransitionStatus,
     useMemoCache,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      mountHookTypesDev();
-      return mountRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -4506,11 +4428,6 @@ if (__DEV__) {
     },
     useHostTransitionStatus,
     useMemoCache,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return mountRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -4670,11 +4587,6 @@ if (__DEV__) {
     },
     useHostTransitionStatus,
     useMemoCache,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return updateRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -4834,11 +4746,6 @@ if (__DEV__) {
     },
     useHostTransitionStatus,
     useMemoCache,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return updateRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -5022,11 +4929,6 @@ if (__DEV__) {
       return useMemoCache(size);
     },
     useHostTransitionStatus,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      mountHookTypesDev();
-      return mountRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -5211,11 +5113,6 @@ if (__DEV__) {
       return useMemoCache(size);
     },
     useHostTransitionStatus,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return updateRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -5400,11 +5297,6 @@ if (__DEV__) {
       return useMemoCache(size);
     },
     useHostTransitionStatus,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return updateRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {

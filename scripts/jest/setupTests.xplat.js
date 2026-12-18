@@ -17,7 +17,6 @@ jest.mock('shared/ReactFeatureFlags', () => {
   // need to be set to the www value for the entrypoint, otherwise gating would
   // fail due to the tests passing. Ideally, the www entry points for these APIs
   // would be gated, and then these would fail correctly.
-  actual.enableLegacyCache = true;
   actual.enableLegacyHidden = true;
   actual.enableScopeAPI = true;
   actual.enableTaint = false;
