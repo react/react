@@ -2489,7 +2489,11 @@ function rejectReference(
 }
 
 function waitForReference<T>(
-  referencedChunk: PendingChunk<T> | PendingWeakChunk<T> | BlockedChunk<T>,
+  referencedChunk:
+    | PendingChunk<T>
+    | PendingWeakChunk<T>
+    | BlockedChunk<T>
+    | HaltedChunk<T>,
   parentObject: Object,
   key: string,
   response: Response,
@@ -2559,9 +2563,18 @@ function createInitializationReference<T>(
 }
 
 function addReferenceListener(
-  chunk: PendingChunk<any> | PendingWeakChunk<any> | BlockedChunk<any>,
+  chunk:
+    | PendingChunk<any>
+    | PendingWeakChunk<any>
+    | BlockedChunk<any>
+    | HaltedChunk<any>,
   reference: InitializationReference,
 ): void {
+  if (chunk.status === HALTED) {
+    // A halted chunk never arrives, so this reference is never released.
+    // TODO: Mark downstreams as halted too.
+    return;
+  }
   if (chunk.value === null) {
     chunk.value = [reference];
   } else {
@@ -2803,7 +2816,8 @@ function getOutlinedModel<T>(
             }
             case BLOCKED:
             case PENDING:
-            case PENDING_WEAK: {
+            case PENDING_WEAK:
+            case HALTED: {
               return waitForReference(
                 referencedChunk,
                 parentObject,
@@ -2813,21 +2827,6 @@ function getOutlinedModel<T>(
                 path.slice(i - 1),
                 isInitializingDebugInfo,
               );
-            }
-            case HALTED: {
-              // Add a dependency that will never resolve.
-              // TODO: Mark downstreams as halted too.
-              let handler: InitializationHandler;
-              if (initializingHandler) {
-                handler = initializingHandler;
-                handler.deps++;
-              } else {
-                handler = initializingHandler = createInitializationHandler(
-                  null,
-                  1,
-                );
-              }
-              return null as any;
             }
             default: {
               // This is an error. Instead of erroring directly, we're going to encode this on
@@ -2904,6 +2903,7 @@ function getOutlinedModel<T>(
     case PENDING:
     case PENDING_WEAK:
     case BLOCKED:
+    case HALTED:
       return waitForReference(
         chunk,
         parentObject,
@@ -2913,18 +2913,6 @@ function getOutlinedModel<T>(
         path,
         isInitializingDebugInfo,
       );
-    case HALTED: {
-      // Add a dependency that will never resolve.
-      // TODO: Mark downstreams as halted too.
-      let handler: InitializationHandler;
-      if (initializingHandler) {
-        handler = initializingHandler;
-        handler.deps++;
-      } else {
-        handler = initializingHandler = createInitializationHandler(null, 1);
-      }
-      return null as any;
-    }
     default:
       // This is an error. Instead of erroring directly, we're going to encode this on
       // an initialization handler so that we can catch it at the nearest Element.
