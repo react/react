@@ -22,7 +22,6 @@ import type {OffscreenInstance} from './ReactFiberOffscreenComponent';
 import {
   warnAboutUpdateOnNotYetMountedFiberInDEV,
   throwIfInfiniteUpdateLoopDetected,
-  getWorkInProgressRoot,
 } from './ReactFiberWorkLoop';
 import {NoLane, NoLanes, mergeLanes, markHiddenUpdate} from './ReactFiberLane';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
@@ -163,44 +162,6 @@ export function enqueueConcurrentHookUpdate<S, A>(
     concurrentUpdate,
     lane,
   );
-}
-
-export function enqueueConcurrentHookUpdateAndEagerlyBailout<S, A>(
-  fiber: Fiber,
-  queue: HookQueue<S, A>,
-  update: HookUpdate<S, A>,
-): void {
-  // This function is used to queue an update that doesn't need a rerender. The
-  // only reason we queue it is in case there's a subsequent higher priority
-  // update that causes it to be rebased.
-  const concurrentQueue: ConcurrentQueue = queue as any;
-  const concurrentUpdate: ConcurrentUpdate = update as any;
-
-  const isConcurrentlyRendering = getWorkInProgressRoot() !== null;
-  if (isConcurrentlyRendering) {
-    // Wait until the current render is over before adding it to the queue,
-    // like any other update.
-    enqueueUpdate(fiber, concurrentQueue, concurrentUpdate, NoLane);
-  } else {
-    // Usually we can rely on the upcoming render phase to process the
-    // concurrent queue. However, since this is a bail out, we're not
-    // scheduling any work here. So if we put the update there, it would leak
-    // until something else happens to schedule work (if ever).
-    //
-    // Add it to the hook queue directly instead. We must not process the rest
-    // of the concurrent queue to do that: a render may have finished without
-    // having committed yet, and the updates that were dispatched during that
-    // render have to wait for the commit. See flushMutationEffects.
-    const pending = concurrentQueue.pending;
-    if (pending === null) {
-      // This is the first update. Create a circular list.
-      concurrentUpdate.next = concurrentUpdate;
-    } else {
-      concurrentUpdate.next = pending.next;
-      pending.next = concurrentUpdate;
-    }
-    concurrentQueue.pending = concurrentUpdate;
-  }
 }
 
 export function enqueueConcurrentClassUpdate<State>(
