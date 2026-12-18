@@ -1311,9 +1311,9 @@ function restoreViewTransitionsOnFiber(finishedWork: Fiber) {
       break;
     }
     case OffscreenComponent: {
+      const newState: OffscreenState | null = finishedWork.memoizedState;
+      const isHidden = newState !== null;
       if (flags & Visibility) {
-        const newState: OffscreenState | null = finishedWork.memoizedState;
-        const isHidden = newState !== null;
         if (!isHidden) {
           restoreEnterOrExitViewTransitions(finishedWork);
           // $FlowFixMe[invalid-compare]
@@ -1321,6 +1321,8 @@ function restoreViewTransitionsOnFiber(finishedWork: Fiber) {
           // Was previously mounted as visible but is now hidden.
           restoreEnterOrExitViewTransitions(current);
         }
+      } else if (!isHidden) {
+        recursivelyRestoreViewTransitions(finishedWork);
       }
       break;
     }
