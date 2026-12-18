@@ -337,7 +337,7 @@ pub fn compile_fn(
 
     if env.output_mode == OutputMode::Ssr {
         context.timing.start("OptimizeForSSR");
-        react_compiler_optimization::optimize_for_ssr(&mut hir, &env);
+        react_compiler_optimization::optimize_for_ssr(&mut hir, &mut env);
         context.timing.stop();
 
         if context.debug_enabled {
