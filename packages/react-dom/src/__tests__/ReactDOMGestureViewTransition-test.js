@@ -12,6 +12,7 @@
 let React;
 let ReactDOMClient;
 let Suspense;
+let Activity;
 let ViewTransition;
 let useOptimistic;
 let startGestureTransition;
@@ -81,6 +82,7 @@ describe('ReactDOMGestureViewTransition', () => {
     ReactDOMClient = require('react-dom/client');
     act = require('internal-test-utils').act;
     Suspense = React.Suspense;
+    Activity = React.Activity;
     ViewTransition = React.ViewTransition;
     useOptimistic = React.useOptimistic;
     startGestureTransition = React.unstable_startGestureTransition;
@@ -346,6 +348,156 @@ describe('ReactDOMGestureViewTransition', () => {
       cancelGesture();
     });
     expect(content.textContent).toBe('A');
+    expectRestored();
+  });
+
+  // @gate enableGestureTransition
+  it('does not update the outer boundary when a gesture hides an Activity whose only content is a nested boundary', async () => {
+    const onGestureUpdate = jest.fn();
+    let setOptimisticMode;
+
+    function App() {
+      const [mode, setMode] = useOptimistic('visible');
+      setOptimisticMode = setMode;
+      return (
+        <ViewTransition
+          name="outer"
+          default="none"
+          update="fade"
+          onGestureUpdate={onGestureUpdate}>
+          <div id="title">Title</div>
+          <Activity mode={mode}>
+            <ViewTransition name="details">
+              <div id="details">Details</div>
+            </ViewTransition>
+          </Activity>
+        </ViewTransition>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<App />);
+    });
+
+    const timeline = createTimeline();
+    let cancelGesture;
+    await act(() => {
+      cancelGesture = startGestureTransition(timeline, () => {
+        setOptimisticMode('hidden');
+      });
+    });
+
+    // Hiding the details is the nested boundary's own exit. The outer
+    // boundary's instances stayed where they were, so it doesn't animate.
+    const after = lastTransition();
+    expect(after.canceledGroups).toContain('outer');
+    expect(onGestureUpdate).not.toHaveBeenCalled();
+    expectRestored();
+
+    await act(() => {
+      cancelGesture();
+    });
+    expectRestored();
+  });
+
+  // @gate enableGestureTransition
+  it('updates the outer boundary when a gesture hides an Activity with a host directly inside', async () => {
+    const onGestureUpdate = jest.fn();
+    let setOptimisticMode;
+
+    function App() {
+      const [mode, setMode] = useOptimistic('visible');
+      setOptimisticMode = setMode;
+      return (
+        <ViewTransition
+          name="outer"
+          default="none"
+          update="fade"
+          onGestureUpdate={onGestureUpdate}>
+          <div id="title">Title</div>
+          <Activity mode={mode}>
+            <div id="details">Details</div>
+          </Activity>
+        </ViewTransition>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<App />);
+    });
+
+    const timeline = createTimeline();
+    let cancelGesture;
+    await act(() => {
+      cancelGesture = startGestureTransition(timeline, () => {
+        setOptimisticMode('hidden');
+      });
+    });
+
+    const after = lastTransition();
+    expect(after.names.title).toBe('outer');
+    expect(after.canceledGroups).not.toContain('outer');
+    expect(onGestureUpdate).toHaveBeenCalledTimes(1);
+    expectRestored();
+
+    await act(() => {
+      cancelGesture();
+    });
+    expectRestored();
+  });
+
+  // @gate enableGestureTransition
+  it('updates the outer boundary when a gesture hides an Activity whose content is in a boundary that cannot name', async () => {
+    const onGestureUpdate = jest.fn();
+    let setOptimisticMode;
+
+    function App() {
+      const [mode, setMode] = useOptimistic('visible');
+      setOptimisticMode = setMode;
+      return (
+        <ViewTransition
+          name="outer"
+          default="none"
+          update="fade"
+          onGestureUpdate={onGestureUpdate}>
+          <div id="title">Title</div>
+          <Activity mode={mode}>
+            <ViewTransition default="none">
+              <div id="details">Details</div>
+            </ViewTransition>
+          </Activity>
+        </ViewTransition>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<App />);
+    });
+
+    const timeline = createTimeline();
+    let cancelGesture;
+    await act(() => {
+      cancelGesture = startGestureTransition(timeline, () => {
+        setOptimisticMode('hidden');
+      });
+    });
+
+    // The nested boundary can't name, so the details are the outer
+    // boundary's instances. Hiding them leaves a different set of instances,
+    // which is an update of the outer boundary even though the nested
+    // boundary owns the mutation.
+    const after = lastTransition();
+    expect(after.names.title).toBe('outer');
+    expect(after.canceledGroups).not.toContain('outer');
+    expect(onGestureUpdate).toHaveBeenCalledTimes(1);
+    expectRestored();
+
+    await act(() => {
+      cancelGesture();
+    });
     expectRestored();
   });
 });

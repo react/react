@@ -66,7 +66,9 @@ import {
   HostSingleton,
   HostText,
   HostPortal,
+  DehydratedFragment,
   OffscreenComponent,
+  LegacyHiddenComponent,
   ViewTransitionComponent,
 } from './ReactWorkTags';
 import {
@@ -817,6 +819,47 @@ function recursivelyInsertClones(
   }
 }
 
+// Whether hiding this visible tree hides a host instance that belongs to the
+// enclosing boundary. Mirrors what hideOrUnhideAllChildrenOnFiber in the
+// mutation phase counts as a mutation of that boundary. This walks the
+// current tree, the one being hidden, like trackEnterViewTransitions does.
+function hasHostInstanceOfEnclosingBoundary(parentFiber: Fiber): boolean {
+  let child = parentFiber.child;
+  while (child !== null) {
+    switch (child.tag) {
+      case HostComponent:
+      case HostHoistable:
+      case HostText:
+      case DehydratedFragment:
+        return true;
+      case OffscreenComponent:
+      case LegacyHiddenComponent:
+        if (child.memoizedState !== null) {
+          // Already hidden. Hiding the parent doesn't change it.
+          break;
+        }
+        if (hasHostInstanceOfEnclosingBoundary(child)) {
+          return true;
+        }
+        break;
+      case ViewTransitionComponent:
+        // Showing or hiding a nested boundary's instances is its own enter or
+        // exit.
+        break;
+      case HostPortal:
+        // A portal's instances aren't necessarily inside this boundary.
+        break;
+      default:
+        if (hasHostInstanceOfEnclosingBoundary(child)) {
+          return true;
+        }
+        break;
+    }
+    child = child.sibling;
+  }
+  return false;
+}
+
 function insertDestinationClonesOfFiber(
   finishedWork: Fiber,
   hostParentClone: Instance,
@@ -999,10 +1042,13 @@ function insertDestinationClonesOfFiber(
       } else if (current !== null && current.memoizedState === null) {
         // Was previously mounted as visible but is now hidden.
         trackEnterViewTransitions(current);
-        // Normally we would only mark something as triggering a mutation if there was
-        // actually a HostInstance below here. If this tree didn't contain a HostInstances
-        // we shouldn't trigger a mutation even though a virtual component was hidden.
-        trackHostMutation();
+        // Showing or hiding the content is a mutation of the enclosing boundary
+        // only if a host instance of that boundary is shown or hidden. Instances
+        // under a nested boundary or a portal are not its own, which is the same
+        // decision the mutation phase makes when it shows or hides them.
+        if (hasHostInstanceOfEnclosingBoundary(current)) {
+          trackHostMutation();
+        }
       }
       break;
     }
