@@ -7,6 +7,7 @@
 
 import {ATTRIBUTE_NAME_CHAR} from './isAttributeNameSafe';
 import isCustomElement from './isCustomElement';
+import isDataOrAriaAttribute from './isDataOrAriaAttribute';
 import possibleStandardNames from './possibleStandardNames';
 import hasOwnProperty from 'shared/hasOwnProperty';
 
@@ -235,8 +236,7 @@ function validateProperty(tagName, name, value, eventRegistry) {
           }
           // fallthrough
           default: {
-            const prefix = name.toLowerCase().slice(0, 5);
-            if (prefix === 'data-' || prefix === 'aria-') {
+            if (isDataOrAriaAttribute(name)) {
               return true;
             }
             if (value) {

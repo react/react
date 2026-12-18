@@ -736,6 +736,48 @@ describe('ReactDOMServerHydration', () => {
     expect(customElement.getAttribute('data-enabled')).toBe('false');
   });
 
+  it('should warn when aria and data boolean attributes on custom elements were not stringified', async () => {
+    const container = document.createElement('div');
+    // Markup as emitted for these props before aria-*/data-* booleans were
+    // stringified on custom elements: true as presence, false omitted.
+    container.innerHTML =
+      '<my-custom-element aria-hidden="" data-active=""></my-custom-element>';
+
+    await act(() => {
+      ReactDOMClient.hydrateRoot(
+        container,
+        <my-custom-element
+          aria-hidden={true}
+          data-active={true}
+          data-enabled={false}
+        />,
+      );
+    });
+    assertConsoleErrorDev([
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. " +
+        "This won't be patched up. This can happen if a SSR-ed Client Component used:\n" +
+        '\n' +
+        "- A server/client branch `if (typeof window !== 'undefined')`.\n" +
+        "- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.\n" +
+        "- Date formatting in a user's locale which doesn't match the server.\n" +
+        '- External changing data without sending a snapshot of it along with the HTML.\n' +
+        '- Invalid HTML tag nesting.\n\nIt can also happen if the client has a browser extension ' +
+        'installed which messes with the HTML before React loaded.\n' +
+        '\n' +
+        'https://react.dev/link/hydration-mismatch\n' +
+        '\n' +
+        '  <my-custom-element\n' +
+        '+   aria-hidden={true}\n' +
+        '-   aria-hidden=""\n' +
+        '+   data-active={true}\n' +
+        '-   data-active=""\n' +
+        '+   data-enabled={false}\n' +
+        '-   data-enabled={null}\n' +
+        '  >\n' +
+        '\n    in my-custom-element (at **)',
+    ]);
+  });
+
   it('refers users to apis that support Suspense when something suspends', async () => {
     const theInfinitePromise = new Promise(() => {});
     function InfiniteSuspend() {
