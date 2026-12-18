@@ -28,6 +28,24 @@ describe('ReactDOMServer', () => {
       React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
   });
 
+  it('can call a cached function in Node after importing react-dom/client', async () => {
+    const read = React.cache(() => 42);
+    require('react-dom/client');
+    expect(read()).toBe(42);
+    let value;
+    React.startTransition(() => {
+      value = read();
+    });
+    expect(value).toBe(42);
+    await Promise.resolve();
+  });
+
+  it('does not share cache entries outside a render in Node', () => {
+    require('react-dom/client');
+    const read = React.cache(() => ({}));
+    expect(read()).not.toBe(read());
+  });
+
   describe('renderToString', () => {
     it('should generate simple markup', () => {
       const response = ReactDOMServer.renderToString(<span>hello world</span>);
@@ -972,7 +990,7 @@ describe('ReactDOMServer', () => {
   it('should warn when class contextType is undefined', () => {
     class Foo extends React.Component {
       // This commonly happens with circular deps
-      // https://github.com/facebook/react/issues/13969
+      // https://github.com/react/react/issues/13969
       static contextType = undefined;
       render() {
         return this.context.hello.world;

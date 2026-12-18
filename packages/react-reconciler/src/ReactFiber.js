@@ -17,7 +17,6 @@ import type {
   ReactKey,
 } from 'shared/ReactTypes';
 import type {Fiber} from './ReactInternalTypes';
-import type {RootTag} from './ReactRootTags';
 import type {WorkTag} from './ReactWorkTags';
 import type {TypeOfMode} from './ReactTypeOfMode';
 import type {Lanes} from './ReactFiberLane';
@@ -40,14 +39,12 @@ import {
   enableScopeAPI,
   enableLegacyHidden,
   enableTransitionTracing,
-  disableLegacyMode,
   enableObjectFiber,
   enableViewTransition,
   enableSuspenseyImages,
   enableOptimisticKey,
 } from 'shared/ReactFeatureFlags';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
-import {ConcurrentRoot} from './ReactRootTags';
 import {
   ClassComponent,
   HostRoot,
@@ -183,7 +180,7 @@ function FiberNode(
     // To work around this, initialize the fields below with doubles.
     //
     // Learn more about this here:
-    // https://github.com/facebook/react/issues/14365
+    // https://github.com/react/react/issues/14365
     // https://bugs.chromium.org/p/v8/issues/detail?id=8538
 
     this.actualDuration = -0;
@@ -526,18 +523,10 @@ export function resetWorkInProgress(
   return workInProgress;
 }
 
-export function createHostRootFiber(
-  tag: RootTag,
-  isStrictMode: boolean,
-): Fiber {
-  let mode: number;
-  if (disableLegacyMode || tag === ConcurrentRoot) {
-    mode = ConcurrentMode;
-    if (isStrictMode === true) {
-      mode |= StrictLegacyMode | StrictEffectsMode;
-    }
-  } else {
-    mode = NoMode;
+export function createHostRootFiber(isStrictMode: boolean): Fiber {
+  let mode: number = ConcurrentMode;
+  if (isStrictMode === true) {
+    mode |= StrictLegacyMode | StrictEffectsMode;
   }
 
   if (__DEV__ || (enableProfilerTimer && isDevToolsPresent)) {
@@ -570,7 +559,6 @@ export function createFiberFromTypeAndProps(
       fiberTag = ClassComponent;
     }
   } else if (typeof resolvedType === 'string') {
-    // $FlowFixMe[constant-condition]
     if (supportsResources && supportsSingletons) {
       const hostContext = getHostContext();
       fiberTag = isHostHoistableType(type, pendingProps, hostContext)
@@ -578,13 +566,11 @@ export function createFiberFromTypeAndProps(
         : isHostSingletonType(type)
           ? HostSingleton
           : HostComponent;
-      // $FlowFixMe[constant-condition]
     } else if (supportsResources) {
       const hostContext = getHostContext();
       fiberTag = isHostHoistableType(type, pendingProps, hostContext)
         ? HostHoistable
         : HostComponent;
-      // $FlowFixMe[constant-condition]
     } else if (supportsSingletons) {
       fiberTag = isHostSingletonType(type) ? HostSingleton : HostComponent;
     } else {
@@ -601,11 +587,7 @@ export function createFiberFromTypeAndProps(
       // $FlowFixMe[invalid-compare]
       case REACT_STRICT_MODE_TYPE:
         fiberTag = Mode;
-        mode |= StrictLegacyMode;
-        if (disableLegacyMode || (mode & ConcurrentMode) !== NoMode) {
-          // Strict effects should never run on legacy roots
-          mode |= StrictEffectsMode;
-        }
+        mode |= StrictLegacyMode | StrictEffectsMode;
         break;
       // $FlowFixMe[invalid-compare]
       case REACT_PROFILER_TYPE:

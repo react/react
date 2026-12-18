@@ -30,6 +30,7 @@ import {
 
 // Modules provided by RN:
 import {
+  ReactNativeFeatureFlags,
   ReactNativeViewConfigRegistry,
   deepFreezeAndThrowOnMutationInDev,
   createPublicInstance,
@@ -41,10 +42,6 @@ import {
   type PublicTextInstance,
   type PublicRootInstance,
 } from 'react-native/react-private-interface';
-import {
-  enableFragmentRefsInstanceHandles,
-  enableFragmentRefsTextNodes,
-} from 'shared/ReactFeatureFlags';
 
 const {
   createNode,
@@ -73,6 +70,7 @@ import {
 } from './ReactNativeFiberInspector';
 
 import {passChildrenWhenCloningPersistedNodes} from 'shared/ReactFeatureFlags';
+import {viewTransitionEnabled} from './ReactNativeFeatureFlags';
 import {REACT_CONTEXT_TYPE} from 'shared/ReactSymbols';
 import type {ReactContext} from 'shared/ReactTypes';
 
@@ -122,8 +120,8 @@ export type Instance = {
 export type TextInstance = {
   // Reference to the shadow node.
   node: Node,
-  // Text instances are never cloned, so we don't need to keep a "canonical"
-  // reference to make sure all clones of the instance point to the same values.
+  // Shared by all persistent versions of this text instance when enabled.
+  canonical?: {publicInstance?: PublicTextInstance},
   publicInstance?: PublicTextInstance,
 };
 export type HydratableInstance = Instance | TextInstance;
@@ -226,6 +224,11 @@ export function createInstance(
   };
 }
 
+function enableStableFabricTextIdentity(): boolean {
+  const flag = ReactNativeFeatureFlags.enableStableFabricTextIdentity;
+  return flag != null && flag();
+}
+
 export function createTextInstance(
   text: string,
   rootContainerInstance: Container,
@@ -248,9 +251,10 @@ export function createTextInstance(
     internalInstanceHandle, // instance handle
   );
 
-  return {
-    node: node,
-  };
+  if (enableStableFabricTextIdentity()) {
+    return {node, canonical: {}};
+  }
+  return {node};
 }
 
 export function finalizeInitialChildren(
@@ -325,12 +329,11 @@ function getPublicTextInstance(
   textInstance: TextInstance,
   internalInstanceHandle: InternalInstanceHandle,
 ): PublicTextInstance {
-  if (textInstance.publicInstance == null) {
-    textInstance.publicInstance = createPublicTextInstance(
-      internalInstanceHandle,
-    );
+  const canonical = textInstance.canonical ?? textInstance;
+  if (canonical.publicInstance == null) {
+    canonical.publicInstance = createPublicTextInstance(internalInstanceHandle);
   }
-  return textInstance.publicInstance;
+  return canonical.publicInstance;
 }
 
 export function getPublicInstanceFromInternalInstanceHandle(
@@ -376,7 +379,7 @@ export function shouldSetTextContent(type: string, props: Props): boolean {
   // But creates an additional child Fiber for raw text children.
   // No additional native views are created though.
   // It's not clear to me which is better so I'm deferring for now.
-  // More context @ github.com/facebook/react/pull/8560#discussion_r92111303
+  // More context @ github.com/react/react/pull/8560#discussion_r92111303
   return false;
 }
 
@@ -478,7 +481,7 @@ export const noTimeout: -1 = -1;
 //     Persistence
 // -------------------
 
-export const supportsPersistence = true;
+export const supportsPersistence: boolean = true;
 
 export function cloneInstance(
   instance: Instance,
@@ -535,6 +538,35 @@ export function cloneInstance(
   };
 }
 
+export function cloneTextInstance(
+  instance: TextInstance,
+  text: string,
+  rootContainer: Container,
+  hostContext: HostContext,
+  internalInstanceHandle: InternalInstanceHandle,
+): TextInstance {
+  if (!enableStableFabricTextIdentity()) {
+    return createTextInstance(
+      text,
+      rootContainer,
+      hostContext,
+      internalInstanceHandle,
+    );
+  }
+
+  const canonical = instance.canonical;
+  if (canonical === undefined) {
+    throw new Error(
+      'Expected to have an instance by this point. This error is likely ' +
+        'caused by a bug in React. Please file an issue.',
+    );
+  }
+  return {
+    node: cloneNodeWithNewProps(instance.node, {text}),
+    canonical,
+  };
+}
+
 export function cloneHiddenInstance(
   instance: Instance,
   type: string,
@@ -557,6 +589,10 @@ export function cloneHiddenTextInstance(
   text: string,
 ): TextInstance {
   throw new Error('Not yet implemented.');
+}
+
+export function isViewTransitionEnabledInPersistenceMode(): boolean {
+  return viewTransitionEnabled();
 }
 
 export function createContainerChildSet(): ChildSet {
@@ -860,13 +896,11 @@ function addFragmentHandleToFiber(
   child: Fiber,
   fragmentInstance: FragmentInstanceType,
 ): boolean {
-  if (enableFragmentRefsInstanceHandles) {
-    const instance = getPublicInstanceFromHostFiber(
-      child,
-    ) as any as PublicInstanceWithFragmentHandles;
-    if (instance != null) {
-      addFragmentHandleToInstance(instance, fragmentInstance);
-    }
+  const instance = getPublicInstanceFromHostFiber(
+    child,
+  ) as any as PublicInstanceWithFragmentHandles;
+  if (instance != null) {
+    addFragmentHandleToInstance(instance, fragmentInstance);
   }
   return false;
 }
@@ -875,25 +909,21 @@ function addFragmentHandleToInstance(
   instance: PublicInstanceWithFragmentHandles,
   fragmentInstance: FragmentInstanceType,
 ): void {
-  if (enableFragmentRefsInstanceHandles) {
-    if (instance.reactFragments == null) {
-      instance.reactFragments = new Set();
-    }
-    instance.reactFragments.add(fragmentInstance);
+  if (instance.reactFragments == null) {
+    instance.reactFragments = new Set();
   }
+  instance.reactFragments.add(fragmentInstance);
 }
 
 export function createFragmentInstance(
   fragmentFiber: Fiber,
 ): FragmentInstanceType {
   const fragmentInstance = new (FragmentInstance as any)(fragmentFiber);
-  if (enableFragmentRefsInstanceHandles) {
-    traverseFragmentInstancesAndTextInstances(
-      fragmentFiber,
-      addFragmentHandleToFiber,
-      fragmentInstance,
-    );
-  }
+  traverseFragmentInstancesAndTextInstances(
+    fragmentFiber,
+    addFragmentHandleToFiber,
+    fragmentInstance,
+  );
   return fragmentInstance;
 }
 
@@ -908,8 +938,11 @@ export function commitNewChildToFragmentInstance(
   childInstance: Instance | TextInstance,
   fragmentInstance: FragmentInstanceType,
 ): void {
-  // Text nodes are not observable
-  if (enableFragmentRefsTextNodes && childInstance.canonical == null) {
+  // Text nodes are not observable.
+  if (
+    childInstance.canonical == null ||
+    !('viewConfig' in childInstance.canonical)
+  ) {
     return;
   }
   const instance: Instance = childInstance as any;
@@ -924,30 +957,29 @@ export function commitNewChildToFragmentInstance(
       observer.observe(publicInstance);
     });
   }
-  if (enableFragmentRefsInstanceHandles) {
-    addFragmentHandleToInstance(
-      publicInstance as any as PublicInstanceWithFragmentHandles,
-      fragmentInstance,
-    );
-  }
+  addFragmentHandleToInstance(
+    publicInstance as any as PublicInstanceWithFragmentHandles,
+    fragmentInstance,
+  );
 }
 
 export function deleteChildFromFragmentInstance(
   childInstance: Instance | TextInstance,
   fragmentInstance: FragmentInstanceType,
 ): void {
-  // Text nodes are not observable
-  if (enableFragmentRefsTextNodes && childInstance.canonical == null) {
+  // Text nodes are not observable.
+  if (
+    childInstance.canonical == null ||
+    !('viewConfig' in childInstance.canonical)
+  ) {
     return;
   }
   const instance: Instance = childInstance as any;
   const publicInstance = getPublicInstance(
     instance,
   ) as any as PublicInstanceWithFragmentHandles;
-  if (enableFragmentRefsInstanceHandles) {
-    if (publicInstance.reactFragments != null) {
-      publicInstance.reactFragments.delete(fragmentInstance);
-    }
+  if (publicInstance.reactFragments != null) {
+    publicInstance.reactFragments.delete(fragmentInstance);
   }
 }
 

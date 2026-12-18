@@ -7,9 +7,9 @@ let useState;
 let useContext;
 let Suspense;
 let SuspenseList;
-let getCacheForType;
-let caches;
-let seededCache;
+let Activity;
+let readText;
+let resolveText;
 let assertLog;
 
 describe('ReactLazyContextPropagation', () => {
@@ -24,6 +24,7 @@ describe('ReactLazyContextPropagation', () => {
     useState = React.useState;
     useContext = React.useContext;
     Suspense = React.Suspense;
+    Activity = React.Activity;
     if (gate(flags => flags.enableSuspenseList)) {
       SuspenseList = React.unstable_SuspenseList;
     }
@@ -31,140 +32,14 @@ describe('ReactLazyContextPropagation', () => {
     const InternalTestUtils = require('internal-test-utils');
     assertLog = InternalTestUtils.assertLog;
 
-    getCacheForType = React.unstable_getCacheForType;
-
-    caches = [];
-    seededCache = null;
+    const {createTextCache} = require('internal-test-utils/createTextCache');
+    ({readText, resolveText} = createTextCache());
   });
-
-  function createTextCache() {
-    if (seededCache !== null) {
-      // Trick to seed a cache before it exists.
-      // TODO: Need a built-in API to seed data before the initial render (i.e.
-      // not a refresh because nothing has mounted yet).
-      const cache = seededCache;
-      seededCache = null;
-      return cache;
-    }
-
-    const data = new Map();
-    const version = caches.length + 1;
-    const cache = {
-      version,
-      data,
-      resolve(text) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'resolved',
-            value: text,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'resolved';
-          record.value = text;
-          thenable.pings.forEach(t => t());
-        }
-      },
-      reject(text, error) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'rejected',
-            value: error,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'rejected';
-          record.value = error;
-          thenable.pings.forEach(t => t());
-        }
-      },
-    };
-    caches.push(cache);
-    return cache;
-  }
-
-  function readText(text) {
-    const textCache = getCacheForType(createTextCache);
-    const record = textCache.data.get(text);
-    if (record !== undefined) {
-      switch (record.status) {
-        case 'pending':
-          Scheduler.log(`Suspend! [${text}]`);
-          throw record.value;
-        case 'rejected':
-          Scheduler.log(`Error! [${text}]`);
-          throw record.value;
-        case 'resolved':
-          return textCache.version;
-      }
-    } else {
-      Scheduler.log(`Suspend! [${text}]`);
-
-      const thenable = {
-        pings: [],
-        then(resolve) {
-          if (newRecord.status === 'pending') {
-            thenable.pings.push(resolve);
-          } else {
-            Promise.resolve().then(() => resolve(newRecord.value));
-          }
-        },
-      };
-
-      const newRecord = {
-        status: 'pending',
-        value: thenable,
-      };
-      textCache.data.set(text, newRecord);
-
-      throw thenable;
-    }
-  }
 
   function Text({text}) {
     Scheduler.log(text);
     return text;
   }
-
-  // function AsyncText({text, showVersion}) {
-  //   const version = readText(text);
-  //   const fullText = showVersion ? `${text} [v${version}]` : text;
-  //   Scheduler.log(fullText);
-  //   return text;
-  // }
-
-  function seedNextTextCache(text) {
-    if (seededCache === null) {
-      seededCache = createTextCache();
-    }
-    seededCache.resolve(text);
-  }
-
-  function resolveMostRecentTextCache(text) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].resolve(text)`.
-      caches[caches.length - 1].resolve(text);
-    }
-  }
-
-  const resolveText = resolveMostRecentTextCache;
-
-  // function rejectMostRecentTextCache(text, error) {
-  //   if (caches.length === 0) {
-  //     throw Error('Cache does not exist.');
-  //   } else {
-  //     // Resolve the most recently created cache. An older cache can by
-  //     // resolved with `caches[index].reject(text, error)`.
-  //     caches[caches.length - 1].reject(text, error);
-  //   }
-  // }
 
   it(
     'context change should prevent bailout of memoized component (useMemo -> ' +
@@ -345,7 +220,6 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('0');
   });
 
-  // @gate enableLegacyCache
   it('context is propagated across retries', async () => {
     const root = ReactNoop.createRoot();
 
@@ -384,7 +258,7 @@ describe('ReactLazyContextPropagation', () => {
       return <Text text={value} />;
     }
 
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -412,7 +286,6 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache
   it('multiple contexts are propagated across retries', async () => {
     // Same as previous test, but with multiple context providers
     const root = ReactNoop.createRoot();
@@ -470,7 +343,7 @@ describe('ReactLazyContextPropagation', () => {
       return <Text text={value} />;
     }
 
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -498,68 +371,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BBB');
   });
 
-  // @gate enableLegacyCache && !disableLegacyMode
-  it('context is propagated across retries (legacy)', async () => {
-    const root = ReactNoop.createLegacyRoot();
-
-    const Context = React.createContext('A');
-
-    let setContext;
-    function App() {
-      const [value, setValue] = useState('A');
-      setContext = setValue;
-      return (
-        <Context.Provider value={value}>
-          <Suspense fallback={<Text text="Loading..." />}>
-            <Async />
-          </Suspense>
-          <Text text={value} />
-        </Context.Provider>
-      );
-    }
-
-    function Async() {
-      const value = useContext(Context);
-      readText(value);
-
-      // When `readText` suspends, we haven't yet visited Indirection and all
-      // of its children. They won't get rendered until a later retry.
-      return <Indirection />;
-    }
-
-    const Indirection = React.memo(() => {
-      // This child must always be consistent with the sibling Text component.
-      return <DeepChild />;
-    });
-
-    function DeepChild() {
-      const value = useContext(Context);
-      return <Text text={value} />;
-    }
-
-    await seedNextTextCache('A');
-    await act(() => {
-      root.render(<App />);
-    });
-    assertLog(['A', 'A']);
-    expect(root).toMatchRenderedOutput('AA');
-
-    await act(() => {
-      // Intentionally not wrapping in startTransition, so that the fallback
-      // the fallback displays despite this being a refresh.
-      setContext('B');
-    });
-    assertLog(['Suspend! [B]', 'Loading...', 'B']);
-    expect(root).toMatchRenderedOutput('Loading...B');
-
-    await act(async () => {
-      await resolveText('B');
-    });
-    assertLog(['B']);
-    expect(root).toMatchRenderedOutput('BB');
-  });
-
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableLegacyHidden
   it('context is propagated through offscreen trees', async () => {
     const LegacyHidden = React.unstable_LegacyHidden;
 
@@ -591,7 +403,7 @@ describe('ReactLazyContextPropagation', () => {
       return <Text text={value} />;
     }
 
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -605,7 +417,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableLegacyHidden
   it('multiple contexts are propagated across through offscreen trees', async () => {
     // Same as previous test, but with multiple context providers
     const LegacyHidden = React.unstable_LegacyHidden;
@@ -652,7 +464,7 @@ describe('ReactLazyContextPropagation', () => {
       return <Text text={value} />;
     }
 
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -762,7 +574,6 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache
   it('nested bailouts across retries', async () => {
     // Lazy context propagation will stop propagating when it hits the first
     // match. If we bail out again inside that tree, we must resume propagating.
@@ -811,7 +622,7 @@ describe('ReactLazyContextPropagation', () => {
     }
 
     const root = ReactNoop.createRoot();
-    await seedNextTextCache('A');
+    await resolveText('A');
     await act(() => {
       root.render(<App />);
     });
@@ -836,7 +647,7 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('BB');
   });
 
-  // @gate enableLegacyCache && enableLegacyHidden
+  // @gate enableLegacyHidden
   it('nested bailouts through offscreen trees', async () => {
     // Lazy context propagation will stop propagating when it hits the first
     // match. If we bail out again inside that tree, we must resume propagating.
@@ -1038,7 +849,6 @@ describe('ReactLazyContextPropagation', () => {
     expect(root).toMatchRenderedOutput('Result');
   });
 
-  // @gate enableLegacyCache
   it('context change propagates to Suspense fallback (memo boundary)', async () => {
     // When a context change occurs above a Suspense boundary that is currently
     // showing its fallback, the fallback's context consumers should re-render
@@ -1112,5 +922,363 @@ describe('ReactLazyContextPropagation', () => {
     });
     assertLog(['Content']);
     expect(root).toMatchRenderedOutput('ContentB');
+  });
+
+  it('context change while a fallback is showing reaches content that stays mounted', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let setIsLoading;
+    function Data() {
+      const [isLoading, _setIsLoading] = useState(false);
+      setIsLoading = _setIsLoading;
+      if (isLoading) {
+        use(promise);
+      }
+      return <span prop="Data" />;
+    }
+
+    function Consumer() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Suspense fallback={<span prop="Loading" />}>
+              <Data />
+              <div>
+                <Consumer />
+              </div>
+            </Suspense>
+          </div>
+        </App>,
+      );
+    });
+
+    // The content is already mounted when it suspends. It stays mounted,
+    // hidden, while the fallback shows.
+    await act(() => setIsLoading(true));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span hidden={true} prop="Data" />
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+        <span prop="Loading" />
+      </div>,
+    );
+
+    // Update context while the fallback is showing. The host element between
+    // the boundary and the consumer has no work of its own.
+    await act(() => setContext('B'));
+
+    // Unsuspend. The consumer should render with the latest context.
+    await act(() => resolve());
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="Data" />
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+  });
+
+  it('context change in the render that shows a fallback reaches content that stays mounted', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let setIsLoading;
+    function Data() {
+      const [isLoading, _setIsLoading] = useState(false);
+      setIsLoading = _setIsLoading;
+      if (isLoading) {
+        use(promise);
+      }
+      return <span prop="Data" />;
+    }
+
+    function Consumer() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Suspense fallback={<span prop="Loading" />}>
+              <Data />
+              <div>
+                <Consumer />
+              </div>
+            </Suspense>
+          </div>
+        </App>,
+      );
+    });
+
+    // In one render, the context changes and the content suspends. The
+    // render does not get to the consumer, which stays mounted, hidden.
+    await act(() => {
+      setContext('B');
+      setIsLoading(true);
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span hidden={true} prop="Data" />
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+        <span prop="Loading" />
+      </div>,
+    );
+
+    // Unsuspend. The consumer should render with the latest context.
+    await act(() => resolve());
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="Data" />
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+  });
+
+  it('context change while a fallback is showing reaches content that resumes in the same render', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    let setIsLoading;
+    function Data() {
+      const [isLoading, _setIsLoading] = useState(false);
+      setIsLoading = _setIsLoading;
+      if (isLoading) {
+        use(promise);
+      }
+      return <span prop="Data" />;
+    }
+
+    function Consumer() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Suspense fallback={<span prop="Loading" />}>
+              <Data />
+              <div>
+                <Consumer />
+              </div>
+            </Suspense>
+          </div>
+        </App>,
+      );
+    });
+
+    await act(() => setIsLoading(true));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span hidden={true} prop="Data" />
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+        <span prop="Loading" />
+      </div>,
+    );
+
+    // The data arrives, and then the context changes. The render that
+    // changes the context also shows the content again.
+    await act(async () => {
+      resolve();
+      await promise;
+      setContext('B');
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="Data" />
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+  });
+
+  it('context change reaches a consumer below another consumer in content that suspends', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Data() {
+      const value = useContext(Context);
+      if (value === 'B') {
+        use(promise);
+      }
+      return <span prop="Data" />;
+    }
+
+    function Outer({children}) {
+      useContext(Context);
+      return children;
+    }
+
+    function Inner() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Suspense fallback={<span prop="Loading" />}>
+              <Data />
+              <Outer>
+                <div>
+                  <Inner />
+                </div>
+              </Outer>
+            </Suspense>
+          </div>
+        </App>,
+      );
+    });
+
+    // The context change makes the content suspend. The render does not
+    // get to the consumers after the component that suspended.
+    await act(() => setContext('B'));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span hidden={true} prop="Data" />
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+        <span prop="Loading" />
+      </div>,
+    );
+
+    // Unsuspend. The inner consumer should render with the latest context.
+    await act(() => resolve());
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="Data" />
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+  });
+
+  it('context change reaches a consumer below another consumer in a hidden Activity', async () => {
+    const Context = React.createContext('A');
+
+    let setContext;
+    function App({children}) {
+      const [value, _setContext] = useState('A');
+      setContext = _setContext;
+      return <Context.Provider value={value}>{children}</Context.Provider>;
+    }
+
+    let setMode;
+    function Toggle({children}) {
+      const [mode, _setMode] = useState('hidden');
+      setMode = _setMode;
+      return <Activity mode={mode}>{children}</Activity>;
+    }
+
+    function Outer({children}) {
+      useContext(Context);
+      return children;
+    }
+
+    function Inner() {
+      const value = useContext(Context);
+      return <span prop={value} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <App>
+          <div>
+            <Toggle>
+              <Outer>
+                <div>
+                  <Inner />
+                </div>
+              </Outer>
+            </Toggle>
+          </div>
+        </App>,
+      );
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <div hidden={true}>
+          <span prop="A" />
+        </div>
+      </div>,
+    );
+
+    // Update context while the content is hidden.
+    await act(() => setContext('B'));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <div hidden={true}>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
+
+    await act(() => setMode('visible'));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <div>
+          <span prop="B" />
+        </div>
+      </div>,
+    );
   });
 });

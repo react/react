@@ -37,7 +37,13 @@ import {
   enableFizzBlockingRender,
   enableViewTransition,
   enableViewTransitionParentEnterExit,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
+import {
+  DEFAULT_SUSPENSE_THROTTLE_MS,
+  getValidSuspenseThrottle,
+  validateSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 
 import type {
   Destination,
@@ -81,8 +87,10 @@ import isArray from 'shared/isArray';
 import {
   clientRenderBoundary as clientRenderFunction,
   completeBoundary as completeBoundaryFunction,
+  completeBoundaryWithThrottle as throttledBoundaryFunction,
   completeBoundaryUpgradeToViewTransitions as upgradeToViewTransitionsInstruction,
   completeBoundaryWithStyles as styleInsertionFunction,
+  completeThrottledBoundaryWithStyles as throttledStyleInsertionFunction,
   completeSegment as completeSegmentFunction,
   formReplaying as formReplayingRuntime,
   markShellTime,
@@ -264,6 +272,7 @@ export type ResumableState = {
   idPrefix: string,
   nextFormID: number,
   streamingFormat: StreamingFormat,
+  externalRuntimeConfig: string | BootstrapScriptDescriptor | void,
 
   // We carry the bootstrap intializers in resumable state in case we postpone in the shell
   // of a prerender. On resume we will reinitialize the bootstrap scripts if necessary.
@@ -274,6 +283,10 @@ export type ResumableState = {
 
   // state for script streaming format, unused if using external runtime / data
   instructions: InstructionState,
+
+  // enableSuspenseThrottleConfig only. The default reveal throttle (in ms) for
+  // boundaries that don't specify their own.
+  suspenseThrottle?: number,
 
   // postamble state
   hasBody: boolean,
@@ -436,6 +449,7 @@ export function createRenderState(
         pushScriptImpl(externalRuntimeScript.chunks, {
           src: externalRuntimeConfig,
           async: true,
+          crossOrigin: undefined,
           integrity: undefined,
           nonce: nonceScript,
         });
@@ -447,6 +461,7 @@ export function createRenderState(
         pushScriptImpl(externalRuntimeScript.chunks, {
           src: externalRuntimeConfig.src,
           async: true,
+          crossOrigin: externalRuntimeConfig.crossOrigin,
           integrity: externalRuntimeConfig.integrity,
           nonce: nonceScript,
         });
@@ -678,7 +693,7 @@ export function resumeRenderState(
   return createRenderState(
     resumableState,
     nonce,
-    undefined,
+    resumableState.externalRuntimeConfig,
     undefined,
     undefined,
     undefined,
@@ -704,6 +719,7 @@ export function createResumableState(
     idPrefix: idPrefix,
     nextFormID: 0,
     streamingFormat,
+    externalRuntimeConfig,
     bootstrapScriptContent,
     bootstrapScripts,
     bootstrapModules,
@@ -727,6 +743,27 @@ export function createResumableState(
     moduleUnknownResources: {},
     moduleScriptResources: {},
   };
+}
+
+// enableSuspenseThrottleConfig only. Sets the default reveal throttle for
+// boundaries that don't specify their own. Call it right after creating the
+// resumable state.
+export function setResumableStateSuspenseThrottle(
+  resumableState: ResumableState,
+  suspenseThrottle: mixed,
+): void {
+  if (enableSuspenseThrottleConfig) {
+    if (__DEV__) {
+      validateSuspenseThrottle(
+        suspenseThrottle,
+        'The `unstable_suspenseThrottle` option',
+      );
+    }
+    const throttle = getValidSuspenseThrottle(suspenseThrottle);
+    if (throttle !== null && throttle !== DEFAULT_SUSPENSE_THROTTLE_MS) {
+      resumableState.suspenseThrottle = throttle;
+    }
+  }
 }
 
 export function resetResumableState(
@@ -4977,7 +5014,9 @@ export function writeCompletedSegmentInstruction(
 }
 
 const completeBoundaryScriptFunctionOnly = stringToPrecomputedChunk(
-  completeBoundaryFunction,
+  enableSuspenseThrottleConfig
+    ? throttledBoundaryFunction
+    : completeBoundaryFunction,
 );
 const completeBoundaryUpgradeToViewTransitionsInstruction = stringToChunk(
   upgradeToViewTransitionsInstruction,
@@ -4985,7 +5024,9 @@ const completeBoundaryUpgradeToViewTransitionsInstruction = stringToChunk(
 const completeBoundaryScript1Partial = stringToPrecomputedChunk('$RC("');
 
 const completeBoundaryWithStylesScript1FullPartial = stringToPrecomputedChunk(
-  styleInsertionFunction + '$RR("',
+  (enableSuspenseThrottleConfig
+    ? throttledStyleInsertionFunction
+    : styleInsertionFunction) + '$RR("',
 );
 
 const completeBoundaryWithStylesScript1Partial =
@@ -5011,6 +5052,7 @@ export function writeCompletedBoundaryInstruction(
   renderState: RenderState,
   id: number,
   hoistableState: HoistableState,
+  boundaryThrottle: ?number,
 ): boolean {
   const requiresStyleInsertion = renderState.stylesToHoist;
   const requiresViewTransitions =
@@ -5028,6 +5070,17 @@ export function writeCompletedBoundaryInstruction(
   if (scriptFormat) {
     writeChunk(destination, renderState.startInlineScript);
     writeChunk(destination, endOfStartTag);
+    if (
+      enableSuspenseThrottleConfig &&
+      resumableState.suspenseThrottle !== undefined &&
+      (resumableState.instructions & SentCompleteBoundaryFunction) ===
+        NothingSent
+    ) {
+      writeChunk(
+        destination,
+        stringToChunk('$RG=' + resumableState.suspenseThrottle + ';'),
+      );
+    }
     if (requiresStyleInsertion) {
       if (
         (resumableState.instructions & SentClientRenderFunction) ===
@@ -5124,6 +5177,17 @@ export function writeCompletedBoundaryInstruction(
   } else {
     if (scriptFormat) {
       writeChunk(destination, completeBoundaryScript3b);
+    }
+  }
+  if (enableSuspenseThrottleConfig) {
+    const throttle = scriptFormat
+      ? boundaryThrottle
+      : (boundaryThrottle ?? resumableState.suspenseThrottle);
+    if (throttle != null) {
+      writeChunk(
+        destination,
+        stringToChunk((scriptFormat ? ',' : '" data-thr="') + throttle),
+      );
     }
   }
   let writeMore;

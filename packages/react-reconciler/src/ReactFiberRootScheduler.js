@@ -13,7 +13,6 @@ import type {PriorityLevel} from 'scheduler/src/SchedulerPriorities';
 import type {Transition} from 'react/src/ReactStartTransition';
 
 import {
-  disableLegacyMode,
   disableSchedulerTimeoutInWorkLoop,
   enableProfilerTimer,
   enableProfilerNestedUpdatePhase,
@@ -32,6 +31,7 @@ import {
   includesSyncLane,
   markStarvedLanesAsExpired,
   claimNextTransitionUpdateLane,
+  peekNextTransitionUpdateLane,
   getNextLanesToFlushSync,
   checkIfRootIsPrerendering,
   isGestureRender,
@@ -51,7 +51,6 @@ import {
   isWorkLoopSuspendedOnData,
   performWorkOnRoot,
 } from './ReactFiberWorkLoop';
-import {LegacyRoot} from './ReactRootTags';
 import {
   ImmediatePriority as ImmediateSchedulerPriority,
   UserBlockingPriority as UserBlockingSchedulerPriority,
@@ -85,6 +84,7 @@ import {peekEntangledActionLane} from './ReactFiberAsyncAction';
 
 import noop from 'shared/noop';
 import reportGlobalError from 'shared/reportGlobalError';
+import {endLaneStorageEvent} from './ReactFiberLaneStorage';
 
 import {
   startIsomorphicDefaultIndicatorIfNeeded,
@@ -139,16 +139,6 @@ export function ensureRootIsScheduled(root: FiberRoot): void {
   mightHavePendingSyncWork = true;
 
   ensureScheduleIsScheduled();
-
-  if (
-    __DEV__ &&
-    !disableLegacyMode &&
-    ReactSharedInternals.isBatchingLegacy &&
-    root.tag === LegacyRoot
-  ) {
-    // Special `act` case: Record whenever a legacy update is scheduled.
-    ReactSharedInternals.didScheduleLegacyUpdate = true;
-  }
 }
 
 export function ensureScheduleIsScheduled(): void {
@@ -171,21 +161,10 @@ export function ensureScheduleIsScheduled(): void {
 export function flushSyncWorkOnAllRoots() {
   // This is allowed to be called synchronously, but the caller should check
   // the execution context first.
-  flushSyncWorkAcrossRoots_impl(NoLanes, false);
+  flushSyncWorkAcrossRoots_impl(NoLanes);
 }
 
-export function flushSyncWorkOnLegacyRootsOnly() {
-  // This is allowed to be called synchronously, but the caller should check
-  // the execution context first.
-  if (!disableLegacyMode) {
-    flushSyncWorkAcrossRoots_impl(NoLanes, true);
-  }
-}
-
-function flushSyncWorkAcrossRoots_impl(
-  syncTransitionLanes: Lanes | Lane,
-  onlyLegacy: boolean,
-) {
+function flushSyncWorkAcrossRoots_impl(syncTransitionLanes: Lanes | Lane) {
   if (isFlushingWork) {
     // Prevent reentrancy.
     // TODO: Is this overly defensive? The callers must check the execution
@@ -205,39 +184,32 @@ function flushSyncWorkAcrossRoots_impl(
     didPerformSomeWork = false;
     let root = firstScheduledRoot;
     while (root !== null) {
-      if (onlyLegacy && (disableLegacyMode || root.tag !== LegacyRoot)) {
-        // Skip non-legacy roots.
+      if (syncTransitionLanes !== NoLanes) {
+        const nextLanes = getNextLanesToFlushSync(root, syncTransitionLanes);
+        if (nextLanes !== NoLanes) {
+          // This root has pending sync work. Flush it now.
+          didPerformSomeWork = true;
+          performSyncWorkOnRoot(root, nextLanes);
+        }
       } else {
-        if (syncTransitionLanes !== NoLanes) {
-          const nextLanes = getNextLanesToFlushSync(root, syncTransitionLanes);
-          if (nextLanes !== NoLanes) {
-            // This root has pending sync work. Flush it now.
-            didPerformSomeWork = true;
-            performSyncWorkOnRoot(root, nextLanes);
-          }
-        } else {
-          const workInProgressRoot = getWorkInProgressRoot();
-          const workInProgressRootRenderLanes =
-            getWorkInProgressRootRenderLanes();
-          const rootHasPendingCommit =
-            root.cancelPendingCommit !== null ||
-            root.timeoutHandle !== noTimeout;
-          const nextLanes = getNextLanes(
-            root,
-            root === workInProgressRoot
-              ? workInProgressRootRenderLanes
-              : NoLanes,
-            rootHasPendingCommit,
-          );
-          if (
-            (includesSyncLane(nextLanes) ||
-              (enableGestureTransition && isGestureRender(nextLanes))) &&
-            !checkIfRootIsPrerendering(root, nextLanes)
-          ) {
-            // This root has pending sync work. Flush it now.
-            didPerformSomeWork = true;
-            performSyncWorkOnRoot(root, nextLanes);
-          }
+        const workInProgressRoot = getWorkInProgressRoot();
+        const workInProgressRootRenderLanes =
+          getWorkInProgressRootRenderLanes();
+        const rootHasPendingCommit =
+          root.cancelPendingCommit !== null || root.timeoutHandle !== noTimeout;
+        const nextLanes = getNextLanes(
+          root,
+          root === workInProgressRoot ? workInProgressRootRenderLanes : NoLanes,
+          rootHasPendingCommit,
+        );
+        if (
+          (includesSyncLane(nextLanes) ||
+            (enableGestureTransition && isGestureRender(nextLanes))) &&
+          !checkIfRootIsPrerendering(root, nextLanes)
+        ) {
+          // This root has pending sync work. Flush it now.
+          didPerformSomeWork = true;
+          performSyncWorkOnRoot(root, nextLanes);
         }
       }
       root = root.next;
@@ -292,7 +264,7 @@ function processRootScheduleInMicrotask() {
     const next = root.next;
     const nextLanes = scheduleTaskForRootDuringMicrotask(root, currentTime);
     if (nextLanes === NoLane) {
-      // This root has no more pending work. Remove it from the schedule. To
+      // This root has no more schedulable work. Remove it from the schedule. To
       // guard against subtle reentrancy bugs, this microtask is the only place
       // we do this — you can add roots to the schedule whenever, but you can
       // only remove them here.
@@ -337,7 +309,7 @@ function processRootScheduleInMicrotask() {
   // interrupt that sequence. Instead, we'll flush any remaining work when it
   // completes.
   if (!hasPendingCommitEffects()) {
-    flushSyncWorkAcrossRoots_impl(syncTransitionLanes, false);
+    flushSyncWorkAcrossRoots_impl(syncTransitionLanes);
   }
 
   if (currentEventTransitionLane !== NoLane) {
@@ -345,6 +317,8 @@ function processRootScheduleInMicrotask() {
     currentEventTransitionLane = NoLane;
     startDefaultTransitionIndicatorIfNeeded();
   }
+
+  endLaneStorageEvent();
 }
 
 function startDefaultTransitionIndicatorIfNeeded() {
@@ -662,11 +636,10 @@ function scheduleImmediateRootScheduleTask() {
 
   // TODO: Can we land supportsMicrotasks? Which environments don't support it?
   // Alternatively, can we move this check to the host config?
-  // $FlowFixMe[constant-condition]
   if (supportsMicrotasks) {
     scheduleMicrotask(() => {
       // In Safari, appending an iframe forces microtasks to run.
-      // https://github.com/facebook/react/issues/22459
+      // https://github.com/react/react/issues/22459
       // We don't support running callbacks in the middle of render
       // or commit so we need to check against that.
       const executionContext = getExecutionContext();
@@ -695,31 +668,31 @@ function scheduleImmediateRootScheduleTask() {
   }
 }
 
+// All transitions within the same event share a lane. Reuse the lane
+// already assigned to this event, or an enclosing async action's lane.
+function getExistingTransitionLane(): Lane {
+  return currentEventTransitionLane !== NoLane
+    ? currentEventTransitionLane
+    : peekEntangledActionLane();
+}
+
+// Peek at the lane a transition update would receive without claiming it,
+// so reading lane storage alone doesn't advance the transition lane or
+// make a form submission look pending.
+export function peekTransitionLane(): Lane {
+  const lane = getExistingTransitionLane();
+  return lane !== NoLane ? lane : peekNextTransitionUpdateLane();
+}
+
 export function requestTransitionLane(
   // This argument isn't used, it's only here to encourage the caller to
   // check that it's inside a transition before calling this function.
   // TODO: Make this non-nullable. Requires a tweak to useOptimistic.
   transition: Transition | null,
 ): Lane {
-  // The algorithm for assigning an update to a lane should be stable for all
-  // updates at the same priority within the same event. To do this, the
-  // inputs to the algorithm must be the same.
-  //
-  // The trick we use is to cache the first of each of these inputs within an
-  // event. Then reset the cached values once we can be sure the event is
-  // over. Our heuristic for that is whenever we enter a concurrent work loop.
-  if (currentEventTransitionLane === NoLane) {
-    // All transitions within the same event are assigned the same lane.
-    const actionScopeLane = peekEntangledActionLane();
-    currentEventTransitionLane =
-      actionScopeLane !== NoLane
-        ? // We're inside an async action scope. Reuse the same lane.
-          actionScopeLane
-        : // We may or may not be inside an async action scope. If we are, this
-          // is the first update in that scope. Either way, we need to get a
-          // fresh transition lane.
-          claimNextTransitionUpdateLane();
-  }
+  const lane = getExistingTransitionLane();
+  currentEventTransitionLane =
+    lane !== NoLane ? lane : claimNextTransitionUpdateLane();
   return currentEventTransitionLane;
 }
 

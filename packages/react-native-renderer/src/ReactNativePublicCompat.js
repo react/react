@@ -58,6 +58,7 @@ export function findHostInstance_DEPRECATED<TElementType: ElementType>(
   // For compatibility with Fabric instances
   if (
     componentOrHandle.canonical &&
+    componentOrHandle.canonical.nativeTag != null &&
     componentOrHandle.canonical.publicInstance
   ) {
     // $FlowExpectedError[incompatible-type] Can't refine componentOrHandle as a Fabric instance

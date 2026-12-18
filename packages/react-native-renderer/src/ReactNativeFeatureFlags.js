@@ -15,15 +15,14 @@ import {ReactNativeFeatureFlags} from 'react-native/react-private-interface';
 // optional so that removing a flag on the React Native side doesn't throw here.
 // Values are lazily evaluated and cached on first access.
 
-let _enableNativeEventTargetEventDispatching: boolean | null = null;
-export function enableNativeEventTargetEventDispatching(): boolean {
-  if (_enableNativeEventTargetEventDispatching == null) {
+let _viewTransitionEnabled: boolean | null = null;
+export function viewTransitionEnabled(): boolean {
+  if (_viewTransitionEnabled == null) {
     const isEnabled =
       ReactNativeFeatureFlags != null
-        ? ReactNativeFeatureFlags.enableNativeEventTargetEventDispatching
+        ? ReactNativeFeatureFlags.viewTransitionEnabled
         : null;
-    _enableNativeEventTargetEventDispatching =
-      typeof isEnabled === 'function' && isEnabled();
+    _viewTransitionEnabled = typeof isEnabled === 'function' && isEnabled();
   }
-  return _enableNativeEventTargetEventDispatching;
+  return _viewTransitionEnabled;
 }

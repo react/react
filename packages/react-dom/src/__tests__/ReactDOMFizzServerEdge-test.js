@@ -42,7 +42,105 @@ describe('ReactDOMFizzServerEdge', () => {
     }
   }
 
-  // https://github.com/facebook/react/issues/27540
+  async function checkAsyncCache(clientFirst) {
+    if (clientFirst) {
+      jest.resetModules();
+      React = require('react');
+      require('react-dom/client');
+      ReactDOMFizzServer = require('react-dom/server.edge');
+    }
+    const {AsyncLocalStorage} = require('async_hooks');
+    const user = new AsyncLocalStorage();
+    const reads = [];
+    const read = React.cache(key => {
+      reads.push(user.getStore() + key);
+      return user.getStore();
+    });
+    let release;
+    const gate = new Promise(resolve => (release = resolve));
+    const load = React.cache(async () => {
+      const before = read(1);
+      await gate;
+      return before + read(1) + read(2) + read(2);
+    });
+    function Component() {
+      return <b>{React.use(load())}</b>;
+    }
+    function render(id) {
+      return user.run(id, async () =>
+        readResult(
+          await ReactDOMFizzServer.renderToReadableStream(<Component />),
+        ),
+      );
+    }
+    const a = render('A');
+    const b = render('B');
+    await new Promise(resolve => setTimeout(resolve, 0));
+    if (!clientFirst) {
+      require('react-dom/client');
+    }
+    // Both continuations resume in the same turn, outside rendering.
+    release();
+    // In this jsdom suite, react-dom/client has an active outside-render cache
+    // in this same turn; neither request should read from or write to it.
+    user.run('client', () => {
+      read(2);
+      read(2);
+    });
+    expect(await Promise.all([a, b])).toEqual(['<b>AAAA</b>', '<b>BBBB</b>']);
+    expect(reads).toEqual(['A1', 'B1', 'client2', 'A2', 'B2']);
+  }
+
+  // @gate !disableClientCache
+  it('keeps cache calls after an await scoped to the request when a client renderer loads first', async () => {
+    await checkAsyncCache(true);
+  });
+
+  // @gate !disableClientCache
+  it('keeps cache calls after an await scoped to the request when a client renderer loads later', async () => {
+    await checkAsyncCache(false);
+  });
+
+  it('retries pinged work in the async context the request was created in', async () => {
+    const storage = new AsyncLocalStorage();
+
+    // Unlike a native promise, a custom thenable calls its listeners in the
+    // context of whoever resolves it.
+    const listeners = [];
+    const thenable = {
+      then(resolve) {
+        listeners.push(resolve);
+      },
+    };
+
+    function Component() {
+      React.use(thenable);
+      return <span>{storage.getStore()}</span>;
+    }
+
+    const streamPromise = storage.run('request', () =>
+      ReactDOMFizzServer.renderToReadableStream(
+        <div>
+          <Suspense fallback="Loading">
+            <Component />
+          </Suspense>
+        </div>,
+      ),
+    );
+    const stream = await streamPromise;
+    expect(listeners.length).toBeGreaterThan(0);
+    storage.run('other', () => {
+      thenable.status = 'fulfilled';
+      thenable.value = undefined;
+      listeners.forEach(listener => listener());
+    });
+
+    const result = await readResult(stream);
+    expect(result).toContain('<span>request</span>');
+    expect(result).not.toContain('other');
+  });
+
+  // https://github.com/react/react/issues/27540
   it('does not try to write to the stream after it has been closed', async () => {
     async function preloadLate() {
       await 1;
