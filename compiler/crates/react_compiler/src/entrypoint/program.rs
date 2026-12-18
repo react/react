@@ -1830,9 +1830,9 @@ struct FunctionDiscoveryVisitor<'a, 'ast> {
     /// The inferred name from the current VariableDeclarator, if any.
     current_declarator_name: Option<String>,
     /// Stack tracking callee names of enclosing CallExpressions.
-    /// `Some(name)` when the callee is a React API (forwardRef/memo),
+    /// `Some((name, call))` when the callee is a React API (forwardRef/memo),
     /// `None` for other calls.
-    parent_callee_stack: Vec<Option<String>>,
+    parent_callee_stack: Vec<Option<(String, &'ast CallExpression)>>,
     /// Depth counter for loop expression positions (while.test, for-in.right, etc.).
     /// When > 0, functions are treated as non-program-scope in 'all' mode.
     loop_expression_depth: usize,
@@ -1867,9 +1867,13 @@ impl<'a, 'ast> FunctionDiscoveryVisitor<'a, 'ast> {
             && (scope_stack.len() > 2 || self.loop_expression_depth > 0)
     }
 
-    /// Get the current parent callee name (forwardRef/memo) if any.
-    fn current_parent_callee(&self) -> Option<String> {
-        self.parent_callee_stack.last().and_then(|opt| opt.clone())
+    /// Get the parent callee name (forwardRef/memo) if the function is a direct
+    /// argument of that call, matching TS `path.parentPath.isCallExpression()`.
+    fn current_parent_callee(&self, is_this_fn: impl Fn(&Expression) -> bool) -> Option<String> {
+        match self.parent_callee_stack.last() {
+            Some(Some((name, call))) if call.arguments.iter().any(is_this_fn) => Some(name.clone()),
+            _ => None,
+        }
     }
 }
 
@@ -1920,7 +1924,7 @@ impl<'a, 'ast> Visitor<'ast> for FunctionDiscoveryVisitor<'a, 'ast> {
     }
 
     fn enter_call_expression(&mut self, node: &'ast CallExpression, _scope_stack: &[ScopeId]) {
-        let callee_name = get_callee_name_if_react_api(&node.callee).map(|s| s.to_string());
+        let callee_name = get_callee_name_if_react_api(&node.callee).map(|s| (s.to_string(), node));
         // In TS, the declarator name only flows through forwardRef/memo calls
         // (path.parentPath.isCallExpression() checks the callee). For any other
         // call expression, clear the name so nested functions don't inherit it.
@@ -1974,7 +1978,9 @@ impl<'a, 'ast> Visitor<'ast> for FunctionDiscoveryVisitor<'a, 'ast> {
         // context (VariableDeclarator, AssignmentExpression, Property) — never from
         // the expression's own `id`. So we only use current_declarator_name here.
         let inferred_name = self.current_declarator_name.take();
-        let parent_callee = self.current_parent_callee();
+        let parent_callee = self.current_parent_callee(
+            |arg| matches!(arg, Expression::FunctionExpression(f) if std::ptr::eq(f, node)),
+        );
         let info = fn_info_from_func_expr(node, inferred_name, parent_callee);
         if let Some(source) = try_make_compile_source(info, self.opts, self.context) {
             self.queue.push(source);
@@ -1992,7 +1998,9 @@ impl<'a, 'ast> Visitor<'ast> for FunctionDiscoveryVisitor<'a, 'ast> {
             return;
         }
         let inferred_name = self.current_declarator_name.take();
-        let parent_callee = self.current_parent_callee();
+        let parent_callee = self.current_parent_callee(
+            |arg| matches!(arg, Expression::ArrowFunctionExpression(f) if std::ptr::eq(f, node)),
+        );
         let info = fn_info_from_arrow(node, inferred_name, parent_callee);
         if let Some(source) = try_make_compile_source(info, self.opts, self.context) {
             self.queue.push(source);
