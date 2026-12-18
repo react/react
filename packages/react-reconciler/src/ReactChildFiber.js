@@ -639,7 +639,10 @@ function createChildReconciler(
       return created;
     } else {
       // Update
-      const existing = useFiber(current, portal.children || []);
+      const existing = useFiber(
+        current,
+        portal.children == null ? [] : portal.children,
+      );
       if (enableOptimisticKey) {
         // If the old key was optimistic we need to now save the real one.
         existing.key = portal.key;
@@ -1805,7 +1808,10 @@ function createChildReconciler(
           child.stateNode.implementation === portal.implementation
         ) {
           deleteRemainingChildren(returnFiber, child.sibling);
-          const existing = useFiber(child, portal.children || []);
+          const existing = useFiber(
+            child,
+            portal.children == null ? [] : portal.children,
+          );
           if (enableOptimisticKey) {
             // If the old key was optimistic we need to now save the real one.
             existing.key = key;
