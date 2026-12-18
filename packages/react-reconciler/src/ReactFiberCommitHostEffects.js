@@ -530,6 +530,7 @@ function commitImmutablePlacementNodeToFragmentInstances(
 ): void {
   const isHost =
     finishedWork.tag === HostComponent ||
+    finishedWork.tag === HostText ||
     (supportsSingletons ? finishedWork.tag === HostSingleton : false);
   if (isHost) {
     // A singleton is the fragment child itself, so its own children are
@@ -566,6 +567,30 @@ export function commitHostPlacement(finishedWork: Fiber) {
       runWithFiberInDEV(finishedWork, commitPlacement, finishedWork);
     } else {
       commitPlacement(finishedWork);
+    }
+  } catch (error) {
+    captureCommitPhaseError(finishedWork, finishedWork.return, error);
+  }
+}
+
+function commitHydration(finishedWork: Fiber): void {
+  // The nodes of a hydrated tree are already in place, so there is nothing to
+  // insert. They are still new children of the fragment instances above.
+  const parentFragmentInstances = getParentFragmentInstances(finishedWork);
+  if (parentFragmentInstances !== null) {
+    commitImmutablePlacementNodeToFragmentInstances(
+      finishedWork,
+      parentFragmentInstances,
+    );
+  }
+}
+
+export function commitHostHydration(finishedWork: Fiber) {
+  try {
+    if (__DEV__) {
+      runWithFiberInDEV(finishedWork, commitHydration, finishedWork);
+    } else {
+      commitHydration(finishedWork);
     }
   } catch (error) {
     captureCommitPhaseError(finishedWork, finishedWork.return, error);

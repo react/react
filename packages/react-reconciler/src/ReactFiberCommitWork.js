@@ -245,6 +245,7 @@ import {
   commitHostRootContainerChildren,
   commitHostPortalContainerChildren,
   commitHostHydratedContainer,
+  commitHostHydration,
   commitHostHydratedActivity,
   commitHostHydratedSuspense,
   commitHostRemoveChildFromContainer,
@@ -254,7 +255,6 @@ import {
 } from './ReactFiberCommitHostEffects';
 import {
   commitFragmentInstanceDeletionEffects,
-  commitHydratedFragmentInstanceInsertionEffects,
   commitFragmentInstanceInsertionEffects,
 } from './ReactFiberFragmentInstance';
 import {
@@ -2550,10 +2550,6 @@ function commitMutationEffectsOnFiber(
       const isHidden = newState !== null;
       const wasHidden = current !== null && current.memoizedState !== null;
 
-      if (flags & Hydrating) {
-        commitHydratedFragmentInstanceInsertionEffects(finishedWork);
-      }
-
       // Before committing the children, track on the stack whether this
       // offscreen subtree was already hidden, so that we don't unmount the
       // effects again.
@@ -2831,6 +2827,7 @@ function commitReconciliationEffects(
     finishedWork.flags &= ~Placement;
   }
   if (flags & Hydrating) {
+    commitHostHydration(finishedWork);
     finishedWork.flags &= ~Hydrating;
   }
 }
