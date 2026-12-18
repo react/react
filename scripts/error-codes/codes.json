@@ -607,5 +607,6 @@
   "668": "Only a primitive can be added to a set ledger. A set ledger nets entries by value, but a Set can only compare this entry by reference, so structurally equal entries would silently count as distinct. Primitives are the only entries whose equality is well defined.",
   "669": "A ledger total cannot be read in a Server Components environment. Pass it to the client, where it resolves after the response has finished streaming.",
   "672": "Only a global symbol received from Symbol.for(...) can be added to a set ledger. A set ledger nets entries by value, but a symbol that is not registered has no name to net it by, so no other entry could ever equal it and it could not reach the client.",
-  "673": "NaN cannot be added to a min or max ledger. NaN compares as neither smaller nor larger than any number, so the total would depend on the order of the writes."
+  "673": "NaN cannot be added to a min or max ledger. NaN compares as neither smaller nor larger than any number, so the total would depend on the order of the writes.",
+  "674": "React could not safely recover a text node after an external DOM mutation."
 }
