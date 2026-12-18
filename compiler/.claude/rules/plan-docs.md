@@ -1,6 +1,6 @@
 ---
 description: Guidelines for editing Rust port plan documents
-globs:
+paths:
   - compiler/docs/rust-port/*.md
 ---
 
