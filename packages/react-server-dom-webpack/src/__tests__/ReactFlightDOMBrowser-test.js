@@ -737,7 +737,6 @@ describe('ReactFlightDOMBrowser', () => {
     expect(container.innerHTML).toBe('<div></div>');
   });
 
-  // @gate FIXME || !__DEV__
   it('should handle deduped props of re-used elements in server components (cross-chunk reference)', async () => {
     let resolveFooClientComponentChunk;
 
@@ -2893,7 +2892,6 @@ describe('ReactFlightDOMBrowser', () => {
     );
   });
 
-  // @gate FIXME || !__DEV__
   it('should resolve a cycle between debug info and the value it produces', async () => {
     function Inner({style}) {
       return <div style={style} />;
@@ -4037,6 +4035,84 @@ describe('ReactFlightDOMBrowser', () => {
       error => error,
     );
     expect(xError).toBe(fooError);
+  });
+
+  it('adds debug info for a Server Component once its props have loaded', async () => {
+    let resolveChunk;
+    const Slot = clientExports(
+      function Slot() {
+        return 'slot';
+      },
+      'slot',
+      '/slot.js',
+      new Promise(resolve => (resolveChunk = resolve)),
+    );
+    function Server({slot}) {
+      return <div>hi</div>;
+    }
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {promise: Promise.resolve(<Server slot={Slot} />)},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream);
+    let promise;
+    await act(() => {
+      response.then(root => {
+        promise = root.promise;
+      });
+    });
+
+    const getServerInfo = () =>
+      promise._debugInfo.find(info => info.name === 'Server');
+    if (__DEV__) {
+      // The entry describes the props, and one of them is still loading.
+      expect(getServerInfo()).toBe(undefined);
+    }
+
+    await act(() => resolveChunk());
+    if (__DEV__) {
+      expect(typeof getServerInfo().props.slot).toBe('function');
+    }
+  });
+
+  it('adds debug info for a Server Component whose props refer to its output', async () => {
+    function Inner({style}) {
+      return <div style={style} />;
+    }
+
+    function Component({style}) {
+      return <Inner style={style} />;
+    }
+
+    const style = {};
+    const element = <Component style={style} />;
+    style.element = element;
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(element, webpackMap),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream);
+    let result;
+    await act(() => {
+      response.then(value => {
+        result = value;
+      });
+    });
+
+    if (__DEV__) {
+      let value = result;
+      while (value.$$typeof === Symbol.for('react.lazy')) {
+        value = value._init(value._payload);
+      }
+      expect(
+        value._debugInfo
+          .filter(info => typeof info.name === 'string')
+          .map(info => info.name),
+      ).toEqual(['Component', 'Inner']);
+    }
   });
 
   it('calls a callback once every row it can reach through its value is ready', async () => {

@@ -2468,7 +2468,7 @@ describe('ReactFlightDOMNode', () => {
     expect(getEventListeners(composite, 'abort')).toHaveLength(0);
   });
 
-  // @gate FIXME
+  // @gate __DEV__
   it('does not expose a debug-tree element whose props still hold an unresolved reference', async () => {
     // Regression test for react/react#37361.
     //

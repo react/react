@@ -1111,7 +1111,9 @@ type InitializationReference = {
   chunk: SomeChunk<any>,
   // Whether the handler has stopped waiting for this reference.
   released: boolean,
-  // Whether the slot holds its final value.
+  // Whether the slot holds its final value. In DEV, a debug entry is the
+  // exception: it counts as fulfilled before it is created. See
+  // constructReference.
   fulfilled: boolean,
   // If the path reached a slot that is not fulfilled yet, the reference waits
   // for that slot. `pathIndex` is where to continue in `path`.
@@ -1215,13 +1217,14 @@ function initializeDebugChunk(
     isInitializingDebugInfo = true;
     try {
       if (debugChunk.status === RESOLVED_MODEL) {
-        // Find the index of this debug info by walking the linked list.
-        let idx = debugInfo.length;
+        // The entry's index is its position in the chain: the older chunks
+        // come first, whether they have initialized yet or not. Debug info
+        // referenced by this chunk is added only once it completes, after
+        // these.
+        let idx = 0;
         let c = debugChunk._debugChunk;
         while (c !== null) {
-          if (c.status !== INITIALIZED) {
-            idx++;
-          }
+          idx++;
           c = c._debugChunk;
         }
         // Initializing the model for the first time.
@@ -1252,35 +1255,86 @@ function initializeDebugChunk(
           default:
             throw initializedChunk.reason;
         }
-      } else {
+      } else if (prevIsInitializingDebugInfo) {
+        // This chunk is a debug chunk itself. The entries of a chunk are
+        // added in the order they were sent, so each debug chunk waits for
+        // the one before it, and fails if that one failed.
         switch (debugChunk.status) {
-          case INITIALIZED: {
-            // Already done.
-            break;
-          }
           case BLOCKED:
           case PENDING:
           case PENDING_WEAK: {
-            // Signal to the caller that we need to wait.
-            waitForReference(
-              debugChunk,
-              {}, // noop, since we'll have already added an entry to debug info
-              'debug', // noop, but we need it to not be empty string since that indicates the root object
+            if (initializingHandler === null) {
+              initializingHandler = createInitializationHandler(null, 0);
+            }
+            fulfillReferenceIfParsed(
               response,
-              initializeDebugInfo,
-              [''], // path
-              true,
+              waitForChunk(response, initializingHandler, debugChunk),
             );
             break;
           }
-          default:
+          case ERRORED:
             throw debugChunk.reason;
+        }
+      } else {
+        // The debug chunks were initialized as they arrived, before this
+        // chunk had parsed, so the references that fill their entries belong
+        // to no handler. This chunk's handler takes them over, because the
+        // chunk is not complete until every entry is fulfilled.
+        let c: null | SomeChunk<any> = debugChunk;
+        while (c !== null) {
+          switch (c.status) {
+            case BLOCKED:
+            case PENDING:
+            case PENDING_WEAK:
+              adoptDebugReferences(c, debugInfo);
+              break;
+            case ERRORED:
+              throw c.reason;
+          }
+          c = c._debugChunk;
         }
       }
     } catch (error) {
       triggerErrorOnChunk(response, chunk, error);
     } finally {
       isInitializingDebugInfo = prevIsInitializingDebugInfo;
+    }
+  }
+}
+
+function adoptDebugReferences(
+  debugChunk: SomeChunk<any>,
+  debugInfo: Array<ReactDebugInfoEntry>,
+): void {
+  if (__DEV__) {
+    const listeners: null | Array<InitializationReference | (any => mixed)> =
+      debugChunk.value as any;
+    if (listeners === null) {
+      return;
+    }
+    for (let i = 0; i < listeners.length; i++) {
+      const listener = listeners[i];
+      if (
+        typeof listener === 'function' ||
+        listener.released ||
+        listener.parentObject !== debugInfo ||
+        listener.map !== initializeDebugInfo
+      ) {
+        continue;
+      }
+      const orphan = listener.handler;
+      if (orphan.chunk !== null) {
+        // Another chunk's handler already has this reference.
+        continue;
+      }
+      orphan.deps--;
+      const handler = addDependency();
+      listener.handler = handler;
+      if (handler.references === null) {
+        handler.references = [listener];
+      } else {
+        handler.references.push(listener);
+      }
     }
   }
 }
@@ -2176,6 +2230,8 @@ function releaseReference(
     } else if (reference.pathIndex === 0) {
       fulfillReference(response, reference, chunk.value, 1);
     }
+  } else if (__DEV__) {
+    createDebugEntry(response, reference);
   }
   // `released` and `deps` change together, and only after the slot is
   // fulfilled, because fulfilling it can run a group check.
@@ -2476,10 +2532,40 @@ function constructReference(
   if (reference.fulfilled) {
     return;
   }
+  if (
+    __DEV__ &&
+    reference.map === initializeDebugInfo &&
+    reference.chunk.status !== INITIALIZED
+  ) {
+    // React and DevTools read a debug entry as soon as it is in the array,
+    // and creating it reads the whole entry. So it is created once the row
+    // it comes from is initialized. Until then the reference only counts as
+    // fulfilled, so that the two rows can be initialized together if they
+    // wait on each other.
+    reference.fulfilled = true;
+    queueGroupCheckIfWaitingFor(response, reference);
+    return;
+  }
   if (!waitForInputSlots(reference, reference.input)) {
     return;
   }
   fulfillReferenceSlot(response, reference, mapReference(response, reference));
+}
+
+// Creates a debug entry that constructReference left for later.
+function createDebugEntry(
+  response: Response,
+  reference: InitializationReference,
+): void {
+  if (__DEV__) {
+    if (reference.input !== null && reference.map === initializeDebugInfo) {
+      fulfillReferenceSlot(
+        response,
+        reference,
+        mapReference(response, reference),
+      );
+    }
+  }
 }
 
 function waitForInputSlots(
@@ -2911,6 +2997,19 @@ function initializeBlockedGroup(
   response: Response,
   handlers: Array<InitializationHandler>,
 ): void {
+  if (__DEV__) {
+    // Every row of the group is complete now, so the debug entries that
+    // were waiting for one of them can be created, before any row is
+    // handed out.
+    for (let i = 0; i < handlers.length; i++) {
+      const references = handlers[i].references;
+      if (references !== null) {
+        for (let j = 0; j < references.length; j++) {
+          createDebugEntry(response, references[j]);
+        }
+      }
+    }
+  }
   const initialized: Array<InitializedChunk<any>> = [];
   const listeners = [];
   for (let i = 0; i < handlers.length; i++) {
@@ -5928,8 +6027,9 @@ function resolveDebugModel(
         // blocked on other things but chunk should no longer be pending.
         // If it's still pending that suggests that it was referencing an object in the debug
         // channel, but no debug channel was wired up so it's missing. In this case we can just
-        // drop the debug info instead of halting the whole stream.
-        parentChunk._debugChunk = null;
+        // drop the debug info instead of halting the whole stream. The earlier debug chunks
+        // stay in the chain, because an entry's index is its position in it.
+        parentChunk._debugChunk = previousChunk;
       }
     }
   }
