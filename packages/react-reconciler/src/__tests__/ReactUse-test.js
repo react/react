@@ -1964,6 +1964,53 @@ describe('ReactUse', () => {
     );
   });
 
+  it('an uncached promise passed to use() outside of a Suspense boundary crashes with an error about the uncached promise', async () => {
+    class ErrorBoundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        if (this.state.error) {
+          return <Text text={this.state.error.message} />;
+        }
+        return this.props.children;
+      }
+    }
+
+    async function fetchText() {
+      await waitForMicrotasks();
+      return 'Hi';
+    }
+
+    function UncachedPromise() {
+      // A new promise on every render that does not resolve right away.
+      return <Text text={use(fetchText())} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(async () => {
+      root.render(
+        <ErrorBoundary>
+          <UncachedPromise />
+        </ErrorBoundary>,
+      );
+    });
+    assertLog([
+      'A component was suspended by an uncached promise. ' +
+        'Creating promises inside a Client Component or hook is not yet supported, ' +
+        'except via a Suspense-compatible library or framework.',
+      'A component was suspended by an uncached promise. ' +
+        'Creating promises inside a Client Component or hook is not yet supported, ' +
+        'except via a Suspense-compatible library or framework.',
+    ]);
+    expect(root).toMatchRenderedOutput(
+      'A component was suspended by an uncached promise. ' +
+        'Creating promises inside a Client Component or hook is not yet supported, ' +
+        'except via a Suspense-compatible library or framework.',
+    );
+  });
+
   it(
     'warn if async client component calls a hook (e.g. useState) ' +
       'during a non-sync update',

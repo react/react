@@ -270,7 +270,7 @@ function unwrapThenable<T>(thenable: Thenable<T>): T {
   if (thenableState === null) {
     thenableState = createThenableState();
   }
-  return trackUsedThenable(thenableState, thenable, index, null);
+  return trackUsedThenable(thenableState, thenable, index, null, false);
 }
 
 function coerceRef(workInProgress: Fiber, element: ReactElement): void {

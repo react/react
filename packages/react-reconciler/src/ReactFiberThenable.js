@@ -124,6 +124,7 @@ export function trackUsedThenable<T>(
   thenable: Thenable<T>,
   index: number,
   fiber: null | Fiber, // DEV-only
+  isHook: boolean, // Whether `use` (or another Hook) unwraps the thenable.
 ): T {
   if (__DEV__ && ReactSharedInternals.actQueue !== null) {
     ReactSharedInternals.didUsePromise = true;
@@ -255,6 +256,18 @@ export function trackUsedThenable<T>(
         // Detect infinite ping loops caused by uncached promises.
         const root = getWorkInProgressRoot();
         if (root !== null && root.shellSuspendCounter > 100) {
+          if (isHook) {
+            // The loop comes from a promise passed to `use` that is created
+            // again on every render. Each render throws away the previous
+            // promise before it resolves, so we never get to the check above
+            // that warns about an uncached promise. This is not an async
+            // Client Component, so say what the actual problem is.
+            throw new Error(
+              'A component was suspended by an uncached promise. Creating ' +
+                'promises inside a Client Component or hook is not yet ' +
+                'supported, except via a Suspense-compatible library or framework.',
+            );
+          }
           // This root has suspended repeatedly in the shell without making any
           // progress (i.e. committing something). This is highly suggestive of
           // an infinite ping loop, often caused by an accidental Async Client
