@@ -567,6 +567,85 @@ describe('ReactFlightDOMEdge', () => {
     expect(observed[0].aggregate.errors).toEqual(['cause']);
   });
 
+  // @gate __DEV__
+  it('assigns the cause of a rejection once everything in the cause has loaded', async () => {
+    let resolveModule;
+    const {value: slow} = clientExports(
+      {value: 'loaded'},
+      'slow',
+      '/slow.js',
+      new Promise(resolve => (resolveModule = resolve)),
+    );
+    const error = new Error('failed', {cause: {slow, ready: true}});
+    const aggregate = new AggregateError([{slow}], 'all failed');
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {
+          failed: Promise.reject(error),
+          allFailed: Promise.reject(aggregate),
+        },
+        webpackMap,
+        {onError() {}},
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: null,
+        moduleLoading: null,
+      },
+    });
+    const reasons = [];
+    await serverAct(async () => {
+      const root = await response;
+      await root.failed.catch(reason => reasons.push(reason));
+      await root.allFailed.catch(reason => reasons.push(reason));
+    });
+    // The rejections don't wait for the module. Until it loads, the Errors
+    // have no cause and no errors, rather than unfinished ones.
+    expect(reasons.length).toBe(2);
+    expect(reasons[0].message).toBe('failed');
+    expect(reasons[0].cause).toBe(undefined);
+    expect(reasons[1].errors).toEqual([]);
+
+    await serverAct(() => resolveModule());
+    expect(reasons[0].cause).toEqual({slow: 'loaded', ready: true});
+    expect(reasons[1].errors).toEqual([{slow: 'loaded'}]);
+  });
+
+  // @gate __DEV__
+  it('does not wait for the owner of an Error to assign its cause', async () => {
+    let controller;
+    const root = ReactServerDOMClient.createFromReadableStream(
+      new ReadableStream({
+        start(c) {
+          controller = c;
+        },
+      }),
+      {serverConsumerManifest: {moduleMap: null, moduleLoading: null}},
+    );
+    const encoder = new TextEncoder();
+    // The owner, row 5, never arrives.
+    controller.enqueue(
+      encoder.encode(
+        '0:{"promise":"$@1"}\n' +
+          '1:E{"name":"Error","message":"failed","stack":[],"env":"Server","owner":"$5","cause":{"ok":true}}\n',
+      ),
+    );
+    const {promise} = await root;
+    let reason;
+    promise.then(
+      () => {},
+      error => {
+        reason = error;
+      },
+    );
+    await flushImmediates();
+    expect(reason.message).toBe('failed');
+    expect(reason.cause).toEqual({ok: true});
+  });
+
   it('should load a server reference on a consuming server and pass it back', async () => {
     function greet(name) {
       return 'hi, ' + name;
