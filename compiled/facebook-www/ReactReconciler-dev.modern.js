@@ -18701,6 +18701,7 @@ __DEV__ &&
             workInProgressRootRenderLanes
           );
           break;
+        case 27:
         case 5:
           resetHooksOnUnwind(unitOfWork);
           var fiber = unitOfWork;
@@ -18708,9 +18709,15 @@ __DEV__ &&
             fiber === hydrationParentFiber &&
             (isHydrating
               ? (popToNextHostParent(fiber),
-                5 === fiber.tag &&
-                  null != fiber.stateNode &&
-                  (nextHydratableInstance = fiber.stateNode))
+                5 === fiber.tag && null != fiber.stateNode
+                  ? (nextHydratableInstance = fiber.stateNode)
+                  : supportsSingletons &&
+                    27 === fiber.tag &&
+                    (nextHydratableInstance =
+                      getNextHydratableSiblingAfterSingleton(
+                        fiber.type,
+                        nextHydratableInstance
+                      )))
               : (popToNextHostParent(fiber), (isHydrating = !0)));
         default:
           unwindInterruptedWork(current, unitOfWork),
@@ -23399,7 +23406,7 @@ __DEV__ &&
         version: rendererVersion,
         rendererPackageName: rendererPackageName,
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-www-modern-fa4dba73-20261219"
+        reconcilerVersion: "19.3.0-www-modern-9b68ed61-20261219"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);

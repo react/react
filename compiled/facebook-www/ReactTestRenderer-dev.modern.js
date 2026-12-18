@@ -15085,6 +15085,7 @@ __DEV__ &&
             workInProgressRootRenderLanes
           );
           break;
+        case 27:
         case 5:
           resetHooksOnUnwind(unitOfWork);
         default:
@@ -19177,10 +19178,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-www-modern-fa4dba73-20261219",
+        version: "19.3.0-www-modern-9b68ed61-20261219",
         rendererPackageName: "react-test-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-www-modern-fa4dba73-20261219"
+        reconcilerVersion: "19.3.0-www-modern-9b68ed61-20261219"
       };
       internals.overrideHookState = overrideHookState;
       internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -19316,5 +19317,5 @@ __DEV__ &&
     exports.unstable_batchedUpdates = function (fn, a) {
       return fn(a);
     };
-    exports.version = "19.3.0-www-modern-fa4dba73-20261219";
+    exports.version = "19.3.0-www-modern-9b68ed61-20261219";
   })();

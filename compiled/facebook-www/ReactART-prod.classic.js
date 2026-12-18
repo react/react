@@ -10744,6 +10744,7 @@ function replaySuspendedUnitOfWork(unitOfWork) {
         workInProgressRootRenderLanes
       );
       break;
+    case 27:
     case 5:
       resetHooksOnUnwind(next);
     default:
@@ -11845,10 +11846,10 @@ var slice = Array.prototype.slice,
   })(React.Component);
 var internals$jscomp$inline_1595 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-fa4dba73-20261219",
+  version: "19.3.0-www-classic-9b68ed61-20261219",
   rendererPackageName: "react-art",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-fa4dba73-20261219"
+  reconcilerVersion: "19.3.0-www-classic-9b68ed61-20261219"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_1596 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -11874,4 +11875,4 @@ exports.RadialGradient = RadialGradient;
 exports.Shape = TYPES.SHAPE;
 exports.Surface = Surface;
 exports.Text = Text;
-exports.version = "19.3.0-www-classic-fa4dba73-20261219";
+exports.version = "19.3.0-www-classic-9b68ed61-20261219";

@@ -12518,6 +12518,7 @@ module.exports = function ($$$config) {
           workInProgressRootRenderLanes
         );
         break;
+      case 27:
       case 5:
         resetHooksOnUnwind(next),
           (Component = next),
@@ -12525,9 +12526,15 @@ module.exports = function ($$$config) {
             Component === hydrationParentFiber &&
             (isHydrating
               ? (popToNextHostParent(Component),
-                5 === Component.tag &&
-                  null != Component.stateNode &&
-                  (nextHydratableInstance = Component.stateNode))
+                5 === Component.tag && null != Component.stateNode
+                  ? (nextHydratableInstance = Component.stateNode)
+                  : supportsSingletons &&
+                    27 === Component.tag &&
+                    (nextHydratableInstance =
+                      getNextHydratableSiblingAfterSingleton(
+                        Component.type,
+                        nextHydratableInstance
+                      )))
               : (popToNextHostParent(Component), (isHydrating = !0)));
       default:
         unwindInterruptedWork(current, next),
@@ -14932,7 +14939,7 @@ module.exports = function ($$$config) {
       version: rendererVersion,
       rendererPackageName: rendererPackageName,
       currentDispatcherRef: ReactSharedInternals,
-      reconcilerVersion: "19.3.0-www-classic-fa4dba73-20261219"
+      reconcilerVersion: "19.3.0-www-classic-9b68ed61-20261219"
     };
     null !== extraDevToolsConfig &&
       (internals.rendererConfig = extraDevToolsConfig);

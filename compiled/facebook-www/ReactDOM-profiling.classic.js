@@ -3046,16 +3046,15 @@ function popHydrationState(fiber) {
     nextHydratableInstance =
       getNextHydratableInstanceAfterHydrationBoundary(fiber);
   } else
-    27 === tag
-      ? ((tag = nextHydratableInstance),
-        isSingletonScope(fiber.type)
-          ? ((fiber = previousHydratableOnEnteringScopedSingleton),
-            (previousHydratableOnEnteringScopedSingleton = null),
-            (nextHydratableInstance = fiber))
-          : (nextHydratableInstance = tag))
-      : (nextHydratableInstance = hydrationParentFiber
+    nextHydratableInstance =
+      27 === tag
+        ? getNextHydratableSiblingAfterSingleton(
+            fiber.type,
+            nextHydratableInstance
+          )
+        : hydrationParentFiber
           ? getNextHydratable(fiber.stateNode.nextSibling)
-          : null);
+          : null;
   return !0;
 }
 function resetHydrationState() {
@@ -15421,15 +15420,21 @@ function replaySuspendedUnitOfWork(unitOfWork) {
         workInProgressRootRenderLanes
       );
       break;
+    case 27:
     case 5:
       resetHooksOnUnwind(next),
         (Component = next),
         Component === hydrationParentFiber &&
           (isHydrating
             ? (popToNextHostParent(Component),
-              5 === Component.tag &&
-                null != Component.stateNode &&
-                (nextHydratableInstance = Component.stateNode))
+              5 === Component.tag && null != Component.stateNode
+                ? (nextHydratableInstance = Component.stateNode)
+                : 27 === Component.tag &&
+                  (nextHydratableInstance =
+                    getNextHydratableSiblingAfterSingleton(
+                      Component.type,
+                      nextHydratableInstance
+                    )))
             : (popToNextHostParent(Component), (isHydrating = !0)));
     default:
       unwindInterruptedWork(current, next),
@@ -17867,20 +17872,20 @@ function debounceScrollEnd(targetInst, nativeEvent, nativeEventTarget) {
     (nativeEventTarget[internalScrollTimer] = targetInst));
 }
 for (
-  var i$jscomp$inline_2153 = 0;
-  i$jscomp$inline_2153 < simpleEventPluginEvents.length;
-  i$jscomp$inline_2153++
+  var i$jscomp$inline_2149 = 0;
+  i$jscomp$inline_2149 < simpleEventPluginEvents.length;
+  i$jscomp$inline_2149++
 ) {
-  var eventName$jscomp$inline_2154 =
-      simpleEventPluginEvents[i$jscomp$inline_2153],
-    domEventName$jscomp$inline_2155 =
-      eventName$jscomp$inline_2154.toLowerCase(),
-    capitalizedEvent$jscomp$inline_2156 =
-      eventName$jscomp$inline_2154[0].toUpperCase() +
-      eventName$jscomp$inline_2154.slice(1);
+  var eventName$jscomp$inline_2150 =
+      simpleEventPluginEvents[i$jscomp$inline_2149],
+    domEventName$jscomp$inline_2151 =
+      eventName$jscomp$inline_2150.toLowerCase(),
+    capitalizedEvent$jscomp$inline_2152 =
+      eventName$jscomp$inline_2150[0].toUpperCase() +
+      eventName$jscomp$inline_2150.slice(1);
   registerSimpleEvent(
-    domEventName$jscomp$inline_2155,
-    "on" + capitalizedEvent$jscomp$inline_2156
+    domEventName$jscomp$inline_2151,
+    "on" + capitalizedEvent$jscomp$inline_2152
   );
 }
 registerSimpleEvent(ANIMATION_CANCEL, "onAnimationCancel");
@@ -21330,6 +21335,16 @@ function getNextHydratable(node) {
   return node;
 }
 var previousHydratableOnEnteringScopedSingleton = null;
+function getNextHydratableSiblingAfterSingleton(
+  type,
+  currentHydratableInstance
+) {
+  return isSingletonScope(type)
+    ? ((type = previousHydratableOnEnteringScopedSingleton),
+      (previousHydratableOnEnteringScopedSingleton = null),
+      type)
+    : currentHydratableInstance;
+}
 function getNextHydratableInstanceAfterHydrationBoundary(hydrationInstance) {
   hydrationInstance = hydrationInstance.nextSibling;
   for (var depth = 0; hydrationInstance; ) {
@@ -23032,16 +23047,16 @@ function getCrossOriginStringAs(as, input) {
   if ("string" === typeof input)
     return "use-credentials" === input ? input : "";
 }
-var isomorphicReactPackageVersion$jscomp$inline_2411 = React.version;
+var isomorphicReactPackageVersion$jscomp$inline_2407 = React.version;
 if (
-  "19.3.0-www-classic-fa4dba73-20261219" !==
-  isomorphicReactPackageVersion$jscomp$inline_2411
+  "19.3.0-www-classic-9b68ed61-20261219" !==
+  isomorphicReactPackageVersion$jscomp$inline_2407
 )
   throw Error(
     formatProdErrorMessage(
       527,
-      isomorphicReactPackageVersion$jscomp$inline_2411,
-      "19.3.0-www-classic-fa4dba73-20261219"
+      isomorphicReactPackageVersion$jscomp$inline_2407,
+      "19.3.0-www-classic-9b68ed61-20261219"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -23057,27 +23072,27 @@ Internals.Events = [
     return fn(a);
   }
 ];
-var internals$jscomp$inline_2413 = {
+var internals$jscomp$inline_2409 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-fa4dba73-20261219",
+  version: "19.3.0-www-classic-9b68ed61-20261219",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-fa4dba73-20261219"
+  reconcilerVersion: "19.3.0-www-classic-9b68ed61-20261219"
 };
 enableSchedulingProfiler &&
-  ((internals$jscomp$inline_2413.getLaneLabelMap = getLaneLabelMap),
-  (internals$jscomp$inline_2413.injectProfilingHooks = injectProfilingHooks));
+  ((internals$jscomp$inline_2409.getLaneLabelMap = getLaneLabelMap),
+  (internals$jscomp$inline_2409.injectProfilingHooks = injectProfilingHooks));
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_2923 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_2919 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_2923.isDisabled &&
-    hook$jscomp$inline_2923.supportsFiber
+    !hook$jscomp$inline_2919.isDisabled &&
+    hook$jscomp$inline_2919.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_2923.inject(
-        internals$jscomp$inline_2413
+      (rendererID = hook$jscomp$inline_2919.inject(
+        internals$jscomp$inline_2409
       )),
-        (injectedHook = hook$jscomp$inline_2923);
+        (injectedHook = hook$jscomp$inline_2919);
     } catch (err) {}
 }
 function defaultOnDefaultTransitionIndicator() {
@@ -23510,7 +23525,7 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-classic-fa4dba73-20261219";
+exports.version = "19.3.0-www-classic-9b68ed61-20261219";
 "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
   "function" ===
     typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

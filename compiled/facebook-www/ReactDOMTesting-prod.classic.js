@@ -2590,16 +2590,15 @@ function popHydrationState(fiber) {
     nextHydratableInstance =
       getNextHydratableInstanceAfterHydrationBoundary(fiber);
   } else
-    27 === tag
-      ? ((tag = nextHydratableInstance),
-        isSingletonScope(fiber.type)
-          ? ((fiber = previousHydratableOnEnteringScopedSingleton),
-            (previousHydratableOnEnteringScopedSingleton = null),
-            (nextHydratableInstance = fiber))
-          : (nextHydratableInstance = tag))
-      : (nextHydratableInstance = hydrationParentFiber
+    nextHydratableInstance =
+      27 === tag
+        ? getNextHydratableSiblingAfterSingleton(
+            fiber.type,
+            nextHydratableInstance
+          )
+        : hydrationParentFiber
           ? getNextHydratable(fiber.stateNode.nextSibling)
-          : null);
+          : null;
   return !0;
 }
 function resetHydrationState() {
@@ -13844,15 +13843,21 @@ function replaySuspendedUnitOfWork(unitOfWork) {
         workInProgressRootRenderLanes
       );
       break;
+    case 27:
     case 5:
       resetHooksOnUnwind(next),
         (Component = next),
         Component === hydrationParentFiber &&
           (isHydrating
             ? (popToNextHostParent(Component),
-              5 === Component.tag &&
-                null != Component.stateNode &&
-                (nextHydratableInstance = Component.stateNode))
+              5 === Component.tag && null != Component.stateNode
+                ? (nextHydratableInstance = Component.stateNode)
+                : 27 === Component.tag &&
+                  (nextHydratableInstance =
+                    getNextHydratableSiblingAfterSingleton(
+                      Component.type,
+                      nextHydratableInstance
+                    )))
             : (popToNextHostParent(Component), (isHydrating = !0)));
     default:
       unwindInterruptedWork(current, next),
@@ -16036,20 +16041,20 @@ function debounceScrollEnd(targetInst, nativeEvent, nativeEventTarget) {
     (nativeEventTarget[internalScrollTimer] = targetInst));
 }
 for (
-  var i$jscomp$inline_1842 = 0;
-  i$jscomp$inline_1842 < simpleEventPluginEvents.length;
-  i$jscomp$inline_1842++
+  var i$jscomp$inline_1838 = 0;
+  i$jscomp$inline_1838 < simpleEventPluginEvents.length;
+  i$jscomp$inline_1838++
 ) {
-  var eventName$jscomp$inline_1843 =
-      simpleEventPluginEvents[i$jscomp$inline_1842],
-    domEventName$jscomp$inline_1844 =
-      eventName$jscomp$inline_1843.toLowerCase(),
-    capitalizedEvent$jscomp$inline_1845 =
-      eventName$jscomp$inline_1843[0].toUpperCase() +
-      eventName$jscomp$inline_1843.slice(1);
+  var eventName$jscomp$inline_1839 =
+      simpleEventPluginEvents[i$jscomp$inline_1838],
+    domEventName$jscomp$inline_1840 =
+      eventName$jscomp$inline_1839.toLowerCase(),
+    capitalizedEvent$jscomp$inline_1841 =
+      eventName$jscomp$inline_1839[0].toUpperCase() +
+      eventName$jscomp$inline_1839.slice(1);
   registerSimpleEvent(
-    domEventName$jscomp$inline_1844,
-    "on" + capitalizedEvent$jscomp$inline_1845
+    domEventName$jscomp$inline_1840,
+    "on" + capitalizedEvent$jscomp$inline_1841
   );
 }
 registerSimpleEvent(ANIMATION_CANCEL, "onAnimationCancel");
@@ -19471,6 +19476,16 @@ function getNextHydratable(node) {
   return node;
 }
 var previousHydratableOnEnteringScopedSingleton = null;
+function getNextHydratableSiblingAfterSingleton(
+  type,
+  currentHydratableInstance
+) {
+  return isSingletonScope(type)
+    ? ((type = previousHydratableOnEnteringScopedSingleton),
+      (previousHydratableOnEnteringScopedSingleton = null),
+      type)
+    : currentHydratableInstance;
+}
 function getNextHydratableInstanceAfterHydrationBoundary(hydrationInstance) {
   hydrationInstance = hydrationInstance.nextSibling;
   for (var depth = 0; hydrationInstance; ) {
@@ -21217,16 +21232,16 @@ function getCrossOriginStringAs(as, input) {
   if ("string" === typeof input)
     return "use-credentials" === input ? input : "";
 }
-var isomorphicReactPackageVersion$jscomp$inline_2100 = React.version;
+var isomorphicReactPackageVersion$jscomp$inline_2096 = React.version;
 if (
-  "19.3.0-www-classic-fa4dba73-20261219" !==
-  isomorphicReactPackageVersion$jscomp$inline_2100
+  "19.3.0-www-classic-9b68ed61-20261219" !==
+  isomorphicReactPackageVersion$jscomp$inline_2096
 )
   throw Error(
     formatProdErrorMessage(
       527,
-      isomorphicReactPackageVersion$jscomp$inline_2100,
-      "19.3.0-www-classic-fa4dba73-20261219"
+      isomorphicReactPackageVersion$jscomp$inline_2096,
+      "19.3.0-www-classic-9b68ed61-20261219"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -21242,24 +21257,24 @@ Internals.Events = [
     return fn(a);
   }
 ];
-var internals$jscomp$inline_2620 = {
+var internals$jscomp$inline_2616 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-fa4dba73-20261219",
+  version: "19.3.0-www-classic-9b68ed61-20261219",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-fa4dba73-20261219"
+  reconcilerVersion: "19.3.0-www-classic-9b68ed61-20261219"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_2621 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_2617 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_2621.isDisabled &&
-    hook$jscomp$inline_2621.supportsFiber
+    !hook$jscomp$inline_2617.isDisabled &&
+    hook$jscomp$inline_2617.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_2621.inject(
-        internals$jscomp$inline_2620
+      (rendererID = hook$jscomp$inline_2617.inject(
+        internals$jscomp$inline_2616
       )),
-        (injectedHook = hook$jscomp$inline_2621);
+        (injectedHook = hook$jscomp$inline_2617);
     } catch (err) {}
 }
 function defaultOnDefaultTransitionIndicator() {
@@ -21842,4 +21857,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-classic-fa4dba73-20261219";
+exports.version = "19.3.0-www-classic-9b68ed61-20261219";
