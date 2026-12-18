@@ -2392,6 +2392,145 @@ describe('ReactFlightDOMBrowser', () => {
     expect(errors).toEqual([reason]);
   });
 
+  it('normalizes reader.cancel() without a reason and promise abort reasons for ReadableStream and AsyncIterable', async () => {
+    async function runReaderCancelWithoutReason(createValue) {
+      const errors = [];
+      let underlyingReason;
+      const {value, cleanup} = createValue(r => {
+        underlyingReason = r;
+      });
+      const rscStream = await serverAct(() =>
+        ReactServerDOMServer.renderToReadableStream(
+          value,
+          {},
+          {
+            onError(x) {
+              errors.push(x);
+            },
+          },
+        ),
+      );
+      const reader = rscStream.getReader();
+      reader.cancel();
+      if (cleanup) {
+        await cleanup();
+      }
+      await reader.read();
+      return {errors, underlyingReason};
+    }
+
+    const streamCancel = await runReaderCancelWithoutReason(onReason => ({
+      value: new ReadableStream({
+        start() {},
+        cancel(r) {
+          onReason(r);
+        },
+      }),
+    }));
+    expect(streamCancel.errors.length).toBe(1);
+    expect(streamCancel.errors[0]).toBeInstanceOf(Error);
+    expect(streamCancel.errors[0].name).toBe('Error');
+    expect(streamCancel.errors[0].message).toBe(
+      'The render was aborted by the server without a reason.',
+    );
+    expect(streamCancel.underlyingReason).toBe(streamCancel.errors[0]);
+
+    const iterableCancel = await runReaderCancelWithoutReason(onReason => {
+      let resolveWait;
+      const wait = new Promise(r => {
+        resolveWait = r;
+      });
+      return {
+        value: (async function* () {
+          try {
+            await wait;
+            yield 'unreachable';
+          } catch (x) {
+            onReason(x);
+          }
+        })(),
+        cleanup: () => resolveWait(),
+      };
+    });
+    expect(iterableCancel.errors.length).toBe(1);
+    expect(iterableCancel.errors[0]).toBeInstanceOf(Error);
+    expect(iterableCancel.errors[0].name).toBe('Error');
+    expect(iterableCancel.errors[0].message).toBe(
+      'The render was aborted by the server without a reason.',
+    );
+    expect(iterableCancel.underlyingReason).toBe(iterableCancel.errors[0]);
+
+    async function runSignalPromiseAbort(createValue) {
+      const errors = [];
+      let underlyingReason;
+      const abortController = new AbortController();
+      const {value, cleanup} = createValue(r => {
+        underlyingReason = r;
+      });
+      await serverAct(() =>
+        ReactServerDOMServer.renderToReadableStream(
+          value,
+          {},
+          {
+            signal: abortController.signal,
+            onError(x) {
+              errors.push(x);
+            },
+          },
+        ),
+      );
+      const rawPromise = Promise.resolve('raw');
+      abortController.abort(rawPromise);
+      await serverAct(() => {
+        if (cleanup) {
+          cleanup();
+        }
+      });
+      return {errors, underlyingReason, rawPromise};
+    }
+
+    const streamSignal = await runSignalPromiseAbort(onReason => ({
+      value: new ReadableStream({
+        start() {},
+        cancel(r) {
+          onReason(r);
+        },
+      }),
+    }));
+    expect(streamSignal.errors.length).toBe(1);
+    expect(streamSignal.errors[0]).not.toBe(streamSignal.rawPromise);
+    expect(streamSignal.errors[0]).toBeInstanceOf(Error);
+    expect(streamSignal.errors[0].message).toBe(
+      'The render was aborted by the server with a promise.',
+    );
+    expect(streamSignal.underlyingReason).toBe(streamSignal.errors[0]);
+
+    const iterableSignal = await runSignalPromiseAbort(onReason => {
+      let resolveWait;
+      const wait = new Promise(r => {
+        resolveWait = r;
+      });
+      return {
+        value: (async function* () {
+          try {
+            await wait;
+            yield 'unreachable';
+          } catch (x) {
+            onReason(x);
+          }
+        })(),
+        cleanup: () => resolveWait(),
+      };
+    });
+    expect(iterableSignal.errors.length).toBe(1);
+    expect(iterableSignal.errors[0]).not.toBe(iterableSignal.rawPromise);
+    expect(iterableSignal.errors[0]).toBeInstanceOf(Error);
+    expect(iterableSignal.errors[0].message).toBe(
+      'The render was aborted by the server with a promise.',
+    );
+    expect(iterableSignal.underlyingReason).toBe(iterableSignal.errors[0]);
+  });
+
   it('can prerender', async () => {
     let resolveGreeting;
     const greetingPromise = new Promise(resolve => {
