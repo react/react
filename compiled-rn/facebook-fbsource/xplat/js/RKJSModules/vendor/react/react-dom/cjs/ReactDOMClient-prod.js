@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<32431c2ba1cd38f545b910414fedd265>>
+ * @generated SignedSource<<f619f869f0c18ed2ad77e6ee663611f8>>
  */
 
 /*
@@ -5194,8 +5194,25 @@ function rerenderReducer(reducer) {
   if (null !== lastRenderPhaseUpdate) {
     queue.pending = null;
     var update = (lastRenderPhaseUpdate = lastRenderPhaseUpdate.next);
-    do (newState = reducer(newState, update.action)), (update = update.next);
-    while (update !== lastRenderPhaseUpdate);
+    do {
+      var action = update.action;
+      newState = reducer(newState, action);
+      var baseQueueLast = hook.baseQueue;
+      null !== baseQueueLast &&
+        ((action = {
+          lane: 0,
+          revertLane: 0,
+          gesture: null,
+          action: action,
+          hasEagerState: update.hasEagerState,
+          eagerState: update.eagerState,
+          next: null
+        }),
+        (action.next = baseQueueLast.next),
+        (baseQueueLast.next = action),
+        (hook.baseQueue = action));
+      update = update.next;
+    } while (update !== lastRenderPhaseUpdate);
     objectIs(newState, hook.memoizedState) || (didReceiveUpdate = !0);
     hook.memoizedState = newState;
     null === hook.baseQueue && (hook.baseState = newState);
@@ -19266,14 +19283,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2106 = React.version;
 if (
-  "19.3.0-native-fb-63e4b6ba-20261219" !==
+  "19.3.0-native-fb-fa4dba73-20261219" !==
   isomorphicReactPackageVersion$jscomp$inline_2106
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2106,
-      "19.3.0-native-fb-63e4b6ba-20261219"
+      "19.3.0-native-fb-fa4dba73-20261219"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -19295,10 +19312,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2676 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-63e4b6ba-20261219",
+  version: "19.3.0-native-fb-fa4dba73-20261219",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-63e4b6ba-20261219"
+  reconcilerVersion: "19.3.0-native-fb-fa4dba73-20261219"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2677 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -19403,4 +19420,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-63e4b6ba-20261219";
+exports.version = "19.3.0-native-fb-fa4dba73-20261219";

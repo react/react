@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<2404182c3d7022b24a09eb9ccaa21ce4>>
+ * @generated SignedSource<<9fad3b4f7eec64e37281bd309a4d8dce>>
  */
 
 "use strict";
@@ -3754,8 +3754,25 @@ function rerenderReducer(reducer) {
   if (null !== lastRenderPhaseUpdate) {
     queue.pending = null;
     var update = (lastRenderPhaseUpdate = lastRenderPhaseUpdate.next);
-    do (newState = reducer(newState, update.action)), (update = update.next);
-    while (update !== lastRenderPhaseUpdate);
+    do {
+      var action = update.action;
+      newState = reducer(newState, action);
+      var baseQueueLast = hook.baseQueue;
+      null !== baseQueueLast &&
+        ((action = {
+          lane: 0,
+          revertLane: 0,
+          gesture: null,
+          action: action,
+          hasEagerState: update.hasEagerState,
+          eagerState: update.eagerState,
+          next: null
+        }),
+        (action.next = baseQueueLast.next),
+        (baseQueueLast.next = action),
+        (hook.baseQueue = action));
+      update = update.next;
+    } while (update !== lastRenderPhaseUpdate);
     objectIs(newState, hook.memoizedState) || (didReceiveUpdate = !0);
     hook.memoizedState = newState;
     null === hook.baseQueue && (hook.baseState = newState);
@@ -11149,10 +11166,10 @@ batchedUpdatesImpl = function (fn, a) {
 var roots = new Map(),
   internals$jscomp$inline_1197 = {
     bundleType: 0,
-    version: "19.3.0-native-fb-63e4b6ba-20261219",
+    version: "19.3.0-native-fb-fa4dba73-20261219",
     rendererPackageName: "react-native-renderer",
     currentDispatcherRef: ReactSharedInternals,
-    reconcilerVersion: "19.3.0-native-fb-63e4b6ba-20261219"
+    reconcilerVersion: "19.3.0-native-fb-fa4dba73-20261219"
   };
 null !== extraDevToolsConfig &&
   (internals$jscomp$inline_1197.rendererConfig = extraDevToolsConfig);
