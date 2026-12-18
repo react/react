@@ -25,6 +25,17 @@ describe('ReactDOMGestureViewTransition', () => {
   let originalAnimate;
   let originalStartViewTransition;
 
+  // Rectangles keyed by element id, so a test can give the destination state
+  // of one element (its clone) a different size than the mounted one.
+  let rects;
+  let cloneRects;
+  // The `::view-transition-group(...)` names whose animations were cancelled
+  // since the transition started. The root is cancelled by name too.
+  let canceledGroups;
+  // One entry per started transition, read right after the destination was
+  // measured against the current DOM and before anything is restored.
+  let transitions;
+
   // A stub for the timeline that drives the gesture. The start path only reads
   // its current time, and `animate` is only reached once a running animation
   // exists, which the `getAnimations` stub below never reports.
@@ -33,6 +44,35 @@ describe('ReactDOMGestureViewTransition', () => {
       currentTime: 0,
       animate() {},
     };
+  }
+
+  function snapshot() {
+    const names = {};
+    const classes = {};
+    container.querySelectorAll('[id]').forEach(element => {
+      names[element.id] = element.style.viewTransitionName;
+      classes[element.id] = element.style.viewTransitionClass;
+    });
+    return {
+      names,
+      classes,
+      canceledGroups: canceledGroups.slice(),
+      rootCanceled: canceledGroups.indexOf('root') !== -1,
+    };
+  }
+
+  function lastTransition() {
+    expect(transitions.length).toBeGreaterThan(0);
+    return transitions[transitions.length - 1];
+  }
+
+  function expectRestored() {
+    container.querySelectorAll('[id]').forEach(element => {
+      expect(element.style.viewTransitionName).toBe('');
+      expect(element.style.viewTransitionClass).toBe('');
+    });
+    expect(container.style.viewTransitionName).toBe('');
+    expect(document.documentElement.style.viewTransitionName).toBe('');
   }
 
   beforeEach(() => {
@@ -67,6 +107,10 @@ describe('ReactDOMGestureViewTransition', () => {
       });
     }
 
+    rects = new Map();
+    cloneRects = new Map();
+    canceledGroups = [];
+    transitions = [];
     document.documentElement.style.viewTransitionName = '';
 
     Element.prototype.getAnimations = function () {
@@ -74,16 +118,32 @@ describe('ReactDOMGestureViewTransition', () => {
     };
     // The gesture's ready callback pauses a blocking animation on the document
     // element after adjusting the running ones, so the mock needs `pause`.
-    Element.prototype.animate = function () {
+    Element.prototype.animate = function (keyframes, options) {
+      const pseudoElement =
+        options !== undefined && typeof options === 'object'
+          ? options.pseudoElement
+          : undefined;
+      if (
+        typeof pseudoElement === 'string' &&
+        pseudoElement.startsWith('::view-transition-group(')
+      ) {
+        canceledGroups.push(pseudoElement.slice(24, -1));
+      }
       return {cancel() {}, pause() {}, finished: Promise.resolve()};
     };
     // The gesture clones the root container and moves the clone out of the
     // viewport with a -20000px translate; the clone's measurements add that
     // back. Report the translated position so a clone measures like its
-    // original.
+    // original unless a test gave the clone its own rectangle.
     Element.prototype.getBoundingClientRect = function () {
-      const offset = container.contains(this) ? 0 : -20000;
-      return new DOMRect(offset, offset, 100, 20);
+      if (container.contains(this)) {
+        const rect = rects.get(this.id);
+        return rect === undefined ? new DOMRect(0, 0, 100, 20) : rect;
+      }
+      const rect = cloneRects.get(this.id);
+      return rect === undefined
+        ? new DOMRect(-20000, -20000, 100, 20)
+        : new DOMRect(rect.x - 20000, rect.y - 20000, rect.width, rect.height);
     };
     // jsdom returns '' for these, which would make every element a clipping
     // parent, and the root clone reads the transform shorthands.
@@ -105,7 +165,9 @@ describe('ReactDOMGestureViewTransition', () => {
       };
     };
     document.startViewTransition = function ({update}) {
+      canceledGroups = [];
       update();
+      transitions.push(snapshot());
       return {
         ready: Promise.resolve(),
         finished: Promise.resolve(),
@@ -169,5 +231,121 @@ describe('ReactDOMGestureViewTransition', () => {
     });
     expect(content.textContent).toBe('A');
     expect(content.style.viewTransitionName).toBe('');
+  });
+
+  // @gate enableGestureTransition
+  it('names through a nested boundary that cannot name and cancels a same-size swap', async () => {
+    const onGestureUpdate = jest.fn();
+    let setOptimisticText;
+
+    function App() {
+      const [text, setText] = useOptimistic('A');
+      setOptimisticText = setText;
+      return (
+        <ViewTransition
+          name="outer"
+          default="none"
+          update="fade"
+          onGestureUpdate={onGestureUpdate}>
+          <Suspense fallback={<div id="skeleton">Loading</div>}>
+            <ViewTransition default="none">
+              <div id="content">{text}</div>
+            </ViewTransition>
+          </Suspense>
+        </ViewTransition>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<App />);
+    });
+    const content = document.getElementById('content');
+    expect(content.textContent).toBe('A');
+
+    const timeline = createTimeline();
+    let cancelGesture;
+    await act(() => {
+      cancelGesture = startGestureTransition(timeline, () => {
+        setOptimisticText('B');
+      });
+    });
+
+    // The outer boundary measured the clone of the content against the mounted
+    // content, so it named the content for itself. The nested boundary can't
+    // apply any name, so it neither claimed the clone nor stopped the walk.
+    // Same size: nothing animates, so that name and the root's were cancelled.
+    const after = lastTransition();
+    expect(after.canceledGroups).toEqual(['outer', 'root']);
+    expect(after.rootCanceled).toBe(true);
+    expect(after.names.content).toBe('');
+    expect(onGestureUpdate).not.toHaveBeenCalled();
+    expectRestored();
+
+    await act(() => {
+      cancelGesture();
+    });
+    expect(content.textContent).toBe('A');
+    expectRestored();
+  });
+
+  // @gate enableGestureTransition
+  it('names through a nested boundary that cannot name and animates a different-size swap', async () => {
+    const onGestureUpdate = jest.fn();
+    let setOptimisticText;
+    // The destination state of the content is taller than the mounted one.
+    cloneRects.set('content', new DOMRect(0, 0, 100, 40));
+
+    function App() {
+      const [text, setText] = useOptimistic('A');
+      setOptimisticText = setText;
+      return (
+        <ViewTransition
+          name="outer"
+          default="none"
+          update="fade"
+          onGestureUpdate={onGestureUpdate}>
+          <Suspense fallback={<div id="skeleton">Loading</div>}>
+            <ViewTransition default="none">
+              <div id="content">{text}</div>
+            </ViewTransition>
+          </Suspense>
+        </ViewTransition>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<App />);
+    });
+    const content = document.getElementById('content');
+    expect(content.textContent).toBe('A');
+
+    const timeline = createTimeline();
+    let cancelGesture;
+    await act(() => {
+      cancelGesture = startGestureTransition(timeline, () => {
+        setOptimisticText('B');
+      });
+    });
+
+    // The content takes up a different amount of space in the destination
+    // state, so the outer boundary animates under its update class and the
+    // parent may have relaid out, which keeps the root animating too.
+    const after = lastTransition();
+    expect(after.names.content).toBe('outer');
+    expect(after.classes.content).toBe('fade');
+    expect(after.canceledGroups).toEqual([]);
+    expect(after.rootCanceled).toBe(false);
+    expect(onGestureUpdate).toHaveBeenCalledTimes(1);
+    // The names applied through the nested boundary were restored once the
+    // animation started.
+    expectRestored();
+
+    await act(() => {
+      cancelGesture();
+    });
+    expect(content.textContent).toBe('A');
+    expectRestored();
   });
 });

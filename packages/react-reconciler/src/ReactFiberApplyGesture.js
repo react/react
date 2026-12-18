@@ -89,6 +89,7 @@ import {
 import {
   getViewTransitionName,
   getViewTransitionClassName,
+  isInertViewTransition,
 } from './ReactFiberViewTransitionComponent';
 
 import {
@@ -547,6 +548,19 @@ function recursivelyInsertNewFiber(
       const viewTransitionState: ViewTransitionState = finishedWork.stateNode;
       // TODO: If this was already cloned by a previous pass we can reuse those clones.
       viewTransitionState.clones = null;
+      if (isInertViewTransition(finishedWork.memoizedProps)) {
+        // A boundary that can't apply any name doesn't claim the new nodes below
+        // it. They belong to the enclosing boundary, like a fragment's would.
+        // The mutations inside it are still its own.
+        recursivelyInsertNew(
+          finishedWork,
+          hostParentClone,
+          parentViewTransition,
+          visitPhase,
+        );
+        popMutationContext(prevMutationContext);
+        break;
+      }
       let nextPhase: VisitPhase;
       if (visitPhase === INSERT_EXIT) {
         // This was an Enter of a ViewTransition. We now move onto inserting the inner
@@ -692,11 +706,24 @@ function recursivelyInsertClonesFromExistingTree(
         // TODO: If this was already cloned by a previous pass we can reuse those clones.
         viewTransitionState.clones = null;
         // "Existing" view transitions are in subtrees that didn't update so
-        // this is a "current". We normally clear this upon rerendering
-        // but we use this flag to track changes from layout in the commit.
-        // So we need it to be cleared before we do that.
+        // this is a "current". We normally clear these upon rerendering
+        // but we use these flags to track changes from layout in the commit.
+        // So we need them to be cleared before we do that.
         // TODO: Use some other temporary state to track this.
-        child.flags &= ~Update;
+        child.flags &= ~(Update | AffectedParentLayout);
+        if (isInertViewTransition(child.memoizedProps)) {
+          // A boundary that can't apply any name doesn't claim the clones below
+          // it. They belong to the enclosing boundary, like a fragment's would.
+          // The mutations inside it are still its own.
+          recursivelyInsertClonesFromExistingTree(
+            child,
+            hostParentClone,
+            parentViewTransition,
+            visitPhase,
+          );
+          popMutationContext(prevMutationContext);
+          break;
+        }
         let nextPhase: VisitPhase;
         if (visitPhase === CLONE_EXIT) {
           // This was an Enter of a ViewTransition. We now move onto unhiding the inner
@@ -984,6 +1011,22 @@ function insertDestinationClonesOfFiber(
       const viewTransitionState: ViewTransitionState = finishedWork.stateNode;
       // TODO: If this was already cloned by a previous pass we can reuse those clones.
       viewTransitionState.clones = null;
+      if (isInertViewTransition(finishedWork.memoizedProps)) {
+        // A boundary that can't apply any name doesn't claim the clones below
+        // it. They belong to the enclosing boundary, like a fragment's would.
+        // The mutations inside it are still its own.
+        recursivelyInsertClones(
+          finishedWork,
+          hostParentClone,
+          parentViewTransition,
+          visitPhase,
+        );
+        if (viewTransitionMutationContext) {
+          finishedWork.flags |= Update;
+        }
+        popMutationContext(prevMutationContext);
+        break;
+      }
       let nextPhase: VisitPhase;
       if (visitPhase === CLONE_EXIT) {
         // This was an Enter of a ViewTransition. We now move onto unhiding the inner

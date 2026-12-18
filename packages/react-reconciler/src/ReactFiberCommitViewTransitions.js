@@ -14,6 +14,7 @@ import type {ViewTransitionState} from './ReactFiberViewTransitionComponent';
 
 import {
   HostComponent,
+  HostPortal,
   OffscreenComponent,
   ViewTransitionComponent,
 } from './ReactWorkTags';
@@ -43,6 +44,7 @@ import {
 import {
   getViewTransitionName,
   getViewTransitionClassName,
+  isInertViewTransition,
 } from './ReactFiberViewTransitionComponent';
 import {trackAnimatingTask} from './ReactProfilerTimer';
 import {
@@ -162,12 +164,19 @@ function applyViewTransitionToHostInstancesRecursive(
           child.memoizedState !== null
         ) {
           // Skip any hidden subtrees. They were or are effectively not there.
+        } else if (child.tag === HostPortal && stopAtNestedViewTransitions) {
+          // A portal's instances aren't necessarily inside this boundary, so
+          // they're not ours to update. Mutations inside a portal animate the
+          // root instead.
         } else if (
           child.tag === ViewTransitionComponent &&
-          stopAtNestedViewTransitions
+          stopAtNestedViewTransitions &&
+          !isInertViewTransition(child.memoizedProps)
         ) {
           // Skip any nested view transitions for updates since in that case the
-          // inner most one is the one that handles the update.
+          // inner most one is the one that handles the update. A nested one that
+          // can't apply any name of its own doesn't handle anything, so its
+          // content is still ours to name.
         } else {
           applyViewTransitionToHostInstancesRecursive(
             child.child,
@@ -215,12 +224,19 @@ function applyViewTransitionToHostInstancesRecursive(
       child.memoizedState !== null
     ) {
       // Skip any hidden subtrees. They were or are effectively not there.
+    } else if (child.tag === HostPortal && stopAtNestedViewTransitions) {
+      // A portal's instances aren't necessarily inside this boundary, so
+      // they're not ours to update. Mutations inside a portal animate the
+      // root instead.
     } else if (
       child.tag === ViewTransitionComponent &&
-      stopAtNestedViewTransitions
+      stopAtNestedViewTransitions &&
+      !isInertViewTransition(child.memoizedProps)
     ) {
       // Skip any nested view transitions for updates since in that case the
-      // inner most one is the one that handles the update.
+      // inner most one is the one that handles the update. A nested one that
+      // can't apply any name of its own doesn't handle anything, so its
+      // content is still ours to name.
     } else {
       if (
         applyViewTransitionToHostInstancesRecursive(
@@ -481,7 +497,12 @@ export function commitEnterViewTransitions(
   placement: Fiber,
   gesture: boolean,
 ): void {
-  if (placement.tag === ViewTransitionComponent) {
+  if (
+    placement.tag === ViewTransitionComponent &&
+    // A boundary that can't apply any name is passed through like a fragment
+    // so that a boundary below it can still enter.
+    !isInertViewTransition(placement.memoizedProps)
+  ) {
     const state: ViewTransitionState = placement.stateNode;
     const props: ViewTransitionProps = placement.memoizedProps;
     const name = getViewTransitionName(props, state);
@@ -603,7 +624,12 @@ function commitDeletedPairViewTransitions(deletion: Fiber): void {
 }
 
 export function commitExitViewTransitions(deletion: Fiber): void {
-  if (deletion.tag === ViewTransitionComponent) {
+  if (
+    deletion.tag === ViewTransitionComponent &&
+    // A boundary that can't apply any name is passed through like a fragment
+    // so that a boundary below it can still exit.
+    !isInertViewTransition(deletion.memoizedProps)
+  ) {
     const props: ViewTransitionProps = deletion.memoizedProps;
     const name = getViewTransitionName(props, deletion.stateNode);
     const pair =
@@ -714,7 +740,10 @@ export function commitBeforeUpdateViewTransition(
 export function commitNestedViewTransitions(changedParent: Fiber): void {
   let child = changedParent.child;
   while (child !== null) {
-    if (child.tag === ViewTransitionComponent) {
+    if (
+      child.tag === ViewTransitionComponent &&
+      !isInertViewTransition(child.memoizedProps)
+    ) {
       // In this case the outer ViewTransition component wins but if there
       // was an update through this component then the inner one wins.
       const props: ViewTransitionProps = child.memoizedProps;
@@ -724,11 +753,11 @@ export function commitNestedViewTransitions(changedParent: Fiber): void {
         props.update,
       );
       // "Nested" view transitions are in subtrees that didn't update so
-      // this is a "current". We normally clear this upon rerendering
-      // but we use this flag to track changes from layout in the commit.
-      // So we need it to be cleared before we do that.
+      // this is a "current". We normally clear these upon rerendering
+      // but we use these flags to track changes from layout in the commit.
+      // So we need them to be cleared before we do that.
       // TODO: Use some other temporary state to track this.
-      child.flags &= ~Update;
+      child.flags &= ~(Update | AffectedParentLayout);
       if (className !== 'none') {
         applyViewTransitionToHostInstances(
           child,
@@ -795,8 +824,12 @@ export function restoreUpdateViewTransition(
   current: Fiber,
   finishedWork: Fiber,
 ): void {
-  restoreViewTransitionOnHostInstances(current.child, true);
-  restoreViewTransitionOnHostInstances(finishedWork.child, true);
+  // The update walks named through any nested boundary that can't apply a
+  // name of its own. Whether a boundary could is decided from the pending
+  // transition types, which are gone by now, so we restore through every
+  // nested boundary instead. Restoring a name twice is harmless.
+  restoreViewTransitionOnHostInstances(current.child, false);
+  restoreViewTransitionOnHostInstances(finishedWork.child, false);
 }
 
 export function restoreUpdateViewTransitionForGesture(
@@ -805,7 +838,10 @@ export function restoreUpdateViewTransitionForGesture(
 ): void {
   // For gestures we don't need to reset "finishedWork" because those would
   // have all been clones that got deleted.
-  restoreViewTransitionOnHostInstances(current.child, true);
+  // The measurement named through any nested boundary that can't apply a name
+  // of its own, so we restore through every nested boundary. Restoring a name
+  // twice is harmless.
+  restoreViewTransitionOnHostInstances(current.child, false);
 }
 
 export function restoreNestedViewTransitions(changedParent: Fiber): void {
@@ -880,12 +916,19 @@ function measureViewTransitionHostInstancesRecursive(
           child.memoizedState !== null
         ) {
           // Skip any hidden subtrees. They were or are effectively not there.
+        } else if (child.tag === HostPortal && stopAtNestedViewTransitions) {
+          // A portal's instances aren't necessarily inside this boundary, so
+          // they're not ours to update. Mutations inside a portal animate the
+          // root instead.
         } else if (
           child.tag === ViewTransitionComponent &&
-          stopAtNestedViewTransitions
+          stopAtNestedViewTransitions &&
+          !isInertViewTransition(child.memoizedProps)
         ) {
           // Skip any nested view transitions for updates since in that case the
-          // inner most one is the one that handles the update.
+          // inner most one is the one that handles the update. A nested one that
+          // can't apply any name of its own doesn't handle anything, so its
+          // content is still ours to name.
           // If this inner boundary resized we need to bubble that information up.
           parentViewTransition.flags |= child.flags & AffectedParentLayout;
         } else {
@@ -941,23 +984,25 @@ function measureViewTransitionHostInstancesRecursive(
         }
       } else {
         // If there was an insertion of extra nodes, we have to assume they affected the parent.
-        // It should have already been marked as an Update due to the mutation.
-        parentViewTransition.flags |= AffectedParentLayout;
+        // The insertion is also an update of this boundary. The mutation that inserted them
+        // might have been scoped to a nested boundary that we named through, so it wouldn't
+        // have marked this boundary.
+        parentViewTransition.flags |= Update | AffectedParentLayout;
       }
-      if ((parentViewTransition.flags & Update) !== NoFlags) {
-        // We might update this node so we need to apply its new name for the new state.
-        // Additionally in the ApplyGesture case we also need to do this because the clone
-        // will have the name but this one won't.
-        applyViewTransitionName(
-          instance,
-          viewTransitionHostInstanceIdx === 0
-            ? newName
-            : // If we have multiple Host Instances below, we add a suffix to the name to give
-              // each one a unique name.
-              newName + '_' + viewTransitionHostInstanceIdx,
-          className,
-        );
-      }
+      // We might update this node so we need to apply its new name for the new state.
+      // Whether this boundary updates isn't known until we've visited every instance,
+      // since a later one might have changed. If it turns out not to, the name is
+      // canceled below. Additionally in the ApplyGesture case we also need to do this
+      // because the clone will have the name but this one won't.
+      applyViewTransitionName(
+        instance,
+        viewTransitionHostInstanceIdx === 0
+          ? newName
+          : // If we have multiple Host Instances below, we add a suffix to the name to give
+            // each one a unique name.
+            newName + '_' + viewTransitionHostInstanceIdx,
+        className,
+      );
       if (!inViewport || (parentViewTransition.flags & Update) === NoFlags) {
         // It turns out that we had no other deeper mutations, the child transitions didn't
         // affect the parent layout and this instance hasn't changed size. So we can skip
@@ -983,14 +1028,26 @@ function measureViewTransitionHostInstancesRecursive(
       child.memoizedState !== null
     ) {
       // Skip any hidden subtrees. They were or are effectively not there.
+    } else if (child.tag === HostPortal && stopAtNestedViewTransitions) {
+      // A portal's instances aren't necessarily inside this boundary, so
+      // they're not ours to update. Mutations inside a portal animate the
+      // root instead.
     } else if (
       child.tag === ViewTransitionComponent &&
-      stopAtNestedViewTransitions
+      stopAtNestedViewTransitions &&
+      !isInertViewTransition(child.memoizedProps)
     ) {
       // Skip any nested view transitions for updates since in that case the
-      // inner most one is the one that handles the update.
-      // If this inner boundary resized we need to bubble that information up.
-      parentViewTransition.flags |= child.flags & AffectedParentLayout;
+      // inner most one is the one that handles the update. A nested one that
+      // can't apply any name of its own doesn't handle anything, so its
+      // content is still ours to name.
+      if ((child.flags & AffectedParentLayout) !== NoFlags) {
+        // If this inner boundary resized we need to bubble that information up.
+        // Its footprint among our instances changed, which is an update of this
+        // boundary too. The inner one owned the mutation, and if it sits in a
+        // subtree that didn't update, this is the only place its resize reaches us.
+        parentViewTransition.flags |= Update | AffectedParentLayout;
+      }
     } else {
       if (
         measureViewTransitionHostInstancesRecursive(
@@ -1063,6 +1120,13 @@ export function measureUpdateViewTransition(
     // the parent layout may have changed as a result. This is not necessarily
     // true if those nodes were absolutely positioned.
     finishedWork.flags |= AffectedParentLayout;
+    // $FlowFixMe[constant-condition]
+    if (supportsMutation) {
+      // A different set of nodes is an update of this boundary too. The mutation
+      // that removed them might have been scoped to a nested boundary that we
+      // named through, so it wouldn't have marked this boundary.
+      finishedWork.flags |= Update;
+    }
   }
   return inViewport;
 }
@@ -1073,42 +1137,49 @@ export function measureNestedViewTransitions(
 ): void {
   let child = changedParent.child;
   while (child !== null) {
-    if (child.tag === ViewTransitionComponent) {
+    if (
+      child.tag === ViewTransitionComponent &&
+      !isInertViewTransition(child.memoizedProps)
+    ) {
       const props: ViewTransitionProps = child.memoizedProps;
-      const state: ViewTransitionState = child.stateNode;
-      const name = getViewTransitionName(props, state);
       const className: ?string = getViewTransitionClassName(
         props.default,
         props.update,
       );
-      let previousMeasurements: null | Array<InstanceMeasurement>;
-      if (gesture) {
-        const clones = state.clones;
-        if (clones === null) {
-          previousMeasurements = null;
-        } else {
-          previousMeasurements = clones.map(measureClonedInstance);
-        }
+      if (className === 'none') {
+        // If update is "none" then we don't have to apply a name. Since we won't animate this boundary.
       } else {
-        previousMeasurements = child.memoizedState;
-        child.memoizedState = null; // Clear it. We won't need it anymore.
-      }
-      const inViewport = measureViewTransitionHostInstances(
-        child,
-        child.child,
-        name,
-        name, // Since this is unchanged, new and old name is the same.
-        className,
-        previousMeasurements,
-        false,
-      );
-      if ((child.flags & Update) === NoFlags || !inViewport) {
-        // Nothing changed.
-      } else {
+        const state: ViewTransitionState = child.stateNode;
+        const name = getViewTransitionName(props, state);
+        let previousMeasurements: null | Array<InstanceMeasurement>;
         if (gesture) {
-          scheduleGestureTransitionEvent(child, props.onGestureUpdate);
+          const clones = state.clones;
+          if (clones === null) {
+            previousMeasurements = null;
+          } else {
+            previousMeasurements = clones.map(measureClonedInstance);
+          }
         } else {
-          scheduleViewTransitionEvent(child, props.onUpdate);
+          previousMeasurements = child.memoizedState;
+          child.memoizedState = null; // Clear it. We won't need it anymore.
+        }
+        const inViewport = measureViewTransitionHostInstances(
+          child,
+          child.child,
+          name,
+          name, // Since this is unchanged, new and old name is the same.
+          className,
+          previousMeasurements,
+          false,
+        );
+        if ((child.flags & Update) === NoFlags || !inViewport) {
+          // Nothing changed.
+        } else {
+          if (gesture) {
+            scheduleGestureTransitionEvent(child, props.onGestureUpdate);
+          } else {
+            scheduleViewTransitionEvent(child, props.onUpdate);
+          }
         }
       }
     } else if ((child.subtreeFlags & ViewTransitionStatic) !== NoFlags) {
