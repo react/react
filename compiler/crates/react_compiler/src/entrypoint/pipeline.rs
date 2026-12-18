@@ -591,7 +591,7 @@ pub fn compile_fn(
 
     if env.config.enable_jsx_outlining {
         context.timing.start("OutlineJsx");
-        react_compiler_optimization::outline_jsx(&mut hir, &mut env);
+        react_compiler_optimization::outline_jsx(&mut hir, &mut env)?;
         context.timing.stop();
     }
 
@@ -1143,7 +1143,7 @@ pub fn compile_fn(
         if let Some(fn_type) = o.fn_type {
             let fn_name = outlined_codegen.id.as_ref().map(|id| id.name.clone());
             match compile_outlined_fn(
-                outlined_codegen,
+                outlined_codegen.clone(),
                 fn_name.as_deref(),
                 fn_type,
                 mode,
@@ -1158,7 +1158,12 @@ pub fn compile_fn(
                     });
                 }
                 Err(_err) => {
-                    // If re-compilation fails, skip the outlined function
+                    // The parent still references the outlined function, so keep
+                    // the uncompiled version (TS inserts it before compiling it).
+                    compiled_outlined.push(OutlinedFunction {
+                        func: outlined_codegen,
+                        fn_type: None,
+                    });
                 }
             }
         } else {
