@@ -1124,11 +1124,13 @@ type InitializationReference = {
   // The references whose paths wait for this one's slot.
   listeners: null | Array<InitializationReference>,
   // For a reference whose value is built by `map`, like a Map: the value that
-  // `map` reads, while a slot in it is not fulfilled yet, and how far the
-  // search for such a slot has got.
+  // `map` reads, while a slot in it is not fulfilled yet, how far the search
+  // for such a slot has got, and the wait for a module that `map` needs, if it
+  // is still loading.
   input: any,
   inputIndex: number,
   inputNames: null | Array<string>,
+  moduleWait: null | InitializationReference,
   isDebug?: boolean, // DEV-only
 };
 type PendingInitializationHandler = {
@@ -2580,6 +2582,13 @@ function waitForInputSlots(
       return false;
     }
   }
+  const moduleWait = reference.moduleWait;
+  if (moduleWait !== null && !moduleWait.fulfilled) {
+    // `map` also needs its module.
+    reference.pathIndex = CONSTRUCT;
+    addSlotListener(moduleWait, reference);
+    return false;
+  }
   return true;
 }
 
@@ -3190,6 +3199,7 @@ function createInitializationReference<T>(
     input: null,
     inputIndex: 0,
     inputNames: null,
+    moduleWait: null,
   };
   if (__DEV__) {
     reference.isDebug = isAwaitingDebugInfo;
@@ -3269,15 +3279,16 @@ function loadServerReference<A: Iterable<any>, T>(
     resolveServerReference<$FlowFixMe>(response._serverReferenceConfig, id);
 
   const bound = metaData.bound;
+  // Bound arguments that are one of our own chunks are read when that chunk
+  // has initialized. Anything else could be a foreign thenable whose `then`
+  // we must not call.
+  const boundChunk: null | SomeChunk<any> =
+    bound instanceof ReactPromise ? (bound as any) : null;
 
-  function bindServerReference(): any {
+  function bindServerReference(args: any): any {
     let resolvedValue = requireModule(serverReference) as any;
     if (bound) {
-      // This promise is coming from us and should have initialized by now.
-      const promiseValue = (bound as any).value;
-      const boundArgs: Array<any> = isArray(promiseValue)
-        ? promiseValue.slice(0)
-        : [];
+      const boundArgs: Array<any> = isArray(args) ? args.slice(0) : [];
       boundArgs.unshift(null); // this
       resolvedValue = resolvedValue.bind.apply(resolvedValue, boundArgs);
     }
@@ -3290,30 +3301,85 @@ function loadServerReference<A: Iterable<any>, T>(
     return resolvedValue;
   }
 
-  let promise: null | Thenable<any> = preloadModule(serverReference);
-  if (!promise) {
-    if (bound instanceof ReactPromise) {
-      promise = Promise.resolve(bound);
-    } else {
-      // We only await the bound arguments when they are one of our own chunks.
-      // Anything else could be a foreign thenable whose `then` we must not call.
-      return bindServerReference();
-    }
-  } else if (bound instanceof ReactPromise) {
-    promise = Promise.all([promise, bound]);
+  const preloading: null | Thenable<any> = preloadModule(serverReference);
+  if (!preloading && boundChunk === null) {
+    return bindServerReference(null);
   }
 
-  // The function is waited for like a reference to a row. The chunk stands
-  // for the module and the bound arguments.
-  return waitForReference(
-    createModuleChunk(response, promise),
+  const handler = addDependency();
+
+  function bindBoundServerReference(_response: Response, args: any): any {
+    return bindServerReference(args);
+  }
+
+  if (boundChunk === null) {
+    // The module loads as a chunk, like a client module's, and the function's
+    // slot refers to it.
+    const moduleChunk = createModuleChunk(response, preloading as any);
+    const reference = createInitializationReference(
+      handler,
+      moduleChunk,
+      parentObject,
+      key,
+      bindBoundServerReference,
+      EMPTY_REFERENCE_PATH,
+      false,
+    );
+    addReferenceListener(moduleChunk, reference);
+    // The slot holds the reference until the function is there.
+    return (key === __PROTO__ ? null : reference) as any;
+  }
+
+  // The bound arguments are waited for like any reference into their chunk,
+  // so the arguments chunk and the model holding the function can wait on
+  // each other like two models do.
+  const chunk: SomeChunk<any> = boundChunk;
+  const reference = createInitializationReference(
+    handler,
+    chunk,
     parentObject,
     key,
-    response,
-    bindServerReference,
+    bindBoundServerReference,
     EMPTY_REFERENCE_PATH,
     false,
   );
+  if (preloading) {
+    const moduleChunk = createModuleChunk(response, preloading);
+    reference.moduleWait = waitForChunk(response, handler, moduleChunk);
+  }
+  // The server sends the bound arguments as a Promise. Start reading them in
+  // a microtask, as awaiting that Promise would, so that one bound function
+  // does not parse another one's arguments in the middle of its own parse.
+  // The reference above already exists, so a group check can see that the
+  // function waits for its arguments.
+  Promise.resolve().then(() => {
+    try {
+      if (chunk.status === RESOLVED_MODEL) {
+        initializeModelChunk(chunk);
+      }
+      switch (chunk.status) {
+        case INITIALIZED:
+          releaseReference(response, reference, chunk);
+          break;
+        case ERRORED:
+          rejectReference(response, handler, chunk.reason);
+          break;
+        case BLOCKED:
+        case PENDING:
+        case PENDING_WEAK:
+          addReferenceListener(chunk, reference);
+          fulfillReferenceIfParsed(response, reference);
+          break;
+        // A halted chunk never arrives, and neither does the function.
+      }
+    } catch (error) {
+      rejectReference(response, handler, error);
+    }
+    flushGroupChecks(response);
+  });
+
+  // The slot holds the reference until the function is there.
+  return (key === __PROTO__ ? null : reference) as any;
 }
 
 function loadServerObjectReference(

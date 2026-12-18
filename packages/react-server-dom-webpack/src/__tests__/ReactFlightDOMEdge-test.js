@@ -724,6 +724,43 @@ describe('ReactFlightDOMEdge', () => {
     expect(reasons[1].errors).toEqual([{slow: 'loaded'}]);
   });
 
+  it('resolves a server reference whose bound argument also appears elsewhere in the response', async () => {
+    let resolveModule;
+    const {read} = serverExports(
+      {
+        read(settings) {
+          return settings.theme;
+        },
+      },
+      new Promise(resolve => (resolveModule = resolve)),
+    );
+    // The function and its containing model share the same settings.
+    const settings = {theme: 'dark'};
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {read: read.bind(null, settings), settings},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: webpackServerMap,
+        moduleLoading: null,
+      },
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => observed.push(value.read()));
+    });
+    expect(observed).toEqual([]);
+
+    await serverAct(() => resolveModule());
+    expect(observed).toEqual(['dark']);
+    const result = await response;
+    expect(result.settings).toEqual(settings);
+  });
+
   it('waits for a bound argument that loads after one the root also holds', async () => {
     let resolveModule;
     const {read} = serverExports(
@@ -773,6 +810,40 @@ describe('ReactFlightDOMEdge', () => {
 
     await serverAct(() => resolveSecond());
     expect(observed).toEqual([['first', 'second']]);
+  });
+
+  it('binds a server reference to its containing array after the module loads', async () => {
+    let resolveModule;
+    const {read} = serverExports(
+      {
+        read(array, other) {
+          return [array.length, array[1].length, other];
+        },
+      },
+      new Promise(resolve => (resolveModule = resolve)),
+    );
+    const array = [];
+    array.push(read.bind(null, array, null), array);
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(array, webpackMap),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: webpackServerMap,
+        moduleLoading: null,
+      },
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => {
+        observed.push(value[0]());
+      });
+    });
+    expect(observed).toEqual([]);
+
+    await serverAct(() => resolveModule());
+    expect(observed).toEqual([[2, 2, null]]);
   });
 
   it('should load a server reference on a consuming server and pass it back', async () => {
