@@ -3818,6 +3818,41 @@ describe('ReactFlightDOMEdge', () => {
     for (let i = 0; i < 20; i++) await null;
   }
 
+  it('fills a bound server reference before delivering the model that holds it', async () => {
+    const serverModule = serverExports({read: async function read() {}});
+    const id = serverModule.read.$$id;
+    const rows = [
+      '0:{"read":"$h1"}',
+      '1:{"id":' + JSON.stringify(id) + ',"bound":"$@2"}',
+      '2:[1]',
+    ];
+    const orders = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ];
+    for (let o = 0; o < orders.length; o++) {
+      const order = orders[o];
+      const response = openRawResponse();
+      let delivered = 'not delivered';
+      response.root.then(value => {
+        // The slot captured at the moment of delivery. A placeholder here would
+        // mean the model resolved before its bound function was constructed.
+        delivered = value.read;
+      });
+      for (let i = 0; i < order.length; i++) {
+        response.write(rows[order[i]]);
+        await flushImmediates();
+      }
+      response.close();
+      await flushImmediates();
+      expect(typeof delivered).toBe('function');
+    }
+  });
+
   // @gate __DEV__
   it('initializes a stream whose debug info refers to a row that holds the stream', async () => {
     const rows = [
@@ -3842,6 +3877,39 @@ describe('ReactFlightDOMEdge', () => {
       expect(response.value.stream instanceof ReadableStream).toBe(true);
       response.close();
       await flushImmediates();
+    }
+  });
+
+  it('fills a bound server reference that is a row of its own', async () => {
+    const serverModule = serverExports({read: async function read() {}});
+    const id = serverModule.read.$$id;
+    const rows = [
+      '0:"$h1"',
+      '1:{"id":' + JSON.stringify(id) + ',"bound":"$@2"}',
+      '2:[1]',
+    ];
+    const orders = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ];
+    for (let o = 0; o < orders.length; o++) {
+      const order = orders[o];
+      const response = openRawResponse();
+      let delivered = 'not delivered';
+      response.root.then(value => {
+        delivered = value;
+      });
+      for (let i = 0; i < order.length; i++) {
+        response.write(rows[order[i]]);
+        await flushImmediates();
+      }
+      response.close();
+      await flushImmediates();
+      expect(typeof delivered).toBe('function');
     }
   });
 
