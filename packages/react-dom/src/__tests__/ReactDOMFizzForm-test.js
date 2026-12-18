@@ -484,6 +484,132 @@ describe('ReactDOMFizzForm', () => {
     expect(foo).toBe('bar');
   });
 
+  it('should replay a form action when the form hydrates in a hidden Activity', async () => {
+    const log = [];
+    function action(formData) {
+      log.push(formData.get('foo'));
+    }
+    let isClient = false;
+    let isResolved = false;
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Form() {
+      if (isClient && !isResolved) {
+        throw promise;
+      }
+      return (
+        <form action={action}>
+          <input type="text" name="foo" defaultValue="bar" />
+        </form>
+      );
+    }
+    const content = (
+      <Suspense fallback="Loading...">
+        <Form />
+      </Suspense>
+    );
+    function App({mode}) {
+      return <React.Activity mode={mode}>{content}</React.Activity>;
+    }
+
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App mode="visible" />),
+    );
+    await readIntoContainer(stream);
+
+    // The outer Activity hydrates. The form is not hydrated yet.
+    isClient = true;
+    let root;
+    await act(async () => {
+      root = ReactDOMClient.hydrateRoot(container, <App mode="visible" />);
+    });
+
+    // Submit the form before it hydrates.
+    submit(container.getElementsByTagName('form')[0]);
+    expect(log).toEqual([]);
+
+    // Hide the outer Activity. The form is still not hydrated.
+    await act(async () => {
+      root.render(<App mode="hidden" />);
+    });
+    expect(log).toEqual([]);
+
+    // The form hydrates while it is hidden. The submission is replayed.
+    await act(async () => {
+      isResolved = true;
+      resolve();
+    });
+    expect(log).toEqual(['bar']);
+
+    await act(async () => {
+      root.render(<App mode="visible" />);
+    });
+    expect(log).toEqual(['bar']);
+  });
+
+  it('should replay a form action when an Activity hydrates in a hidden Activity', async () => {
+    const log = [];
+    function action(formData) {
+      log.push(formData.get('foo'));
+    }
+    let isClient = false;
+    let isResolved = false;
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Form() {
+      if (isClient && !isResolved) {
+        throw promise;
+      }
+      return (
+        <form action={action}>
+          <input type="text" name="foo" defaultValue="bar" />
+        </form>
+      );
+    }
+    const content = (
+      <React.Activity mode="visible">
+        <Form />
+      </React.Activity>
+    );
+    function App({mode}) {
+      return <React.Activity mode={mode}>{content}</React.Activity>;
+    }
+
+    const stream = await serverAct(() =>
+      ReactDOMServer.renderToReadableStream(<App mode="visible" />),
+    );
+    await readIntoContainer(stream);
+
+    // The outer Activity hydrates. The form is not hydrated yet.
+    isClient = true;
+    let root;
+    await act(async () => {
+      root = ReactDOMClient.hydrateRoot(container, <App mode="visible" />);
+    });
+
+    // Submit the form before it hydrates.
+    submit(container.getElementsByTagName('form')[0]);
+    expect(log).toEqual([]);
+
+    // Hide the outer Activity. The form is still not hydrated.
+    await act(async () => {
+      root.render(<App mode="hidden" />);
+    });
+    expect(log).toEqual([]);
+
+    // The form hydrates while it is hidden. The submission is replayed.
+    await act(async () => {
+      isResolved = true;
+      resolve();
+    });
+    expect(log).toEqual(['bar']);
+
+    await act(async () => {
+      root.render(<App mode="visible" />);
+    });
+    expect(log).toEqual(['bar']);
+  });
+
   it('should replay input/button formAction', async () => {
     let rootActionCalled = false;
     let savedTitle = null;
