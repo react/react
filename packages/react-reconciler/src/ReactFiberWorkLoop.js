@@ -205,6 +205,8 @@ import {
   markRootUpdated as _markRootUpdated,
   markRootPinged as _markRootPinged,
   markRootFinished,
+  holdLanes,
+  releaseLanes,
   addFiberToLanesMap,
   movePendingFibersToMemoized,
   addTransitionToLanesMap,
@@ -378,7 +380,6 @@ import {
   setIsStrictModeForDevtools,
 } from './ReactFiberDevToolsHook';
 import {onCommitRoot as onCommitRootTestSelector} from './ReactTestSelectors';
-import {releaseCache} from './ReactFiberCacheComponent';
 import {isConcurrentActEnvironment} from './ReactFiberAct';
 import {processTransitionCallbacks} from './ReactFiberTracingMarkerComponent';
 import {
@@ -404,6 +405,7 @@ import {
   ensureRootIsScheduled,
   flushSyncWorkOnAllRoots,
   requestTransitionLane,
+  peekTransitionLane,
 } from './ReactFiberRootScheduler';
 import {getMaskedContext, getUnmaskedContext} from './ReactFiberLegacyContext';
 import {logUncaughtError} from './ReactFiberErrorLogger';
@@ -744,7 +746,6 @@ let pendingEffectsStatus: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 = 0;
 let pendingEffectsRoot: FiberRoot = null as any;
 let pendingFinishedWork: Fiber = null as any;
 let pendingEffectsLanes: Lanes = NoLanes;
-let pendingEffectsRemainingLanes: Lanes = NoLanes;
 let pendingEffectsRenderEndTime: number = -0; // Profiling-only
 let pendingPassiveTransitions: Array<Transition> | null = null;
 let pendingRecoverableErrors: null | Array<CapturedValue<mixed>> = null;
@@ -892,6 +893,18 @@ export function requestUpdateLane(fiber: Fiber): Lane {
     clearUseWarnings();
   }
   return eventPriorityToLane(priority);
+}
+
+// The lane an update scheduled outside a render would get, without claiming it.
+export function peekLaneOutsideRender(): Lane {
+  const transition = requestCurrentTransition();
+  if (transition !== null) {
+    if (enableGestureTransition && transition.gesture) {
+      return GestureLane;
+    }
+    return peekTransitionLane();
+  }
+  return eventPriorityToLane(resolveUpdatePriority());
 }
 
 export function requestDeferredLane(): Lane {
@@ -3884,8 +3897,6 @@ function commitRoot(
   // those as finished.
   let remainingLanes = mergeLanes(finishedWork.lanes, finishedWork.childLanes);
 
-  pendingEffectsRemainingLanes = remainingLanes;
-
   // Make sure to account for lanes that were updated by a concurrent event
   // during the render phase; don't mark them as finished.
   const concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanesForRoot(root);
@@ -3903,6 +3914,9 @@ function commitRoot(
     remainingLanes &= ~GestureLane;
   }
 
+  // The root releases its finished lanes below. Hold them through layout,
+  // which a View Transition may defer until after the current task.
+  holdLanes(lanes);
   markRootFinished(
     root,
     lanes,
@@ -3961,9 +3975,6 @@ function commitRoot(
           pendingDelayedCommitReason = DELAYED_PASSIVE_COMMIT;
         }
         flushPassiveEffects();
-        // This render triggered passive effects: release the root cache pool
-        // *after* passive effects fire to avoid freeing a cache pool that may
-        // be referenced by a node in the tree (HostRoot, Cache boundary etc)
         return null;
       });
     }
@@ -4307,6 +4318,8 @@ function flushLayoutEffects(): void {
     );
   }
 
+  releaseLanes(lanes);
+
   pendingEffectsStatus = PENDING_AFTER_MUTATION_PHASE;
 }
 
@@ -4370,9 +4383,6 @@ function flushSpawnedWork(): void {
     pendingEffectsStatus = NO_PENDING_EFFECTS;
     pendingEffectsRoot = null as any; // Clear for GC purposes.
     pendingFinishedWork = null as any; // Clear for GC purposes.
-    // There were no passive effects, so we can immediately release the cache
-    // pool for this render.
-    releaseRootPooledCache(root, root.pendingLanes);
     if (__DEV__) {
       nestedPassiveUpdateCount = 0;
       rootWithPassiveNestedUpdates = null;
@@ -4792,19 +4802,6 @@ function makeErrorInfo(componentStack: ?string) {
   return errorInfo;
 }
 
-function releaseRootPooledCache(root: FiberRoot, remainingLanes: Lanes) {
-  const pooledCacheLanes = (root.pooledCacheLanes &= remainingLanes);
-  if (pooledCacheLanes === NoLanes) {
-    // None of the remaining work relies on the cache pool. Clear it so
-    // subsequent requests get a new cache
-    const pooledCache = root.pooledCache;
-    if (pooledCache != null) {
-      root.pooledCache = null;
-      releaseCache(pooledCache);
-    }
-  }
-}
-
 let didWarnAboutInterruptedViewTransitions = false;
 
 export function flushPendingEffectsDelayed(): boolean {
@@ -4851,15 +4848,6 @@ function flushPassiveEffects(): boolean {
   // in the first place because we used to wrap it with
   // `Scheduler.runWithPriority`, which accepts a function. But now we track the
   // priority within React itself, so we can mutate the variable directly.
-  // Cache the root since pendingEffectsRoot is cleared in
-  // flushPassiveEffectsImpl
-  const root = pendingEffectsRoot;
-  // Cache and clear the remaining lanes flag; it must be reset since this
-  // method can be called from various places, not always from completeRoot
-  // where the remaining lanes are known
-  const remainingLanes = pendingEffectsRemainingLanes;
-  pendingEffectsRemainingLanes = NoLanes;
-
   const renderPriority = lanesToEventPriority(pendingEffectsLanes);
   const priority = lowerEventPriority(DefaultEventPriority, renderPriority);
   const prevTransition = ReactSharedInternals.T;
@@ -4872,11 +4860,6 @@ function flushPassiveEffects(): boolean {
   } finally {
     setCurrentUpdatePriority(previousPriority);
     ReactSharedInternals.T = prevTransition;
-
-    // Once passive effects have run for the tree - giving components a
-    // chance to retain cache instances they use - release the pooled
-    // cache at the root (if there is one)
-    releaseRootPooledCache(root, remainingLanes);
   }
 }
 

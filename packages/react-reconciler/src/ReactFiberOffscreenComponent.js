@@ -9,10 +9,10 @@
 
 import type {ReactNodeList, Wakeable} from 'shared/ReactTypes';
 import type {Lanes} from './ReactFiberLane';
-import type {SpawnedCachePool} from './ReactFiberCacheComponent';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import type {RetryQueue} from './ReactFiberSuspenseComponent';
+import type {HeldLaneStorage} from './ReactFiberLaneStorage';
 
 type OffscreenMode = 'hidden' | 'unstable-defer-without-hiding' | 'visible';
 
@@ -39,7 +39,9 @@ export type OffscreenState = {
   // will represent the pending work that must be included in the render in
   // order to unhide the component.
   baseLanes: Lanes,
-  cachePool: SpawnedCachePool | null,
+  // Storage held while hidden (captured by a suspended Suspense boundary, or
+  // dedicated to hidden Activity content). Cleared when visible commits.
+  laneStorage: HeldLaneStorage | null,
 };
 
 export type OffscreenQueue = {
