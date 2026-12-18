@@ -26,6 +26,20 @@ testRule(
       }
     `,
       },
+      {
+        name: 'URL.createObjectURL inside an effect is not flagged',
+        code: normalizeIndent`
+      function Component({ file }) {
+        const [url, setUrl] = useState(null);
+        useEffect(() => {
+          const objectUrl = URL.createObjectURL(file);
+          setUrl(objectUrl);
+          return () => URL.revokeObjectURL(objectUrl);
+        }, [file]);
+        return <Foo url={url} />;
+      }
+    `,
+      },
     ],
     invalid: [
       {
@@ -56,6 +70,20 @@ testRule(
     `,
         errors: [
           makeTestCaseError('Cannot call impure function during render'),
+          makeTestCaseError('Cannot call impure function during render'),
+          makeTestCaseError('Cannot call impure function during render'),
+        ],
+      },
+      {
+        name: 'URL.createObjectURL is impure',
+        code: normalizeIndent`
+      function Component({ file }) {
+        const url = URL.createObjectURL(file);
+        const memoUrl = useMemo(() => URL.createObjectURL(file), [file]);
+        return <Foo url={url} memoUrl={memoUrl} />;
+      }
+    `,
+        errors: [
           makeTestCaseError('Cannot call impure function during render'),
           makeTestCaseError('Cannot call impure function during render'),
         ],
