@@ -573,6 +573,136 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
+  it('does not recreate the fallback when browser() boundary suspends on the client', async () => {
+    const browserValue = ReactDOM.browser(
+      'Only render this content in a browser',
+    );
+    let resolveClientPromise;
+    const clientPromise = new Promise(resolve => {
+      resolveClientPromise = resolve;
+    });
+
+    function BrowserOnly() {
+      use(browserValue);
+      const text = use(clientPromise);
+      return <span>{text}</span>;
+    }
+
+    function App() {
+      return (
+        <div>
+          <Suspense fallback={<p>Loading...</p>}>
+            <BrowserOnly />
+          </Suspense>
+        </div>
+      );
+    }
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+
+    const serverFallback = container.getElementsByTagName('p')[0];
+    expect(serverFallback.textContent).toBe('Loading...');
+
+    const recoverableErrors = [];
+    ReactDOMClient.hydrateRoot(container, <App />, {
+      onRecoverableError(error) {
+        recoverableErrors.push(error);
+      },
+    });
+    await waitForAll([]);
+
+    expect(recoverableErrors).toEqual([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>Loading...</p>
+      </div>,
+    );
+
+    const clientFallback = container.getElementsByTagName('p')[0];
+    expect(clientFallback).toBe(serverFallback);
+
+    await clientAct(() => {
+      resolveClientPromise('Browser data');
+    });
+
+    expect(recoverableErrors).toEqual([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Browser data</span>
+      </div>,
+    );
+  });
+
+  it('recreates the fallback when browser() boundary suspends on the client and receives new fallback props', async () => {
+    const browserValue = ReactDOM.browser(
+      'Only render this content in a browser',
+    );
+    let resolveClientPromise;
+    const clientPromise = new Promise(resolve => {
+      resolveClientPromise = resolve;
+    });
+
+    function BrowserOnly() {
+      use(browserValue);
+      const text = use(clientPromise);
+      return <span>{text}</span>;
+    }
+
+    function App({fallbackText}) {
+      return (
+        <div>
+          <Suspense fallback={<p>{fallbackText}</p>}>
+            <BrowserOnly />
+          </Suspense>
+        </div>
+      );
+    }
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App fallbackText="Loading..." />);
+      pipe(writable);
+    });
+
+    const serverFallback = container.getElementsByTagName('p')[0];
+    expect(serverFallback.textContent).toBe('Loading...');
+
+    const recoverableErrors = [];
+    const root = ReactDOMClient.hydrateRoot(
+      container,
+      <App fallbackText="Loading..." />,
+      {
+        onRecoverableError(error) {
+          recoverableErrors.push(error);
+        },
+      },
+    );
+    await waitForAll([]);
+
+    expect(container.getElementsByTagName('p')[0]).toBe(serverFallback);
+
+    await clientAct(() => {
+      root.render(<App fallbackText="Still loading..." />);
+    });
+
+    const updatedFallback = container.getElementsByTagName('p')[0];
+    expect(updatedFallback).not.toBe(serverFallback);
+    expect(updatedFallback.textContent).toBe('Still loading...');
+
+    await clientAct(() => {
+      resolveClientPromise('Browser data');
+    });
+
+    expect(recoverableErrors).toEqual([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <span>Browser data</span>
+      </div>,
+    );
+  });
+
   it('supports omitted and direct string browser reasons', async () => {
     const directReason = 'Only render this content in a browser';
     const withoutReason = ReactDOM.browser();
