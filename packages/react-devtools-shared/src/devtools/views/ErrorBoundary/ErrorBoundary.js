@@ -8,6 +8,7 @@
  */
 
 import * as React from 'react';
+import type {GitHubIssueMap} from './cache';
 import {Component, Suspense} from 'react';
 import Store from 'react-devtools-shared/src/devtools/store';
 import UnsupportedBridgeOperationView from './UnsupportedBridgeOperationView';
@@ -55,6 +56,7 @@ const InitialState: State = {
 
 export default class ErrorBoundary extends Component<Props, State> {
   state: State = InitialState;
+  issueCache: GitHubIssueMap = new Map();
 
   static getDerivedStateFromError(error: any): {
     callStack: string | null,
@@ -192,6 +194,7 @@ export default class ErrorBoundary extends Component<Props, State> {
             errorMessage={errorMessage}>
             <Suspense fallback={<SearchingGitHubIssues />}>
               <SuspendingErrorView
+                issueCache={this.issueCache}
                 callStack={callStack}
                 componentStack={componentStack}
                 errorMessage={errorMessage}

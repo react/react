@@ -454,10 +454,6 @@ export type TracingMarkerProps = {
   children?: ReactNodeList,
 };
 
-export type CacheProps = {
-  children?: ReactNodeList,
-};
-
 export type ProfilerPhase = 'mount' | 'update' | 'nested-update';
 
 export type ProfilerProps = {
