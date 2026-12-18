@@ -414,6 +414,42 @@ describe('ReactFlightDOMEdge', () => {
     expect(result.boundMethod()).toBe('hi, there');
   });
 
+  it('does not make an object a thenable when a Server Function ends up under then', async () => {
+    let called = false;
+    function action() {
+      called = true;
+    }
+    const ServerModule = serverExports({action});
+    function Component() {
+      return ServerModule.action;
+    }
+    // The second place the element appears in is written as a path to the
+    // first, so its slot is filled after the object has been parsed.
+    const element = ReactServer.createElement(Component);
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {box: {method: element, then: element}},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: webpackMap,
+        serverModuleMap: webpackServerMap,
+        moduleLoading: webpackModuleLoading,
+      },
+    });
+
+    const result = await response;
+
+    expect(result.box.method).toBe(action);
+    expect(result.box.then).toBe(null);
+    // Resolving a Promise with the object does not call the function.
+    expect(await result.box).toBe(result.box);
+    expect(called).toBe(false);
+  });
+
   it('should be able to load a server reference on a consuming server if a mapping exists (async)', async () => {
     let resolve;
     const chunkPromise = new Promise(r => (resolve = r));
@@ -451,6 +487,46 @@ describe('ReactFlightDOMEdge', () => {
 
     expect(result.method).toBe(greet);
     expect(result.boundMethod()).toBe('hi, there');
+  });
+
+  it('round trips deeply nested bound Server Functions', async () => {
+    const {identity} = serverExports({identity: value => value});
+    const size = 1800;
+    let model = 'done';
+    for (let i = 0; i < size; i++) {
+      model = identity.bind(null, model);
+    }
+    let finished;
+    const consumed = new Promise(resolve => (finished = resolve));
+    const response = ReactServerDOMClient.createFromReadableStream(
+      ReactServerDOMServer.renderToReadableStream(
+        model,
+        webpackMap,
+      ).pipeThrough(
+        new TransformStream({
+          transform(chunk, controller) {
+            controller.enqueue(chunk);
+          },
+          flush() {
+            finished();
+          },
+        }),
+      ),
+      {
+        serverConsumerManifest: {
+          moduleMap: null,
+          serverModuleMap: webpackServerMap,
+          moduleLoading: null,
+        },
+      },
+    );
+    // Begin observing only after the complete response has arrived.
+    await serverAct(() => consumed);
+    let value = await response;
+    for (let i = 0; i < size; i++) {
+      value = value();
+    }
+    expect(value).toBe('done');
   });
 
   // @gate __DEV__
@@ -3710,5 +3786,101 @@ describe('ReactFlightDOMEdge', () => {
     controller.enqueue(encoder.encode('3:"hi"\n'));
     await flushImmediates();
     expect(log).toEqual(['a', 'b']);
+  });
+
+  it('rejects a model when a bound argument of a Server Function could not be serialized', async () => {
+    const {read} = serverExports({
+      read(argument) {
+        return argument;
+      },
+    });
+    const serverErrors = [];
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {read: read.bind(null, function notSerializable() {})},
+        webpackMap,
+        {
+          onError(error) {
+            serverErrors.push(error.message);
+          },
+        },
+      ),
+    );
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: webpackServerMap,
+        moduleLoading: null,
+      },
+    });
+    // Every row arrives before the model is read, so the arguments have
+    // already failed when the function starts to read them.
+    await flushImmediates();
+    let result = 'pending';
+    root.then(
+      () => {
+        result = 'resolved';
+      },
+      error => {
+        result = error;
+      },
+    );
+    await flushImmediates();
+    expect(serverErrors.length).toBe(1);
+    expect(result).toBeInstanceOf(Error);
+  });
+
+  it('rejects a model when the module of a bound Server Function fails to evaluate', async () => {
+    let resolveChunk;
+    const serverModule = serverExports(
+      {
+        read(argument) {
+          return argument;
+        },
+      },
+      new Promise(resolve => (resolveChunk = resolve)),
+    );
+    const id = serverModule.read.$$id;
+    const moduleId = webpackServerMap[id.slice(0, id.lastIndexOf('#'))].id;
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {read: serverModule.read.bind(null, 1)},
+        webpackMap,
+      ),
+    );
+    // The module's chunk loads, and then evaluating the module fails.
+    const previousRequire = global.__webpack_require__;
+    global.__webpack_require__ = function (requiredId) {
+      if (requiredId === moduleId) {
+        throw new Error('module failed');
+      }
+      return previousRequire(requiredId);
+    };
+    let result = 'pending';
+    try {
+      const root = ReactServerDOMClient.createFromReadableStream(stream, {
+        serverConsumerManifest: {
+          moduleMap: null,
+          serverModuleMap: webpackServerMap,
+          moduleLoading: null,
+        },
+      });
+      root.then(
+        () => {
+          result = 'resolved';
+        },
+        error => {
+          result = error;
+        },
+      );
+      await flushImmediates();
+      expect(result).toBe('pending');
+      resolveChunk();
+      await flushImmediates();
+    } finally {
+      global.__webpack_require__ = previousRequire;
+    }
+    expect(result).toBeInstanceOf(Error);
+    expect(result.message).toBe('module failed');
   });
 });

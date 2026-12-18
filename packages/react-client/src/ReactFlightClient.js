@@ -636,6 +636,19 @@ function createBlockedChunk<T>(response: Response): BlockedChunk<T> {
   return new ReactPromise(BLOCKED, null, null);
 }
 
+// Initializes once the module has loaded, or errors if the load fails.
+function createModuleChunk(
+  response: Response,
+  loading: Thenable<any>,
+): BlockedChunk<any> {
+  const chunk: BlockedChunk<any> = createBlockedChunk(response);
+  loading.then(
+    () => initializeBlockedChunk(response, chunk, null, null),
+    error => triggerErrorOnChunk(response, chunk, error),
+  );
+  return chunk;
+}
+
 function createErrorChunk<T>(
   response: Response,
   error: mixed,
@@ -2597,37 +2610,9 @@ function loadServerReference<A: Iterable<any>, T>(
     resolveServerReference<$FlowFixMe>(response._serverReferenceConfig, id);
 
   const bound = metaData.bound;
-  let promise: null | Thenable<any> = preloadModule(serverReference);
-  if (!promise) {
-    if (bound instanceof ReactPromise) {
-      promise = Promise.resolve(bound);
-    } else {
-      // We only await the bound arguments when they are one of our own chunks.
-      // Anything else could be a foreign thenable whose `then` we must not call.
-      const resolvedValue = requireModule(serverReference) as any;
-      registerBoundServerReference(
-        resolvedValue,
-        id,
-        bound,
-        response._encodeFormAction,
-      );
-      return resolvedValue;
-    }
-  } else if (bound instanceof ReactPromise) {
-    promise = Promise.all([promise, bound]);
-  }
 
-  let handler: InitializationHandler;
-  if (initializingHandler) {
-    handler = initializingHandler;
-    handler.deps++;
-  } else {
-    handler = initializingHandler = createInitializationHandler(null, 1);
-  }
-
-  function fulfill(): void {
+  function bindServerReference(): any {
     let resolvedValue = requireModule(serverReference) as any;
-
     if (bound) {
       // This promise is coming from us and should have initialized by now.
       const promiseValue = (bound as any).value;
@@ -2637,105 +2622,39 @@ function loadServerReference<A: Iterable<any>, T>(
       boundArgs.unshift(null); // this
       resolvedValue = resolvedValue.bind.apply(resolvedValue, boundArgs);
     }
-
     registerBoundServerReference(
       resolvedValue,
       id,
       bound,
       response._encodeFormAction,
     );
-
-    if (
-      key !== __PROTO__ &&
-      // $FlowFixMe[constant-condition]
-      (!usedWithSSR || parentObject !== ELEMENT_FIELDS)
-    ) {
-      parentObject[key] = resolvedValue;
-    }
-
-    // If this is the root object for a model reference, where `handler.value`
-    // is a stale `null`, the resolved value can be used directly.
-    if (key === '' && handler.value === null) {
-      handler.value = resolvedValue;
-    }
-
-    // If the parent object is an unparsed React element tuple, or stands for
-    // the fields of an element built from its parts, we also need to update the
-    // props and owner of the parsed element object (i.e. handler.value).
-    if (
-      isElementFields(parentObject) &&
-      typeof handler.value === 'object' &&
-      handler.value !== null &&
-      handler.value.$$typeof === REACT_ELEMENT_TYPE
-    ) {
-      const element: any = handler.value;
-      switch (key) {
-        case '3':
-          element.props = resolvedValue;
-          break;
-        case '4':
-          if (__DEV__) {
-            element._owner = resolvedValue;
-          }
-          break;
-      }
-    }
-
-    handler.deps--;
-    initializeChunkIfUnblocked(response, handler);
+    return resolvedValue;
   }
 
-  function reject(error: mixed): void {
-    if (handler.errored) {
-      // We've already errored. We could instead build up an AggregateError
-      // but if there are multiple errors we just take the first one like
-      // Promise.all.
-      return;
+  let promise: null | Thenable<any> = preloadModule(serverReference);
+  if (!promise) {
+    if (bound instanceof ReactPromise) {
+      promise = Promise.resolve(bound);
+    } else {
+      // We only await the bound arguments when they are one of our own chunks.
+      // Anything else could be a foreign thenable whose `then` we must not call.
+      return bindServerReference();
     }
-    const blockedValue = handler.value;
-    const erroredHandler: ErroredInitializationHandler = handler as any;
-    erroredHandler.errored = true;
-    erroredHandler.value = null;
-    erroredHandler.reason = error;
-    const chunk = handler.chunk;
-    if (chunk === null || chunk.status !== BLOCKED) {
-      return;
-    }
-
-    if (__DEV__) {
-      if (
-        typeof blockedValue === 'object' &&
-        blockedValue !== null &&
-        blockedValue.$$typeof === REACT_ELEMENT_TYPE
-      ) {
-        const element = blockedValue;
-        // Conceptually the error happened inside this Element but right before
-        // it was rendered. We don't have a client side component to render but
-        // we can add some DebugInfo to explain that this was conceptually a
-        // Server side error that errored inside this element. That way any stack
-        // traces will point to the nearest JSX that errored - e.g. during
-        // serialization.
-        const erroredComponent: ReactComponentInfo = {
-          name: getComponentNameFromType(element.type) || '',
-          owner: element._owner,
-        };
-        // $FlowFixMe[cannot-write]
-        erroredComponent.debugStack = element._debugStack;
-        if (supportsCreateTask) {
-          // $FlowFixMe[cannot-write]
-          erroredComponent.debugTask = element._debugTask;
-        }
-        chunk._debugInfo.push(erroredComponent);
-      }
-    }
-
-    triggerErrorOnChunk(response, chunk, error);
+  } else if (bound instanceof ReactPromise) {
+    promise = Promise.all([promise, bound]);
   }
 
-  promise.then(fulfill, reject);
-
-  // Return a place holder value for now.
-  return null as any;
+  // The function is waited for like a reference to a row. The chunk stands
+  // for the module and the bound arguments.
+  return waitForReference(
+    createModuleChunk(response, promise),
+    parentObject,
+    key,
+    response,
+    bindServerReference,
+    EMPTY_REFERENCE_PATH,
+    false,
+  );
 }
 
 function loadServerObjectReference(
