@@ -5368,10 +5368,10 @@ __DEV__ &&
       return hook.checkDCE ? !0 : !1;
     })({
       bundleType: 1,
-      version: "19.3.0-www-classic-e1dc39a0-20261216",
+      version: "19.3.0-www-classic-ad68f00c-20261219",
       rendererPackageName: "react-flight-server-fb",
       currentDispatcherRef: ReactSharedInternals,
-      reconcilerVersion: "19.3.0-www-classic-e1dc39a0-20261216",
+      reconcilerVersion: "19.3.0-www-classic-ad68f00c-20261219",
       getCurrentComponentInfo: function () {
         return currentOwnerInDEV;
       }

@@ -7838,42 +7838,43 @@ function commitDeletedPairViewTransitions(deletion) {
   }
 }
 function commitExitViewTransitions(deletion) {
-  if (30 === deletion.tag) {
-    var props = deletion.memoizedProps,
-      name = getViewTransitionName(props, deletion.stateNode),
-      pair =
-        null !== appearingViewTransitions
-          ? appearingViewTransitions.get(name)
-          : void 0,
-      className = getViewTransitionClassName(
-        props.default,
-        void 0 !== pair ? props.share : props.exit
-      );
-    "none" !== className &&
-      applyViewTransitionToHostInstancesRecursive(
-        deletion.child,
-        name,
-        className,
-        null,
-        !1
-      ) &&
-      (void 0 !== pair
-        ? ((className = deletion.stateNode),
-          (pair.paired = className),
-          (className.paired = pair),
-          appearingViewTransitions.delete(name),
-          scheduleViewTransitionEvent(deletion, props.onShare))
-        : (scheduleViewTransitionEvent(deletion, props.onExit),
-          enableViewTransitionParentEnterExit &&
-            commitParentExitViewTransitions(deletion, !1)));
-    null !== appearingViewTransitions &&
-      commitDeletedPairViewTransitions(deletion);
-  } else if (0 !== (deletion.subtreeFlags & 33554432))
-    for (deletion = deletion.child; null !== deletion; )
-      commitExitViewTransitions(deletion), (deletion = deletion.sibling);
-  else
-    null !== appearingViewTransitions &&
-      commitDeletedPairViewTransitions(deletion);
+  if (22 !== deletion.tag || null === deletion.memoizedState)
+    if (30 === deletion.tag) {
+      var props = deletion.memoizedProps,
+        name = getViewTransitionName(props, deletion.stateNode),
+        pair =
+          null !== appearingViewTransitions
+            ? appearingViewTransitions.get(name)
+            : void 0,
+        className = getViewTransitionClassName(
+          props.default,
+          void 0 !== pair ? props.share : props.exit
+        );
+      "none" !== className &&
+        applyViewTransitionToHostInstancesRecursive(
+          deletion.child,
+          name,
+          className,
+          null,
+          !1
+        ) &&
+        (void 0 !== pair
+          ? ((className = deletion.stateNode),
+            (pair.paired = className),
+            (className.paired = pair),
+            appearingViewTransitions.delete(name),
+            scheduleViewTransitionEvent(deletion, props.onShare))
+          : (scheduleViewTransitionEvent(deletion, props.onExit),
+            enableViewTransitionParentEnterExit &&
+              commitParentExitViewTransitions(deletion, !1)));
+      null !== appearingViewTransitions &&
+        commitDeletedPairViewTransitions(deletion);
+    } else if (0 !== (deletion.subtreeFlags & 33554432))
+      for (deletion = deletion.child; null !== deletion; )
+        commitExitViewTransitions(deletion), (deletion = deletion.sibling);
+    else
+      null !== appearingViewTransitions &&
+        commitDeletedPairViewTransitions(deletion);
 }
 function commitNestedViewTransitions(changedParent) {
   for (changedParent = changedParent.child; null !== changedParent; ) {
@@ -7912,12 +7913,13 @@ function restorePairedViewTransitions(parent) {
     }
 }
 function restoreEnterOrExitViewTransitions(fiber) {
-  if (30 === fiber.tag)
-    (fiber.stateNode.paired = null), restorePairedViewTransitions(fiber);
-  else if (0 !== (fiber.subtreeFlags & 33554432))
-    for (fiber = fiber.child; null !== fiber; )
-      restoreEnterOrExitViewTransitions(fiber), (fiber = fiber.sibling);
-  else restorePairedViewTransitions(fiber);
+  if (22 !== fiber.tag || null === fiber.memoizedState)
+    if (30 === fiber.tag)
+      (fiber.stateNode.paired = null), restorePairedViewTransitions(fiber);
+    else if (0 !== (fiber.subtreeFlags & 33554432))
+      for (fiber = fiber.child; null !== fiber; )
+        restoreEnterOrExitViewTransitions(fiber), (fiber = fiber.sibling);
+    else restorePairedViewTransitions(fiber);
 }
 var offscreenSubtreeIsHidden = !1,
   offscreenSubtreeWasHidden = !1,
@@ -7936,11 +7938,19 @@ function commitBeforeMutationEffects(root, firstChild, committedLanes) {
     committedLanes = nextEffect;
     var deletions = committedLanes.deletions;
     if (null !== deletions)
-      for (var i = 0; i < deletions.length; i++) {
+      for (
+        var wasHidden =
+            22 === committedLanes.tag &&
+            null !== committedLanes.alternate &&
+            null !== committedLanes.alternate.memoizedState,
+          i = 0;
+        i < deletions.length;
+        i++
+      ) {
         var deletion = deletions[i];
         doesFiberContain(deletion, focusedInstanceHandle) &&
           (shouldFireAfterActiveInstanceBlur = !0);
-        root && commitExitViewTransitions(deletion);
+        root && !wasHidden && commitExitViewTransitions(deletion);
       }
     if (
       enableViewTransition &&
@@ -8395,6 +8405,7 @@ function hideOrUnhideAllChildrenOnFiber(fiber, isHidden) {
           var props = fiber.memoizedProps;
           (null == props.visible || props.visible) && fiber.stateNode.show();
         }
+        trackHostMutation();
       } catch (error) {
         captureCommitPhaseError(fiber, fiber.return, error);
       }
@@ -8411,6 +8422,7 @@ function hideOrUnhideAllChildrenOnFiber(fiber, isHidden) {
       try {
         var instance$jscomp$0 = fiber.stateNode;
         isHidden ? shim$2(instance$jscomp$0) : shim$2(fiber.stateNode);
+        trackHostMutation();
       } catch (error) {
         captureCommitPhaseError(fiber, fiber.return, error);
       }
@@ -8419,6 +8431,22 @@ function hideOrUnhideAllChildrenOnFiber(fiber, isHidden) {
     case 23:
       null === fiber.memoizedState && hideOrUnhideAllChildren(fiber, isHidden);
       break;
+    case 30:
+      if (enableViewTransition) {
+        instance = pushMutationContext();
+        props = fiber.memoizedProps;
+        "none" !== getViewTransitionClassName(props.default, props.update);
+        hideOrUnhideAllChildren(fiber, isHidden);
+        popMutationContext(instance);
+        break;
+      }
+      hideOrUnhideAllChildren(fiber, isHidden);
+      break;
+    case 4:
+      instance = pushMutationContext();
+      hideOrUnhideAllChildren(fiber, isHidden);
+      popMutationContext(instance);
+      break;
     default:
       hideOrUnhideAllChildren(fiber, isHidden);
   }
@@ -8426,20 +8454,27 @@ function hideOrUnhideAllChildrenOnFiber(fiber, isHidden) {
 function hideOrUnhideNearestPortals(parentFiber, isHidden$jscomp$0) {
   if (parentFiber.subtreeFlags & 67108864)
     for (parentFiber = parentFiber.child; null !== parentFiber; ) {
-      a: {
-        var fiber = parentFiber,
-          isHidden = isHidden$jscomp$0;
-        switch (fiber.tag) {
-          case 4:
-            hideOrUnhideAllChildrenOnFiber(fiber, isHidden);
-            break a;
-          case 22:
-            null === fiber.memoizedState &&
-              hideOrUnhideNearestPortals(fiber, isHidden);
-            break a;
-          default:
+      var fiber = parentFiber,
+        isHidden = isHidden$jscomp$0;
+      switch (fiber.tag) {
+        case 4:
+          hideOrUnhideAllChildrenOnFiber(fiber, isHidden);
+          break;
+        case 22:
+          null === fiber.memoizedState &&
             hideOrUnhideNearestPortals(fiber, isHidden);
-        }
+          break;
+        case 30:
+          if (enableViewTransition) {
+            var props = fiber.memoizedProps;
+            "none" !== getViewTransitionClassName(props.default, props.update);
+            hideOrUnhideNearestPortals(fiber, isHidden);
+            break;
+          }
+          hideOrUnhideNearestPortals(fiber, isHidden);
+          break;
+        default:
+          hideOrUnhideNearestPortals(fiber, isHidden);
       }
       parentFiber = parentFiber.sibling;
     }
@@ -8846,15 +8881,15 @@ function commitMutationEffectsOnFiber(finishedWork, root, lanes) {
       _eventPayloads$ii = null !== current && null !== current.memoizedState;
       retryQueue = offscreenSubtreeIsHidden;
       var prevOffscreenSubtreeWasHidden = offscreenSubtreeWasHidden,
-        prevOffscreenDirectParentIsHidden$119 = offscreenDirectParentIsHidden;
+        prevOffscreenDirectParentIsHidden$120 = offscreenDirectParentIsHidden;
       offscreenSubtreeIsHidden = retryQueue || ii;
       offscreenDirectParentIsHidden =
-        prevOffscreenDirectParentIsHidden$119 || ii;
+        prevOffscreenDirectParentIsHidden$120 || ii;
       offscreenSubtreeWasHidden =
         prevOffscreenSubtreeWasHidden || _eventPayloads$ii;
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
       offscreenSubtreeWasHidden = prevOffscreenSubtreeWasHidden;
-      offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden$119;
+      offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden$120;
       offscreenSubtreeIsHidden = retryQueue;
       commitReconciliationEffects(finishedWork);
       flags & 8192 &&
@@ -9388,14 +9423,14 @@ function commitPassiveMountOnFiber(
         );
       break;
     case 22:
-      var instance$123 = finishedWork.stateNode,
+      var instance$124 = finishedWork.stateNode,
         current = finishedWork.alternate;
       null !== finishedWork.memoizedState
         ? (isViewTransitionEligible &&
             null !== current &&
             null === current.memoizedState &&
             restoreEnterOrExitViewTransitions(current),
-          instance$123._visibility & 2
+          instance$124._visibility & 2
             ? recursivelyTraversePassiveMountEffects(
                 finishedRoot,
                 finishedWork,
@@ -9410,14 +9445,14 @@ function commitPassiveMountOnFiber(
             null !== current &&
             null !== current.memoizedState &&
             restoreEnterOrExitViewTransitions(finishedWork),
-          instance$123._visibility & 2
+          instance$124._visibility & 2
             ? recursivelyTraversePassiveMountEffects(
                 finishedRoot,
                 finishedWork,
                 committedLanes,
                 committedTransitions
               )
-            : ((instance$123._visibility |= 2),
+            : ((instance$124._visibility |= 2),
               recursivelyTraverseReconnectPassiveEffects(
                 finishedRoot,
                 finishedWork,
@@ -9426,7 +9461,7 @@ function commitPassiveMountOnFiber(
                 0 !== (finishedWork.subtreeFlags & 10256) || !1
               )));
       flags & 2048 &&
-        commitOffscreenPassiveMountEffects(finishedWork, instance$123);
+        commitOffscreenPassiveMountEffects(finishedWork, instance$124);
       break;
     case 30:
       if (enableViewTransition) {
@@ -9503,9 +9538,9 @@ function recursivelyTraverseReconnectPassiveEffects(
           );
         break;
       case 22:
-        var instance$124 = finishedWork.stateNode;
+        var instance$125 = finishedWork.stateNode;
         null !== finishedWork.memoizedState
-          ? instance$124._visibility & 2
+          ? instance$125._visibility & 2
             ? recursivelyTraverseReconnectPassiveEffects(
                 finishedRoot,
                 finishedWork,
@@ -9517,7 +9552,7 @@ function recursivelyTraverseReconnectPassiveEffects(
                 finishedRoot,
                 finishedWork
               )
-          : ((instance$124._visibility |= 2),
+          : ((instance$125._visibility |= 2),
             recursivelyTraverseReconnectPassiveEffects(
               finishedRoot,
               finishedWork,
@@ -9527,7 +9562,7 @@ function recursivelyTraverseReconnectPassiveEffects(
             ));
         includeWorkInProgressEffects &&
           flags & 2048 &&
-          commitOffscreenPassiveMountEffects(finishedWork, instance$124);
+          commitOffscreenPassiveMountEffects(finishedWork, instance$125);
         break;
       case 25:
         if (enableTransitionTracing) {
@@ -10526,8 +10561,8 @@ function renderRootSync(root, lanes, shouldYieldForPrerendering) {
       workLoopSync();
       exitStatus = workInProgressRootExitStatus;
       break;
-    } catch (thrownValue$132) {
-      handleThrow(root, thrownValue$132);
+    } catch (thrownValue$133) {
+      handleThrow(root, thrownValue$133);
     }
   while (1);
   lanes && root.shellSuspendCounter++;
@@ -10640,8 +10675,8 @@ function renderRootConcurrent(root, lanes) {
       }
       workLoopConcurrentByScheduler();
       break;
-    } catch (thrownValue$134) {
-      handleThrow(root, thrownValue$134);
+    } catch (thrownValue$135) {
+      handleThrow(root, thrownValue$135);
     }
   while (1);
   lastContextDependency = currentlyRenderingFiber$1 = null;
@@ -11791,24 +11826,24 @@ var slice = Array.prototype.slice,
     };
     return Text;
   })(React.Component);
-var internals$jscomp$inline_1592 = {
+var internals$jscomp$inline_1594 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-e1dc39a0-20261216",
+  version: "19.3.0-www-classic-ad68f00c-20261219",
   rendererPackageName: "react-art",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-e1dc39a0-20261216"
+  reconcilerVersion: "19.3.0-www-classic-ad68f00c-20261219"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_1593 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_1595 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_1593.isDisabled &&
-    hook$jscomp$inline_1593.supportsFiber
+    !hook$jscomp$inline_1595.isDisabled &&
+    hook$jscomp$inline_1595.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_1593.inject(
-        internals$jscomp$inline_1592
+      (rendererID = hook$jscomp$inline_1595.inject(
+        internals$jscomp$inline_1594
       )),
-        (injectedHook = hook$jscomp$inline_1593);
+        (injectedHook = hook$jscomp$inline_1595);
     } catch (err) {}
 }
 var Path = Mode$1.Path;
@@ -11822,4 +11857,4 @@ exports.RadialGradient = RadialGradient;
 exports.Shape = TYPES.SHAPE;
 exports.Surface = Surface;
 exports.Text = Text;
-exports.version = "19.3.0-www-classic-e1dc39a0-20261216";
+exports.version = "19.3.0-www-classic-ad68f00c-20261219";
