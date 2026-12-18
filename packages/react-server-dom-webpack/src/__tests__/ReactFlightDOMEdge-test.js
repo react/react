@@ -3989,4 +3989,35 @@ describe('ReactFlightDOMEdge', () => {
     expect(value.b).toEqual({y: 1});
     expect(value.a.x).toBe(value.b);
   });
+
+  it('waits for the items of a Map that are not there yet', async () => {
+    const rows = [
+      '1:{"x":"$Q0:m"}\n',
+      '0:{"a":"$1","m":[["k","$2"]]}\n',
+      '2:{"y":1}\n',
+    ];
+    let controller;
+    const stream = new ReadableStream({
+      start(c) {
+        controller = c;
+      },
+    });
+    const encoder = new TextEncoder();
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        moduleLoading: null,
+      },
+    });
+    // Read the root as soon as its row arrives.
+    root.then(() => {});
+    for (let i = 0; i < rows.length; i++) {
+      controller.enqueue(encoder.encode(rows[i]));
+      await new Promise(resolve => setImmediate(resolve));
+    }
+    controller.close();
+    const value = await root;
+    expect(value.a.x).toBeInstanceOf(Map);
+    expect(value.a.x.get('k')).toEqual({y: 1});
+  });
 });

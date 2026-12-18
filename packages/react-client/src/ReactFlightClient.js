@@ -1089,6 +1089,12 @@ type InitializationReference = {
   chunk: null | SomeChunk<any>,
   // The references whose paths wait for this one's slot.
   listeners: null | Array<InitializationReference>,
+  // For a reference whose value is built by `map`, like a Map: the value that
+  // `map` reads, while a slot in it is not fulfilled yet, and how far the
+  // search for such a slot has got.
+  input: any,
+  inputIndex: number,
+  inputNames: null | Array<string>,
   isDebug?: boolean, // DEV-only
 };
 type PendingInitializationHandler = {
@@ -2290,6 +2296,27 @@ function fulfillReference(
       break;
     }
 
+    if (
+      (map as any) !== createModel &&
+      (map as any) !== extractIterator &&
+      typeof value === 'object' &&
+      value !== null
+    ) {
+      // `map` reads its input. A Map, for example, copies its entries. So
+      // every slot of the input has to be fulfilled first. An iterator does
+      // not read its entries when it is created.
+      const pending = findPendingInput(reference, value);
+      if (pending !== null) {
+        // Continue from here, at the end of the path, once it is.
+        reference.pathIndex = path.length;
+        reference.chunk = fulfilledChunk;
+        reference.input = value;
+        addSlotListener(pending, reference);
+        return;
+      }
+      reference.input = null;
+    }
+
     const mappedValue = map(response, value, parentObject, key);
     fulfillReferenceSlot(response, reference, mappedValue, fulfilledChunk);
   } catch (error) {
@@ -2299,6 +2326,60 @@ function fulfillReference(
 
   handler.deps--;
   initializeChunkIfUnblocked(response, handler);
+}
+
+// Returns the first slot of `input` that is not fulfilled yet. A fulfilled
+// slot stays fulfilled, so the search continues from where the last one
+// stopped.
+function findPendingInput(
+  reference: InitializationReference,
+  input: any,
+): null | InitializationReference {
+  if (isArray(input)) {
+    // A Map reads the key and value of each entry, and FormData the name
+    // and value.
+    const hasEntryPairs =
+      (reference.map as any) === createMap ||
+      (reference.map as any) === createFormData;
+    for (let i = reference.inputIndex; i < input.length; i++) {
+      const slot = input[i];
+      if (isUnfulfilledReference(slot)) {
+        reference.inputIndex = i;
+        return slot;
+      }
+      if (hasEntryPairs && typeof slot === 'object' && slot !== null) {
+        const entryKey = slot[0];
+        if (isUnfulfilledReference(entryKey)) {
+          reference.inputIndex = i;
+          return entryKey;
+        }
+        const entryValue = slot[1];
+        if (isUnfulfilledReference(entryValue)) {
+          reference.inputIndex = i;
+          return entryValue;
+        }
+      }
+    }
+    reference.inputIndex = input.length;
+    return null;
+  }
+  if (getPrototypeOf(input) !== ObjectPrototype) {
+    return null;
+  }
+  let names = reference.inputNames;
+  if (names === null) {
+    const keys: Array<string> = Object.keys(input) as any;
+    names = reference.inputNames = keys;
+  }
+  for (let i = reference.inputIndex; i < names.length; i++) {
+    const slot = input[names[i]];
+    if (isUnfulfilledReference(slot)) {
+      reference.inputIndex = i;
+      return slot;
+    }
+  }
+  reference.inputIndex = names.length;
+  return null;
 }
 
 function fulfillReferenceSlot(
@@ -2370,7 +2451,8 @@ function fulfillReferenceSlot(
       fulfillReference(
         response,
         waiter,
-        value,
+        // A reference that has finished its path continues with its input.
+        waiter.input !== null ? waiter.input : value,
         waiter.chunk as any,
         waiter.pathIndex,
       );
@@ -2545,6 +2627,9 @@ function createInitializationReference<T>(
     pathIndex: 0,
     chunk: null,
     listeners: null,
+    input: null,
+    inputIndex: 0,
+    inputNames: null,
   };
   if (__DEV__) {
     reference.isDebug = isAwaitingDebugInfo;
