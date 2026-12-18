@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<f3a218f8055ccbb81c0d323138ea2ea3>>
+ * @generated SignedSource<<f572675735a8b151ed6e7a40cfc4415b>>
  */
 
 /*
@@ -3219,6 +3219,8 @@ function prepareToHydrateHostInstance(fiber) {
   instance[internalPropsKey] = props;
   switch (type) {
     case "dialog":
+      listenToNonDelegatedEvent("beforetoggle", instance);
+      listenToNonDelegatedEvent("toggle", instance);
       listenToNonDelegatedEvent("cancel", instance);
       listenToNonDelegatedEvent("close", instance);
       break;
@@ -19298,14 +19300,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2102 = React.version;
 if (
-  "19.3.0-native-fb-9b68ed61-20261219" !==
+  "19.3.0-native-fb-b8346a23-20261219" !==
   isomorphicReactPackageVersion$jscomp$inline_2102
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2102,
-      "19.3.0-native-fb-9b68ed61-20261219"
+      "19.3.0-native-fb-b8346a23-20261219"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -19327,10 +19329,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2672 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-9b68ed61-20261219",
+  version: "19.3.0-native-fb-b8346a23-20261219",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-9b68ed61-20261219"
+  reconcilerVersion: "19.3.0-native-fb-b8346a23-20261219"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2673 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -19435,4 +19437,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-9b68ed61-20261219";
+exports.version = "19.3.0-native-fb-b8346a23-20261219";

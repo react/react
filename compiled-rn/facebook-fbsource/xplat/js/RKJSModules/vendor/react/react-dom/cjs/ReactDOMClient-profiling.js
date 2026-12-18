@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<e8c8084f5d4df0bcdcd9f889150fdf2b>>
+ * @generated SignedSource<<2b1c2f01b5b3dc1523e3c4d968270483>>
  */
 
 /*
@@ -3504,6 +3504,8 @@ function prepareToHydrateHostInstance(fiber) {
   instance[internalPropsKey] = props;
   switch (type) {
     case "dialog":
+      listenToNonDelegatedEvent("beforetoggle", instance);
+      listenToNonDelegatedEvent("toggle", instance);
       listenToNonDelegatedEvent("cancel", instance);
       listenToNonDelegatedEvent("close", instance);
       break;
@@ -21425,14 +21427,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2456 = React.version;
 if (
-  "19.3.0-native-fb-9b68ed61-20261219" !==
+  "19.3.0-native-fb-b8346a23-20261219" !==
   isomorphicReactPackageVersion$jscomp$inline_2456
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2456,
-      "19.3.0-native-fb-9b68ed61-20261219"
+      "19.3.0-native-fb-b8346a23-20261219"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -21454,10 +21456,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2463 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-9b68ed61-20261219",
+  version: "19.3.0-native-fb-b8346a23-20261219",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-9b68ed61-20261219",
+  reconcilerVersion: "19.3.0-native-fb-b8346a23-20261219",
   getLaneLabelMap: function () {
     for (
       var map = new Map(), lane = 1, index$333 = 0;
@@ -21578,4 +21580,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-9b68ed61-20261219";
+exports.version = "19.3.0-native-fb-b8346a23-20261219";
