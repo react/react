@@ -67,6 +67,8 @@ import {
   HostText,
   HostPortal,
   OffscreenComponent,
+  LegacyHiddenComponent,
+  DehydratedFragment,
   ViewTransitionComponent,
 } from './ReactWorkTags';
 import {
@@ -210,6 +212,45 @@ function trackDeletedPairViewTransitions(deletion: Fiber): void {
     }
     child = child.sibling;
   }
+}
+
+// Whether hiding this tree hides a host instance that belongs to the
+// ViewTransition boundary around it. This makes the same decision as
+// hideOrUnhideAllChildren does in a regular commit.
+function hidesHostInstanceOfParentViewTransition(parentFiber: Fiber): boolean {
+  let child = parentFiber.child;
+  while (child !== null) {
+    switch (child.tag) {
+      case HostComponent:
+      case HostHoistable:
+      case HostText:
+      case DehydratedFragment:
+        return true;
+      case OffscreenComponent:
+      case LegacyHiddenComponent:
+        if (
+          child.memoizedState === null &&
+          hidesHostInstanceOfParentViewTransition(child)
+        ) {
+          return true;
+        }
+        // Otherwise this tree was already hidden, so nothing in it changes.
+        break;
+      case ViewTransitionComponent:
+        // Hiding the host instances of a nested boundary is its own exit. It
+        // is not a mutation of the boundary around it.
+        break;
+      case HostPortal:
+        // A portal is not necessarily inside the boundary around it.
+        break;
+      default:
+        if (hidesHostInstanceOfParentViewTransition(child)) {
+          return true;
+        }
+    }
+    child = child.sibling;
+  }
+  return false;
 }
 
 function trackEnterViewTransitions(deletion: Fiber): void {
@@ -972,10 +1013,9 @@ function insertDestinationClonesOfFiber(
       } else if (current !== null && current.memoizedState === null) {
         // Was previously mounted as visible but is now hidden.
         trackEnterViewTransitions(current);
-        // Normally we would only mark something as triggering a mutation if there was
-        // actually a HostInstance below here. If this tree didn't contain a HostInstances
-        // we shouldn't trigger a mutation even though a virtual component was hidden.
-        trackHostMutation();
+        if (hidesHostInstanceOfParentViewTransition(current)) {
+          trackHostMutation();
+        }
       }
       break;
     }
