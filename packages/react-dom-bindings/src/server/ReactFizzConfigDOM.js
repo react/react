@@ -1045,6 +1045,9 @@ export function getSuspenseContentFormatContext(
   );
   let subtreeScope = parentContext.tagScope | ENTER_SCOPE;
   if (viewTransition !== null && viewTransition.share !== 'none') {
+    // A content Instance with no fallback Instance to pair with is a new node
+    // in the parent's update, so it enters under the parent's update class.
+    viewTransition.enter = viewTransition.update;
     // If we have a ViewTransition wrapping Suspense then the appearing animation
     // will be applied just like an "enter" below. Mark it as animating.
     subtreeScope |= APPEARING_SCOPE;
@@ -1083,13 +1086,24 @@ export function getViewTransitionFormatContext(
   }
   if (name == null) {
     const parentViewTransition = parentContext.viewTransition;
-    if (parentViewTransition !== null) {
+    if (
+      parentViewTransition !== null &&
+      parentViewTransition.share !== 'none' &&
+      (parentContext.tagScope & (ENTER_SCOPE | EXIT_SCOPE)) === 0
+    ) {
       // If we have multiple nested ViewTransition and the parent has a "share"
       // but the child doesn't, then the parent ViewTransition can still activate
       // a share scenario so we reuse the name and share from the parent.
       name = parentViewTransition.name;
       share = parentViewTransition.share;
     } else {
+      // Otherwise this gets its own name at reveal time and animates on its own.
+      // Directly below a Suspense boundary the parent context is the synthetic one
+      // from getSuspenseViewTransition, whose "share" is the wrapping ViewTransition's
+      // swap of the fallback for the content. That swap only names Instances the
+      // wrapping ViewTransition can reach, and this ViewTransition claims its own
+      // Instances, so it doesn't pair into the swap. Only an inert ViewTransition
+      // (see getInertViewTransitionFormatContext) leaves them to the wrapper.
       name = 'auto';
       share = 'none'; // share is only relevant if there's an explicit name
     }
@@ -1151,30 +1165,20 @@ export function getViewTransitionFormatContext(
     subtreeScope |= APPEARING_SCOPE;
   }
   if (enableViewTransitionParentEnterExit) {
-    // Parent enter relay: a ViewTransition that is itself entering starts a relay
-    // for its subtree. A nested ViewTransition continues that relay as long as it
-    // opts in with a parentEnter prop that doesn't resolve to "none", or with an
-    // onParentEnter handler. A missing parentEnter (with no handler) or an
-    // explicit "none" stops the relay so descendants below it don't participate.
-    // This mirrors commitParentEnterViewTransitions.
+    subtreeScope = continueParentEnterExitRelay(
+      subtreeScope,
+      parentEnter,
+      parentExit,
+      hasParentEnterHandler,
+      hasParentExitHandler,
+    );
+    // A ViewTransition that is itself entering or exiting starts a relay for
+    // its subtree.
     if (enter !== 'none') {
       subtreeScope |= PARENT_ENTER_SCOPE;
-    } else if (
-      (parentContext.tagScope & PARENT_ENTER_SCOPE) !== 0 &&
-      (parentEnter === 'none' ||
-        (parentEnter === undefined && !hasParentEnterHandler))
-    ) {
-      subtreeScope &= ~PARENT_ENTER_SCOPE;
     }
-    // Parent exit relay: mirror of the enter relay above.
     if (exit !== 'none') {
       subtreeScope |= PARENT_EXIT_SCOPE;
-    } else if (
-      (parentContext.tagScope & PARENT_EXIT_SCOPE) !== 0 &&
-      (parentExit === 'none' ||
-        (parentExit === undefined && !hasParentExitHandler))
-    ) {
-      subtreeScope &= ~PARENT_EXIT_SCOPE;
     }
   }
   return createFormatContext(
@@ -1182,6 +1186,73 @@ export function getViewTransitionFormatContext(
     parentContext.selectedValue,
     subtreeScope,
     viewTransition,
+  );
+}
+
+function continueParentEnterExitRelay(
+  subtreeScope: number,
+  parentEnter: ?string,
+  parentExit: ?string,
+  hasParentEnterHandler: boolean,
+  hasParentExitHandler: boolean,
+): number {
+  // Parent enter relay: a ViewTransition that is itself entering starts a relay
+  // for its subtree. A nested ViewTransition continues that relay as long as it
+  // opts in with a parentEnter prop that doesn't resolve to "none", or with an
+  // onParentEnter handler. A missing parentEnter (with no handler) or an
+  // explicit "none" stops the relay so descendants below it don't participate.
+  // This mirrors commitParentEnterViewTransitions.
+  if (
+    (subtreeScope & PARENT_ENTER_SCOPE) !== 0 &&
+    (parentEnter === 'none' ||
+      (parentEnter === undefined && !hasParentEnterHandler))
+  ) {
+    subtreeScope &= ~PARENT_ENTER_SCOPE;
+  }
+  // Parent exit relay: mirror of the enter relay above.
+  if (
+    (subtreeScope & PARENT_EXIT_SCOPE) !== 0 &&
+    (parentExit === 'none' ||
+      (parentExit === undefined && !hasParentExitHandler))
+  ) {
+    subtreeScope &= ~PARENT_EXIT_SCOPE;
+  }
+  return subtreeScope;
+}
+
+export function getInertViewTransitionFormatContext(
+  parentContext: FormatContext,
+  parentEnter: ?string,
+  parentExit: ?string,
+  hasParentEnterHandler: boolean,
+  hasParentExitHandler: boolean,
+): FormatContext {
+  // We're entering a <ViewTransition> without a name whose every class is "none".
+  // It can never apply a view-transition-name to an Instance, so it's a fragment
+  // for the format context: its children keep the enclosing ViewTransition's
+  // context, and the enclosing enter, exit and update scopes pass through it to
+  // the next ViewTransition or Instance below. It animates nothing itself, so
+  // it doesn't need the ViewTransition instructions. The one thing it takes
+  // part in is the parent enter/exit relay, which every ViewTransition opts
+  // into on its own.
+  if (!enableViewTransitionParentEnterExit) {
+    return parentContext;
+  }
+  const subtreeScope = continueParentEnterExitRelay(
+    parentContext.tagScope,
+    parentEnter,
+    parentExit,
+    hasParentEnterHandler,
+    hasParentExitHandler,
+  );
+  if (subtreeScope === parentContext.tagScope) {
+    return parentContext;
+  }
+  return createFormatContext(
+    parentContext.insertionMode,
+    parentContext.selectedValue,
+    subtreeScope,
+    parentContext.viewTransition,
   );
 }
 

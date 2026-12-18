@@ -83,6 +83,7 @@ import {
   getSuspenseFallbackFormatContext,
   getSuspenseContentFormatContext,
   getViewTransitionFormatContext,
+  getInertViewTransitionFormatContext,
   writeHoistables,
   writePreambleStart,
   writePreambleEnd,
@@ -156,6 +157,7 @@ import {
 import {
   getViewTransitionClassName,
   getViewTransitionName,
+  isInertViewTransition,
 } from './ReactFizzViewTransitionComponent';
 
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
@@ -3150,36 +3152,57 @@ function renderViewTransition(
 ) {
   const prevContext = task.formatContext;
   const prevKeyPath = task.keyPath;
-  // Get the name off props or generate an auto-generated one in case we need it.
-  const autoName = getViewTransitionName(
-    props,
-    task.treeContext,
-    request.resumableState,
-  );
-  task.formatContext = getViewTransitionFormatContext(
-    request.resumableState,
-    prevContext,
-    getViewTransitionClassName(props.default, props.update),
-    getViewTransitionClassName(props.default, props.enter),
-    getViewTransitionClassName(props.default, props.exit),
-    getViewTransitionClassName(props.default, props.share),
-    // Pass `undefined` (rather than the resolved class) when the prop is absent
-    // so the format context can distinguish "no parentEnter/parentExit" (which
-    // stops the relay) from an explicit "auto"/class (which continues it).
+  // Pass `undefined` (rather than the resolved class) when the prop is absent
+  // so the format context can distinguish "no parentEnter/parentExit" (which
+  // stops the relay) from an explicit "auto"/class (which continues it).
+  const parentEnter =
     enableViewTransitionParentEnterExit && props.parentEnter !== undefined
       ? getViewTransitionClassName(props.default, props.parentEnter)
-      : undefined,
+      : undefined;
+  const parentExit =
     enableViewTransitionParentEnterExit && props.parentExit !== undefined
       ? getViewTransitionClassName(props.default, props.parentExit)
-      : undefined,
-    // A ViewTransition with an onParentEnter/onParentExit handler but no class
-    // still relays the activation to its descendants, so the relay must continue
-    // through it even though the handler itself emits no annotation.
-    enableViewTransitionParentEnterExit && props.onParentEnter != null,
-    enableViewTransitionParentEnterExit && props.onParentExit != null,
-    props.name,
-    autoName,
-  );
+      : undefined;
+  // A ViewTransition with an onParentEnter/onParentExit handler but no class
+  // still relays the activation to its descendants, so the relay must continue
+  // through it even though the handler itself emits no annotation.
+  const hasParentEnterHandler =
+    enableViewTransitionParentEnterExit && props.onParentEnter != null;
+  const hasParentExitHandler =
+    enableViewTransitionParentEnterExit && props.onParentExit != null;
+  if (isInertViewTransition(props)) {
+    // This boundary can never name its host instances, so it's transparent to
+    // the enclosing one: its children keep the enclosing context, and the
+    // enclosing boundary's enter, exit and update scopes pass through it.
+    task.formatContext = getInertViewTransitionFormatContext(
+      prevContext,
+      parentEnter,
+      parentExit,
+      hasParentEnterHandler,
+      hasParentExitHandler,
+    );
+  } else {
+    // Get the name off props or generate an auto-generated one in case we need it.
+    const autoName = getViewTransitionName(
+      props,
+      task.treeContext,
+      request.resumableState,
+    );
+    task.formatContext = getViewTransitionFormatContext(
+      request.resumableState,
+      prevContext,
+      getViewTransitionClassName(props.default, props.update),
+      getViewTransitionClassName(props.default, props.enter),
+      getViewTransitionClassName(props.default, props.exit),
+      getViewTransitionClassName(props.default, props.share),
+      parentEnter,
+      parentExit,
+      hasParentEnterHandler,
+      hasParentExitHandler,
+      props.name,
+      autoName,
+    );
+  }
   task.keyPath = keyPath;
   if (props.name != null && props.name !== 'auto') {
     renderNodeDestructive(request, task, props.children, -1);

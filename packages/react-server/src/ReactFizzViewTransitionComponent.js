@@ -71,3 +71,21 @@ export function getViewTransitionClassName(
   }
   return eventClassName;
 }
+
+export function isInertViewTransition(props: ViewTransitionProps): boolean {
+  // A boundary without a name whose every class resolves to "none" can never
+  // apply a view-transition-name to its host instances. It can't animate on
+  // its own, so it doesn't claim the instances below it from an enclosing
+  // boundary.
+  if (props.name != null && props.name !== 'auto') {
+    return false;
+  }
+  return (
+    getViewTransitionClassName(props.default, props.update) === 'none' &&
+    getViewTransitionClassName(props.default, props.enter) === 'none' &&
+    getViewTransitionClassName(props.default, props.exit) === 'none' &&
+    getViewTransitionClassName(props.default, props.share) === 'none' &&
+    getViewTransitionClassName(props.default, props.parentEnter) === 'none' &&
+    getViewTransitionClassName(props.default, props.parentExit) === 'none'
+  );
+}
