@@ -175,39 +175,71 @@ describe('ReactLazy', () => {
     expect(root).toMatchRenderedOutput('Hi');
   });
 
-  it('can reject synchronously without suspending', async () => {
-    const LazyText = lazy(() => ({
-      then(resolve, reject) {
-        reject(new Error('oh no'));
-      },
-    }));
-
-    class ErrorBoundary extends React.Component {
-      state = {};
-      static getDerivedStateFromError(error) {
-        return {message: error.message};
-      }
-      render() {
-        return this.state.message
-          ? `Error: ${this.state.message}`
-          : this.props.children;
-      }
-    }
+  it('can resolve a frozen thenable synchronously', async () => {
+    const LazyText = lazy(() =>
+      Object.freeze({
+        then(resolve) {
+          resolve({default: Text});
+        },
+      }),
+    );
 
     let root;
     await act(() => {
       root = ReactTestRenderer.create(
-        <ErrorBoundary>
-          <Suspense fallback={<Text text="Loading..." />}>
-            <LazyText text="Hi" />
-          </Suspense>
-        </ErrorBoundary>,
+        <Suspense fallback={<Text text="Loading..." />}>
+          <LazyText text="Hi" />
+        </Suspense>,
         {unstable_isConcurrent: true},
       );
     });
-    assertLog([]);
-    expect(root).toMatchRenderedOutput('Error: oh no');
+
+    assertLog(['Hi']);
+    expect(root).toMatchRenderedOutput('Hi');
   });
+
+  it.each([false, true])(
+    'can reject synchronously (frozen: %s)',
+    async frozen => {
+      const LazyText = lazy(() => {
+        const thenable = {
+          then(resolve, reject) {
+            reject(new Error('oh no'));
+          },
+        };
+        return frozen ? Object.freeze(thenable) : thenable;
+      });
+
+      const capturedErrors = [];
+      class ErrorBoundary extends React.Component {
+        state = {};
+        static getDerivedStateFromError(error) {
+          capturedErrors.push(error.message);
+          return {message: error.message};
+        }
+        render() {
+          return this.state.message
+            ? `Error: ${this.state.message}`
+            : this.props.children;
+        }
+      }
+
+      let root;
+      await act(() => {
+        root = ReactTestRenderer.create(
+          <ErrorBoundary>
+            <Suspense fallback={<Text text="Loading..." />}>
+              <LazyText text="Hi" />
+            </Suspense>
+          </ErrorBoundary>,
+          {unstable_isConcurrent: true},
+        );
+      });
+      assertLog([]);
+      expect(root).toMatchRenderedOutput('Error: oh no');
+      expect(new Set(capturedErrors)).toEqual(new Set(['oh no']));
+    },
+  );
 
   it('multiple lazy components', async () => {
     function Foo() {
