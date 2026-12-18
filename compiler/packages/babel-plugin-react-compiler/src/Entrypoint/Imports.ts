@@ -83,6 +83,8 @@ export class ProgramContext {
   knownReferencedNames: Set<string> = new Set();
   // generated imports
   imports: Map<string, Map<string, NonLocalImportSpecifier>> = new Map();
+  // scopes that declare a TS or Flow enum, by enum name (built on first use)
+  #enumScopes: Map<string, Array<BabelScope>> | null = null;
 
   constructor({
     program,
@@ -103,6 +105,29 @@ export class ProgramContext {
 
   isHookName(name: string): boolean {
     return isHookName(name);
+  }
+
+  /**
+   * The scopes that declare a TS or Flow enum named `name`. Babel does not
+   * record enums as bindings, so they are missing from `scope.getBinding()`.
+   */
+  getEnumScopes(name: string): Array<BabelScope> {
+    if (this.#enumScopes === null) {
+      const enumScopes = new Map<string, Array<BabelScope>>();
+      const visitEnum = (
+        path: NodePath<t.TSEnumDeclaration | t.EnumDeclaration>,
+      ): void => {
+        getOrInsertWith(enumScopes, path.node.id.name, () => []).push(
+          path.scope,
+        );
+      };
+      this.scope.path.traverse({
+        TSEnumDeclaration: visitEnum,
+        EnumDeclaration: visitEnum,
+      });
+      this.#enumScopes = enumScopes;
+    }
+    return this.#enumScopes.get(name) ?? [];
   }
 
   hasReference(name: string): boolean {

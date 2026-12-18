@@ -32,6 +32,11 @@ export interface ImportBindingData {
   imported?: string;
 }
 
+export interface EnumDeclarationData {
+  name: string;
+  scope: number;
+}
+
 export interface ScopeInfo {
   scopes: Array<ScopeData>;
   bindings: Array<BindingData>;
@@ -40,6 +45,7 @@ export interface ScopeInfo {
   referenceToBinding: Record<number, number>;
   refNodeIdToBinding: Record<number, number>;
   nodeIdToScope: Record<number, number>;
+  enumDeclarations: Array<EnumDeclarationData>;
   programScope: number;
 }
 
@@ -133,6 +139,7 @@ export function extractScopeInfo(program: NodePath<t.Program>): ScopeInfo {
   const referenceToBinding: Record<number, number> = {};
   const refNodeIdToBinding: Record<number, number> = {};
   const nodeIdToScope: Record<number, number> = {};
+  const enumDeclarations: Array<EnumDeclarationData> = [];
 
   let nextNodeId = 1;
   function getOrAssignNodeId(node: t.Node): number {
@@ -295,6 +302,17 @@ export function extractScopeInfo(program: NodePath<t.Program>): ScopeInfo {
   program.traverse({
     enter(path) {
       registerScope(path.scope as any, path);
+      // Babel does not record TS or Flow enums as bindings, so list them separately
+      const node = path.node as any;
+      if (
+        node.type === 'TSEnumDeclaration' ||
+        node.type === 'EnumDeclaration'
+      ) {
+        const scope = scopeUidToId.get(String((path.scope as any).uid));
+        if (scope != null) {
+          enumDeclarations.push({name: node.id.name, scope});
+        }
+      }
     },
   });
 
@@ -392,6 +410,7 @@ export function extractScopeInfo(program: NodePath<t.Program>): ScopeInfo {
     referenceToBinding,
     refNodeIdToBinding,
     nodeIdToScope,
+    enumDeclarations,
     programScope: programScopeId,
   };
 }
