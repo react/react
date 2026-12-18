@@ -642,9 +642,15 @@ export class Environment {
         // linting drops to be more compatible with compiler analysis
         return true;
       }
-      case 'client':
-      case 'ssr': {
+      case 'client': {
         return true;
+      }
+      case 'ssr': {
+        /*
+         * React keeps memoized values when a render-phase update renders a component again, so
+         * optimizeForSSR inlines useMemo/useCallback only in a function that renders once
+         */
+        return false;
       }
       default: {
         assertExhaustive(

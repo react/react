@@ -117,15 +117,17 @@ pub fn compile_fn(
     }
     context.timing.stop();
 
-    context.timing.start("DropManualMemoization");
-    react_compiler_optimization::drop_manual_memoization(&mut hir, &mut env)?;
-    context.timing.stop();
-
-    if context.debug_enabled {
-        context.timing.start("debug_print:DropManualMemoization");
-        let debug_drop_memo = debug_print::debug_hir(&hir, &env);
-        context.log_debug(DebugLogEntry::new("DropManualMemoization", debug_drop_memo));
+    if env.enable_drop_manual_memoization() {
+        context.timing.start("DropManualMemoization");
+        react_compiler_optimization::drop_manual_memoization(&mut hir, &mut env)?;
         context.timing.stop();
+
+        if context.debug_enabled {
+            context.timing.start("debug_print:DropManualMemoization");
+            let debug_drop_memo = debug_print::debug_hir(&hir, &env);
+            context.log_debug(DebugLogEntry::new("DropManualMemoization", debug_drop_memo));
+            context.timing.stop();
+        }
     }
 
     context
@@ -335,7 +337,7 @@ pub fn compile_fn(
 
     if env.output_mode == OutputMode::Ssr {
         context.timing.start("OptimizeForSSR");
-        react_compiler_optimization::optimize_for_ssr(&mut hir, &env);
+        react_compiler_optimization::optimize_for_ssr(&mut hir, &mut env);
         context.timing.stop();
 
         if context.debug_enabled {
@@ -1677,7 +1679,9 @@ fn run_pipeline_passes(
 ) -> Result<CodegenFunction, CompilerError> {
     react_compiler_optimization::prune_maybe_throws(hir, &mut env.functions)?;
 
-    react_compiler_optimization::drop_manual_memoization(hir, env)?;
+    if env.enable_drop_manual_memoization() {
+        react_compiler_optimization::drop_manual_memoization(hir, env)?;
+    }
 
     react_compiler_optimization::inline_immediately_invoked_function_expressions(hir, env);
 

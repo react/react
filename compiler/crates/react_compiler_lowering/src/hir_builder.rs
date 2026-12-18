@@ -800,8 +800,14 @@ impl<'a> HirBuilder<'a> {
 
         // Check for unreachable blocks that contain FunctionExpression instructions.
         // These could contain hoisted declarations that we can't safely remove.
+        // A block is dropped if it is unreachable, and an unreachable fallthrough (such
+        // as the code after a `switch` whose cases all return) keeps its block but loses
+        // its instructions.
         for (id, block) in &hir.blocks {
-            if !rpo_blocks.contains_key(id) {
+            let dropped = rpo_blocks
+                .get(id)
+                .is_none_or(|kept| kept.instructions.len() != block.instructions.len());
+            if dropped {
                 let has_function_expr = block.instructions.iter().any(|&instr_id| {
                     matches!(
                         instructions[instr_id.0 as usize].value,

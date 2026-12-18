@@ -378,8 +378,14 @@ export default class HIRBuilder {
     };
     const rpoBlocks = getReversePostorderedBlocks(ir);
     for (const [id, block] of ir.blocks) {
+      /*
+       * A block is dropped if it is unreachable, and an unreachable fallthrough (such as the
+       * code after a `switch` whose cases all return) keeps its block but loses its instructions
+       */
+      const kept = rpoBlocks.get(id);
       if (
-        !rpoBlocks.has(id) &&
+        (kept === undefined ||
+          kept.instructions.length !== block.instructions.length) &&
         block.instructions.some(
           instr => instr.value.kind === 'FunctionExpression',
         )

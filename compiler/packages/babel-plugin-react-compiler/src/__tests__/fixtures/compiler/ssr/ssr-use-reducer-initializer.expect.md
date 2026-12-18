@@ -34,9 +34,12 @@ const initializer = (x) => {
 };
 
 function Component() {
-  const state = initializer(0);
+  const [state] = useReducer(_temp, 0, initializer);
 
   return <input value={state} />;
+}
+function _temp(_, next) {
+  return next;
 }
 
 ```
