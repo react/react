@@ -1,27 +1,27 @@
 # Status
 
-Overall: 1831/1831 passing, 0 failed. Rust/TypeScript comparison through PruneHoistedContexts; frontier: none. Code comparison: 1831/1831, 0 failed.
+Overall: 1861/1861 passing, 0 failed. Rust/TypeScript comparison through PruneHoistedContexts; frontier: none. Code comparison: 1861/1861, 0 failed.
 
-Snap (end-to-end): 1832/1832 passed, 0 failed for both Rust and TypeScript.
+Snap (end-to-end): 1862/1862 passed, 0 failed for both Rust and TypeScript.
 
 ## Transformation passes
 
-HIR: complete (1737/1737, 0 failures)
-PruneMaybeThrows: complete (1737/1737, 0 failures)
-ValidateUseMemo: complete (1736/1736, 0 failures)
-DropManualMemoization: complete (1736/1736, 0 failures)
-MergeConsecutiveBlocks: complete (1736/1736, 0 failures)
-SSA: complete (1735/1735, 0 failures)
+HIR: complete (1767/1767, 0 failures)
+PruneMaybeThrows: complete (1767/1767, 0 failures)
+ValidateUseMemo: complete (1766/1766, 0 failures)
+DropManualMemoization: complete (1766/1766, 0 failures)
+MergeConsecutiveBlocks: complete (1766/1766, 0 failures)
+SSA: complete (1765/1765, 0 failures)
 EliminateRedundantPhi: complete
-ConstantPropagation: complete (1735/1735, 0 failures)
-InferTypes: complete (1735/1735, 0 failures)
-ValidateHooksUsage: complete (1735/1735, 0 failures)
+ConstantPropagation: complete (1765/1765, 0 failures)
+InferTypes: complete (1765/1765, 0 failures)
+ValidateHooksUsage: complete (1765/1765, 0 failures)
 OptimizePropsMethodCalls: complete
 AnalyseFunctions: complete
-AnalyseFunction (inner): complete (585/585, 0 failures)
+AnalyseFunction (inner): complete (601/601, 0 failures)
 InferMutationAliasingEffects: complete (1643/1643)
 OptimizeForSSR: complete (5/5, 0 failures)
-DeadCodeElimination: complete (1724/1724, 0 failures)
+DeadCodeElimination: complete (1754/1754, 0 failures)
 InferMutationAliasingRanges: complete
 InferReactivePlaces: complete
 ValidateExhaustiveDependencies: complete
@@ -30,8 +30,8 @@ InferReactiveScopeVariables: complete
 MemoizeFbtAndMacroOperandsInSameScope: complete
 outlineJSX: complete (conditional on enableJsxOutlining)
 NameAnonymousFunctions: complete (2/2, conditional)
-OutlineFunctions: complete (1723/1723, 0 failures)
-AlignMethodCallScopes: complete (1723/1723, 0 failures)
+OutlineFunctions: complete (1753/1753, 0 failures)
+AlignMethodCallScopes: complete (1753/1753, 0 failures)
 AlignObjectMethodScopes: complete
 PruneUnusedLabelsHIR: complete
 AlignReactiveScopesToBlockScopesHIR: complete
@@ -40,26 +40,38 @@ BuildReactiveScopeTerminalsHIR: complete
 FlattenReactiveLoopsHIR: complete
 FlattenScopesWithHooksOrUseHIR: complete
 PropagateScopeDependenciesHIR: complete
-BuildReactiveFunction: complete (1722/1722, 0 failures)
+BuildReactiveFunction: complete (1752/1752, 0 failures)
 AssertWellFormedBreakTargets: complete
 PruneUnusedLabels: complete
 AssertScopeInstructionsWithinScopes: complete
-PruneNonEscapingScopes: complete (1722/1722, 0 failures)
+PruneNonEscapingScopes: complete (1752/1752, 0 failures)
 PruneNonReactiveDependencies: complete
 PruneUnusedScopes: complete
 MergeReactiveScopesThatInvalidateTogether: complete
 PruneAlwaysInvalidatingScopes: complete
-PropagateEarlyReturns: complete (1722/1722, 0 failures)
+PropagateEarlyReturns: complete (1752/1752, 0 failures)
 PruneUnusedLValues: complete
-PromoteUsedTemporaries: complete (1722/1722, 0 failures)
+PromoteUsedTemporaries: complete (1752/1752, 0 failures)
 ExtractScopeDeclarationsFromDestructuring: complete
-StabilizeBlockIds: complete (1722/1722, 0 failures)
-RenameVariables: complete (1722/1722, 0 failures)
-PruneHoistedContexts: complete (1720/1720, 0 failures)
+StabilizeBlockIds: complete (1752/1752, 0 failures)
+RenameVariables: complete (1752/1752, 0 failures)
+PruneHoistedContexts: complete (1750/1750, 0 failures)
 ValidatePreservedManualMemoization: complete
-Codegen: complete (1831/1831 code comparison)
+Codegen: complete (1861/1861 code comparison)
 
 # Logs
+
+## 20261208-144751 Detect crypto.randomUUID calls during render
+
+Add matching impurity signatures for the global crypto.randomUUID method in
+TypeScript and Rust. Cover render and useMemo calls while preserving valid
+calls in event handlers, effects, lazy state initializers, and local bindings.
+Register the Hermes parser in the ESLint backend comparison so it compares
+actual compiler diagnostics rather than filtered parser failures.
+
+Rust/TypeScript IR and code comparisons pass 1861/1861 with no frontier. Both
+snap backends pass 1862/1862. Rust workspace tests pass 65/65 and ESLint tests
+pass 72/72, including live backend comparisons.
 
 ## 20261012-143847 Traverse outlined JSX in place
 
