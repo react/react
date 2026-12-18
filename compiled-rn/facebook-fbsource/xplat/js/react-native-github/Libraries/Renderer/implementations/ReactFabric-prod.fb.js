@@ -7,20 +7,20 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<8ae37fa854bcdba3073eb1d12355db3b>>
+ * @generated SignedSource<<2291b5087f3fe2a1d803762bc10aa8e2>>
  */
 
 "use strict";
 require("react-native/setup-env");
 var React = require("react"),
   reactPrivateInterface = require("react-native/react-private-interface"),
-  dynamicFlagsUntyped = require("ReactNativeInternalFeatureFlags"),
+  dynamicFlags = require("ReactNativeInternalFeatureFlags"),
   Scheduler = require("scheduler"),
   assign = Object.assign,
-  alwaysThrottleRetries = dynamicFlagsUntyped.alwaysThrottleRetries,
-  enableObjectFiber = dynamicFlagsUntyped.enableObjectFiber,
+  alwaysThrottleRetries = dynamicFlags.alwaysThrottleRetries,
+  enableObjectFiber = dynamicFlags.enableObjectFiber,
   passChildrenWhenCloningPersistedNodes =
-    dynamicFlagsUntyped.passChildrenWhenCloningPersistedNodes;
+    dynamicFlags.passChildrenWhenCloningPersistedNodes;
 function getNearestMountedFiber(fiber) {
   for (var node = fiber, nextNode = node; nextNode && !nextNode.alternate; )
     (node = nextNode),
@@ -11132,10 +11132,10 @@ batchedUpdatesImpl = function (fn, a) {
 var roots = new Map(),
   internals$jscomp$inline_1196 = {
     bundleType: 0,
-    version: "19.3.0-native-fb-e1dc39a0-20261216",
+    version: "19.3.0-native-fb-9b30a628-20261218",
     rendererPackageName: "react-native-renderer",
     currentDispatcherRef: ReactSharedInternals,
-    reconcilerVersion: "19.3.0-native-fb-e1dc39a0-20261216"
+    reconcilerVersion: "19.3.0-native-fb-9b30a628-20261218"
   };
 null !== extraDevToolsConfig &&
   (internals$jscomp$inline_1196.rendererConfig = extraDevToolsConfig);

@@ -7,14 +7,14 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<92f7ede21e3e95198b5447b20184e4fc>>
+ * @generated SignedSource<<e9619add5aaada1b8dc7f9da7fd2d9d5>>
  */
 
 /*
  Modernizr 3.0.0pre (Custom Build) | MIT
 */
 "use strict";
-var dynamicFlagsUntyped = require("ReactNativeInternalFeatureFlags"),
+var dynamicFlags = require("ReactNativeInternalFeatureFlags"),
   Scheduler = require("scheduler"),
   React = require("react"),
   ReactDOM = require("react-dom");
@@ -33,8 +33,8 @@ function formatProdErrorMessage(code) {
     " for the full message or use the non-minified dev environment for full errors and additional helpful warnings."
   );
 }
-var alwaysThrottleRetries = dynamicFlagsUntyped.alwaysThrottleRetries,
-  enableObjectFiber = dynamicFlagsUntyped.enableObjectFiber;
+var alwaysThrottleRetries = dynamicFlags.alwaysThrottleRetries,
+  enableObjectFiber = dynamicFlags.enableObjectFiber;
 function isValidContainer(node) {
   return !(
     !node ||
@@ -21337,14 +21337,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2460 = React.version;
 if (
-  "19.3.0-native-fb-e1dc39a0-20261216" !==
+  "19.3.0-native-fb-9b30a628-20261218" !==
   isomorphicReactPackageVersion$jscomp$inline_2460
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2460,
-      "19.3.0-native-fb-e1dc39a0-20261216"
+      "19.3.0-native-fb-9b30a628-20261218"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -21366,10 +21366,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2467 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-e1dc39a0-20261216",
+  version: "19.3.0-native-fb-9b30a628-20261218",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-e1dc39a0-20261216",
+  reconcilerVersion: "19.3.0-native-fb-9b30a628-20261218",
   getLaneLabelMap: function () {
     for (
       var map = new Map(), lane = 1, index$332 = 0;
@@ -21490,4 +21490,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-e1dc39a0-20261216";
+exports.version = "19.3.0-native-fb-9b30a628-20261218";

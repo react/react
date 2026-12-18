@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<18ca6eb3ed919e516962472d2984fc1d>>
+ * @generated SignedSource<<a1cd3eda06381b531d4a51a2fa3396c5>>
  */
 
 /*
@@ -27682,14 +27682,13 @@ __DEV__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart &&
       __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart(Error());
-    var dynamicFlagsUntyped = require("ReactNativeInternalFeatureFlags"),
+    var dynamicFlags = require("ReactNativeInternalFeatureFlags"),
       Scheduler = require("scheduler"),
       React = require("react"),
       ReactDOM = require("react-dom"),
-      alwaysThrottleRetries = dynamicFlagsUntyped.alwaysThrottleRetries,
-      enableObjectFiber = dynamicFlagsUntyped.enableObjectFiber,
-      enableConditionalUseWarning =
-        dynamicFlagsUntyped.enableConditionalUseWarning,
+      alwaysThrottleRetries = dynamicFlags.alwaysThrottleRetries,
+      enableObjectFiber = dynamicFlags.enableObjectFiber,
+      enableConditionalUseWarning = dynamicFlags.enableConditionalUseWarning,
       searchTarget = null,
       searchBoundary = null,
       assign = Object.assign,
@@ -31987,11 +31986,11 @@ __DEV__ &&
     };
     (function () {
       var isomorphicReactPackageVersion = React.version;
-      if ("19.3.0-native-fb-e1dc39a0-20261216" !== isomorphicReactPackageVersion)
+      if ("19.3.0-native-fb-9b30a628-20261218" !== isomorphicReactPackageVersion)
         throw Error(
           'Incompatible React versions: The "react" and "react-dom" packages must have the exact same version. Instead got:\n  - react:      ' +
             (isomorphicReactPackageVersion +
-              "\n  - react-dom:  19.3.0-native-fb-e1dc39a0-20261216\nLearn more: https://react.dev/warnings/version-mismatch")
+              "\n  - react-dom:  19.3.0-native-fb-9b30a628-20261218\nLearn more: https://react.dev/warnings/version-mismatch")
         );
     })();
     ("function" === typeof Map &&
@@ -32028,10 +32027,10 @@ __DEV__ &&
       !(function () {
         var internals = {
           bundleType: 1,
-          version: "19.3.0-native-fb-e1dc39a0-20261216",
+          version: "19.3.0-native-fb-9b30a628-20261218",
           rendererPackageName: "react-dom",
           currentDispatcherRef: ReactSharedInternals,
-          reconcilerVersion: "19.3.0-native-fb-e1dc39a0-20261216"
+          reconcilerVersion: "19.3.0-native-fb-9b30a628-20261218"
         };
         internals.overrideHookState = overrideHookState;
         internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -32521,7 +32520,7 @@ __DEV__ &&
     exports.useFormStatus = function () {
       return resolveDispatcher().useHostTransitionStatus();
     };
-    exports.version = "19.3.0-native-fb-e1dc39a0-20261216";
+    exports.version = "19.3.0-native-fb-9b30a628-20261218";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

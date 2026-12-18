@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<e9f7d5e524ed2392f59f6c66edf9a185>>
+ * @generated SignedSource<<844aba779edba119a09d29fac795a535>>
  */
 
 "use strict";
@@ -17421,15 +17421,14 @@ __DEV__ &&
     require("react-native/setup-env");
     var React = require("react"),
       reactPrivateInterface = require("react-native/react-private-interface"),
-      dynamicFlagsUntyped = require("ReactNativeInternalFeatureFlags"),
+      dynamicFlags = require("ReactNativeInternalFeatureFlags"),
       Scheduler = require("scheduler"),
       assign = Object.assign,
-      alwaysThrottleRetries = dynamicFlagsUntyped.alwaysThrottleRetries,
-      enableObjectFiber = dynamicFlagsUntyped.enableObjectFiber,
+      alwaysThrottleRetries = dynamicFlags.alwaysThrottleRetries,
+      enableObjectFiber = dynamicFlags.enableObjectFiber,
       passChildrenWhenCloningPersistedNodes =
-        dynamicFlagsUntyped.passChildrenWhenCloningPersistedNodes,
-      enableConditionalUseWarning =
-        dynamicFlagsUntyped.enableConditionalUseWarning,
+        dynamicFlags.passChildrenWhenCloningPersistedNodes,
+      enableConditionalUseWarning = dynamicFlags.enableConditionalUseWarning,
       REACT_LEGACY_ELEMENT_TYPE = Symbol.for("react.element"),
       REACT_ELEMENT_TYPE = Symbol.for("react.transitional.element"),
       REACT_PORTAL_TYPE = Symbol.for("react.portal"),
@@ -19713,10 +19712,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-native-fb-e1dc39a0-20261216",
+        version: "19.3.0-native-fb-9b30a628-20261218",
         rendererPackageName: "react-native-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-native-fb-e1dc39a0-20261216"
+        reconcilerVersion: "19.3.0-native-fb-9b30a628-20261218"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);

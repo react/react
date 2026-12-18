@@ -7,14 +7,14 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<db839a06e9be928e887dc1ff3655c5bd>>
+ * @generated SignedSource<<f7d180d9d194c3dadffe3ba7e23f5479>>
  */
 
 /*
  Modernizr 3.0.0pre (Custom Build) | MIT
 */
 "use strict";
-var dynamicFlagsUntyped = require("ReactNativeInternalFeatureFlags"),
+var dynamicFlags = require("ReactNativeInternalFeatureFlags"),
   Scheduler = require("scheduler"),
   React = require("react"),
   ReactDOM = require("react-dom");
@@ -33,8 +33,8 @@ function formatProdErrorMessage(code) {
     " for the full message or use the non-minified dev environment for full errors and additional helpful warnings."
   );
 }
-var alwaysThrottleRetries = dynamicFlagsUntyped.alwaysThrottleRetries,
-  enableObjectFiber = dynamicFlagsUntyped.enableObjectFiber;
+var alwaysThrottleRetries = dynamicFlags.alwaysThrottleRetries,
+  enableObjectFiber = dynamicFlags.enableObjectFiber;
 function isValidContainer(node) {
   return !(
     !node ||
@@ -19227,14 +19227,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2107 = React.version;
 if (
-  "19.3.0-native-fb-e1dc39a0-20261216" !==
+  "19.3.0-native-fb-9b30a628-20261218" !==
   isomorphicReactPackageVersion$jscomp$inline_2107
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2107,
-      "19.3.0-native-fb-e1dc39a0-20261216"
+      "19.3.0-native-fb-9b30a628-20261218"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -19256,10 +19256,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2676 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-e1dc39a0-20261216",
+  version: "19.3.0-native-fb-9b30a628-20261218",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-e1dc39a0-20261216"
+  reconcilerVersion: "19.3.0-native-fb-9b30a628-20261218"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2677 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -19536,4 +19536,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-native-fb-e1dc39a0-20261216";
+exports.version = "19.3.0-native-fb-9b30a628-20261218";

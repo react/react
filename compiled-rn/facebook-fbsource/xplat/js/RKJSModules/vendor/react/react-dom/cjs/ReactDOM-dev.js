@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<7cab2a15ab34c0589675829425f6857d>>
+ * @generated SignedSource<<807f64c9acd6928545c58c9347c39841>>
  */
 
 "use strict";
@@ -433,5 +433,5 @@ __DEV__ &&
     exports.useFormStatus = function () {
       return resolveDispatcher().useHostTransitionStatus();
     };
-    exports.version = "19.3.0-native-fb-e1dc39a0-20261216";
+    exports.version = "19.3.0-native-fb-9b30a628-20261218";
   })();

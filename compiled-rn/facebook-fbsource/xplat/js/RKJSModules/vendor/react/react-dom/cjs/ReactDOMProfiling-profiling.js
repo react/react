@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<d903c91a6768f3215f491f022b0d0a29>>
+ * @generated SignedSource<<2a008ab4f36fbc7b6982fa5771f830fb>>
  */
 
 /*
@@ -18,7 +18,7 @@
   "function" ===
     typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart &&
   __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStart(Error());
-var dynamicFlagsUntyped = require("ReactNativeInternalFeatureFlags"),
+var dynamicFlags = require("ReactNativeInternalFeatureFlags"),
   Scheduler = require("scheduler"),
   React = require("react"),
   ReactDOM = require("react-dom");
@@ -37,8 +37,8 @@ function formatProdErrorMessage(code) {
     " for the full message or use the non-minified dev environment for full errors and additional helpful warnings."
   );
 }
-var alwaysThrottleRetries = dynamicFlagsUntyped.alwaysThrottleRetries,
-  enableObjectFiber = dynamicFlagsUntyped.enableObjectFiber;
+var alwaysThrottleRetries = dynamicFlags.alwaysThrottleRetries,
+  enableObjectFiber = dynamicFlags.enableObjectFiber;
 function isValidContainer(node) {
   return !(
     !node ||
@@ -21358,14 +21358,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2461 = React.version;
 if (
-  "19.3.0-native-fb-e1dc39a0-20261216" !==
+  "19.3.0-native-fb-9b30a628-20261218" !==
   isomorphicReactPackageVersion$jscomp$inline_2461
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2461,
-      "19.3.0-native-fb-e1dc39a0-20261216"
+      "19.3.0-native-fb-9b30a628-20261218"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -21387,10 +21387,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2468 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-e1dc39a0-20261216",
+  version: "19.3.0-native-fb-9b30a628-20261218",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-e1dc39a0-20261216",
+  reconcilerVersion: "19.3.0-native-fb-9b30a628-20261218",
   getLaneLabelMap: function () {
     for (
       var map = new Map(), lane = 1, index$332 = 0;
@@ -21683,7 +21683,7 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-native-fb-e1dc39a0-20261216";
+exports.version = "19.3.0-native-fb-9b30a628-20261218";
 "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
   "function" ===
     typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&
