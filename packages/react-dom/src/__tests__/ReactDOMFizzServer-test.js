@@ -1919,6 +1919,69 @@ describe('ReactDOMFizzServer', () => {
     expect(getVisibleChildren(container)).toEqual(<div>Hello World</div>);
   });
 
+  it('does not change content that streamed into an Activity while it was hidden when it is revealed', async () => {
+    let setMode;
+    function App({children}) {
+      const [mode, _setMode] = React.useState('visible');
+      setMode = _setMode;
+      return (
+        <div>
+          <React.Activity mode={mode}>{children}</React.Activity>
+        </div>
+      );
+    }
+
+    const children = (
+      <Suspense fallback={<p>Loading...</p>}>
+        <h1 style={{color: 'red'}}>
+          <AsyncText text="Hello" />
+        </h1>
+        <AsyncText text="World" />
+      </Suspense>
+    );
+
+    window.__INIT__ = function () {
+      ReactDOMClient.hydrateRoot(container, <App>{children}</App>);
+    };
+
+    await act(() => {
+      const {pipe} = renderToPipeableStream(<App>{children}</App>, {
+        bootstrapScriptContent: '__INIT__();',
+      });
+      pipe(writable);
+    });
+    await waitForAll([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>Loading...</p>
+      </div>,
+    );
+
+    // Hide the Activity while the server is still working on the content.
+    await clientAct(() => setMode('hidden'));
+    const boundary =
+      container.getElementsByTagName('p')[0].previousSibling.previousSibling;
+    expect(boundary.data).toBe('$?');
+
+    // The server finishes the content, and it replaces the fallback. Hold
+    // back the retry, so that the boundary does not hydrate yet.
+    boundary._reactRetry = () => {};
+    await act(() => {
+      resolveText('Hello');
+      resolveText('World');
+    });
+
+    // Revealing puts back what was saved when the fallback was hidden. The
+    // content has nothing saved from before it was hidden, so its style and
+    // its text are left as the server sent them.
+    await clientAct(() => setMode('visible'));
+    const h1 = container.getElementsByTagName('h1')[0];
+    expect(h1.getAttribute('style')).toBe('color:red');
+    expect(container.getElementsByTagName('div')[0].textContent).toBe(
+      'HelloWorld',
+    );
+  });
+
   it('waits for pending content to come in from the server and then hydrates it', async () => {
     const ref = React.createRef();
 
