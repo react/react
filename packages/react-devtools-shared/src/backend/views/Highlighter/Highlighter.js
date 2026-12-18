@@ -12,12 +12,11 @@ import type {HostInstance} from '../../types';
 
 import {isReactNativeEnvironment} from 'react-devtools-shared/src/backend/utils';
 
-import Overlay from './Overlay';
+import {hideHighlight, showHighlight} from '../canvas';
 
 const SHOW_DURATION = 2000;
 
 let timeoutID: TimeoutID | null = null;
-let overlay: Overlay | null = null;
 
 function hideOverlayNative(agent: Agent): void {
   agent.emit('hideNativeHighlight');
@@ -26,10 +25,7 @@ function hideOverlayNative(agent: Agent): void {
 function hideOverlayWeb(): void {
   timeoutID = null;
 
-  if (overlay !== null) {
-    overlay.remove();
-    overlay = null;
-  }
+  hideHighlight();
 }
 
 export function hideOverlay(agent: Agent): void {
@@ -46,7 +42,7 @@ function showOverlayNative(
 }
 
 function showOverlayWeb(
-  elements: $ReadOnlyArray<HTMLElement>,
+  nodes: $ReadOnlyArray<HTMLElement | Text>,
   componentName: string | null,
   agent: Agent,
   hideAfterTimeout: boolean,
@@ -55,11 +51,29 @@ function showOverlayWeb(
     clearTimeout(timeoutID);
   }
 
-  if (overlay === null) {
-    overlay = new Overlay(agent);
-  }
+  // We can't get the size of text nodes or comment nodes. React as of v15
+  // heavily uses comment nodes to delimit text.
+  // TODO: We actually can measure text nodes. We should.
+  const elements: $ReadOnlyArray<HTMLElement> = nodes.filter(
+    node => node.nodeType === Node.ELEMENT_NODE,
+  ) as any;
 
-  overlay.inspect(elements, componentName);
+  if (elements.length === 0) {
+    hideHighlight();
+  } else {
+    let name = componentName;
+    if (!name) {
+      const element = elements[0];
+      name = element.nodeName.toLowerCase();
+
+      const ownerName = agent.getComponentNameForHostInstance(element);
+      if (ownerName) {
+        name += ' (in ' + ownerName + ')';
+      }
+    }
+
+    showHighlight(elements, name);
+  }
 
   if (hideAfterTimeout) {
     timeoutID = setTimeout(() => hideOverlay(agent), SHOW_DURATION);
