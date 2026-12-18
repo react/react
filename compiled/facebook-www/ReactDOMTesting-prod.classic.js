@@ -2481,6 +2481,8 @@ function prepareToHydrateHostInstance(fiber) {
   updateFiberProps(instance, props);
   switch (type) {
     case "dialog":
+      listenToNonDelegatedEvent("beforetoggle", instance);
+      listenToNonDelegatedEvent("toggle", instance);
       listenToNonDelegatedEvent("cancel", instance);
       listenToNonDelegatedEvent("close", instance);
       break;
@@ -21234,14 +21236,14 @@ function getCrossOriginStringAs(as, input) {
 }
 var isomorphicReactPackageVersion$jscomp$inline_2096 = React.version;
 if (
-  "19.3.0-www-classic-9b68ed61-20261219" !==
+  "19.3.0-www-classic-b8346a23-20261219" !==
   isomorphicReactPackageVersion$jscomp$inline_2096
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2096,
-      "19.3.0-www-classic-9b68ed61-20261219"
+      "19.3.0-www-classic-b8346a23-20261219"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -21259,10 +21261,10 @@ Internals.Events = [
 ];
 var internals$jscomp$inline_2616 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-9b68ed61-20261219",
+  version: "19.3.0-www-classic-b8346a23-20261219",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-9b68ed61-20261219"
+  reconcilerVersion: "19.3.0-www-classic-b8346a23-20261219"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2617 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -21857,4 +21859,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-classic-9b68ed61-20261219";
+exports.version = "19.3.0-www-classic-b8346a23-20261219";
