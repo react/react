@@ -1678,11 +1678,19 @@ function commitDeletionEffectsOnFiber(
         const prevHostParentIsContainer = hostParentIsContainer;
         hostParent = deletedFiber.stateNode.containerInfo;
         hostParentIsContainer = true;
+        // A portal is not necessarily inside the boundary around it, so
+        // removing its host instances is not a mutation of that boundary.
+        // Like when they are inserted, we treat it as a change to the root.
+        const prevMutationContext = pushMutationContext();
         recursivelyTraverseDeletionEffects(
           finishedRoot,
           nearestMountedAncestor,
           deletedFiber,
         );
+        if (viewTransitionMutationContext && inUpdateViewTransition) {
+          rootViewTransitionAffected = true;
+        }
+        popMutationContext(prevMutationContext);
         hostParent = prevHostParent;
         hostParentIsContainer = prevHostParentIsContainer;
       } else {
@@ -1792,11 +1800,18 @@ function commitDeletionEffectsOnFiber(
         // not a mutation of the boundary around it, the same as when the host
         // instances of a new boundary are inserted.
         const prevMutationContext = pushMutationContext();
+        // A portal inside animates the root only if this boundary animates
+        // its updates, the same as when the portal is inserted.
+        const prevUpdate = inUpdateViewTransition;
+        const props = deletedFiber.memoizedProps;
+        inUpdateViewTransition =
+          getViewTransitionClassName(props.default, props.update) !== 'none';
         recursivelyTraverseDeletionEffects(
           finishedRoot,
           nearestMountedAncestor,
           deletedFiber,
         );
+        inUpdateViewTransition = prevUpdate;
         popMutationContext(prevMutationContext);
         break;
       }
