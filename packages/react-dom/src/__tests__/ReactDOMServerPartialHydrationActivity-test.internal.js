@@ -266,6 +266,79 @@ describe('ReactDOMServerPartialHydrationActivity', () => {
     await act(() => root.unmount());
   });
 
+  it('does not update Fragment refs when a boundary hydrates in a hidden Activity', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+    let pingCount = 0;
+    let setMode;
+
+    function Child() {
+      if (suspend) {
+        throw promise;
+      } else {
+        // This has its own display: none, so that hiding it does not change
+        // the HTML that hydration compares against.
+        return <p id="child" style={{display: 'none'}} />;
+      }
+    }
+
+    function attachFragmentRef(fragment) {
+      if (fragment !== null) {
+        fragment.addEventListener('ping', () => pingCount++);
+      }
+    }
+
+    function HideableContent({children}) {
+      const [mode, _setMode] = React.useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Fragment ref={attachFragmentRef}>
+          <Activity mode={mode}>{children}</Activity>
+        </React.Fragment>
+      );
+    }
+
+    function App() {
+      return (
+        <div>
+          <HideableContent>
+            <Suspense fallback={null}>
+              <Child />
+            </Suspense>
+          </HideableContent>
+        </div>
+      );
+    }
+
+    suspend = false;
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+    const child = container.querySelector('#child');
+
+    suspend = true;
+    ReactDOMClient.hydrateRoot(container, <App />);
+    await waitForAll([]);
+
+    // Hide the Activity without rendering the boundary inside it again, so
+    // that the boundary stays dehydrated.
+    await act(() => setMode('hidden'));
+
+    suspend = false;
+    resolve();
+    await promise;
+    await waitForAll([]);
+
+    // The boundary hydrated while it was hidden.
+    expect(container.querySelector('#child')).toBe(child);
+    child.dispatchEvent(new window.Event('ping'));
+    expect(pingCount).toBe(0);
+
+    await act(() => setMode('visible'));
+    child.dispatchEvent(new window.Event('ping'));
+    expect(pingCount).toBe(1);
+  });
+
   it('can hydrate siblings of a suspended component without errors', async () => {
     let suspend = false;
     let resolve;
