@@ -241,7 +241,14 @@ function processRootScheduleInMicrotask() {
 
   let syncTransitionLanes = NoLanes;
   if (currentEventTransitionLane !== NoLane) {
-    if (shouldAttemptEagerTransition()) {
+    if (
+      shouldAttemptEagerTransition() &&
+      // While an async action is running, the transition of this event has
+      // the lane of the action. That lane does not commit until the action
+      // has finished. Rendering it synchronously would not show it, and it
+      // would make the urgent updates of this event wait for the action too.
+      peekEntangledActionLane() === NoLane
+    ) {
       // A transition was scheduled during an event, but we're going to try to
       // render it synchronously anyway. We do this during a popstate event to
       // preserve the scroll position of the previous page.
