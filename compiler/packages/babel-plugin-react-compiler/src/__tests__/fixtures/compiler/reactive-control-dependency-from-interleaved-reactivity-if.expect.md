@@ -3,7 +3,7 @@
 
 ```javascript
 function Component(props) {
-  // a and b are independent but their mutations are interleaved, so
+  // an and b are independent but their mutations are interleaved, so
   // they get grouped in a reactive scope. this means that a becomes
   // reactive since it will effectively re-evaluate based on a reactive
   // input

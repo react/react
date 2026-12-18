@@ -4,7 +4,7 @@
 ```javascript
 function hoisting() {
   function addOne(b) {
-    // a is undefined (only the declaration is hoisted, not the init) but shouldn't throw
+    // an is undefined (only the declaration is hoisted, not the init) but shouldn't throw
     return a + b;
   }
   const result = addOne(2);
