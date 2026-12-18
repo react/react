@@ -19,14 +19,12 @@ let useLayoutEffect;
 let useTransition;
 let startTransition;
 let act;
-let getCacheForType;
+let readText;
+let resolveText;
 let waitForAll;
 let waitFor;
 let waitForPaint;
 let assertLog;
-
-let caches;
-let seededCache;
 
 describe('ReactTransition', () => {
   beforeEach(() => {
@@ -39,7 +37,8 @@ describe('ReactTransition', () => {
     useTransition = React.useTransition;
     Suspense = React.Suspense;
     startTransition = React.startTransition;
-    getCacheForType = React.unstable_getCacheForType;
+    const {createTextCache} = require('internal-test-utils/createTextCache');
+    ({readText, resolveText} = createTextCache());
     act = require('internal-test-utils').act;
 
     const InternalTestUtils = require('internal-test-utils');
@@ -47,98 +46,7 @@ describe('ReactTransition', () => {
     waitFor = InternalTestUtils.waitFor;
     waitForPaint = InternalTestUtils.waitForPaint;
     assertLog = InternalTestUtils.assertLog;
-
-    caches = [];
-    seededCache = null;
   });
-
-  function createTextCache() {
-    if (seededCache !== null) {
-      // Trick to seed a cache before it exists.
-      // TODO: Need a built-in API to seed data before the initial render (i.e.
-      // not a refresh because nothing has mounted yet).
-      const cache = seededCache;
-      seededCache = null;
-      return cache;
-    }
-
-    const data = new Map();
-    const version = caches.length + 1;
-    const cache = {
-      version,
-      data,
-      resolve(text) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'resolved',
-            value: text,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'resolved';
-          record.value = text;
-          thenable.pings.forEach(t => t());
-        }
-      },
-      reject(text, error) {
-        const record = data.get(text);
-        if (record === undefined) {
-          const newRecord = {
-            status: 'rejected',
-            value: error,
-          };
-          data.set(text, newRecord);
-        } else if (record.status === 'pending') {
-          const thenable = record.value;
-          record.status = 'rejected';
-          record.value = error;
-          thenable.pings.forEach(t => t());
-        }
-      },
-    };
-    caches.push(cache);
-    return cache;
-  }
-
-  function readText(text) {
-    const textCache = getCacheForType(createTextCache);
-    const record = textCache.data.get(text);
-    if (record !== undefined) {
-      switch (record.status) {
-        case 'pending':
-          Scheduler.log(`Suspend! [${text}]`);
-          throw record.value;
-        case 'rejected':
-          Scheduler.log(`Error! [${text}]`);
-          throw record.value;
-        case 'resolved':
-          return textCache.version;
-      }
-    } else {
-      Scheduler.log(`Suspend! [${text}]`);
-
-      const thenable = {
-        pings: [],
-        then(resolve) {
-          if (newRecord.status === 'pending') {
-            thenable.pings.push(resolve);
-          } else {
-            Promise.resolve().then(() => resolve(newRecord.value));
-          }
-        },
-      };
-
-      const newRecord = {
-        status: 'pending',
-        value: thenable,
-      };
-      textCache.data.set(text, newRecord);
-
-      throw thenable;
-    }
-  }
 
   function Text({text}) {
     Scheduler.log(text);
@@ -151,24 +59,6 @@ describe('ReactTransition', () => {
     return text;
   }
 
-  function seedNextTextCache(text) {
-    if (seededCache === null) {
-      seededCache = createTextCache();
-    }
-    seededCache.resolve(text);
-  }
-
-  function resolveText(text) {
-    if (caches.length === 0) {
-      throw Error('Cache does not exist.');
-    } else {
-      // Resolve the most recently created cache. An older cache can by
-      // resolved with `caches[index].resolve(text)`.
-      caches[caches.length - 1].resolve(text);
-    }
-  }
-
-  // @gate enableLegacyCache
   it('isPending works even if called from outside an input event', async () => {
     let start;
     function App() {
@@ -209,7 +99,6 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Async');
   });
 
-  // @gate enableLegacyCache
   it('when multiple transitions update different queues, they entangle', async () => {
     let setA;
     let startTransitionA;
@@ -355,7 +244,6 @@ describe('ReactTransition', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it('when multiple transitions update different queues, but suspend the same boundary, they do entangle', async () => {
     let setA;
     let startTransitionA;
@@ -492,7 +380,6 @@ describe('ReactTransition', () => {
     );
   });
 
-  // @gate enableLegacyCache
   it(
     'when multiple transitions update the same queue, only the most recent ' +
       'one is allowed to finish (no intermediate states)',
@@ -529,7 +416,7 @@ describe('ReactTransition', () => {
       // Initial render
       const root = ReactNoop.createRoot();
       await act(() => {
-        seedNextTextCache('A content');
+        resolveText('A content');
         root.render(<App />);
       });
       assertLog(['A label', 'A content']);
@@ -611,7 +498,6 @@ describe('ReactTransition', () => {
   );
 
   // Same as previous test, but for class update queue.
-  // @gate enableLegacyCache
   it(
     'when multiple transitions update the same queue, only the most recent ' +
       'one is allowed to finish (no intermediate states) (classes)',
@@ -654,7 +540,7 @@ describe('ReactTransition', () => {
       // Initial render
       const root = ReactNoop.createRoot();
       await act(() => {
-        seedNextTextCache('A content');
+        resolveText('A content');
         root.render(<App />);
       });
       assertLog(['A label', 'A content']);
@@ -735,7 +621,6 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it(
     'when multiple transitions update overlapping queues, all the transitions ' +
       'across all the queues are entangled',
@@ -840,7 +725,6 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it('interrupt a refresh transition if a new transition is scheduled', async () => {
     const root = ReactNoop.createRoot();
 
@@ -895,7 +779,6 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Updated');
   });
 
-  // @gate enableLegacyCache
   it(
     "interrupt a refresh transition when something suspends and we've " +
       'already bailed out on another transition in a parent',
@@ -987,7 +870,6 @@ describe('ReactTransition', () => {
     },
   );
 
-  // @gate enableLegacyCache
   it(
     'interrupt a refresh transition when something suspends and a parent ' +
       'component received an interleaved update after its queue was processed',
@@ -1103,7 +985,6 @@ describe('ReactTransition', () => {
     expect(root).toMatchRenderedOutput('Transition pri: 1, Normal pri: 1');
   });
 
-  // @gate enableLegacyCache
   it('should render normal pri updates before transition suspense retries', async () => {
     let updateTransitionPri;
     let updateNormalPri;
