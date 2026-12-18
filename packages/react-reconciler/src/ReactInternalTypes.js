@@ -317,22 +317,29 @@ type SuspenseCallbackOnlyFiberRootProperties = {
   hydrationCallbacks: null | SuspenseHydrationCallbacks,
 };
 
+// Suspense boundary a transition or marker is waiting on.
+export type TransitionTracingPending = {+name: null | string};
+
+// Deleted Suspense boundary or marker that made a transition or marker incomplete.
+export type TransitionTracingDeletion = {
+  type: 'marker' | 'suspense',
+  name: null | string,
+  endTime: number,
+};
+
 export type TransitionTracingCallbacks = {
   onTransitionStart?: (transitionName: string, startTime: number) => void,
   onTransitionProgress?: (
     transitionName: string,
     startTime: number,
     currentTime: number,
-    pending: Array<{name: null | string}>,
+    pending: $ReadOnlyArray<TransitionTracingPending>,
   ) => void,
   onTransitionIncomplete?: (
     transitionName: string,
     startTime: number,
-    deletions: Array<{
-      type: string,
-      name?: string | null,
-      endTime: number,
-    }>,
+    currentTime: number,
+    deletions: $ReadOnlyArray<$ReadOnly<TransitionTracingDeletion>>,
   ) => void,
   onTransitionComplete?: (
     transitionName: string,
@@ -344,17 +351,14 @@ export type TransitionTracingCallbacks = {
     marker: string,
     startTime: number,
     currentTime: number,
-    pending: Array<{name: null | string}>,
+    pending: $ReadOnlyArray<TransitionTracingPending>,
   ) => void,
   onMarkerIncomplete?: (
     transitionName: string,
     marker: string,
     startTime: number,
-    deletions: Array<{
-      type: string,
-      name?: string | null,
-      endTime: number,
-    }>,
+    currentTime: number,
+    deletions: $ReadOnlyArray<$ReadOnly<TransitionTracingDeletion>>,
   ) => void,
   onMarkerComplete?: (
     transitionName: string,

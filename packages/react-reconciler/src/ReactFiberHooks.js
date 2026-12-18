@@ -148,6 +148,7 @@ import {
 import {requestTransitionLane} from './ReactFiberRootScheduler';
 import {isCurrentTreeHidden} from './ReactFiberHiddenContext';
 import {requestCurrentTransition} from './ReactFiberTransition';
+import {traceTransition} from './ReactFiberTransitionTracing';
 
 import {callComponentInDEV} from './ReactFiberCallUserSpace';
 
@@ -3894,9 +3895,12 @@ function dispatchOptimisticSetState<S, A>(
         const revertLane = update.revertLane;
         enqueueConcurrentRenderForLane(fiber, revertLane);
         scheduleUpdateOnFiber(root, fiber, revertLane);
+        // Optimistic updates skip entangleTransitionUpdate. Trace the revert,
+        // not the synchronous update that shows the optimistic state.
+        if (enableTransitionTracing) {
+          traceTransition(root, revertLane);
+        }
       }
-      // Optimistic updates are always synchronous, so we don't need to call
-      // entangleTransitionUpdate here.
       if (enableGestureTransition && transition !== null) {
         const provider = transition.gesture;
         if (provider !== null) {
@@ -3953,6 +3957,10 @@ function entangleTransitionUpdate<S, A>(
   lane: Lane,
 ): void {
   if (isTransitionLane(lane)) {
+    if (enableTransitionTracing) {
+      traceTransition(root, lane);
+    }
+
     let queueLanes = queue.lanes;
 
     // If any entangled lanes are no longer pending on the root, then they
