@@ -135,8 +135,8 @@ import {
   checkIfUseWrappedInTryCatch,
   checkIfUseWasUsedBefore,
   createThenableState,
-  SuspenseException,
-  SuspenseActionException,
+  isSuspenseException,
+  throwSuspenseActionException,
 } from './ReactFiberThenable';
 import type {ThenableState} from './ReactFiberThenable';
 import type {Transition} from 'react/src/ReactStartTransition';
@@ -2589,10 +2589,10 @@ function updateActionStateImpl<S, P>(
     try {
       state = useThenable(actionResult as any as Thenable<Awaited<S>>);
     } catch (x) {
-      if (x === SuspenseException) {
+      if (isSuspenseException(x)) {
         // If we Suspend here, mark this separately so that we can track this
         // as an Action in Profiling tools.
-        throw SuspenseActionException;
+        return throwSuspenseActionException();
       } else {
         throw x;
       }

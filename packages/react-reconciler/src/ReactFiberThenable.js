@@ -49,31 +49,70 @@ function getThenablesFromState(state: ThenableState): Array<Thenable<any>> {
   }
 }
 
+// Capturing stacks during module initialization can force the engine to
+// reparse the bundle for source positions. Capture each stack on first throw.
+
 // An error that is thrown (e.g. by `use`) to trigger Suspense. If we
 // detect this is caught by userspace, we'll log a warning in development.
-export const SuspenseException: mixed = new Error(
-  "Suspense Exception: This is not a real error! It's an implementation " +
-    'detail of `use` to interrupt the current render. You must either ' +
-    'rethrow it immediately, or move the `use` call outside of the ' +
-    '`try/catch` block. Capturing without rethrowing will lead to ' +
-    'unexpected behavior.\n\n' +
-    'To handle async errors, wrap your component in an error boundary, or ' +
-    "call the promise's `.catch` method and pass the result to `use`.",
-);
+let suspenseException: Error | null = null;
 
-export const SuspenseyCommitException: mixed = new Error(
-  'Suspense Exception: This is not a real error, and should not leak into ' +
-    "userspace. If you're seeing this, it's likely a bug in React.",
-);
+export function throwSuspenseException(): empty {
+  if (suspenseException === null) {
+    suspenseException = new Error(
+      "Suspense Exception: This is not a real error! It's an implementation " +
+        'detail of `use` to interrupt the current render. You must either ' +
+        'rethrow it immediately, or move the `use` call outside of the ' +
+        '`try/catch` block. Capturing without rethrowing will lead to ' +
+        'unexpected behavior.\n\n' +
+        'To handle async errors, wrap your component in an error boundary, or ' +
+        "call the promise's `.catch` method and pass the result to `use`.",
+    );
+  }
+  throw suspenseException;
+}
 
-export const SuspenseActionException: mixed = new Error(
-  "Suspense Exception: This is not a real error! It's an implementation " +
-    'detail of `useActionState` to interrupt the current render. You must either ' +
-    'rethrow it immediately, or move the `useActionState` call outside of the ' +
-    '`try/catch` block. Capturing without rethrowing will lead to ' +
-    'unexpected behavior.\n\n' +
-    'To handle async errors, wrap your component in an error boundary.',
-);
+export function isSuspenseException(value: mixed): boolean {
+  return suspenseException !== null && value === suspenseException;
+}
+
+let suspenseyCommitException: Error | null = null;
+
+export function throwSuspenseyCommitException(): empty {
+  if (suspenseyCommitException === null) {
+    suspenseyCommitException = new Error(
+      'Suspense Exception: This is not a real error, and should not leak into ' +
+        "userspace. If you're seeing this, it's likely a bug in React.",
+    );
+  }
+  throw suspenseyCommitException;
+}
+
+export function isSuspenseyCommitException(value: mixed): boolean {
+  return (
+    suspenseyCommitException !== null && value === suspenseyCommitException
+  );
+}
+
+let suspenseActionException: Error | null = null;
+
+export function throwSuspenseActionException(): empty {
+  if (suspenseActionException === null) {
+    suspenseActionException = new Error(
+      "Suspense Exception: This is not a real error! It's an implementation " +
+        'detail of `useActionState` to interrupt the current render. You must either ' +
+        'rethrow it immediately, or move the `useActionState` call outside of the ' +
+        '`try/catch` block. Capturing without rethrowing will lead to ' +
+        'unexpected behavior.\n\n' +
+        'To handle async errors, wrap your component in an error boundary.',
+    );
+  }
+  throw suspenseActionException;
+}
+
+export function isSuspenseActionException(value: mixed): boolean {
+  return suspenseActionException !== null && value === suspenseActionException;
+}
+
 // This is a noop thenable that we use to trigger a fallback in throwException.
 // TODO: It would be better to refactor throwException into multiple functions
 // so we can trigger a fallback directly without having to check the type. But
@@ -339,7 +378,7 @@ export function trackUsedThenable<T>(
           );
         }
       }
-      throw SuspenseException;
+      return throwSuspenseException();
     }
   }
 }
@@ -350,7 +389,7 @@ export function suspendCommit(): void {
   // TODO: Factor the thenable check out of throwException
   // $FlowFixMe[incompatible-type]
   suspendedThenable = noopSuspenseyCommitThenable;
-  throw SuspenseyCommitException;
+  throwSuspenseyCommitException();
 }
 
 export function resolveLazy<T>(lazyType: LazyComponentType<T, any>): T {
@@ -368,7 +407,7 @@ export function resolveLazy<T>(lazyType: LazyComponentType<T, any>): T {
       if (__DEV__) {
         needsToResetSuspendedThenableDEV = true;
       }
-      throw SuspenseException;
+      return throwSuspenseException();
     }
     throw x;
   }
@@ -420,8 +459,8 @@ export function checkIfUseWrappedInAsyncCatch(rejectedReason: any) {
   // or some equivalent. That might be preferable for other reasons, too, since
   // it matches how we prevent similar mistakes for other hooks.
   if (
-    rejectedReason === SuspenseException ||
-    rejectedReason === SuspenseActionException
+    isSuspenseException(rejectedReason) ||
+    isSuspenseActionException(rejectedReason)
   ) {
     throw new Error(
       'Hooks are not supported inside an async component. This ' +

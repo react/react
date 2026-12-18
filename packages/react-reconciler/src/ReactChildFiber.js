@@ -66,8 +66,8 @@ import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {getIsHydrating} from './ReactFiberHydrationContext';
 import {pushTreeFork} from './ReactFiberTreeContext';
 import {
-  SuspenseException,
-  SuspenseActionException,
+  isSuspenseException,
+  isSuspenseActionException,
   createThenableState,
   trackUsedThenable,
   resolveLazy,
@@ -2033,7 +2033,7 @@ function createChildReconciler(
       // set at the beginning.
       return firstChildFiber;
     } catch (x) {
-      if (x === SuspenseException || x === SuspenseActionException) {
+      if (isSuspenseException(x) || isSuspenseActionException(x)) {
         // Suspense exceptions need to read the current suspended state before
         // yielding and replay it using the same sequence so this trick doesn't
         // work here.
