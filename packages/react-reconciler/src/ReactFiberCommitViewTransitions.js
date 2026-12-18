@@ -27,6 +27,7 @@ import {
 } from './ReactFiberFlags';
 import {
   supportsMutation,
+  isViewTransitionEnabledInPersistenceMode,
   applyViewTransitionName,
   restoreViewTransitionName,
   measureInstance,
@@ -47,7 +48,6 @@ import {trackAnimatingTask} from './ReactProfilerTimer';
 import {
   enableComponentPerformanceTrack,
   enableProfilerTimer,
-  enableViewTransitionForPersistenceMode,
   enableViewTransitionParentEnterExit,
 } from 'shared/ReactFeatureFlags';
 
@@ -143,7 +143,7 @@ function applyViewTransitionToHostInstancesRecursive(
   stopAtNestedViewTransitions: boolean,
 ): boolean {
   if (!supportsMutation) {
-    if (enableViewTransitionForPersistenceMode) {
+    if (isViewTransitionEnabledInPersistenceMode()) {
       while (child !== null) {
         if (child.tag === HostComponent) {
           const instance: Instance = child.stateNode;
@@ -851,7 +851,7 @@ function measureViewTransitionHostInstancesRecursive(
   stopAtNestedViewTransitions: boolean,
 ): boolean {
   if (!supportsMutation) {
-    if (enableViewTransitionForPersistenceMode) {
+    if (isViewTransitionEnabledInPersistenceMode()) {
       while (child !== null) {
         if (child.tag === HostComponent) {
           const instance: Instance = child.stateNode;

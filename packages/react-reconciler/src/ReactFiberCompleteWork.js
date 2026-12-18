@@ -38,10 +38,10 @@ import {
   enableProfilerTimer,
   enableTransitionTracing,
   passChildrenWhenCloningPersistedNodes,
-  disableLegacyMode,
   enableViewTransition,
   enableViewTransitionParentEnterExit,
   enableSuspenseyImages,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
 
 import {now} from './Scheduler';
@@ -66,23 +66,15 @@ import {
   MemoComponent,
   SimpleMemoComponent,
   LazyComponent,
-  IncompleteClassComponent,
-  IncompleteFunctionComponent,
   ScopeComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
   CacheComponent,
   TracingMarkerComponent,
-  Throw,
   ViewTransitionComponent,
   ActivityComponent,
 } from './ReactWorkTags';
-import {
-  NoMode,
-  ConcurrentMode,
-  ProfileMode,
-  SuspenseyImagesMode,
-} from './ReactTypeOfMode';
+import {NoMode, ProfileMode, SuspenseyImagesMode} from './ReactTypeOfMode';
 import {
   Placement,
   Update,
@@ -116,6 +108,7 @@ import {
   supportsResources,
   supportsSingletons,
   cloneInstance,
+  cloneTextInstance,
   cloneHiddenInstance,
   cloneHiddenTextInstance,
   createContainerChildSet,
@@ -146,7 +139,7 @@ import {
   ForceSuspenseFallback,
   setDefaultShallowSuspenseListContext,
 } from './ReactFiberSuspenseContext';
-import {popHiddenContext} from './ReactFiberHiddenContext';
+import {isCurrentTreeHidden, popHiddenContext} from './ReactFiberHiddenContext';
 import {findFirstSuspended} from './ReactFiberSuspenseComponent';
 import {
   isContextProvider as isLegacyContextProvider,
@@ -171,6 +164,7 @@ import {
   getWorkInProgressTransitions,
   shouldRemainOnPreviousScreen,
   markSpawnedRetryLane,
+  trackSuspenseBoundaryRetry,
 } from './ReactFiberWorkLoop';
 import {
   OffscreenLane,
@@ -559,9 +553,7 @@ function preloadInstanceAndSuspendIfNeeded(
   const maySuspend =
     (enableSuspenseyImages ||
       (workInProgress.mode & SuspenseyImagesMode) !== NoMode) &&
-    (oldProps === null
-      ? maySuspendCommit(type, newProps)
-      : maySuspendCommitOnUpdate(type, oldProps, newProps));
+    maySuspendCommit(type, newProps);
 
   if (!maySuspend) {
     // If this flag was set previously, we can remove it. The flag
@@ -580,6 +572,16 @@ function preloadInstanceAndSuspendIfNeeded(
   // even though the tree has "mounted", its resources might not have
   // loaded yet.
   workInProgress.flags |= MaySuspendCommit;
+
+  if (
+    oldProps !== null &&
+    !maySuspendCommitOnUpdate(type, oldProps, newProps)
+  ) {
+    // This update doesn't change what the instance has to load, so this
+    // commit doesn't need to wait for it. We still keep the flag above: the
+    // instance may be in a tree that hasn't been revealed yet.
+    return;
+  }
 
   if (
     includesOnlySuspenseyCommitEligibleLanes(renderLanes) ||
@@ -676,16 +678,24 @@ function updateHostText(
     }
   } else if (supportsPersistence) {
     if (oldText !== newText) {
-      // If the text content differs, we'll create a new text instance for it.
       const rootContainerInstance = getRootHostContainer();
       const currentHostContext = getHostContext();
       markCloned(workInProgress);
-      workInProgress.stateNode = createTextInstance(
-        newText,
-        rootContainerInstance,
-        currentHostContext,
-        workInProgress,
-      );
+      workInProgress.stateNode =
+        cloneTextInstance != null
+          ? cloneTextInstance(
+              current.stateNode,
+              newText,
+              rootContainerInstance,
+              currentHostContext,
+              workInProgress,
+            )
+          : createTextInstance(
+              newText,
+              rootContainerInstance,
+              currentHostContext,
+              workInProgress,
+            );
     } else {
       workInProgress.stateNode = current.stateNode;
     }
@@ -1081,12 +1091,6 @@ function completeWork(
   // for hydration.
   popTreeContext(workInProgress);
   switch (workInProgress.tag) {
-    case IncompleteFunctionComponent: {
-      if (disableLegacyMode) {
-        break;
-      }
-      // Fallthrough
-    }
     case LazyComponent:
     case SimpleMemoComponent:
     case FunctionComponent:
@@ -1635,6 +1639,17 @@ function completeWork(
           offscreenFiber.flags |= Visibility;
         }
       }
+      if (
+        enableSuspenseThrottleConfig &&
+        prevDidTimeout &&
+        current !== null &&
+        current.memoizedState.dehydrated === null &&
+        !isCurrentTreeHidden()
+      ) {
+        // Only visible fallbacks have an independent deadline. A hidden
+        // child cannot reveal until its parent does.
+        trackSuspenseBoundaryRetry(workInProgress, nextDidTimeout);
+      }
 
       const retryQueue: RetryQueue | null = workInProgress.updateQueue as any;
       scheduleRetryEffect(workInProgress, retryQueue);
@@ -1679,19 +1694,6 @@ function completeWork(
       popProvider(context, workInProgress);
       bubbleProperties(workInProgress);
       return null;
-    case IncompleteClassComponent: {
-      if (disableLegacyMode) {
-        break;
-      }
-      // Same as class component case. I put it down here so that the tags are
-      // sequential to ensure this switch is compiled to a jump table.
-      const Component = workInProgress.type;
-      if (isLegacyContextProvider(Component)) {
-        popLegacyContext(workInProgress);
-      }
-      bubbleProperties(workInProgress);
-      return null;
-    }
     case SuspenseListComponent: {
       popSuspenseListContext(workInProgress);
 
@@ -1701,6 +1703,19 @@ function completeWork(
       if (renderState === null) {
         // We're running in the default, "independent" mode.
         // We don't do anything in this mode.
+        bubbleProperties(workInProgress);
+        return null;
+      }
+
+      if (
+        current !== null &&
+        workInProgress.child !== null &&
+        workInProgress.child === current.child
+      ) {
+        // The list bailed out without rendering its rows, because none of
+        // them had work. So its rows are the current fibers, not
+        // work-in-progress copies. There is nothing to complete, and we must
+        // not start a second pass on them.
         bubbleProperties(workInProgress);
         return null;
       }
@@ -1975,11 +1990,7 @@ function completeWork(
         }
       }
 
-      if (
-        !nextIsHidden ||
-        (!disableLegacyMode &&
-          (workInProgress.mode & ConcurrentMode) === NoMode)
-      ) {
+      if (!nextIsHidden) {
         bubbleProperties(workInProgress);
       } else {
         // Don't bubble properties for hidden children unless we're rendering
@@ -2082,12 +2093,6 @@ function completeWork(
         bubbleProperties(workInProgress);
       }
       return null;
-    }
-    case Throw: {
-      if (!disableLegacyMode) {
-        // Only Legacy Mode completes an errored node.
-        return null;
-      }
     }
   }
 

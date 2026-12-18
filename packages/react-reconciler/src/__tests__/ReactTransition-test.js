@@ -1262,4 +1262,120 @@ describe('ReactTransition', () => {
     assertLog([0, 'A true', 'B true', 1, 'A false', 'B false']);
     expect(root).toMatchRenderedOutput('1, A false, B false');
   });
+
+  it('transitions that update the same queue entangle when one is dispatched during a render', async () => {
+    const promise = new Promise(() => {});
+
+    let setStep;
+    function Counter() {
+      const [step, _setStep] = useState(1);
+      setStep = _setStep;
+      if (step === 2) {
+        Scheduler.log('Suspend!');
+        React.use(promise);
+      }
+      return <Text text={'Step ' + step} />;
+    }
+
+    function App({label}) {
+      return (
+        <>
+          <Text text={label} />
+          <Counter />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App label="A" />);
+    });
+    assertLog(['A', 'Step 1']);
+    expect(root).toMatchRenderedOutput('AStep 1');
+
+    await act(async () => {
+      // A transition renders App, and yields before it gets to Counter.
+      startTransition(() => {
+        root.render(<App label="B" />);
+      });
+      await waitFor(['B']);
+
+      // While that render is in progress, a second transition updates
+      // Counter. It will suspend.
+      startTransition(() => {
+        setStep(n => n + 1);
+      });
+    });
+    assertLog(['Step 1', 'Suspend!']);
+    expect(root).toMatchRenderedOutput('BStep 1');
+
+    // A third transition updates the same state. It is entangled with the
+    // second one, so it does not commit without it.
+    await act(() => {
+      startTransition(() => {
+        setStep(n => n * 10);
+      });
+    });
+    assertLog(['Step 20']);
+    expect(root).toMatchRenderedOutput('BStep 20');
+  });
+
+  it('entanglement is transitive when a transition is dispatched during a render', async () => {
+    const promise = new Promise(() => {});
+
+    let setX;
+    let setY;
+    function App() {
+      const [x, _setX] = useState(0);
+      const [y, _setY] = useState(0);
+      setX = _setX;
+      setY = _setY;
+      Scheduler.log('App');
+      return <Child text={`x${x} y${y}`} />;
+    }
+
+    function Child({text}) {
+      if (text === 'x1 y0' || text === 'x11 y1') {
+        Scheduler.log('Suspend! [' + text + ']');
+        React.use(promise);
+      }
+      return <Text text={text} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['App', 'x0 y0']);
+    expect(root).toMatchRenderedOutput('x0 y0');
+
+    // The first transition updates x. It suspends.
+    await act(() => {
+      startTransition(() => {
+        setX(n => n + 1);
+      });
+    });
+    assertLog(['App', 'Suspend! [x1 y0]']);
+
+    await act(async () => {
+      // The second transition updates x and y. It is entangled with the first
+      // one, because both update x.
+      startTransition(() => {
+        setX(n => n + 10);
+        setY(1);
+      });
+      await waitFor(['App']);
+
+      // While that render is in progress, the third transition updates y. It
+      // is entangled with the second one, because both update y. So it is
+      // entangled with the first one, too.
+      startTransition(() => {
+        setY(2);
+      });
+    });
+    // The render in progress suspends. The third transition does not render
+    // without the first two: x10 is never on the screen.
+    assertLog(['Suspend! [x11 y1]', 'App', 'x11 y2']);
+    expect(root).toMatchRenderedOutput('x11 y2');
+  });
 });

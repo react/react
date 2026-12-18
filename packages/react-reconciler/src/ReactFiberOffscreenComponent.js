@@ -7,7 +7,7 @@
  * @flow
  */
 
-import type {ReactNodeList, Wakeable} from 'shared/ReactTypes';
+import type {ReactNodeList, Thenable, Wakeable} from 'shared/ReactTypes';
 import type {Lanes} from './ReactFiberLane';
 import type {SpawnedCachePool} from './ReactFiberCacheComponent';
 import type {Transition} from 'react/src/ReactStartTransition';
@@ -40,6 +40,10 @@ export type OffscreenState = {
   // order to unhide the component.
   baseLanes: Lanes,
   cachePool: SpawnedCachePool | null,
+  // An action that was running when its lane was added to the base lanes. The
+  // lane is left out if the tree is revealed while that action is still
+  // running. See getDeferredAction.
+  deferredAction: Thenable<void> | null,
 };
 
 export type OffscreenQueue = {
@@ -54,6 +58,8 @@ export const OffscreenVisible = /*                     */ 0b001;
 export const OffscreenPassiveEffectsConnected = /*     */ 0b010;
 
 export type OffscreenInstance = {
+  // Set when the enclosing Suspense boundary commits a fallback.
+  _mostRecentFallbackTime?: number,
   _visibility: OffscreenVisibility,
   _pendingMarkers: Set<TracingMarkerInstance> | null,
   _transitions: Set<Transition> | null,
