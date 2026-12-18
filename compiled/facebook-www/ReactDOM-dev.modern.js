@@ -8107,9 +8107,25 @@ __DEV__ &&
       if (null !== lastRenderPhaseUpdate) {
         queue.pending = null;
         var update = (lastRenderPhaseUpdate = lastRenderPhaseUpdate.next);
-        do
-          (newState = reducer(newState, update.action)), (update = update.next);
-        while (update !== lastRenderPhaseUpdate);
+        do {
+          var action = update.action;
+          newState = reducer(newState, action);
+          var baseQueueLast = hook.baseQueue;
+          null !== baseQueueLast &&
+            ((action = {
+              lane: 0,
+              revertLane: 0,
+              gesture: null,
+              action: action,
+              hasEagerState: update.hasEagerState,
+              eagerState: update.eagerState,
+              next: null
+            }),
+            (action.next = baseQueueLast.next),
+            (baseQueueLast.next = action),
+            (hook.baseQueue = action));
+          update = update.next;
+        } while (update !== lastRenderPhaseUpdate);
         objectIs(newState, hook.memoizedState) || (didReceiveUpdate = !0);
         hook.memoizedState = newState;
         null === hook.baseQueue && (hook.baseState = newState);
@@ -33623,11 +33639,11 @@ __DEV__ &&
       return_targetInst = null;
     (function () {
       var isomorphicReactPackageVersion = React.version;
-      if ("19.3.0-www-modern-63e4b6ba-20261219" !== isomorphicReactPackageVersion)
+      if ("19.3.0-www-modern-fa4dba73-20261219" !== isomorphicReactPackageVersion)
         throw Error(
           'Incompatible React versions: The "react" and "react-dom" packages must have the exact same version. Instead got:\n  - react:      ' +
             (isomorphicReactPackageVersion +
-              "\n  - react-dom:  19.3.0-www-modern-63e4b6ba-20261219\nLearn more: https://react.dev/warnings/version-mismatch")
+              "\n  - react-dom:  19.3.0-www-modern-fa4dba73-20261219\nLearn more: https://react.dev/warnings/version-mismatch")
         );
     })();
     ("function" === typeof Map &&
@@ -33670,10 +33686,10 @@ __DEV__ &&
       !(function () {
         var internals = {
           bundleType: 1,
-          version: "19.3.0-www-modern-63e4b6ba-20261219",
+          version: "19.3.0-www-modern-fa4dba73-20261219",
           rendererPackageName: "react-dom",
           currentDispatcherRef: ReactSharedInternals,
-          reconcilerVersion: "19.3.0-www-modern-63e4b6ba-20261219"
+          reconcilerVersion: "19.3.0-www-modern-fa4dba73-20261219"
         };
         internals.overrideHookState = overrideHookState;
         internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -34307,7 +34323,7 @@ __DEV__ &&
     exports.useFormStatus = function () {
       return resolveDispatcher().useHostTransitionStatus();
     };
-    exports.version = "19.3.0-www-modern-63e4b6ba-20261219";
+    exports.version = "19.3.0-www-modern-fa4dba73-20261219";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&
