@@ -100,7 +100,7 @@ async function App({ children }) {
 createResponse(<App ><Children /></App>, ...)
 ```
 
-Finally, There are two types of references in `react-server` that can be rendered
+Finally, there are two types of references in `react-server` that can be rendered
 
 #### Client References
 When a React Server Component framework bundles an application and encounters a `"use client"` directive it must resister exported members with `"registerClientReference"` which will encode the necessary information for `Flight` to interpret the export as a reference to be loaded on the client rather than a direct dependency on the Server module graph.
@@ -146,7 +146,7 @@ createResponse(
 ```
 
 #### Server References
-Similarly When a React Server Component framework bundles an application and encounters a `"use server"` directive in a file or in a function body, including closures, it must implement that function as as a server entrypoint that can be called from the client. To make `Flight` aware that a function is a Server Reference the function should be registered with `registerServerReference()`.
+Similarly When a React Server Component framework bundles an application and encounters a `"use server"` directive in a file or in a function body, including closures, it must implement that function as a server entrypoint that can be called from the client. To make `Flight` aware that a function is a Server Reference the function should be registered with `registerServerReference()`.
 
 ```js
 
