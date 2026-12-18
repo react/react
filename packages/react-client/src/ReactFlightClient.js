@@ -4312,6 +4312,16 @@ function resolveErrorDev(
   response: Response,
   errorInfo: ReactErrorInfoDev,
 ): Error {
+  return createErrorDev(response, errorInfo, null);
+}
+
+// The cause and the errors are parsed into `details`, or into the Error itself
+// if `details` is null.
+function createErrorDev(
+  response: Response,
+  errorInfo: ReactErrorInfoDev,
+  details: null | {cause?: mixed, errors?: mixed},
+): Error {
   const name = errorInfo.name;
   const message = errorInfo.message;
   const stack = errorInfo.stack;
@@ -4378,30 +4388,59 @@ function resolveErrorDev(
   // never need to deserialize them there.
   // $FlowFixMe[constant-condition]
   if (__DEV__ && 'cause' in errorInfo) {
+    if (details === null) {
+      // Not enumerable, like the `cause` that the Error constructor sets.
+      Object.defineProperty(error, 'cause', {
+        configurable: true,
+        enumerable: false,
+        writable: true,
+        value: reviveModel(
+          response,
+          // $FlowFixMe[incompatible-type] -- Flow thinks `cause` in `cause?: JSONValue` can be undefined after `in` check.
+          errorInfo.cause as JSONValue,
+          error,
+          'cause',
+        ),
+      });
+    } else {
+      details.cause = reviveModel(
+        response,
+        // $FlowFixMe[incompatible-type] -- Flow thinks `cause` in `cause?: JSONValue` can be undefined after `in` check.
+        errorInfo.cause as JSONValue,
+        details,
+        'cause',
+      );
+    }
+  }
+  if (__DEV__ && isAggregateError) {
+    const target: any = details === null ? error : details;
+    target.errors = reviveModel(
+      response,
+      // $FlowFixMe[incompatible-type]
+      errorInfo.errors as JSONValue,
+      target,
+      'errors',
+    );
+  }
+  return error;
+}
+
+function assignErrorDetails(
+  error: Error,
+  details: {cause?: mixed, errors?: mixed},
+): void {
+  if ('cause' in details) {
     // Not enumerable, like the `cause` that the Error constructor sets.
     Object.defineProperty(error, 'cause', {
       configurable: true,
       enumerable: false,
       writable: true,
-      value: reviveModel(
-        response,
-        // $FlowFixMe[incompatible-type] -- Flow thinks `cause` in `cause?: JSONValue` can be undefined after `in` check.
-        errorInfo.cause as JSONValue,
-        error,
-        'cause',
-      ),
+      value: details.cause,
     });
   }
-  if (__DEV__ && isAggregateError) {
-    (error as any).errors = reviveModel(
-      response,
-      // $FlowFixMe[incompatible-type]
-      errorInfo.errors as JSONValue,
-      error,
-      'errors',
-    );
+  if ('errors' in details) {
+    (error as any).errors = details.errors;
   }
-  return error;
 }
 
 function resolveErrorModel(
@@ -4415,7 +4454,34 @@ function resolveErrorModel(
   const errorInfo = JSON.parse(row);
   let error;
   if (__DEV__) {
-    error = resolveErrorDev(response, errorInfo);
+    // An Error row is handed out right away, before its cause and its errors
+    // have loaded. They are parsed on the side, like a model of their own, and
+    // assigned to the Error once nothing in them is missing.
+    const details: {cause?: mixed, errors?: mixed} = {};
+    const prevHandler = initializingHandler;
+    initializingHandler = null;
+    try {
+      error = createErrorDev(response, errorInfo, details);
+      const handler = initializingHandler;
+      if (handler === null) {
+        assignErrorDetails(error, details);
+      } else if (!handler.errored) {
+        if (handler.deps === 0) {
+          // Everything it waited for arrived during the parse.
+          assignErrorDetails(error, details);
+        } else {
+          const blockedChunk: BlockedChunk<typeof details> =
+            createBlockedChunk(response);
+          handler.value = details;
+          handler.chunk = blockedChunk;
+          blockedChunk.then(assignErrorDetails.bind(null, error), () => {
+            // A cause that failed to load is left out.
+          });
+        }
+      }
+    } finally {
+      initializingHandler = prevHandler;
+    }
   } else {
     error = resolveErrorProd(response);
   }
