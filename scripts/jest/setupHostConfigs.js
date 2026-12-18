@@ -4,6 +4,12 @@ const fs = require('fs');
 const nodePath = require('path');
 const inlinedHostConfigs = require('../shared/inlinedHostConfigs');
 
+if (__EXPERIMENTAL__ && !global.__WWW__ && !global.__XPLAT__) {
+  jest.mock('shared/ReactFeatureFlags', () =>
+    jest.requireActual('shared/forks/ReactFeatureFlags.experimental')
+  );
+}
+
 function resolveEntryFork(resolvedEntry, isFBBundle) {
   // Pick which entry point fork to use:
   // .modern.fb.js
