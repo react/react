@@ -2347,4 +2347,161 @@ describe('ReactUse', () => {
     assertLog(['Hi']);
     expect(root).toMatchRenderedOutput('Hi');
   });
+
+  it('a transition renders with an urgent update that suspended outside of a Suspense boundary', async () => {
+    const promise = new Promise(() => {});
+
+    let setCount;
+    function App() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      if (count === 1) {
+        use(promise);
+      }
+      return <Text text={'Count: ' + count} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Count: 0']);
+
+    // An urgent update suspends. There is no boundary, so it waits.
+    await act(() => setCount(n => n + 1));
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    // A transition updates the count again. With both updates, the component
+    // does not need the data.
+    await act(() => startTransition(() => setCount(n => n + 1)));
+    assertLog(['Count: 2']);
+    expect(root).toMatchRenderedOutput('Count: 2');
+  });
+
+  it('a transition is not shown without an urgent update that suspended outside of a Suspense boundary', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+
+    let setCount;
+    function App() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      if (count >= 5) {
+        use(promise);
+      }
+      return <Text text={'Count: ' + count} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['Count: 0']);
+
+    // An urgent update suspends. There is no boundary, so it waits.
+    await act(() => setCount(5));
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    // A transition adds one. On its own it would give 1, which no order of
+    // the two updates gives. It waits with the urgent update.
+    await act(() => startTransition(() => setCount(n => n + 1)));
+    assertLog([]);
+    expect(root).toMatchRenderedOutput('Count: 0');
+
+    // The data arrives. The urgent update is shown, then the transition.
+    await act(() => resolve());
+    assertLog(['Count: 5', 'Count: 6']);
+    expect(root).toMatchRenderedOutput('Count: 6');
+  });
+
+  it('a transition that was already rendering renders again with an urgent update that suspended outside of a Suspense boundary', async () => {
+    const promise = new Promise(() => {});
+
+    let setCount;
+    function App() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return (
+        <>
+          <Text text="A" />
+          <Child count={count} />
+        </>
+      );
+    }
+
+    function Child({count}) {
+      if (count === 1) {
+        use(promise);
+      }
+      return <Text text={'Count: ' + count} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['A', 'Count: 0']);
+
+    await act(async () => {
+      // A transition starts rendering.
+      startTransition(() => setCount(n => n + 1));
+      await waitFor(['A']);
+
+      // An urgent update arrives. The transition finishes its render without
+      // it and suspends. Then the urgent update suspends, with no boundary.
+      setCount(n => n + 1);
+    });
+    // The transition renders again, with the urgent update.
+    assertLog(['A', 'A', 'Count: 2']);
+    expect(root).toMatchRenderedOutput('ACount: 2');
+  });
+
+  it('an urgent update that suspended outside of a Suspense boundary is shown when its data arrives during a transition', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    const never = new Promise(() => {});
+
+    let setCount;
+    let setOther;
+    function App() {
+      const [count, _setCount] = useState(0);
+      const [other, _setOther] = useState(0);
+      setCount = _setCount;
+      setOther = _setOther;
+      return (
+        <>
+          <Text text="A" />
+          <Child count={count} other={other} />
+        </>
+      );
+    }
+
+    function Child({count, other}) {
+      if (count === 1) {
+        use(promise);
+      }
+      if (other === 1) {
+        use(never);
+      }
+      return <Text text={'Count: ' + count + ', Other: ' + other} />;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['A', 'Count: 0, Other: 0']);
+
+    // An urgent update suspends. There is no boundary, so it waits.
+    await act(() => setCount(1));
+    assertLog(['A', 'A']);
+    expect(root).toMatchRenderedOutput('ACount: 0, Other: 0');
+
+    await act(async () => {
+      // A transition starts rendering, with the urgent update.
+      startTransition(() => setOther(1));
+      await waitFor(['A']);
+
+      // The data of the urgent update arrives. The transition suspends on
+      // other data.
+      await resolve();
+    });
+    // The urgent update does not wait for the transition.
+    assertLog(['A', 'A', 'Count: 1, Other: 0', 'A']);
+    expect(root).toMatchRenderedOutput('ACount: 1, Other: 0');
+  });
 });
