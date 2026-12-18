@@ -36,7 +36,7 @@ import type {
   OffscreenState,
 } from './ReactFiberOffscreenComponent';
 import type {Transition} from 'react/src/ReactStartTransition';
-import type {SuspenseProps} from 'shared/ReactTypes';
+import type {SuspenseProps, TracingMarkerProps} from 'shared/ReactTypes';
 
 import {
   NoLanes,
@@ -61,9 +61,9 @@ const Incomplete = 1;
 const Complete = 2;
 type TraceStatus = 0 | 1 | 2;
 
-// Once a pending Suspense boundary or marker is deleted, the trace becomes
-// Incomplete and never completes, though it keeps reporting progress for
-// remaining boundaries.
+// Once a pending Suspense boundary or marker is deleted, or a marker is
+// renamed, the trace becomes Incomplete and never completes, though it keeps
+// reporting progress for remaining boundaries.
 type Trace = {
   status: TraceStatus,
   // Marker name, or null for a root transition batch.
@@ -470,8 +470,8 @@ export function abortTracingMarkerTraces(root: FiberRoot, marker: Fiber): void {
   });
 }
 
-// Ensures a newly mounted marker with no pending boundaries completes in its
-// mount commit.
+// Handles marker mount completion (when nothing is pending) and marker
+// renames (reporting the marker and its transitions as incomplete).
 export function commitTracingMarkerTraces(
   root: FiberRoot,
   marker: Fiber,
@@ -481,12 +481,19 @@ export function commitTracingMarkerTraces(
   if (instance === null) {
     return;
   }
-  if (isMount) {
-    const report = getReport(root);
-    instance.forEach(trace => {
-      report.markers.add(trace);
-    });
-  }
+  const props: TracingMarkerProps = marker.memoizedProps;
+  instance.forEach((trace, transition) => {
+    if (!isMount && trace.name !== props.name) {
+      abortTransition(
+        root,
+        transition,
+        {type: 'marker', name: trace.name, newName: props.name, endTime: -1},
+        null,
+      );
+    } else if (isMount) {
+      getReport(root).markers.add(trace);
+    }
+  });
 }
 
 // Snapshot callback arguments before scheduling the idle task so later commits

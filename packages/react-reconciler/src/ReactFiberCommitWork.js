@@ -4193,6 +4193,11 @@ function commitAtomicPassiveEffects(
           committedLanes,
           endTime,
         );
+        if (instance !== null && (finishedWork.flags & Passive) !== NoFlags) {
+          // Report renames committed while hidden in an Activity so the marker
+          // can't falsely complete if its Suspense boundary resolves while hidden.
+          commitTracingMarkerTraces(finishedRoot, finishedWork, false);
+        }
         popTracingMarker(instance);
       } else {
         recursivelyTraverseAtomicPassiveEffects(
