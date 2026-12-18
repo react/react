@@ -46,6 +46,7 @@ import {
   HostPortal,
   Fragment,
   FunctionComponent,
+  SimpleMemoComponent,
 } from './ReactWorkTags';
 import isArray from 'shared/isArray';
 import {
@@ -595,7 +596,14 @@ function createChildReconciler(
         (typeof elementType === 'object' &&
           elementType !== null &&
           elementType.$$typeof === REACT_LAZY_TYPE &&
-          resolveLazy(elementType) === current.type)
+          (resolveLazy(elementType) === current.type ||
+            (current.tag === SimpleMemoComponent &&
+              resolveLazy(elementType) ===
+                (typeof current.elementType === 'object' &&
+                current.elementType !== null &&
+                current.elementType.$$typeof === REACT_LAZY_TYPE
+                  ? resolveLazy(current.elementType)
+                  : current.elementType))))
       ) {
         // Move based on index
         const existing = useFiber(current, element.props);
@@ -1730,7 +1738,14 @@ function createChildReconciler(
             (typeof elementType === 'object' &&
               elementType !== null &&
               elementType.$$typeof === REACT_LAZY_TYPE &&
-              resolveLazy(elementType) === child.type)
+              (resolveLazy(elementType) === child.type ||
+                (child.tag === SimpleMemoComponent &&
+                  resolveLazy(elementType) ===
+                    (typeof child.elementType === 'object' &&
+                    child.elementType !== null &&
+                    child.elementType.$$typeof === REACT_LAZY_TYPE
+                      ? resolveLazy(child.elementType)
+                      : child.elementType))))
           ) {
             deleteRemainingChildren(returnFiber, child.sibling);
             const existing = useFiber(child, element.props);
