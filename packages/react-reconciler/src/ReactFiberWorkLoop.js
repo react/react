@@ -185,6 +185,7 @@ import {
   includesSyncLane,
   isSubsetOfLanes,
   mergeLanes,
+  intersectLanes,
   removeLanes,
   pickArbitraryLane,
   includesNonIdleWork,
@@ -5117,7 +5118,13 @@ function pingSuspendedRoot(
   markRootPinged(root, pingedLanes);
 
   if (enableProfilerTimer && enableComponentPerformanceTrack) {
-    startPingTimerByLanes(pingedLanes);
+    // Only mark the ping as the start of an update for lanes that are
+    // suspended on the root, since the ping is what lets them render again. If
+    // the render that suspended already committed (for example, with a
+    // fallback), the next update on that lane is unrelated. If the render is
+    // still in progress, it either commits or gets restarted below, and a
+    // restarted render is logged without an update.
+    startPingTimerByLanes(intersectLanes(pingedLanes, root.suspendedLanes));
   }
 
   warnIfSuspenseResolutionNotWrappedWithActDEV(root);
