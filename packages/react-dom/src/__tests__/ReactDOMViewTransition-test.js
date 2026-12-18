@@ -216,7 +216,7 @@ describe('ReactDOMViewTransition', () => {
 
       // Mock animate on Element.prototype (Web Animations API)
       Element.prototype.animate = function () {
-        return {cancel() {}, finished: Promise.resolve()};
+        return {cancel() {}, pause() {}, finished: Promise.resolve()};
       };
 
       // Mock getBoundingClientRect to return content-length-based sizes
@@ -225,7 +225,12 @@ describe('ReactDOMViewTransition', () => {
         const text = this.textContent || '';
         const width = text.length * 10 + 10;
         const height = 20;
-        return new DOMRect(0, 0, width, height);
+        // The clones of a gesture are moved out of the viewport.
+        const offset =
+          this.closest('[style*="translate(-20000px, -20000px)"]') !== null
+            ? -20000
+            : 0;
+        return new DOMRect(offset, offset, width, height);
       };
 
       // Mock document.startViewTransition
@@ -679,6 +684,196 @@ describe('ReactDOMViewTransition', () => {
           });
         });
         expect(onUpdate).toHaveBeenCalledTimes(1);
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+        document.body.removeChild(portalContainer);
+      }
+    });
+
+    // @gate enableViewTransition && enableGestureTransition
+    it('fires onGestureUpdate when a gesture hides an Activity inside a ViewTransition', async () => {
+      const onGestureUpdate = jest.fn();
+
+      // See the tests above. The clones of a gesture also read transforms.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+        translate: 'none',
+        scale: 'none',
+        rotate: 'none',
+        transform: 'none',
+      });
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useOptimistic('visible');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <div>Details</div>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onGestureUpdate={onGestureUpdate}>
+              <div>Title</div>
+              <Details />
+            </ViewTransition>,
+          );
+        });
+
+        let cancelGesture;
+        await act(() => {
+          cancelGesture = React.unstable_startGestureTransition(
+            {currentTime: 0},
+            () => {
+              setMode('hidden');
+            },
+            {rangeStart: 0, rangeEnd: 100},
+          );
+        });
+        expect(onGestureUpdate).toHaveBeenCalledTimes(1);
+
+        await act(() => {
+          cancelGesture();
+        });
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+      }
+    });
+
+    // @gate enableViewTransition && enableGestureTransition
+    it('does not fire onGestureUpdate when a gesture hides an Activity with a nested ViewTransition', async () => {
+      const onGestureUpdate = jest.fn();
+
+      // See the tests above. The clones of a gesture also read transforms.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+        translate: 'none',
+        scale: 'none',
+        rotate: 'none',
+        transform: 'none',
+      });
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useOptimistic('visible');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            <ViewTransition>
+              <div>Details</div>
+            </ViewTransition>
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onGestureUpdate={onGestureUpdate}>
+              <div>Title</div>
+              <Details />
+            </ViewTransition>,
+          );
+        });
+
+        let cancelGesture;
+        await act(() => {
+          cancelGesture = React.unstable_startGestureTransition(
+            {currentTime: 0},
+            () => {
+              setMode('hidden');
+            },
+            {rangeStart: 0, rangeEnd: 100},
+          );
+        });
+        expect(onGestureUpdate).not.toHaveBeenCalled();
+
+        await act(() => {
+          cancelGesture();
+        });
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+      }
+    });
+
+    // @gate enableViewTransition && enableGestureTransition
+    it('does not fire onGestureUpdate when a gesture hides an Activity with only a portal', async () => {
+      const onGestureUpdate = jest.fn();
+
+      // See the tests above. The clones of a gesture also read transforms.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+        translate: 'none',
+        scale: 'none',
+        rotate: 'none',
+        transform: 'none',
+      });
+
+      const {createPortal} = require('react-dom');
+      const portalContainer = document.createElement('div');
+      document.body.appendChild(portalContainer);
+
+      let setMode;
+      function Details() {
+        const [mode, _setMode] = React.useOptimistic('visible');
+        setMode = _setMode;
+        return (
+          <Activity mode={mode}>
+            {createPortal(<div>Details</div>, portalContainer)}
+          </Activity>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onGestureUpdate={onGestureUpdate}>
+              <div>Title</div>
+              <Details />
+            </ViewTransition>,
+          );
+        });
+
+        let cancelGesture;
+        await act(() => {
+          cancelGesture = React.unstable_startGestureTransition(
+            {currentTime: 0},
+            () => {
+              setMode('hidden');
+            },
+            {rangeStart: 0, rangeEnd: 100},
+          );
+        });
+        expect(onGestureUpdate).not.toHaveBeenCalled();
+
+        await act(() => {
+          cancelGesture();
+        });
       } finally {
         window.getComputedStyle = originalGetComputedStyle;
         document.body.removeChild(portalContainer);
