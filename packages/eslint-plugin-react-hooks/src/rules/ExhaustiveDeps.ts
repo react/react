@@ -1436,8 +1436,24 @@ const rule = {
             // this is valid regardless.
             return; // Handled
           }
+          const scope = getScope(callback);
+          const reference = scope.references.find(
+            ref => ref.identifier === callback,
+          );
+          // A reassigned binding may no longer refer to its initializer.
+          if (
+            reference?.resolved?.references.some(
+              ref => ref.isWrite() && !ref.init,
+            )
+          ) {
+            reportProblem({
+              node: reactiveHook,
+              message: getUnknownDependenciesMessage(reactiveHookName),
+            });
+            return;
+          }
           // We'll do our best effort to find it, complain otherwise.
-          const variable = getScope(callback).set.get(callback.name);
+          const variable = scope.set.get(callback.name);
           if (variable == null || variable.defs == null) {
             // If it's not in scope, we don't care.
             return; // Handled
