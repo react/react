@@ -17,6 +17,7 @@ import type {
 import {
   getIfReloadedAndProfiling,
   getIsReloadAndProfileSupported,
+  getProfilingSettings,
   onReloadAndProfile,
   onReloadAndProfileFlagsReset,
 } from 'react-devtools-shared/src/utils';
@@ -117,5 +118,11 @@ export function createBridge(contentWindow: any, wall?: Wall): BackendBridge {
 }
 
 export function initialize(contentWindow: any): void {
-  installHook(contentWindow, componentFiltersPromise);
+  installHook(
+    contentWindow,
+    componentFiltersPromise,
+    undefined,
+    getIfReloadedAndProfiling(),
+    getProfilingSettings(),
+  );
 }
