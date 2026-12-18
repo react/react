@@ -124,6 +124,9 @@ function promoteIdentifier(identifier: Identifier, state: State): void {
 ### JSX Tag Temporaries
 JSX tags require uppercase names to be valid JSX syntax. The pass tracks which temporaries are used as JSX tags and uses `T0`, `T1`, etc. instead of `t0`, `t1`.
 
+### JSX Tags Loaded From Lowercase Globals
+A JSX tag temporary is normally inlined into the tag position. When it is a `LoadGlobal` of a name starting with a lowercase letter (for example after `const Comp = base; <Comp />` is propagated to `<$t />` where `$t = LoadGlobal base`), inlining would emit `<base />`, which JSX treats as an intrinsic element. `PromoteTemporaries` promotes such temporaries so codegen emits `const T0 = base;` and `<T0 />`.
+
 ### Pruned Scope Declarations
 Declarations in pruned scopes are only promoted if they're actually used outside the pruned scope, avoiding unnecessary variable declarations.
 

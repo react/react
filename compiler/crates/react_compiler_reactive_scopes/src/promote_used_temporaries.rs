@@ -329,7 +329,7 @@ fn promote_temporaries_block(block: &ReactiveBlock, state: &mut State, env: &mut
     for stmt in block {
         match stmt {
             ReactiveStatement::Instruction(instr) => {
-                promote_temporaries_value(&instr.value, state, env);
+                promote_temporaries_instruction(instr, state, env);
             }
             ReactiveStatement::Scope(scope) => {
                 let scope_id = scope.scope;
@@ -376,6 +376,33 @@ fn promote_temporaries_block(block: &ReactiveBlock, state: &mut State, env: &mut
     }
 }
 
+/// A temporary used as a JSX tag is normally inlined into the tag position.
+/// If it holds a global whose name starts with a lowercase letter, inlining
+/// would emit e.g. `<base />`, which JSX interprets as an intrinsic element
+/// rather than a reference to the value. This happens when an alias such as
+/// `const Comp = base; <Comp />` is propagated to the global. Promote the
+/// temporary so the tag references a capitalized name (`T0`) instead.
+fn promote_temporaries_instruction(
+    instr: &ReactiveInstruction,
+    state: &mut State,
+    env: &mut Environment,
+) {
+    if let (
+        Some(lvalue),
+        ReactiveValue::Instruction(InstructionValue::LoadGlobal { binding, .. }),
+    ) = (&instr.lvalue, &instr.value)
+    {
+        let identifier = &env.identifiers[lvalue.identifier.0 as usize];
+        if identifier.name.is_none()
+            && state.tags.contains(&identifier.declaration_id)
+            && binding.name().starts_with(|c: char| c.is_ascii_lowercase())
+        {
+            promote_identifier(lvalue.identifier, state, env);
+        }
+    }
+    promote_temporaries_value(&instr.value, state, env);
+}
+
 fn promote_temporaries_value(value: &ReactiveValue, state: &mut State, env: &mut Environment) {
     match value {
         ReactiveValue::Instruction(instr_value) => {
@@ -395,7 +422,7 @@ fn promote_temporaries_value(value: &ReactiveValue, state: &mut State, env: &mut
             ..
         } => {
             for instr in instructions {
-                promote_temporaries_value(&instr.value, state, env);
+                promote_temporaries_instruction(instr, state, env);
             }
             promote_temporaries_value(inner, state, env);
         }
