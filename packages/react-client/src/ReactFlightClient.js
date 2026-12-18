@@ -1070,7 +1070,19 @@ function resolveModuleChunk<T>(
   }
 }
 
+// Until a reference is fulfilled, its slot holds the reference object itself.
+// This tag tells it apart from a parsed value.
+const UNFULFILLED_REFERENCE_TYPE: symbol = Symbol('react.flight.reference');
+function isUnfulfilledReference(value: any): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    value.$$typeof === UNFULFILLED_REFERENCE_TYPE
+  );
+}
+
 type InitializationReference = {
+  $$typeof: symbol,
   handler: InitializationHandler,
   parentObject: Object,
   key: string,
@@ -1279,7 +1291,9 @@ function completeChunkInitialization<T>(
     // from a reference to its handler and on to that handler's chunk. A cycle
     // that closes through `cyclicChunk` is only found once `handler.chunk` is
     // `cyclicChunk`.
-    handler.value = value;
+    // The whole model can be one reference that is not fulfilled yet. Its
+    // value then arrives through that reference.
+    handler.value = isUnfulfilledReference(value) ? null : value;
     handler.chunk = cyclicChunk;
   }
 
@@ -1756,7 +1770,10 @@ function initializeElement(
 
   // TODO: We should be freezing the element but currently, we might write into
   // _debugInfo later. We could move it into _store which remains mutable.
-  Object.freeze(element.props);
+  if (!isUnfulfilledReference(element.props)) {
+    // An element that failed can still have a reference in place of its props.
+    Object.freeze(element.props);
+  }
 }
 
 // Enters the scope of an element whose props are about to be parsed or built.
@@ -1785,13 +1802,15 @@ export function completeElement(
 ):
   | React$Element<any>
   | LazyComponent<React$Element<any>, SomeChunk<React$Element<any>>> {
+  // An owner or stack that is not there yet is null until its reference is
+  // fulfilled. See fulfillReferenceSlot.
   return createElement(
     unwrapWeakResponse(weakResponse),
     type,
     key,
     props,
-    owner,
-    stack,
+    __DEV__ && !isUnfulfilledReference(owner) ? owner : null,
+    __DEV__ && !isUnfulfilledReference(stack) ? stack : null,
     validated,
   );
 }
@@ -2200,7 +2219,8 @@ function fulfillReference(
         value !== null &&
         hasOwnProperty.call(value, name)
       ) {
-        value = value[name];
+        const slot = value[name];
+        value = isUnfulfilledReference(slot) ? null : slot;
       } else {
         throw new Error('Invalid reference.');
       }
@@ -2414,8 +2434,11 @@ function waitForReference<T>(
   );
   addReferenceListener(referencedChunk, reference);
 
-  // Return a place holder value for now.
-  return null as any;
+  if (key === __PROTO__) {
+    return null as any;
+  }
+  // The slot holds the reference until it is fulfilled.
+  return reference as any;
 }
 
 function addDependency(): InitializationHandler {
@@ -2439,6 +2462,7 @@ function createInitializationReference<T>(
   isAwaitingDebugInfo: boolean, // DEV-only
 ): InitializationReference {
   const reference: InitializationReference = {
+    $$typeof: UNFULFILLED_REFERENCE_TYPE,
     handler,
     parentObject,
     key,
@@ -3316,13 +3340,19 @@ function parseModelTuple(
   if (tuple[0] === REACT_ELEMENT_TYPE) {
     // TODO: Consider having React just directly accept these arrays as elements.
     // Or even change the ReactElement type to be an array.
+    // An owner or stack that is not there yet is null until its slot is
+    // fulfilled. See fulfillReferenceSlot.
     return createElement(
       response,
       tuple[1],
       tuple[2],
       tuple[3],
-      __DEV__ ? (tuple as any)[4] : null,
-      __DEV__ ? (tuple as any)[5] : null,
+      __DEV__ && !isUnfulfilledReference((tuple as any)[4])
+        ? (tuple as any)[4]
+        : null,
+      __DEV__ && !isUnfulfilledReference((tuple as any)[5])
+        ? (tuple as any)[5]
+        : null,
       __DEV__ ? (tuple as any)[6] : 0,
     );
   }
@@ -4280,7 +4310,7 @@ function createErrorDev(
     // TODO: This is not resilient to the owner loading later in an Error like a debug channel.
     // The whole error serialization should probably go through the regular model at least for DEV.
     const owner = getOutlinedModel(response, ownerRef, {}, '', createModel);
-    if (owner !== null) {
+    if (owner !== null && !isUnfulfilledReference(owner)) {
       ownerTask = initializeFakeTask(response, owner);
     }
   }
