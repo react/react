@@ -32,7 +32,7 @@ const packages = readdirSync(packagesRoot).filter(dir => {
 });
 
 // Create a module map to point React packages to the build output
-const moduleNameMapper = {};
+const moduleNameMapper = {...baseConfig.moduleNameMapper};
 
 // Allow bundle tests to read (but not write!) default feature flags.
 // This lets us determine whether we're running in different modes

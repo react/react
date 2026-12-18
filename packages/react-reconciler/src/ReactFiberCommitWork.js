@@ -381,11 +381,18 @@ function commitBeforeMutationEffects_begin(isViewTransitionEligible: boolean) {
       // TODO: Should wrap this in flags check, too, as optimization
       const deletions = fiber.deletions;
       if (deletions !== null) {
+        // The children of an Offscreen that was hidden were not on the screen,
+        // so a boundary in them does not exit when it is deleted. This is so
+        // even if this commit reveals the Offscreen.
+        const wasHidden =
+          fiber.tag === OffscreenComponent &&
+          fiber.alternate !== null &&
+          fiber.alternate.memoizedState !== null;
         for (let i = 0; i < deletions.length; i++) {
           const deletion = deletions[i];
           commitBeforeMutationEffectsDeletion(
             deletion,
-            isViewTransitionEligible,
+            isViewTransitionEligible && !wasHidden,
           );
         }
       }
@@ -1216,6 +1223,40 @@ function hideOrUnhideAllChildrenOnFiber(fiber: Fiber, isHidden: boolean) {
       }
       return;
     }
+    case ViewTransitionComponent: {
+      if (enableViewTransition) {
+        // Showing or hiding the host instances of this boundary is its own
+        // enter or exit. It is not a mutation of the boundary around it, the
+        // same as when they are inserted or removed.
+        const prevMutationContext = pushMutationContext();
+        // A portal inside animates the root only if this boundary animates
+        // its updates, the same as when the portal is inserted or removed.
+        // This is only read by a commit that is a View Transition, so we
+        // don't check the lanes here.
+        const prevUpdate = inUpdateViewTransition;
+        const props = fiber.memoizedProps;
+        inUpdateViewTransition =
+          getViewTransitionClassName(props.default, props.update) !== 'none';
+        hideOrUnhideAllChildren(fiber, isHidden);
+        inUpdateViewTransition = prevUpdate;
+        popMutationContext(prevMutationContext);
+        return;
+      }
+      hideOrUnhideAllChildren(fiber, isHidden);
+      return;
+    }
+    case HostPortal: {
+      // A portal is not necessarily inside the boundary around it, so its
+      // host instances are not a mutation of that boundary. Like when they
+      // are inserted or removed, we treat it as a change to the root.
+      const prevMutationContext = pushMutationContext();
+      hideOrUnhideAllChildren(fiber, isHidden);
+      if (viewTransitionMutationContext && inUpdateViewTransition) {
+        rootViewTransitionAffected = true;
+      }
+      popMutationContext(prevMutationContext);
+      return;
+    }
     default: {
       hideOrUnhideAllChildren(fiber, isHidden);
       return;
@@ -1255,6 +1296,21 @@ function hideOrUnhideNearestPortalsOnFiber(fiber: Fiber, isHidden: boolean) {
       } else {
         hideOrUnhideNearestPortals(fiber, isHidden);
       }
+      return;
+    }
+    case ViewTransitionComponent: {
+      if (enableViewTransition) {
+        // A portal inside animates the root only if this boundary animates
+        // its updates. See hideOrUnhideAllChildrenOnFiber.
+        const prevUpdate = inUpdateViewTransition;
+        const props = fiber.memoizedProps;
+        inUpdateViewTransition =
+          getViewTransitionClassName(props.default, props.update) !== 'none';
+        hideOrUnhideNearestPortals(fiber, isHidden);
+        inUpdateViewTransition = prevUpdate;
+        return;
+      }
+      hideOrUnhideNearestPortals(fiber, isHidden);
       return;
     }
     default: {
