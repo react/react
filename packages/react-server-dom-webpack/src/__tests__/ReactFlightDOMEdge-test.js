@@ -646,6 +646,57 @@ describe('ReactFlightDOMEdge', () => {
     expect(reason.cause).toEqual({ok: true});
   });
 
+  it('waits for a bound argument that loads after one the root also holds', async () => {
+    let resolveModule;
+    const {read} = serverExports(
+      {
+        read(first, second) {
+          return [first, second];
+        },
+      },
+      new Promise(resolve => (resolveModule = resolve)),
+    );
+    let resolveFirst;
+    const {value: first} = clientExports(
+      {value: 'first'},
+      'first',
+      '/first.js',
+      new Promise(resolve => (resolveFirst = resolve)),
+    );
+    let resolveSecond;
+    const {value: second} = clientExports(
+      {value: 'second'},
+      'second',
+      '/second.js',
+      new Promise(resolve => (resolveSecond = resolve)),
+    );
+    // Loading the shared first argument must not expose a function whose
+    // second argument is still unavailable.
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {read: read.bind(null, first, second), first},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: webpackServerMap,
+        moduleLoading: null,
+      },
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => observed.push(value.read()));
+      resolveModule();
+    });
+    await serverAct(() => resolveFirst());
+    expect(observed).toEqual([]);
+
+    await serverAct(() => resolveSecond());
+    expect(observed).toEqual([['first', 'second']]);
+  });
+
   it('should load a server reference on a consuming server and pass it back', async () => {
     function greet(name) {
       return 'hi, ' + name;
@@ -3722,12 +3773,130 @@ describe('ReactFlightDOMEdge', () => {
       "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer.",
     );
   });
+  // Feeds raw Flight rows to a client response, a few microtasks apart, so the
+  // reader's handling of particular shapes and orderings can be exercised
+  // without going through the writer.
+  function openRawResponse(options) {
+    const encoder = new TextEncoder();
+    let controller;
+    const stream = new ReadableStream({
+      start(c) {
+        controller = c;
+      },
+    });
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        moduleLoading: null,
+        serverModuleMap: webpackServerMap,
+      },
+      ...options,
+    });
+    const handle = {
+      root,
+      settled: false,
+      value: undefined,
+      write(row) {
+        controller.enqueue(encoder.encode(row + '\n'));
+      },
+      close() {
+        controller.close();
+      },
+    };
+    // Subscribe at open, as a renderer awaiting the model would, so the model
+    // initializes as its rows arrive rather than lazily on a later read.
+    root.then(value => {
+      handle.settled = true;
+      handle.value = value;
+    });
+    return handle;
+  }
 
   async function flushImmediates() {
     for (let i = 0; i < 20; i++) await null;
     await new Promise(resolve => setImmediate(resolve));
     for (let i = 0; i < 20; i++) await null;
   }
+
+  // @gate __DEV__
+  it('initializes a stream whose debug info refers to a row that holds the stream', async () => {
+    const rows = [
+      '5:D{"name":"Component","props":"$6"}',
+      '5:R',
+      '6:{"stream":"$5"}',
+      '0:"$6"',
+    ];
+    const orders = [
+      [0, 1, 2, 3],
+      [0, 1, 3, 2],
+    ];
+    for (let o = 0; o < orders.length; o++) {
+      const order = orders[o];
+      const response = openRawResponse();
+      for (let i = 0; i < order.length; i++) {
+        response.write(rows[order[i]]);
+        await flushImmediates();
+      }
+      await flushImmediates();
+      expect(response.settled).toBe(true);
+      expect(response.value.stream instanceof ReadableStream).toBe(true);
+      response.close();
+      await flushImmediates();
+    }
+  });
+
+  it('completes a cycle blocked on a slow client module after the stream closes', async () => {
+    let resolveModule;
+    const blockOnModule = new Promise(resolve => {
+      resolveModule = resolve;
+    });
+    const ClientComponent = clientExports(
+      function ClientComponent() {},
+      'client-chunk',
+      'client.js',
+      blockOnModule,
+    );
+    const model = {};
+    model.self = model;
+    model.C = ClientComponent;
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        moduleLoading: null,
+      },
+    });
+    let settled = false;
+    let value;
+    root.then(v => {
+      settled = true;
+      value = v;
+    });
+    // The stream closes while the client module is still loading, so the cycle
+    // stays blocked until the module loads.
+    await flushImmediates();
+    expect(settled).toBe(false);
+    resolveModule();
+    await flushImmediates();
+    expect(settled).toBe(true);
+    expect(value.self).toBe(value);
+    expect(typeof value.C).toBe('function');
+  });
+
+  it('decodes an unblocked element to the same element at every occurrence', async () => {
+    const child = ReactServer.createElement('span', {title: 'x'});
+    const model = {first: child, second: child};
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const root = await ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    expect(React.isValidElement(root.first)).toBe(true);
+    expect(root.second).toBe(root.first);
+  });
 
   it('keeps a Promise fulfilled when one of its callbacks throws', async () => {
     if (__DEV__) {
@@ -3865,6 +4034,51 @@ describe('ReactFlightDOMEdge', () => {
     controller.enqueue(encoder.encode('3:"hi"\n'));
     await flushImmediates();
     expect(log).toEqual(['a', 'b']);
+  });
+
+  it('initializes elements whose props refer to each other together', async () => {
+    const a = {};
+    const o = {};
+    // `back` refers into the props of the div, and `o2` into the props of the
+    // span.
+    const model = ReactServer.createElement('div', {
+      a,
+      child: ReactServer.createElement('span', {o, back: a}),
+      o2: o,
+    });
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    let controller;
+    const root = ReactServerDOMClient.createFromReadableStream(
+      new ReadableStream({
+        start(c) {
+          controller = c;
+        },
+      }),
+      {serverConsumerManifest: {moduleMap: null, moduleLoading: null}},
+    );
+    const LAZY = Symbol.for('react.lazy');
+    function whenReady(node, callback) {
+      if (node.$$typeof === LAZY) {
+        node._payload.then(callback);
+      } else {
+        callback(node);
+      }
+    }
+    let childIsReady = 'not read';
+    root.then(node => {
+      whenReady(node, div => {
+        const span = div.props.child;
+        childIsReady =
+          span.$$typeof !== LAZY || span._payload.status === 'fulfilled';
+      });
+    });
+    controller.enqueue(bytes);
+    controller.close();
+    await flushImmediates();
+    expect(childIsReady).toBe(true);
   });
 
   it('rejects a model when a bound argument of a Server Function could not be serialized', async () => {
