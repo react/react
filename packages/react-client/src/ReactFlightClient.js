@@ -2454,18 +2454,7 @@ function constructReference(
   if (!waitForInputSlots(reference, reference.input)) {
     return;
   }
-  const input = reference.input;
-  reference.input = null;
-  fulfillReferenceSlot(
-    response,
-    reference,
-    reference.map(
-      response,
-      input,
-      reference.parentObject as any,
-      reference.key,
-    ),
-  );
+  fulfillReferenceSlot(response, reference, mapReference(response, reference));
 }
 
 function waitForInputSlots(
@@ -2547,6 +2536,37 @@ function findPendingInput(
   return null;
 }
 
+function mapReference(
+  response: Response,
+  reference: InitializationReference,
+): any {
+  const input = reference.input;
+  reference.input = null;
+  // `map` is called outside of a parse here. If it starts something that the
+  // model has to wait for, like a module load, that has to count against this
+  // handler.
+  const handler = reference.handler;
+  const prevHandler = initializingHandler;
+  const prevChunk = initializingChunk;
+  initializingHandler = handler;
+  if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
+    initializingChunk = handler.chunk;
+  }
+  try {
+    return reference.map(
+      response,
+      input,
+      reference.parentObject as any,
+      reference.key,
+    );
+  } finally {
+    initializingHandler = prevHandler;
+    if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
+      initializingChunk = prevChunk;
+    }
+  }
+}
+
 function assignReferenceSlot(
   reference: InitializationReference,
   parentObject: Object,
@@ -2618,7 +2638,12 @@ function fulfillReferenceSlot(
     reference.listeners = null;
     for (let i = 0; i < waiters.length; i++) {
       const waiter = waiters[i];
-      continueReference(response, waiter, value);
+      if (isUnfulfilledReference(value)) {
+        // The slot holds another reference. The waiter waits for that one.
+        addSlotListener(value, waiter);
+      } else {
+        continueReference(response, waiter, value);
+      }
     }
   }
 }
