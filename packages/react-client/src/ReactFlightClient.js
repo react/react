@@ -366,7 +366,13 @@ function reactPromiseThen<T>(
   switch (chunk.status) {
     case INITIALIZED:
       if (typeof resolve === 'function') {
-        resolve(chunk.value);
+        if (pendingCallbacks !== null) {
+          // Callbacks that were added before this one are still waiting to be
+          // called. This one is called after them.
+          pendingCallbacks.push({callbacks: [resolve], value: chunk.value});
+        } else {
+          resolve(chunk.value);
+        }
       }
       break;
     case PENDING:
@@ -392,7 +398,11 @@ function reactPromiseThen<T>(
     }
     default:
       if (typeof reject === 'function') {
-        reject(chunk.reason);
+        if (pendingCallbacks !== null) {
+          pendingCallbacks.push({callbacks: [reject], value: chunk.reason});
+        } else {
+          reject(chunk.reason);
+        }
       }
       break;
   }
@@ -420,6 +430,16 @@ export type DebugChannel = {
   callback: DebugChannelCallback | null,
 };
 
+type QueuedCallbacks = {
+  callbacks: Array<(any) => mixed>,
+  value: any,
+};
+
+// The queue that holds callbacks which have not been called yet, if there is
+// one. `then` on a Promise that has settled adds to it, so that a callback is
+// never called before one that was added earlier.
+let pendingCallbacks: null | Array<QueuedCallbacks> = null;
+
 type Response = {
   _bundlerConfig: ServerConsumerModuleMap,
   _serverReferenceConfig: null | ServerManifest,
@@ -428,6 +448,8 @@ type Response = {
   _encodeFormAction: void | EncodeFormActionCallback,
   _nonce: ?string,
   _chunks: Map<number, SomeChunk<any>>,
+  _queuedCallbacks: Array<QueuedCallbacks>,
+  _workDepth: number,
   _stringDecoder: StringDecoder,
   _closed: boolean,
   _closedReason: mixed,
@@ -720,24 +742,42 @@ function processChunkDebugInfo<T>(
   moveDebugInfoFromChunkToInnerValue(chunk, value);
 }
 
+// Wakes the listeners of a chunk that was initialized, or that failed if
+// `chunk` is null. The error is then in `value`.
 function wakeChunk<T>(
   response: Response,
   listeners: Array<InitializationReference | (T => mixed)>,
   value: T,
-  chunk: InitializedChunk<T>,
+  chunk: null | InitializedChunk<T>,
 ): void {
-  for (let i = 0; i < listeners.length; i++) {
-    const listener = listeners[i];
-    if (typeof listener === 'function') {
-      listener(value);
-    } else {
-      fulfillReference(response, listener, value, chunk);
+  response._workDepth++;
+  try {
+    let callbacks: null | Array<(any) => mixed> = null;
+    for (let i = 0; i < listeners.length; i++) {
+      const listener = listeners[i];
+      if (typeof listener === 'function') {
+        if (callbacks === null) {
+          callbacks = [listener];
+        } else {
+          callbacks.push(listener);
+        }
+      } else if (chunk === null) {
+        rejectReference(response, listener.handler, value);
+      } else {
+        fulfillReference(response, listener, value, chunk);
+      }
     }
+    if (callbacks !== null) {
+      response._queuedCallbacks.push({callbacks, value});
+      pendingCallbacks = response._queuedCallbacks;
+    }
+    if (__DEV__ && chunk !== null) {
+      processChunkDebugInfo(response, chunk, value);
+    }
+  } finally {
+    response._workDepth--;
   }
-
-  if (__DEV__) {
-    processChunkDebugInfo(response, chunk, value);
-  }
+  flushCallbacks(response);
 }
 
 function rejectChunk(
@@ -745,14 +785,7 @@ function rejectChunk(
   listeners: Array<InitializationReference | (mixed => mixed)>,
   error: mixed,
 ): void {
-  for (let i = 0; i < listeners.length; i++) {
-    const listener = listeners[i];
-    if (typeof listener === 'function') {
-      listener(error);
-    } else {
-      rejectReference(response, listener.handler, error);
-    }
-  }
+  wakeChunk(response, listeners, error, null);
 }
 
 function resolveBlockedCycle<T>(
@@ -1035,9 +1068,22 @@ function resolveModelChunk<T>(
     // This is unfortunate that we're reading this eagerly if
     // we already have listeners attached since they might no
     // longer be rendered or might not be the highest pri.
-    initializeModelChunk(resolvedChunk);
-    // The status might have changed after initialization.
-    wakeChunkIfInitialized(response, chunk, resolveListeners, rejectListeners);
+    // The listeners are woken before any callback is called. A callback that
+    // throws must not keep them from being told.
+    response._workDepth++;
+    try {
+      initializeModelChunk(resolvedChunk);
+      // The status might have changed after initialization.
+      wakeChunkIfInitialized(
+        response,
+        chunk,
+        resolveListeners,
+        rejectListeners,
+      );
+    } finally {
+      response._workDepth--;
+    }
+    flushCallbacks(response);
   }
 }
 
@@ -1371,6 +1417,7 @@ function initializeModelChunk<T>(chunk: ResolvedModelChunk<T>): void {
 
   const cyclicChunk = beginChunkInitialization(response, chunk);
 
+  response._workDepth++;
   try {
     const value: T = parseModel(response, resolvedModel);
     completeChunkInitialization(response, cyclicChunk, value);
@@ -1383,7 +1430,9 @@ function initializeModelChunk<T>(chunk: ResolvedModelChunk<T>): void {
     if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
       initializingChunk = prevChunk;
     }
+    response._workDepth--;
   }
+  flushCallbacks(response);
 }
 
 // A model row whose value a caller outside the client builds directly, instead
@@ -1435,8 +1484,12 @@ export function beginRow(
   const rejectListeners = chunk.reason;
   const prevHandler = initializingHandler;
   const prevChunk = initializingChunk;
+  const cyclicChunk = beginChunkInitialization(response, chunk as any);
+  // The build counts as work in progress until `endRow` or `abortRow`, so
+  // that callbacks are not called in the middle of it.
+  response._workDepth++;
   return {
-    chunk: beginChunkInitialization(response, chunk as any),
+    chunk: cyclicChunk,
     prevStatus,
     id,
     resolveListeners,
@@ -1489,14 +1542,19 @@ export function endRow(
       initializingChunk = row.prevChunk;
     }
   }
-  if (row.resolveListeners !== null) {
-    wakeChunkIfInitialized(
-      response,
-      chunk,
-      row.resolveListeners,
-      row.rejectListeners,
-    );
+  try {
+    if (row.resolveListeners !== null) {
+      wakeChunkIfInitialized(
+        response,
+        chunk,
+        row.resolveListeners,
+        row.rejectListeners,
+      );
+    }
+  } finally {
+    response._workDepth--;
   }
+  flushCallbacks(response);
   if (__DEV__) {
     // After the listeners, like the listener `resolveModelChunk` adds.
     resolveChunkDebugInfo(response, streamState, chunk);
@@ -1531,20 +1589,31 @@ export function abortRow(
   if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
     initializingChunk = row.prevChunk;
   }
-  if (chunk.status !== BLOCKED) {
-    return;
-  }
-  const pendingChunk: PendingChunk<any> | PendingWeakChunk<any> = chunk as any;
-  pendingChunk.status = row.prevStatus as any;
-  pendingChunk.value = concatListeners(row.resolveListeners, chunk.value);
-  pendingChunk.reason = concatListeners(row.rejectListeners, chunk.reason);
   const response = unwrapWeakResponse(weakResponse);
-  if (row.prevStatus === PENDING) {
-    // `beginRow` released it. Retain the Response again while it waits.
-    retainPendingChunk(response);
-  }
-  if (response._closed) {
-    settleChunkOnClose(response, pendingChunk, row.id, response._closedReason);
+  try {
+    if (chunk.status !== BLOCKED) {
+      return;
+    }
+    const pendingChunk: PendingChunk<any> | PendingWeakChunk<any> =
+      chunk as any;
+    pendingChunk.status = row.prevStatus as any;
+    pendingChunk.value = concatListeners(row.resolveListeners, chunk.value);
+    pendingChunk.reason = concatListeners(row.rejectListeners, chunk.reason);
+    if (row.prevStatus === PENDING) {
+      // `beginRow` released it. Retain the Response again while it waits.
+      retainPendingChunk(response);
+    }
+    if (response._closed) {
+      settleChunkOnClose(
+        response,
+        pendingChunk,
+        row.id,
+        response._closedReason,
+      );
+    }
+  } finally {
+    response._workDepth--;
+    flushCallbacks(response);
   }
 }
 
@@ -2310,6 +2379,48 @@ function fulfillReferenceSlot(
     }
   } else if (__DEV__ && !reference.isDebug) {
     transferReferencedDebugInfo(handler.chunk, fulfilledChunk);
+  }
+}
+
+function flushCallbacks(response: Response): void {
+  if (response._workDepth > 0) {
+    // Callbacks are user code. They are called when the outermost parse or
+    // wake returns, so that they never run in the middle of one.
+    return;
+  }
+  const queued = response._queuedCallbacks;
+  if (queued.length === 0) {
+    return;
+  }
+  // A callback can start a parse or a wake. The callbacks that this queues
+  // are called by this loop too.
+  response._workDepth++;
+  let thrown: null | {value: mixed} = null;
+  try {
+    for (let i = 0; i < queued.length; i++) {
+      const callbacks = queued[i].callbacks;
+      const value = queued[i].value;
+      for (let j = 0; j < callbacks.length; j++) {
+        try {
+          const callback = callbacks[j];
+          callback(value);
+        } catch (error) {
+          // The other callbacks are still called.
+          if (thrown === null) {
+            thrown = {value: error};
+          }
+        }
+      }
+    }
+  } finally {
+    queued.length = 0;
+    if (pendingCallbacks === queued) {
+      pendingCallbacks = null;
+    }
+    response._workDepth--;
+  }
+  if (thrown !== null) {
+    throw thrown.value;
   }
 }
 
@@ -3457,6 +3568,8 @@ function ResponseInstance(
   this._encodeFormAction = encodeFormAction;
   this._nonce = nonce;
   this._chunks = chunks;
+  this._queuedCallbacks = [];
+  this._workDepth = 0;
   // Preserve a leading U+FEFF instead of consuming it as an encoding signature.
   this._stringDecoder = createStringDecoder(true);
   this._closed = false;
