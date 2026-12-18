@@ -466,7 +466,7 @@ function commitPlacement(finishedWork: Fiber): void {
   const parentFragmentInstances = getParentFragmentInstances(finishedWork);
 
   if (!supportsMutation) {
-    commitImmutablePlacementNodeToFragmentInstances(
+    commitHostChildrenToFragmentInstances(
       finishedWork,
       parentFragmentInstances,
     );
@@ -537,12 +537,13 @@ function commitPlacement(finishedWork: Fiber): void {
   }
 }
 
-function commitImmutablePlacementNodeToFragmentInstances(
+function commitHostChildrenToFragmentInstances(
   finishedWork: Fiber,
   parentFragmentInstances: null | Array<FragmentInstanceType>,
 ): void {
   const isHost =
     finishedWork.tag === HostComponent ||
+    finishedWork.tag === HostText ||
     (supportsSingletons ? finishedWork.tag === HostSingleton : false);
   if (isHost) {
     // A singleton is the fragment child itself, so its own children are
@@ -567,16 +568,10 @@ function commitImmutablePlacementNodeToFragmentInstances(
 
   const child = finishedWork.child;
   if (child !== null) {
-    commitImmutablePlacementNodeToFragmentInstances(
-      child,
-      parentFragmentInstances,
-    );
+    commitHostChildrenToFragmentInstances(child, parentFragmentInstances);
     let sibling = child.sibling;
     while (sibling !== null) {
-      commitImmutablePlacementNodeToFragmentInstances(
-        sibling,
-        parentFragmentInstances,
-      );
+      commitHostChildrenToFragmentInstances(sibling, parentFragmentInstances);
       sibling = sibling.sibling;
     }
   }
@@ -588,6 +583,30 @@ export function commitHostPlacement(finishedWork: Fiber) {
       runWithFiberInDEV(finishedWork, commitPlacement, finishedWork);
     } else {
       commitPlacement(finishedWork);
+    }
+  } catch (error) {
+    captureCommitPhaseError(finishedWork, finishedWork.return, error);
+  }
+}
+
+function commitHydration(finishedWork: Fiber): void {
+  // The nodes of a hydrated tree are already in place, so there is nothing to
+  // insert. They are still new children of the fragment instances above.
+  const parentFragmentInstances = getParentFragmentInstances(finishedWork);
+  if (parentFragmentInstances !== null) {
+    commitHostChildrenToFragmentInstances(
+      finishedWork,
+      parentFragmentInstances,
+    );
+  }
+}
+
+export function commitHostHydration(finishedWork: Fiber) {
+  try {
+    if (__DEV__) {
+      runWithFiberInDEV(finishedWork, commitHydration, finishedWork);
+    } else {
+      commitHydration(finishedWork);
     }
   } catch (error) {
     captureCommitPhaseError(finishedWork, finishedWork.return, error);

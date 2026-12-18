@@ -245,6 +245,7 @@ import {
   commitHostRootContainerChildren,
   commitHostPortalContainerChildren,
   commitHostHydratedContainer,
+  commitHostHydration,
   commitHostHydratedActivity,
   commitHostHydratedSuspense,
   commitHostRemoveChildFromContainer,
@@ -2826,6 +2827,7 @@ function commitReconciliationEffects(
     finishedWork.flags &= ~Placement;
   }
   if (flags & Hydrating) {
+    commitHostHydration(finishedWork);
     finishedWork.flags &= ~Hydrating;
   }
 }

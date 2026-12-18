@@ -172,6 +172,173 @@ describe('ReactDOMServerPartialHydrationActivity', () => {
     expect(ref.current).toBe(span);
   });
 
+  it('updates Fragment refs when an Activity boundary hydrates', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+    const fragmentRef = React.createRef();
+    const nestedFragmentRef = React.createRef();
+    const hostRef = React.createRef();
+    let pingCount = 0;
+    let nestedPingCount = 0;
+    const observerState =
+      require('./utils/IntersectionMocks').mockIntersectionObserver();
+    const observer = new window.IntersectionObserver(() => {});
+
+    function Child() {
+      if (suspend) {
+        throw promise;
+      } else {
+        return (
+          <>
+            <p id="top" ref={hostRef}>
+              <input id="field" />
+            </p>
+            text
+          </>
+        );
+      }
+    }
+
+    function attachFragmentRef(fragment) {
+      if (fragment !== null) {
+        fragmentRef.current = fragment;
+        fragment.addEventListener('ping', () => pingCount++);
+        fragment.observeUsing(observer);
+      }
+    }
+
+    function attachNestedFragmentRef(fragment) {
+      if (fragment !== null) {
+        nestedFragmentRef.current = fragment;
+        fragment.addEventListener('ping', () => nestedPingCount++);
+      }
+    }
+
+    function App() {
+      return (
+        <div>
+          <React.Fragment ref={attachFragmentRef}>
+            <React.Fragment ref={attachNestedFragmentRef}>
+              <Activity mode="visible">
+                <Child />
+              </Activity>
+            </React.Fragment>
+          </React.Fragment>
+        </div>
+      );
+    }
+
+    suspend = false;
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+    const top = container.querySelector('#top');
+    const field = container.querySelector('#field');
+    const text = top.nextSibling;
+
+    suspend = true;
+    const root = ReactDOMClient.hydrateRoot(container, <App />);
+    await waitForAll([]);
+
+    expect(fragmentRef.current).not.toBe(null);
+    expect(nestedFragmentRef.current).not.toBe(null);
+    expect(hostRef.current).toBe(null);
+    expect(observerState.observedTargets).toEqual([]);
+
+    suspend = false;
+    resolve();
+    await promise;
+    await waitForAll([]);
+
+    expect(hostRef.current).toBe(top);
+    field.dispatchEvent(new window.Event('ping', {bubbles: true}));
+    text.dispatchEvent(new window.Event('ping', {bubbles: true}));
+    expect({
+      heard: pingCount,
+      observed: observerState.observedTargets.includes(top),
+      handle:
+        top.reactFragments != null &&
+        top.reactFragments.has(fragmentRef.current) &&
+        top.reactFragments.has(nestedFragmentRef.current),
+      nestedHeard: nestedPingCount,
+    }).toEqual({heard: 2, observed: true, handle: true, nestedHeard: 2});
+
+    await act(() => root.unmount());
+  });
+
+  it('does not update Fragment refs when a boundary hydrates in a hidden Activity', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+    let pingCount = 0;
+    let setMode;
+
+    function Child() {
+      if (suspend) {
+        throw promise;
+      } else {
+        // This has its own display: none, so that hiding it does not change
+        // the HTML that hydration compares against.
+        return <p id="child" style={{display: 'none'}} />;
+      }
+    }
+
+    function attachFragmentRef(fragment) {
+      if (fragment !== null) {
+        fragment.addEventListener('ping', () => pingCount++);
+      }
+    }
+
+    function HideableContent({children}) {
+      const [mode, _setMode] = React.useState('visible');
+      setMode = _setMode;
+      return (
+        <React.Fragment ref={attachFragmentRef}>
+          <Activity mode={mode}>{children}</Activity>
+        </React.Fragment>
+      );
+    }
+
+    function App() {
+      return (
+        <div>
+          <HideableContent>
+            <Suspense fallback={null}>
+              <Child />
+            </Suspense>
+          </HideableContent>
+        </div>
+      );
+    }
+
+    suspend = false;
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(<App />);
+    const child = container.querySelector('#child');
+
+    suspend = true;
+    ReactDOMClient.hydrateRoot(container, <App />);
+    await waitForAll([]);
+
+    // Hide the Activity without rendering the boundary inside it again, so
+    // that the boundary stays dehydrated.
+    await act(() => setMode('hidden'));
+
+    suspend = false;
+    resolve();
+    await promise;
+    await waitForAll([]);
+
+    // The boundary hydrated while it was hidden.
+    expect(container.querySelector('#child')).toBe(child);
+    child.dispatchEvent(new window.Event('ping'));
+    expect(pingCount).toBe(0);
+
+    await act(() => setMode('visible'));
+    child.dispatchEvent(new window.Event('ping'));
+    expect(pingCount).toBe(1);
+  });
+
   it('can hydrate siblings of a suspended component without errors', async () => {
     let suspend = false;
     let resolve;
