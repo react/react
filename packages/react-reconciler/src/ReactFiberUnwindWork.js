@@ -17,7 +17,6 @@ import type {
   RetryQueue,
 } from './ReactFiberSuspenseComponent';
 import type {OffscreenQueue} from './ReactFiberOffscreenComponent';
-import type {Cache} from './ReactFiberCacheComponent';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 
 import {
@@ -33,7 +32,6 @@ import {
   SuspenseListComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
-  CacheComponent,
   TracingMarkerComponent,
 } from './ReactWorkTags';
 import {DidCapture, NoFlags, ShouldCapture, Update} from './ReactFiberFlags';
@@ -57,7 +55,6 @@ import {
   popTopLevelContextObject as popTopLevelLegacyContextObject,
 } from './ReactFiberLegacyContext';
 import {popProvider} from './ReactFiberNewContext';
-import {popCacheProvider} from './ReactFiberCacheComponent';
 import {transferActualDuration} from './ReactProfilerTimer';
 import {popTreeContext} from './ReactFiberTreeContext';
 import {popRootTransition, popTransition} from './ReactFiberTransition';
@@ -150,9 +147,6 @@ function unwindWork(
     }
     case HostRoot: {
       const root: FiberRoot = workInProgress.stateNode;
-      const cache: Cache = workInProgress.memoizedState.cache;
-      popCacheProvider(workInProgress, cache);
-
       if (enableTransitionTracing) {
         popRootMarkerInstance(workInProgress);
       }
@@ -289,10 +283,6 @@ function unwindWork(
       }
       return null;
     }
-    case CacheComponent:
-      const cache: Cache = workInProgress.memoizedState.cache;
-      popCacheProvider(workInProgress, cache);
-      return null;
     case TracingMarkerComponent:
       if (enableTransitionTracing) {
         if (workInProgress.stateNode !== null) {
@@ -325,9 +315,6 @@ function unwindInterruptedWork(
     }
     case HostRoot: {
       const root: FiberRoot = interruptedWork.stateNode;
-      const cache: Cache = interruptedWork.memoizedState.cache;
-      popCacheProvider(interruptedWork, cache);
-
       if (enableTransitionTracing) {
         popRootMarkerInstance(interruptedWork);
       }
@@ -367,10 +354,6 @@ function unwindInterruptedWork(
       popSuspenseHandler(interruptedWork);
       popHiddenContext(interruptedWork);
       popTransition(interruptedWork, current);
-      break;
-    case CacheComponent:
-      const cache: Cache = interruptedWork.memoizedState.cache;
-      popCacheProvider(interruptedWork, cache);
       break;
     case TracingMarkerComponent:
       if (enableTransitionTracing) {

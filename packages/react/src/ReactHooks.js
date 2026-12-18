@@ -21,10 +21,24 @@ import ReactSharedInternals from 'shared/ReactSharedInternals';
 type BasicStateAction<S> = (S => S) | S;
 type Dispatch<A> = A => void;
 
+let isCallingCachedFunctionInDEV = false;
+
+export function setIsCallingCachedFunctionInDEV(value: boolean): boolean {
+  const prev = isCallingCachedFunctionInDEV;
+  isCallingCachedFunctionInDEV = value;
+  return prev;
+}
+
 function resolveDispatcher() {
   const dispatcher = ReactSharedInternals.H;
   if (__DEV__) {
-    if (dispatcher === null) {
+    if (dispatcher === null && isCallingCachedFunctionInDEV) {
+      console.error(
+        'Invalid hook call. Hooks (including `use`) cannot be called inside ' +
+          'a `cache()` function on the client. A cache hit skips the function ' +
+          'body, which would cause hooks to run conditionally.',
+      );
+    } else if (dispatcher === null) {
       console.error(
         'Invalid hook call. Hooks can only be called inside of the body of a function component. This could happen for' +
           ' one of the following reasons:\n' +
@@ -43,7 +57,7 @@ function resolveDispatcher() {
 
 export function getCacheForType<T>(resourceType: () => T): T {
   const dispatcher = ReactSharedInternals.A;
-  if (!dispatcher) {
+  if (!dispatcher || !dispatcher.getCacheForType) {
     // If there is no dispatcher, then we treat this as not being cached.
     return resourceType();
   }
@@ -196,12 +210,6 @@ export function useSyncExternalStore<T>(
     getSnapshot,
     getServerSnapshot,
   );
-}
-
-export function useCacheRefresh(): <T>(?() => T, ?T) => void {
-  const dispatcher = resolveDispatcher();
-  // $FlowFixMe[not-a-function] This is unstable, thus optional
-  return dispatcher.useCacheRefresh();
 }
 
 export function use<T>(usable: Usable<T>): T {
