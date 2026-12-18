@@ -270,7 +270,7 @@ function runReactCompilerImpl({
 const SENTINEL = Symbol();
 
 // Array backed LRU cache -- should be small < 10 elements
-class LRUCache<K, T> {
+export class LRUCache<K, T> {
   // newest at headIdx, then headIdx + 1, ..., tailIdx
   #values: Array<[K, T | Error] | [typeof SENTINEL, void]>;
   #headIdx: number = 0;
@@ -292,9 +292,9 @@ class LRUCache<K, T> {
     const entry: [K, T] = this.#values[idx] as [K, T];
 
     const len = this.#values.length;
-    for (let i = 0; i < Math.min(idx, len - 1); i++) {
-      this.#values[(this.#headIdx + i + 1) % len] =
-        this.#values[(this.#headIdx + i) % len];
+    for (let i = (idx - this.#headIdx + len) % len; i > 0; i--) {
+      this.#values[(this.#headIdx + i) % len] =
+        this.#values[(this.#headIdx + i - 1) % len];
     }
     this.#values[this.#headIdx] = entry;
     return entry[1];
