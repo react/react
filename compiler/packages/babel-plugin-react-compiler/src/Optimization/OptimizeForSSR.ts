@@ -10,7 +10,10 @@ import {
   CallExpression,
   getHookKind,
   HIRFunction,
+  Identifier,
+  Hole,
   IdentifierId,
+  Instruction,
   InstructionValue,
   isArrayType,
   isPlainObjectType,
@@ -18,6 +21,8 @@ import {
   isSetStateType,
   isStartTransitionType,
   LoadLocal,
+  Place,
+  SpreadPattern,
   StoreLocal,
 } from '../HIR';
 import {
@@ -25,22 +30,62 @@ import {
   eachTerminalOperand,
 } from '../HIR/visitors';
 import {retainWhere} from '../Utils/utils';
+import {findReferencedIdentifiers, State} from './DeadCodeElimination';
 
 /**
  * Optimizes the code for running specifically in an SSR environment. This optimization
- * asssumes that setState will not be called during render during initial mount, which
- * allows inlining useState/useReducer.
+ * asssumes that event handlers (functions that call setState or startTransition) are not
+ * called during render, which allows removing them.
  *
  * Optimizations:
- * - Inline useState/useReducer
+ * - Inline useState/useReducer whose setter or dispatch function is not read once the
+ *   optimizations below are applied, and whose value is the same in every render pass
  * - Remove effects
  * - Remove refs where known to be unused during render (eg directly passed to a dom node)
  * - Remove event handlers
- *
- * Note that an earlier pass already inlines useMemo/useCallback
+ * - Inline useMemo/useCallback in a function that renders only once
  */
 export function optimizeForSSR(fn: HIRFunction): void {
   const inlinedState = new Map<IdentifierId, InstructionValue>();
+  // The results of every useState/useReducer call, whether or not it can be inlined
+  const stateHooks = new Map<IdentifierId, Identifier>();
+  // State hook results used other than by `[state, ...] = <result>` destructuring
+  const exposedStateHooks = new Set<IdentifierId>();
+  /*
+   * The results of `[state, ...] = <state hook result>` destructurings, mapped to the hook result.
+   * A destructuring assignment evaluates to the whole tuple: `pair = ([state, setState] = ...)`
+   */
+  const destructuredStateHooks = new Map<IdentifierId, IdentifierId>();
+  // Inlinable state whose initial value is a primitive literal
+  const constantState = new Set<IdentifierId>();
+  // Inlinable useReducer calls with an initializer, which React calls only on mount
+  const reducerInitializers = new Set<IdentifierId>();
+  const primitives = new Set<IdentifierId>();
+  // Results of property loads, which a call would use as its receiver
+  const memberLoads = new Set<IdentifierId>();
+  // Places that `place()` calls without a receiver: a function expression or a variable
+  const unboundCallees = new Set<IdentifierId>();
+  // useMemo/useCallback calls, which stay hooks unless the function renders only once
+  const manualMemos: Array<{instr: Instruction; inlined: InstructionValue}> =
+    [];
+  // Function expressions that a useMemo call runs during render
+  const memoCallbacks = new Set<IdentifierId>();
+  /*
+   * Whether a useMemo callback may be a function the pass can't identify, as in
+   * `useMemo(cond ? a : b, deps)`. Any function expression may then run during render.
+   */
+  let unresolvedMemoCallback = false;
+  // The function expression a place holds, for places that hold one
+  const functionExpressions = new Map<IdentifierId, IdentifierId>();
+  // A custom hook may update its own state during render, or return a setter that is called
+  let callsCustomHook = false;
+  const exposeStateHook = (id: IdentifierId): void => {
+    const hook = stateHooks.has(id) ? id : destructuredStateHooks.get(id);
+    if (hook !== undefined) {
+      inlinedState.delete(hook);
+      exposedStateHooks.add(hook);
+    }
+  };
   /**
    * First pass identifies useState/useReducer which can be safely inlined. Any use
    * of the hook return other than destructuring (with a specific pattern) prevents
@@ -49,20 +94,68 @@ export function optimizeForSSR(fn: HIRFunction): void {
    * Supported cases:
    * - `const [state, ] = useState( <primitive-array-or-object> )`
    * - `const [state, ] = useReducer(..., <value>)`
-   * - `const [state, ] = useReducer[..., <value>, <init>]`
+   * - `const [state, ] = useReducer[..., <value>, <init>]`, if `init` is a known function
    */
   for (const block of fn.body.blocks.values()) {
     for (const instr of block.instructions) {
       const {value} = instr;
       switch (value.kind) {
+        case 'Primitive': {
+          primitives.add(instr.lvalue.identifier.id);
+          break;
+        }
+        case 'PropertyLoad':
+        case 'ComputedLoad': {
+          memberLoads.add(instr.lvalue.identifier.id);
+          break;
+        }
+        case 'LoadGlobal': {
+          unboundCallees.add(instr.lvalue.identifier.id);
+          break;
+        }
+        case 'FunctionExpression': {
+          functionExpressions.set(
+            instr.lvalue.identifier.id,
+            instr.lvalue.identifier.id,
+          );
+          unboundCallees.add(instr.lvalue.identifier.id);
+          break;
+        }
+        /*
+         * Only locals are followed. A context variable is reassigned somewhere, possibly in a
+         * closure, so it may hold any of several functions.
+         */
+        case 'LoadLocal': {
+          unboundCallees.add(instr.lvalue.identifier.id);
+          const held = functionExpressions.get(value.place.identifier.id);
+          if (held !== undefined) {
+            functionExpressions.set(instr.lvalue.identifier.id, held);
+          }
+          break;
+        }
+        case 'LoadContext': {
+          unboundCallees.add(instr.lvalue.identifier.id);
+          break;
+        }
+        case 'StoreLocal': {
+          const held = functionExpressions.get(value.value.identifier.id);
+          if (held !== undefined) {
+            functionExpressions.set(value.lvalue.place.identifier.id, held);
+          }
+          break;
+        }
         case 'Destructure': {
           if (
-            inlinedState.has(value.value.identifier.id) &&
+            stateHooks.has(value.value.identifier.id) &&
             value.lvalue.pattern.kind === 'ArrayPattern' &&
             value.lvalue.pattern.items.length >= 1 &&
             value.lvalue.pattern.items[0].kind === 'Identifier'
           ) {
             // Allow destructuring of inlined states
+            destructuredStateHooks.set(
+              instr.lvalue.identifier.id,
+              value.value.identifier.id,
+            );
             continue;
           }
           break;
@@ -72,10 +165,16 @@ export function optimizeForSSR(fn: HIRFunction): void {
           const calleee =
             value.kind === 'CallExpression' ? value.callee : value.property;
           const hookKind = getHookKind(fn.env, calleee.identifier);
+          if (hookKind === 'useState' || hookKind === 'useReducer') {
+            stateHooks.set(instr.lvalue.identifier.id, instr.lvalue.identifier);
+          } else if (hookKind === 'Custom') {
+            callsCustomHook = true;
+          }
           switch (hookKind) {
             case 'useReducer': {
               if (
                 value.args.length === 2 &&
+                value.args[0].kind === 'Identifier' &&
                 value.args[1].kind === 'Identifier'
               ) {
                 const arg = value.args[1];
@@ -85,10 +184,15 @@ export function optimizeForSSR(fn: HIRFunction): void {
                   loc: arg.loc,
                 };
                 inlinedState.set(instr.lvalue.identifier.id, replace);
+                if (primitives.has(arg.identifier.id)) {
+                  constantState.add(instr.lvalue.identifier.id);
+                }
               } else if (
                 value.args.length === 3 &&
+                value.args[0].kind === 'Identifier' &&
                 value.args[1].kind === 'Identifier' &&
-                value.args[2].kind === 'Identifier'
+                value.args[2].kind === 'Identifier' &&
+                isReducerInitializer(value.args[2], memberLoads)
               ) {
                 const arg = value.args[1];
                 const initializer = value.args[2];
@@ -99,6 +203,7 @@ export function optimizeForSSR(fn: HIRFunction): void {
                   loc: value.loc,
                 };
                 inlinedState.set(instr.lvalue.identifier.id, replace);
+                reducerInitializers.add(instr.lvalue.identifier.id);
               }
               break;
             }
@@ -119,7 +224,47 @@ export function optimizeForSSR(fn: HIRFunction): void {
                     loc: arg.loc,
                   };
                   inlinedState.set(instr.lvalue.identifier.id, replace);
+                  if (primitives.has(arg.identifier.id)) {
+                    constantState.add(instr.lvalue.identifier.id);
+                  }
                 }
+              }
+              break;
+            }
+            case 'useMemo':
+            case 'useCallback': {
+              const callback = value.args[0];
+              if (callback === undefined || callback.kind !== 'Identifier') {
+                break;
+              }
+              if (hookKind === 'useCallback') {
+                // On the first render, useCallback returns `fn`
+                manualMemos.push({
+                  instr,
+                  inlined: {kind: 'LoadLocal', place: callback, loc: value.loc},
+                });
+                break;
+              }
+              const held = functionExpressions.get(callback.identifier.id);
+              if (held !== undefined) {
+                memoCallbacks.add(held);
+              } else {
+                unresolvedMemoCallback = true;
+              }
+              /*
+               * On the first render, useMemo returns `fn()`. React calls `fn` without a
+               * receiver, so `useMemo(obj.compute, deps)` keeps its hook.
+               */
+              if (unboundCallees.has(callback.identifier.id)) {
+                manualMemos.push({
+                  instr,
+                  inlined: {
+                    kind: 'CallExpression',
+                    callee: callback,
+                    args: [],
+                    loc: value.loc,
+                  },
+                });
               }
               break;
             }
@@ -127,24 +272,33 @@ export function optimizeForSSR(fn: HIRFunction): void {
         }
       }
       // Any use of useState/useReducer return besides destructuring prevents inlining
-      if (inlinedState.size !== 0) {
+      if (stateHooks.size !== 0) {
         for (const operand of eachInstructionValueOperand(value)) {
-          inlinedState.delete(operand.identifier.id);
+          exposeStateHook(operand.identifier.id);
         }
       }
     }
-    if (inlinedState.size !== 0) {
+    if (stateHooks.size !== 0) {
       for (const operand of eachTerminalOperand(block.terminal)) {
-        inlinedState.delete(operand.identifier.id);
+        exposeStateHook(operand.identifier.id);
       }
     }
   }
+  /**
+   * Second pass removes code that does not run during SSR: event handlers, effects, and the
+   * event handler and ref props of builtin elements.
+   */
   for (const block of fn.body.blocks.values()) {
     for (const instr of block.instructions) {
       const {value} = instr;
       switch (value.kind) {
         case 'FunctionExpression': {
-          if (hasKnownNonRenderCall(value.loweredFunc.func)) {
+          // useMemo runs its callback during render
+          if (
+            !unresolvedMemoCallback &&
+            !memoCallbacks.has(instr.lvalue.identifier.id) &&
+            hasKnownNonRenderCall(value.loweredFunc.func)
+          ) {
             instr.value = {
               kind: 'Primitive',
               value: undefined,
@@ -165,34 +319,6 @@ export function optimizeForSSR(fn: HIRFunction): void {
                 (!isKnownEventHandler(tag, prop.name) && prop.name !== 'ref')
               );
             });
-          }
-          break;
-        }
-        case 'Destructure': {
-          if (inlinedState.has(value.value.identifier.id)) {
-            // Canonical check is part of determining if state can inline, this is for TS
-            CompilerError.invariant(
-              value.lvalue.pattern.kind === 'ArrayPattern' &&
-                value.lvalue.pattern.items.length >= 1 &&
-                value.lvalue.pattern.items[0].kind === 'Identifier',
-              {
-                reason:
-                  'Expected a valid destructuring pattern for inlined state',
-                message: 'Expected a valid destructuring pattern',
-                loc: value.loc,
-              },
-            );
-            const store: StoreLocal = {
-              kind: 'StoreLocal',
-              loc: value.loc,
-              type: null,
-              lvalue: {
-                kind: value.lvalue.kind,
-                place: value.lvalue.pattern.items[0],
-              },
-              value: value.value,
-            };
-            instr.value = store;
           }
           break;
         }
@@ -227,15 +353,199 @@ export function optimizeForSSR(fn: HIRFunction): void {
               };
               break;
             }
-            case 'useReducer':
-            case 'useState': {
-              const replace = inlinedState.get(instr.lvalue.identifier.id);
-              if (replace != null) {
-                instr.value = replace;
-              }
-              break;
+          }
+        }
+      }
+    }
+  }
+
+  if (inlinedState.size === 0 && manualMemos.length === 0) {
+    return;
+  }
+
+  /**
+   * Inlining state drops its setter (or dispatch function) and evaluates its initial value on
+   * every render pass, so it needs two guarantees. Liveness is computed the way dead code
+   * elimination would see it after the removals above, without removing anything:
+   *
+   * - The setter is no longer read. A setter passed to a child, provided through context,
+   *   returned from a custom hook, or called during render (which React supports) would be left
+   *   undeclared, so that state keeps its hook.
+   * - The value is the same in every render pass. A setter that is still read may update state
+   *   during render, and React then renders the component again with the state and memoized
+   *   values it already has. A custom hook may update its own state the same way, and a hook (or
+   *   any other function that is not a component) may be rendered again by its caller. Inlined
+   *   state and memoization would instead recompute their values. So when any of these is
+   *   possible, useMemo/useCallback stay hooks, state that is read keeps its hook unless it starts
+   *   at a primitive literal, and a reducer with an initializer keeps its hook even if its state
+   *   is unread: React calls `init` only on the first pass, and dead code elimination keeps it.
+   *
+   * useMemo/useCallback are inlined first, so that their dependency lists do not count as reads.
+   */
+  const memoHooks = new Map<Instruction, InstructionValue>();
+  for (const {instr, inlined} of manualMemos) {
+    memoHooks.set(instr, instr.value);
+    instr.value = inlined;
+  }
+  let live = findReferencedIdentifiers(fn);
+  const renderPhaseUpdatesPossible =
+    callsCustomHook ||
+    fn.fnType !== 'Component' ||
+    isAnySetterRead(fn, stateHooks, exposedStateHooks, live);
+  if (renderPhaseUpdatesPossible && memoHooks.size !== 0) {
+    for (const [instr, value] of memoHooks) {
+      instr.value = value;
+    }
+    live = findReferencedIdentifiers(fn);
+  }
+  if (inlinedState.size === 0) {
+    return;
+  }
+  const stateRead = new Set<IdentifierId>();
+  for (const block of fn.body.blocks.values()) {
+    for (const instr of block.instructions) {
+      const {value} = instr;
+      if (
+        value.kind !== 'Destructure' ||
+        !stateHooks.has(value.value.identifier.id) ||
+        value.lvalue.pattern.kind !== 'ArrayPattern'
+      ) {
+        continue;
+      }
+      const [state, ...rest] = value.lvalue.pattern.items;
+      if (isAnyItemRead(rest, live)) {
+        inlinedState.delete(value.value.identifier.id);
+      }
+      if (
+        state?.kind === 'Identifier' &&
+        live.isIdOrNameUsed(state.identifier)
+      ) {
+        stateRead.add(value.value.identifier.id);
+      }
+    }
+  }
+  if (renderPhaseUpdatesPossible) {
+    for (const id of [...inlinedState.keys()]) {
+      if (
+        reducerInitializers.has(id) ||
+        (stateRead.has(id) && !constantState.has(id))
+      ) {
+        inlinedState.delete(id);
+      }
+    }
+  }
+  inlineState(fn, inlinedState);
+}
+
+/**
+ * Whether a state hook's setter (or dispatch function) is still read, or a state hook's result
+ * is used other than by destructuring.
+ */
+function isAnySetterRead(
+  fn: HIRFunction,
+  stateHooks: Map<IdentifierId, Identifier>,
+  exposedStateHooks: Set<IdentifierId>,
+  live: State,
+): boolean {
+  for (const [id, identifier] of stateHooks) {
+    if (exposedStateHooks.has(id) && live.isIdUsed(identifier)) {
+      return true;
+    }
+  }
+  for (const block of fn.body.blocks.values()) {
+    for (const instr of block.instructions) {
+      const {value} = instr;
+      if (
+        value.kind === 'Destructure' &&
+        stateHooks.has(value.value.identifier.id) &&
+        value.lvalue.pattern.kind === 'ArrayPattern' &&
+        isAnyItemRead(value.lvalue.pattern.items.slice(1), live)
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isAnyItemRead(
+  items: Array<Place | SpreadPattern | Hole>,
+  live: State,
+): boolean {
+  return items.some(item =>
+    item.kind === 'Identifier'
+      ? live.isIdOrNameUsed(item.identifier)
+      : item.kind === 'Spread' && live.isIdOrNameUsed(item.place.identifier),
+  );
+}
+
+/**
+ * Whether `init(arg)` behaves like React's call of a reducer initializer, which React makes only
+ * if `init` is defined, and without a receiver: `init` is known to be a function, and is not a
+ * property. A module-level or imported binding may be undefined.
+ */
+function isReducerInitializer(
+  init: Place,
+  memberLoads: Set<IdentifierId>,
+): boolean {
+  return (
+    init.identifier.type.kind === 'Function' &&
+    !memberLoads.has(init.identifier.id)
+  );
+}
+
+/**
+ * Replaces the given useState/useReducer calls with their initial value, and their
+ * `[state, ...]` destructuring with a StoreLocal of the state.
+ */
+function inlineState(
+  fn: HIRFunction,
+  inline: Map<IdentifierId, InstructionValue>,
+): void {
+  for (const block of fn.body.blocks.values()) {
+    for (const instr of block.instructions) {
+      const {value} = instr;
+      switch (value.kind) {
+        case 'Destructure': {
+          if (inline.has(value.value.identifier.id)) {
+            // Canonical check is part of determining if state can inline, this is for TS
+            CompilerError.invariant(
+              value.lvalue.pattern.kind === 'ArrayPattern' &&
+                value.lvalue.pattern.items.length >= 1 &&
+                value.lvalue.pattern.items[0].kind === 'Identifier',
+              {
+                reason:
+                  'Expected a valid destructuring pattern for inlined state',
+                message: 'Expected a valid destructuring pattern',
+                loc: value.loc,
+              },
+            );
+            const store: StoreLocal = {
+              kind: 'StoreLocal',
+              loc: value.loc,
+              type: null,
+              lvalue: {
+                kind: value.lvalue.kind,
+                place: value.lvalue.pattern.items[0],
+              },
+              value: value.value,
+            };
+            instr.value = store;
+          }
+          break;
+        }
+        case 'MethodCall':
+        case 'CallExpression': {
+          const calleee =
+            value.kind === 'CallExpression' ? value.callee : value.property;
+          const hookKind = getHookKind(fn.env, calleee.identifier);
+          if (hookKind === 'useReducer' || hookKind === 'useState') {
+            const replace = inline.get(instr.lvalue.identifier.id);
+            if (replace != null) {
+              instr.value = replace;
             }
           }
+          break;
         }
       }
     }
