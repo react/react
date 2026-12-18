@@ -17,11 +17,12 @@ import {getAlwaysOpenInEditor} from '../../utils';
 import useEditorURL from './useEditorURL';
 import {LOCAL_STORAGE_ALWAYS_OPEN_IN_EDITOR} from '../../constants';
 
+import type {SourceMappedLocation} from '../../symbolicateSource';
 import {checkConditions} from './Editor/utils';
 
 const useOpenResource = (
   source: null | ReactFunctionLocation | ReactCallSite,
-  symbolicatedSource: null | ReactFunctionLocation | ReactCallSite,
+  symbolicatedSource: SourceMappedLocation | null,
 ): [
   boolean, // isEnabled
   () => void, // Open Resource
@@ -31,6 +32,8 @@ const useOpenResource = (
   );
 
   const editorURL = useEditorURL();
+  const symbolicatedLocation = symbolicatedSource?.location ?? null;
+  const sourceMapURL = symbolicatedSource?.sourceMapURL;
 
   const alwaysOpenInEditor = useSyncExternalStore(
     useCallback(function subscribe(callback) {
@@ -48,7 +51,7 @@ const useOpenResource = (
   // First check if this link is eligible for being open directly in the configured editor.
   const openInEditor =
     alwaysOpenInEditor && source !== null
-      ? checkConditions(editorURL, symbolicatedSource || source)
+      ? checkConditions(editorURL, symbolicatedLocation || source)
       : null;
   // In some cases (e.g. FB internal usage) the standalone shell might not be able to view the source.
   // To detect this case, we defer to an injected helper function (if present).
@@ -57,7 +60,7 @@ const useOpenResource = (
     (viewElementSourceFunction != null &&
       source != null &&
       (canViewElementSourceFunction == null ||
-        canViewElementSourceFunction(source, symbolicatedSource)));
+        canViewElementSourceFunction(source, symbolicatedLocation)));
 
   const viewSource = useCallback(() => {
     if (openInEditor !== null && !openInEditor.shouldDisableButton) {
@@ -65,9 +68,9 @@ const useOpenResource = (
       // Otherwise, we fallback to open in the local editor if possible (e.g. non-file urls).
       window.open(openInEditor.url);
     } else if (viewElementSourceFunction != null && source != null) {
-      viewElementSourceFunction(source, symbolicatedSource);
+      viewElementSourceFunction(source, symbolicatedLocation, sourceMapURL);
     }
-  }, [openInEditor, source, symbolicatedSource]);
+  }, [openInEditor, source, symbolicatedLocation, sourceMapURL]);
 
   return [linkIsEnabled, viewSource];
 };
