@@ -1647,6 +1647,50 @@ describe('ReactDOMForm', () => {
     expect(inputRef.current.value).toEqual('0');
   });
 
+  it('preserves a controlled select on automatic form reset', async () => {
+    const formRef = React.createRef();
+    const selectRef = React.createRef();
+
+    function App() {
+      const [value, setValue] = useState('sebbie');
+
+      return (
+        <form
+          ref={formRef}
+          action={async formData => {
+            Scheduler.log(`Async action started`);
+            await getText('Wait');
+          }}>
+          <select
+            ref={selectRef}
+            name="username"
+            value={value}
+            onChange={event => setValue(event.currentTarget.value)}>
+            <option value="acdlite">acdlite</option>
+            <option value="sebbie">sebbie</option>
+          </select>
+        </form>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+
+    // The controlled value is deliberately not the option the DOM falls back
+    // to on reset, which is the first one.
+    expect(selectRef.current.value).toEqual('sebbie');
+
+    // Submit the form. This will trigger an async action.
+    await submit(formRef.current);
+    assertLog(['Async action started']);
+
+    // Action completes, which automatically resets the form. Nothing changed
+    // the state, so the select must still show the value React rendered.
+    await act(() => resolveText('Wait'));
+    assertLog([]);
+    expect(selectRef.current.value).toEqual('sebbie');
+  });
+
   it('requestFormReset schedules a form reset after transition completes', async () => {
     // This is the same as the previous test, except the form is updated with
     // a userspace action instead of a built-in form action.
