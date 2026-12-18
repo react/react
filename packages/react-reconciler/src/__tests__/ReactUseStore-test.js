@@ -3506,11 +3506,16 @@ describe('pending updates', () => {
 
 describe('rejected writes', () => {
   function expectRejectedWrite(store) {
-    React.unstable_startGestureTransition({}, () => {
-      expect(() => store.set('rejected')).toThrow(
-        'Cannot update a store inside a startGestureTransition',
-      );
-    });
+    React.unstable_startGestureTransition(
+      {},
+      () => {
+        expect(() => store.set('rejected')).toThrow(
+          'Cannot update a store inside a startGestureTransition',
+        );
+      },
+      // The persistent renderer can't read the current gesture offset.
+      {rangeStart: 0},
+    );
   }
 
   // @gate enableStore && enableGestureTransition
