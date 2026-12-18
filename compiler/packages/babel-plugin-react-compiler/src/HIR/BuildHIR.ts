@@ -4254,17 +4254,6 @@ function lowerAssignmentAt(
             );
             continue;
           }
-          if (property.node.computed) {
-            builder.recordError(
-              new CompilerErrorDetail({
-                reason: `(BuildHIR::lowerAssignment) Handle computed properties in ObjectPattern`,
-                category: ErrorCategory.Todo,
-                loc: property.node.loc ?? null,
-                suggestions: null,
-              }),
-            );
-            continue;
-          }
           const loweredKey = lowerObjectPropertyKey(builder, property);
           if (!loweredKey) {
             continue;

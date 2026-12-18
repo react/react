@@ -4,3 +4,8 @@ function Component(props) {
 
   return x;
 }
+
+export const FIXTURE_ENTRYPOINT = {
+  fn: Component,
+  params: [{key: 'a', val: {a: 'hello'}}],
+};
