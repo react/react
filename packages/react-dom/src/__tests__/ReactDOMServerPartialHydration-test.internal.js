@@ -4546,12 +4546,10 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(content.textContent).toBe('b');
   });
 
-  // Regression for https://github.com/facebook/react/issues/37551. `<head>` is
-  // the only "scoped" singleton: claiming it saves the outer hydration cursor so
-  // it can be restored when the scope is exited. Replaying the singleton
-  // re-claimed it and overwrote that saved cursor with one from inside <head>,
-  // so the content after the scope was not hydrated.
-  it('Can hydrate even when lazy content resumes immediately inside a scoped HostSingleton', async () => {
+  // Regression for https://github.com/react/react/issues/37551. Replaying
+  // <head> lost the place where hydration continues after it, so <body> was
+  // not hydrated.
+  it('Can hydrate even when lazy content resumes immediately inside an empty head', async () => {
     let resolve;
     const promise = new Promise(r => {
       resolve = () => r({default: null});
@@ -4600,7 +4598,7 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(document.body.firstChild).toBe(serverRenderedDiv);
   });
 
-  it('Can hydrate when a scoped HostSingleton with existing content is replayed', async () => {
+  it('Can hydrate even when lazy content resumes immediately inside a head with content', async () => {
     let resolve;
     const promise = new Promise(r => {
       resolve = () => r({default: <title>t</title>});
@@ -4646,7 +4644,7 @@ describe('ReactDOMServerPartialHydration', () => {
     expect(document.body.firstChild).toBe(serverRenderedDiv);
   });
 
-  it('Can hydrate when a scoped HostSingleton is replayed more than once', async () => {
+  it('Can hydrate even when lazy content resumes more than once inside head', async () => {
     let resolveA;
     let resolveB;
     const promiseA = new Promise(r => {
