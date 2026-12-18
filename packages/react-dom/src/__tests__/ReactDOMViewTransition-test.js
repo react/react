@@ -582,6 +582,10 @@ describe('ReactDOMViewTransition', () => {
         return mockAnimate.apply(this, arguments);
       };
 
+      const mockStartViewTransition = document.startViewTransition;
+      const startViewTransition = jest.fn(mockStartViewTransition);
+      document.startViewTransition = startViewTransition;
+
       const {createPortal} = require('react-dom');
       const portalContainer = document.createElement('div');
       document.body.appendChild(portalContainer);
@@ -617,6 +621,7 @@ describe('ReactDOMViewTransition', () => {
             setMode('visible');
           });
         });
+        expect(startViewTransition).toHaveBeenCalledTimes(1);
         expect(rootCancelCount).toBe(0);
 
         await act(() => {
@@ -624,10 +629,12 @@ describe('ReactDOMViewTransition', () => {
             setMode('hidden');
           });
         });
+        expect(startViewTransition).toHaveBeenCalledTimes(2);
         expect(rootCancelCount).toBe(0);
       } finally {
         window.getComputedStyle = originalGetComputedStyle;
         Element.prototype.animate = mockAnimate;
+        document.startViewTransition = mockStartViewTransition;
         document.body.removeChild(portalContainer);
       }
     });
