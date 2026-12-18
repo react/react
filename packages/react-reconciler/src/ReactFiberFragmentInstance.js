@@ -16,6 +16,7 @@ import {
   HostSingleton,
   HostText,
   Fragment,
+  OffscreenComponent,
 } from './ReactWorkTags';
 import {
   supportsSingletons,
@@ -81,6 +82,11 @@ export function getParentFragmentInstances(
   let parentFragmentInstances = null;
   let parent = fiber.return;
   while (parent !== null) {
+    if (parent.tag === OffscreenComponent && parent.memoizedState !== null) {
+      // This is inside a hidden tree. Hidden children are not children of the
+      // fragment instances above. They are added when the tree is revealed.
+      return null;
+    }
     if (isFragmentInstanceParent(parent)) {
       const fragmentInstance: FragmentInstanceType = parent.stateNode;
       if (parentFragmentInstances === null) {
