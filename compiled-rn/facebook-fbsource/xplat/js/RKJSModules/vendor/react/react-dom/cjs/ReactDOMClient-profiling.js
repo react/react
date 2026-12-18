@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<dbe46d7c80032fdf8d96d85a7b67e7df>>
+ * @generated SignedSource<<e8c8084f5d4df0bcdcd9f889150fdf2b>>
  */
 
 /*
@@ -3601,16 +3601,15 @@ function popHydrationState(fiber) {
     nextHydratableInstance =
       getNextHydratableInstanceAfterHydrationBoundary(fiber);
   } else
-    27 === tag
-      ? ((tag = nextHydratableInstance),
-        isSingletonScope(fiber.type)
-          ? ((fiber = previousHydratableOnEnteringScopedSingleton),
-            (previousHydratableOnEnteringScopedSingleton = null),
-            (nextHydratableInstance = fiber))
-          : (nextHydratableInstance = tag))
-      : (nextHydratableInstance = hydrationParentFiber
+    nextHydratableInstance =
+      27 === tag
+        ? getNextHydratableSiblingAfterSingleton(
+            fiber.type,
+            nextHydratableInstance
+          )
+        : hydrationParentFiber
           ? getNextHydratable(fiber.stateNode.nextSibling)
-          : null);
+          : null;
   return !0;
 }
 function resetHydrationState() {
@@ -15041,15 +15040,21 @@ function replaySuspendedUnitOfWork(unitOfWork) {
         workInProgressRootRenderLanes
       );
       break;
+    case 27:
     case 5:
       resetHooksOnUnwind(next),
         (Component = next),
         Component === hydrationParentFiber &&
           (isHydrating
             ? (popToNextHostParent(Component),
-              5 === Component.tag &&
-                null != Component.stateNode &&
-                (nextHydratableInstance = Component.stateNode))
+              5 === Component.tag && null != Component.stateNode
+                ? (nextHydratableInstance = Component.stateNode)
+                : 27 === Component.tag &&
+                  (nextHydratableInstance =
+                    getNextHydratableSiblingAfterSingleton(
+                      Component.type,
+                      nextHydratableInstance
+                    )))
             : (popToNextHostParent(Component), (isHydrating = !0)));
     default:
       unwindInterruptedWork(current, next),
@@ -16306,20 +16311,20 @@ function debounceScrollEnd(targetInst, nativeEvent, nativeEventTarget) {
     (nativeEventTarget[internalScrollTimer] = targetInst));
 }
 for (
-  var i$jscomp$inline_2017 = 0;
-  i$jscomp$inline_2017 < simpleEventPluginEvents.length;
-  i$jscomp$inline_2017++
+  var i$jscomp$inline_2013 = 0;
+  i$jscomp$inline_2013 < simpleEventPluginEvents.length;
+  i$jscomp$inline_2013++
 ) {
-  var eventName$jscomp$inline_2018 =
-      simpleEventPluginEvents[i$jscomp$inline_2017],
-    domEventName$jscomp$inline_2019 =
-      eventName$jscomp$inline_2018.toLowerCase(),
-    capitalizedEvent$jscomp$inline_2020 =
-      eventName$jscomp$inline_2018[0].toUpperCase() +
-      eventName$jscomp$inline_2018.slice(1);
+  var eventName$jscomp$inline_2014 =
+      simpleEventPluginEvents[i$jscomp$inline_2013],
+    domEventName$jscomp$inline_2015 =
+      eventName$jscomp$inline_2014.toLowerCase(),
+    capitalizedEvent$jscomp$inline_2016 =
+      eventName$jscomp$inline_2014[0].toUpperCase() +
+      eventName$jscomp$inline_2014.slice(1);
   registerSimpleEvent(
-    domEventName$jscomp$inline_2019,
-    "on" + capitalizedEvent$jscomp$inline_2020
+    domEventName$jscomp$inline_2015,
+    "on" + capitalizedEvent$jscomp$inline_2016
   );
 }
 registerSimpleEvent(ANIMATION_CANCEL, "onAnimationCancel");
@@ -19662,6 +19667,16 @@ function getNextHydratable(node) {
   return node;
 }
 var previousHydratableOnEnteringScopedSingleton = null;
+function getNextHydratableSiblingAfterSingleton(
+  type,
+  currentHydratableInstance
+) {
+  return isSingletonScope(type)
+    ? ((type = previousHydratableOnEnteringScopedSingleton),
+      (previousHydratableOnEnteringScopedSingleton = null),
+      type)
+    : currentHydratableInstance;
+}
 function getNextHydratableInstanceAfterHydrationBoundary(hydrationInstance) {
   hydrationInstance = hydrationInstance.nextSibling;
   for (var depth = 0; hydrationInstance; ) {
@@ -21408,16 +21423,16 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
     0 === i && attemptExplicitHydrationTarget(target);
   }
 };
-var isomorphicReactPackageVersion$jscomp$inline_2460 = React.version;
+var isomorphicReactPackageVersion$jscomp$inline_2456 = React.version;
 if (
-  "19.3.0-native-fb-fa4dba73-20261219" !==
-  isomorphicReactPackageVersion$jscomp$inline_2460
+  "19.3.0-native-fb-9b68ed61-20261219" !==
+  isomorphicReactPackageVersion$jscomp$inline_2456
 )
   throw Error(
     formatProdErrorMessage(
       527,
-      isomorphicReactPackageVersion$jscomp$inline_2460,
-      "19.3.0-native-fb-fa4dba73-20261219"
+      isomorphicReactPackageVersion$jscomp$inline_2456,
+      "19.3.0-native-fb-9b68ed61-20261219"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -21437,12 +21452,12 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
     null === componentOrElement ? null : componentOrElement.stateNode;
   return componentOrElement;
 };
-var internals$jscomp$inline_2467 = {
+var internals$jscomp$inline_2463 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-fa4dba73-20261219",
+  version: "19.3.0-native-fb-9b68ed61-20261219",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-fa4dba73-20261219",
+  reconcilerVersion: "19.3.0-native-fb-9b68ed61-20261219",
   getLaneLabelMap: function () {
     for (
       var map = new Map(), lane = 1, index$333 = 0;
@@ -21460,16 +21475,16 @@ var internals$jscomp$inline_2467 = {
   }
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_3046 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_3042 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_3046.isDisabled &&
-    hook$jscomp$inline_3046.supportsFiber
+    !hook$jscomp$inline_3042.isDisabled &&
+    hook$jscomp$inline_3042.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_3046.inject(
-        internals$jscomp$inline_2467
+      (rendererID = hook$jscomp$inline_3042.inject(
+        internals$jscomp$inline_2463
       )),
-        (injectedHook = hook$jscomp$inline_3046);
+        (injectedHook = hook$jscomp$inline_3042);
     } catch (err) {}
 }
 exports.createRoot = function (container, options) {
@@ -21563,4 +21578,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-fa4dba73-20261219";
+exports.version = "19.3.0-native-fb-9b68ed61-20261219";

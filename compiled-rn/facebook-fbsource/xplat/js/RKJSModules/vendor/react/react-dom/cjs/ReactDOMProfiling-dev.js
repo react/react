@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<120829c16f2b470affa18fe690dacf78>>
+ * @generated SignedSource<<18ee45f9fde9fa4ebeaa0c03510c91f5>>
  */
 
 /*
@@ -5949,16 +5949,15 @@ __DEV__ &&
         nextHydratableInstance =
           getNextHydratableInstanceAfterHydrationBoundary(fiber);
       } else
-        27 === tag
-          ? ((tag = nextHydratableInstance),
-            isSingletonScope(fiber.type)
-              ? ((fiber = previousHydratableOnEnteringScopedSingleton),
-                (previousHydratableOnEnteringScopedSingleton = null),
-                (nextHydratableInstance = fiber))
-              : (nextHydratableInstance = tag))
-          : (nextHydratableInstance = hydrationParentFiber
+        nextHydratableInstance =
+          27 === tag
+            ? getNextHydratableSiblingAfterSingleton(
+                fiber.type,
+                nextHydratableInstance
+              )
+            : hydrationParentFiber
               ? getNextHydratable(fiber.stateNode.nextSibling)
-              : null);
+              : null;
       return !0;
     }
     function resetHydrationState() {
@@ -19816,15 +19815,21 @@ __DEV__ &&
             workInProgressRootRenderLanes
           );
           break;
+        case 27:
         case 5:
           resetHooksOnUnwind(unitOfWork),
             (Component = unitOfWork),
             Component === hydrationParentFiber &&
               (isHydrating
                 ? (popToNextHostParent(Component),
-                  5 === Component.tag &&
-                    null != Component.stateNode &&
-                    (nextHydratableInstance = Component.stateNode))
+                  5 === Component.tag && null != Component.stateNode
+                    ? (nextHydratableInstance = Component.stateNode)
+                    : 27 === Component.tag &&
+                      (nextHydratableInstance =
+                        getNextHydratableSiblingAfterSingleton(
+                          Component.type,
+                          nextHydratableInstance
+                        )))
                 : (popToNextHostParent(Component), (isHydrating = !0)));
         default:
           unwindInterruptedWork(current, unitOfWork),
@@ -25913,6 +25918,16 @@ __DEV__ &&
         }
       }
       return node;
+    }
+    function getNextHydratableSiblingAfterSingleton(
+      type,
+      currentHydratableInstance
+    ) {
+      return isSingletonScope(type)
+        ? ((type = previousHydratableOnEnteringScopedSingleton),
+          (previousHydratableOnEnteringScopedSingleton = null),
+          type)
+        : currentHydratableInstance;
     }
     function describeHydratableInstanceForDevWarnings(instance) {
       if (1 === instance.nodeType) {
@@ -32051,11 +32066,11 @@ __DEV__ &&
     };
     (function () {
       var isomorphicReactPackageVersion = React.version;
-      if ("19.3.0-native-fb-fa4dba73-20261219" !== isomorphicReactPackageVersion)
+      if ("19.3.0-native-fb-9b68ed61-20261219" !== isomorphicReactPackageVersion)
         throw Error(
           'Incompatible React versions: The "react" and "react-dom" packages must have the exact same version. Instead got:\n  - react:      ' +
             (isomorphicReactPackageVersion +
-              "\n  - react-dom:  19.3.0-native-fb-fa4dba73-20261219\nLearn more: https://react.dev/warnings/version-mismatch")
+              "\n  - react-dom:  19.3.0-native-fb-9b68ed61-20261219\nLearn more: https://react.dev/warnings/version-mismatch")
         );
     })();
     ("function" === typeof Map &&
@@ -32092,10 +32107,10 @@ __DEV__ &&
       !(function () {
         var internals = {
           bundleType: 1,
-          version: "19.3.0-native-fb-fa4dba73-20261219",
+          version: "19.3.0-native-fb-9b68ed61-20261219",
           rendererPackageName: "react-dom",
           currentDispatcherRef: ReactSharedInternals,
-          reconcilerVersion: "19.3.0-native-fb-fa4dba73-20261219"
+          reconcilerVersion: "19.3.0-native-fb-9b68ed61-20261219"
         };
         internals.overrideHookState = overrideHookState;
         internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -32585,7 +32600,7 @@ __DEV__ &&
     exports.useFormStatus = function () {
       return resolveDispatcher().useHostTransitionStatus();
     };
-    exports.version = "19.3.0-native-fb-fa4dba73-20261219";
+    exports.version = "19.3.0-native-fb-9b68ed61-20261219";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<a2a53e5656d820685fb8d7425f1eb70f>>
+ * @generated SignedSource<<7fec6a20b77a3aabba6213cdb27e4b81>>
  */
 
 "use strict";
@@ -15478,6 +15478,7 @@ __DEV__ &&
             workInProgressRootRenderLanes
           );
           break;
+        case 27:
         case 5:
           resetHooksOnUnwind(unitOfWork);
         default:
@@ -19740,10 +19741,10 @@ __DEV__ &&
     (function () {
       var internals = {
         bundleType: 1,
-        version: "19.3.0-native-fb-fa4dba73-20261219",
+        version: "19.3.0-native-fb-9b68ed61-20261219",
         rendererPackageName: "react-native-renderer",
         currentDispatcherRef: ReactSharedInternals,
-        reconcilerVersion: "19.3.0-native-fb-fa4dba73-20261219"
+        reconcilerVersion: "19.3.0-native-fb-9b68ed61-20261219"
       };
       null !== extraDevToolsConfig &&
         (internals.rendererConfig = extraDevToolsConfig);

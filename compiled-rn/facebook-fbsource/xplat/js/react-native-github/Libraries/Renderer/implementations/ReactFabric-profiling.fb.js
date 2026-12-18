@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<4fa117e79021d8ef926c8e366def5a59>>
+ * @generated SignedSource<<2f9d4b6151119a6412dca90ee49624d1>>
  */
 
 "use strict";
@@ -12067,6 +12067,7 @@ function replaySuspendedUnitOfWork(unitOfWork) {
         workInProgressRootRenderLanes
       );
       break;
+    case 27:
     case 5:
       resetHooksOnUnwind(next);
     default:
@@ -13247,10 +13248,10 @@ batchedUpdatesImpl = function (fn, a) {
 var roots = new Map(),
   internals$jscomp$inline_1527 = {
     bundleType: 0,
-    version: "19.3.0-native-fb-fa4dba73-20261219",
+    version: "19.3.0-native-fb-9b68ed61-20261219",
     rendererPackageName: "react-native-renderer",
     currentDispatcherRef: ReactSharedInternals,
-    reconcilerVersion: "19.3.0-native-fb-fa4dba73-20261219"
+    reconcilerVersion: "19.3.0-native-fb-9b68ed61-20261219"
   };
 null !== extraDevToolsConfig &&
   (internals$jscomp$inline_1527.rendererConfig = extraDevToolsConfig);

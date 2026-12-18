@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<8d0deccccaeedf2c31531561ff5b9924>>
+ * @generated SignedSource<<11bcbf32cc90ce6e535188bf25ca268f>>
  */
 
 /*
@@ -3317,16 +3317,15 @@ function popHydrationState(fiber) {
     nextHydratableInstance =
       getNextHydratableInstanceAfterHydrationBoundary(fiber);
   } else
-    27 === tag
-      ? ((tag = nextHydratableInstance),
-        isSingletonScope(fiber.type)
-          ? ((fiber = previousHydratableOnEnteringScopedSingleton),
-            (previousHydratableOnEnteringScopedSingleton = null),
-            (nextHydratableInstance = fiber))
-          : (nextHydratableInstance = tag))
-      : (nextHydratableInstance = hydrationParentFiber
+    nextHydratableInstance =
+      27 === tag
+        ? getNextHydratableSiblingAfterSingleton(
+            fiber.type,
+            nextHydratableInstance
+          )
+        : hydrationParentFiber
           ? getNextHydratable(fiber.stateNode.nextSibling)
-          : null);
+          : null;
   return !0;
 }
 function resetHydrationState() {
@@ -13230,15 +13229,21 @@ function replaySuspendedUnitOfWork(unitOfWork) {
         workInProgressRootRenderLanes
       );
       break;
+    case 27:
     case 5:
       resetHooksOnUnwind(next),
         (Component = next),
         Component === hydrationParentFiber &&
           (isHydrating
             ? (popToNextHostParent(Component),
-              5 === Component.tag &&
-                null != Component.stateNode &&
-                (nextHydratableInstance = Component.stateNode))
+              5 === Component.tag && null != Component.stateNode
+                ? (nextHydratableInstance = Component.stateNode)
+                : 27 === Component.tag &&
+                  (nextHydratableInstance =
+                    getNextHydratableSiblingAfterSingleton(
+                      Component.type,
+                      nextHydratableInstance
+                    )))
             : (popToNextHostParent(Component), (isHydrating = !0)));
     default:
       unwindInterruptedWork(current, next),
@@ -14217,20 +14222,20 @@ function debounceScrollEnd(targetInst, nativeEvent, nativeEventTarget) {
     (nativeEventTarget[internalScrollTimer] = targetInst));
 }
 for (
-  var i$jscomp$inline_1666 = 0;
-  i$jscomp$inline_1666 < simpleEventPluginEvents.length;
-  i$jscomp$inline_1666++
+  var i$jscomp$inline_1662 = 0;
+  i$jscomp$inline_1662 < simpleEventPluginEvents.length;
+  i$jscomp$inline_1662++
 ) {
-  var eventName$jscomp$inline_1667 =
-      simpleEventPluginEvents[i$jscomp$inline_1666],
-    domEventName$jscomp$inline_1668 =
-      eventName$jscomp$inline_1667.toLowerCase(),
-    capitalizedEvent$jscomp$inline_1669 =
-      eventName$jscomp$inline_1667[0].toUpperCase() +
-      eventName$jscomp$inline_1667.slice(1);
+  var eventName$jscomp$inline_1663 =
+      simpleEventPluginEvents[i$jscomp$inline_1662],
+    domEventName$jscomp$inline_1664 =
+      eventName$jscomp$inline_1663.toLowerCase(),
+    capitalizedEvent$jscomp$inline_1665 =
+      eventName$jscomp$inline_1663[0].toUpperCase() +
+      eventName$jscomp$inline_1663.slice(1);
   registerSimpleEvent(
-    domEventName$jscomp$inline_1668,
-    "on" + capitalizedEvent$jscomp$inline_1669
+    domEventName$jscomp$inline_1664,
+    "on" + capitalizedEvent$jscomp$inline_1665
   );
 }
 registerSimpleEvent(ANIMATION_CANCEL, "onAnimationCancel");
@@ -17545,6 +17550,16 @@ function getNextHydratable(node) {
   return node;
 }
 var previousHydratableOnEnteringScopedSingleton = null;
+function getNextHydratableSiblingAfterSingleton(
+  type,
+  currentHydratableInstance
+) {
+  return isSingletonScope(type)
+    ? ((type = previousHydratableOnEnteringScopedSingleton),
+      (previousHydratableOnEnteringScopedSingleton = null),
+      type)
+    : currentHydratableInstance;
+}
 function getNextHydratableInstanceAfterHydrationBoundary(hydrationInstance) {
   hydrationInstance = hydrationInstance.nextSibling;
   for (var depth = 0; hydrationInstance; ) {
@@ -19298,16 +19313,16 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
     0 === i && attemptExplicitHydrationTarget(target);
   }
 };
-var isomorphicReactPackageVersion$jscomp$inline_2107 = React.version;
+var isomorphicReactPackageVersion$jscomp$inline_2103 = React.version;
 if (
-  "19.3.0-native-fb-fa4dba73-20261219" !==
-  isomorphicReactPackageVersion$jscomp$inline_2107
+  "19.3.0-native-fb-9b68ed61-20261219" !==
+  isomorphicReactPackageVersion$jscomp$inline_2103
 )
   throw Error(
     formatProdErrorMessage(
       527,
-      isomorphicReactPackageVersion$jscomp$inline_2107,
-      "19.3.0-native-fb-fa4dba73-20261219"
+      isomorphicReactPackageVersion$jscomp$inline_2103,
+      "19.3.0-native-fb-9b68ed61-20261219"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -19327,24 +19342,24 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
     null === componentOrElement ? null : componentOrElement.stateNode;
   return componentOrElement;
 };
-var internals$jscomp$inline_2679 = {
+var internals$jscomp$inline_2675 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-fa4dba73-20261219",
+  version: "19.3.0-native-fb-9b68ed61-20261219",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-fa4dba73-20261219"
+  reconcilerVersion: "19.3.0-native-fb-9b68ed61-20261219"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
-  var hook$jscomp$inline_2680 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
+  var hook$jscomp$inline_2676 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
   if (
-    !hook$jscomp$inline_2680.isDisabled &&
-    hook$jscomp$inline_2680.supportsFiber
+    !hook$jscomp$inline_2676.isDisabled &&
+    hook$jscomp$inline_2676.supportsFiber
   )
     try {
-      (rendererID = hook$jscomp$inline_2680.inject(
-        internals$jscomp$inline_2679
+      (rendererID = hook$jscomp$inline_2676.inject(
+        internals$jscomp$inline_2675
       )),
-        (injectedHook = hook$jscomp$inline_2680);
+        (injectedHook = hook$jscomp$inline_2676);
     } catch (err) {}
 }
 function getCrossOriginStringAs(as, input) {
@@ -19609,4 +19624,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-native-fb-fa4dba73-20261219";
+exports.version = "19.3.0-native-fb-9b68ed61-20261219";
