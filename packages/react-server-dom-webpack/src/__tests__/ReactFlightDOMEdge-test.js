@@ -3567,4 +3567,96 @@ describe('ReactFlightDOMEdge', () => {
       "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer.",
     );
   });
+
+  async function flushImmediates() {
+    for (let i = 0; i < 20; i++) await null;
+    await new Promise(resolve => setImmediate(resolve));
+    for (let i = 0; i < 20; i++) await null;
+  }
+
+  it('keeps a Promise fulfilled when one of its callbacks throws', async () => {
+    if (__DEV__) {
+      // In DEV a callback is called by a native Promise. An error it throws is
+      // an unhandled rejection there and never reaches the other callbacks.
+      return;
+    }
+    let resolve;
+    const model = {
+      promise: new Promise(r => {
+        resolve = r;
+      }),
+    };
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const root = await ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    root.promise.then(() => {
+      throw new Error('callback failed');
+    });
+    let second = 'not called';
+    root.promise.then(value => {
+      second = value;
+    });
+    await serverAct(() => resolve({done: true}));
+    await flushImmediates();
+    expect(second).toEqual({done: true});
+    expect(root.promise.status).toBe('fulfilled');
+    expect(await root.promise).toEqual({done: true});
+  });
+
+  it('keeps the reason of a rejected Promise when one of its callbacks throws', async () => {
+    if (__DEV__) {
+      // In DEV a callback is called by a native Promise. An error it throws is
+      // an unhandled rejection there.
+      return;
+    }
+    let rejectModule;
+    const clientValue = clientExports(
+      {name: 'client value'},
+      'failing-chunk',
+      'failing.js',
+      new Promise((resolve, reject) => {
+        rejectModule = reject;
+      }),
+    );
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream({clientValue}, webpackMap),
+    );
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    // Deliver the row that imports the module first, and the model after the
+    // module has failed to load.
+    const endOfImport = bytes.indexOf(10) + 1;
+    let controller;
+    const root = ReactServerDOMClient.createFromReadableStream(
+      new ReadableStream({
+        start(c) {
+          controller = c;
+        },
+      }),
+      {serverConsumerManifest: {moduleMap: null, moduleLoading: null}},
+    );
+    root.then(
+      () => {},
+      () => {
+        throw new Error('callback failed');
+      },
+    );
+    controller.enqueue(bytes.slice(0, endOfImport));
+    await flushImmediates();
+    rejectModule(new Error('module failed'));
+    await flushImmediates();
+    controller.enqueue(bytes.slice(endOfImport));
+    await flushImmediates();
+    let reason = 'not rejected';
+    root.then(
+      () => {},
+      error => {
+        reason = error;
+      },
+    );
+    await flushImmediates();
+    expect(reason.message).toBe('module failed');
+  });
 });
