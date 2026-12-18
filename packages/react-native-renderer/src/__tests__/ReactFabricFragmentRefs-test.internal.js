@@ -148,5 +148,81 @@ describe('Fabric FragmentRefs', () => {
       });
       expect(logs).toEqual(['B']);
     });
+
+    it('does not observe children of a hidden tree until it is revealed', async () => {
+      let logs = [];
+      const observer = {
+        observe: entry => {
+          logs.push(entry.__internalInstanceHandle.pendingProps.nativeID);
+        },
+      };
+      function Test({order, mode, showC}) {
+        const fragmentRef = React.useRef(null);
+        React.useEffect(() => {
+          fragmentRef.current.observeUsing(observer);
+          const lastRefValue = fragmentRef.current;
+          return () => {
+            lastRefValue.unobserveUsing(observer);
+          };
+        }, []);
+        return (
+          <View nativeID="parent">
+            <React.Fragment ref={fragmentRef}>
+              {order.map(id => (
+                <React.Activity key={id} mode={mode}>
+                  <View nativeID={id} />
+                </React.Activity>
+              ))}
+              <React.Activity mode={mode}>
+                {showC && <View nativeID="C" />}
+              </React.Activity>
+            </React.Fragment>
+          </View>
+        );
+      }
+
+      await act(() => {
+        ReactFabric.render(
+          <Test order={['A', 'B']} mode="hidden" showC={false} />,
+          11,
+          null,
+          true,
+        );
+      });
+      expect(logs).toEqual([]);
+
+      // Reorder hidden trees.
+      await act(() => {
+        ReactFabric.render(
+          <Test order={['B', 'A']} mode="hidden" showC={false} />,
+          11,
+          null,
+          true,
+        );
+      });
+      expect(logs).toEqual([]);
+
+      // Add a child to a hidden tree.
+      await act(() => {
+        ReactFabric.render(
+          <Test order={['B', 'A']} mode="hidden" showC={true} />,
+          11,
+          null,
+          true,
+        );
+      });
+      expect(logs).toEqual([]);
+
+      logs = [];
+      await act(() => {
+        ReactFabric.render(
+          <Test order={['B', 'A']} mode="visible" showC={true} />,
+          11,
+          null,
+          true,
+        );
+      });
+      expect(logs).toEqual(['B', 'A', 'C']);
+    });
   });
 });

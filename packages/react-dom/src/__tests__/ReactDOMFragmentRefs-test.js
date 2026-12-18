@@ -1669,6 +1669,163 @@ describe('FragmentRefs', () => {
           expect(logs).toEqual(['clicked 2', 'clicked 1']);
         });
 
+        it('does not apply event listeners to children added to a hidden tree', async () => {
+          const fragmentRef = React.createRef();
+          const root = ReactDOMClient.createRoot(container);
+
+          function Test({mode, showChild2}) {
+            return (
+              <div>
+                <Fragment ref={fragmentRef}>
+                  <Activity mode={mode}>
+                    <div id="child1">Child 1</div>
+                    {showChild2 ? <div id="child2">Child 2</div> : null}
+                  </Activity>
+                </Fragment>
+              </div>
+            );
+          }
+
+          await act(() => {
+            root.render(<Test mode="hidden" showChild2={false} />);
+          });
+
+          const logs = [];
+          fragmentRef.current.addEventListener('click', e => {
+            logs.push(e.target.id);
+          });
+
+          await act(() => {
+            root.render(<Test mode="hidden" showChild2={true} />);
+          });
+          document.getElementById('child1').click();
+          document.getElementById('child2').click();
+          expect(logs).toEqual([]);
+
+          await act(() => {
+            root.render(<Test mode="visible" showChild2={true} />);
+          });
+          document.getElementById('child1').click();
+          document.getElementById('child2').click();
+          expect(logs).toEqual(['child1', 'child2']);
+        });
+
+        it('does not apply event listeners to a hidden tree added later', async () => {
+          const fragmentRef = React.createRef();
+          const root = ReactDOMClient.createRoot(container);
+
+          function Test({mode, showChildren}) {
+            return (
+              <div>
+                <Fragment ref={fragmentRef}>
+                  {showChildren ? (
+                    <>
+                      <div id="child1">Child 1</div>
+                      <Activity mode={mode}>
+                        <div id="child2">Child 2</div>
+                      </Activity>
+                    </>
+                  ) : null}
+                </Fragment>
+              </div>
+            );
+          }
+
+          await act(() => {
+            root.render(<Test mode="hidden" showChildren={false} />);
+          });
+
+          const logs = [];
+          fragmentRef.current.addEventListener('click', e => {
+            logs.push(e.target.id);
+          });
+
+          await act(() => {
+            root.render(<Test mode="hidden" showChildren={true} />);
+          });
+          document.getElementById('child1').click();
+          document.getElementById('child2').click();
+          expect(logs).toEqual(['child1']);
+
+          logs.length = 0;
+          await act(() => {
+            root.render(<Test mode="visible" showChildren={true} />);
+          });
+          document.getElementById('child1').click();
+          document.getElementById('child2').click();
+          expect(logs).toEqual(['child1', 'child2']);
+        });
+
+        it('does not apply event listeners to a hidden tree when it is reordered', async () => {
+          const fragmentRef = React.createRef();
+          const root = ReactDOMClient.createRoot(container);
+
+          function Test({order}) {
+            return (
+              <div>
+                <Fragment ref={fragmentRef}>
+                  {order.map(id => (
+                    <Activity key={id} mode="hidden">
+                      <div id={id}>{id}</div>
+                    </Activity>
+                  ))}
+                </Fragment>
+              </div>
+            );
+          }
+
+          await act(() => {
+            root.render(<Test order={['a', 'b']} />);
+          });
+
+          const logs = [];
+          fragmentRef.current.addEventListener('click', e => {
+            logs.push(e.target.id);
+          });
+
+          await act(() => {
+            root.render(<Test order={['b', 'a']} />);
+          });
+          expect(container.textContent).toBe('ba');
+          document.getElementById('a').click();
+          document.getElementById('b').click();
+          expect(logs).toEqual([]);
+        });
+
+        it('does not apply event listeners to a hidden tree when it is reordered at the root', async () => {
+          const fragmentRef = React.createRef();
+          const root = ReactDOMClient.createRoot(container);
+
+          function Test({order}) {
+            return (
+              <Fragment ref={fragmentRef}>
+                {order.map(id => (
+                  <Activity key={id} mode="hidden">
+                    <div id={id}>{id}</div>
+                  </Activity>
+                ))}
+              </Fragment>
+            );
+          }
+
+          await act(() => {
+            root.render(<Test order={['a', 'b']} />);
+          });
+
+          const logs = [];
+          fragmentRef.current.addEventListener('click', e => {
+            logs.push(e.target.id);
+          });
+
+          await act(() => {
+            root.render(<Test order={['b', 'a']} />);
+          });
+          expect(container.textContent).toBe('ba');
+          document.getElementById('a').click();
+          document.getElementById('b').click();
+          expect(logs).toEqual([]);
+        });
+
         it('does not dispatch fragment events from text children while hidden', async () => {
           const parentRef = React.createRef();
           const fragmentRef = React.createRef();
