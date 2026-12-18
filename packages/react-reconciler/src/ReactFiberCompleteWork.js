@@ -30,7 +30,6 @@ import type {
   OffscreenQueue,
 } from './ReactFiberOffscreenComponent';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
-import type {Cache} from './ReactFiberCacheComponent';
 import {
   enableLegacyHidden,
   enableSuspenseCallback,
@@ -38,10 +37,11 @@ import {
   enableProfilerTimer,
   enableTransitionTracing,
   passChildrenWhenCloningPersistedNodes,
-  disableLegacyMode,
   enableViewTransition,
+  disableClientCache,
   enableViewTransitionParentEnterExit,
   enableSuspenseyImages,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
 
 import {now} from './Scheduler';
@@ -66,23 +66,14 @@ import {
   MemoComponent,
   SimpleMemoComponent,
   LazyComponent,
-  IncompleteClassComponent,
-  IncompleteFunctionComponent,
   ScopeComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
-  CacheComponent,
   TracingMarkerComponent,
-  Throw,
   ViewTransitionComponent,
   ActivityComponent,
 } from './ReactWorkTags';
-import {
-  NoMode,
-  ConcurrentMode,
-  ProfileMode,
-  SuspenseyImagesMode,
-} from './ReactTypeOfMode';
+import {NoMode, ProfileMode, SuspenseyImagesMode} from './ReactTypeOfMode';
 import {
   Placement,
   Update,
@@ -116,6 +107,7 @@ import {
   supportsResources,
   supportsSingletons,
   cloneInstance,
+  cloneTextInstance,
   cloneHiddenInstance,
   cloneHiddenTextInstance,
   createContainerChildSet,
@@ -146,7 +138,8 @@ import {
   ForceSuspenseFallback,
   setDefaultShallowSuspenseListContext,
 } from './ReactFiberSuspenseContext';
-import {popHiddenContext} from './ReactFiberHiddenContext';
+import {isCurrentTreeHidden, popHiddenContext} from './ReactFiberHiddenContext';
+import {getLaneStorageOfPosition} from './ReactFiberLaneStorage';
 import {findFirstSuspended} from './ReactFiberSuspenseComponent';
 import {
   isContextProvider as isLegacyContextProvider,
@@ -171,6 +164,7 @@ import {
   getWorkInProgressTransitions,
   shouldRemainOnPreviousScreen,
   markSpawnedRetryLane,
+  trackSuspenseBoundaryRetry,
 } from './ReactFiberWorkLoop';
 import {
   OffscreenLane,
@@ -184,7 +178,6 @@ import {
 import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
 import {transferActualDuration} from './ReactProfilerTimer';
-import {popCacheProvider} from './ReactFiberCacheComponent';
 import {popTreeContext, pushTreeFork} from './ReactFiberTreeContext';
 import {popRootTransition, popTransition} from './ReactFiberTransition';
 import {
@@ -559,9 +552,7 @@ function preloadInstanceAndSuspendIfNeeded(
   const maySuspend =
     (enableSuspenseyImages ||
       (workInProgress.mode & SuspenseyImagesMode) !== NoMode) &&
-    (oldProps === null
-      ? maySuspendCommit(type, newProps)
-      : maySuspendCommitOnUpdate(type, oldProps, newProps));
+    maySuspendCommit(type, newProps);
 
   if (!maySuspend) {
     // If this flag was set previously, we can remove it. The flag
@@ -580,6 +571,16 @@ function preloadInstanceAndSuspendIfNeeded(
   // even though the tree has "mounted", its resources might not have
   // loaded yet.
   workInProgress.flags |= MaySuspendCommit;
+
+  if (
+    oldProps !== null &&
+    !maySuspendCommitOnUpdate(type, oldProps, newProps)
+  ) {
+    // This update doesn't change what the instance has to load, so this
+    // commit doesn't need to wait for it. We still keep the flag above: the
+    // instance may be in a tree that hasn't been revealed yet.
+    return;
+  }
 
   if (
     includesOnlySuspenseyCommitEligibleLanes(renderLanes) ||
@@ -676,20 +677,58 @@ function updateHostText(
     }
   } else if (supportsPersistence) {
     if (oldText !== newText) {
-      // If the text content differs, we'll create a new text instance for it.
       const rootContainerInstance = getRootHostContainer();
       const currentHostContext = getHostContext();
       markCloned(workInProgress);
-      workInProgress.stateNode = createTextInstance(
-        newText,
-        rootContainerInstance,
-        currentHostContext,
-        workInProgress,
-      );
+      workInProgress.stateNode =
+        cloneTextInstance != null
+          ? cloneTextInstance(
+              current.stateNode,
+              newText,
+              rootContainerInstance,
+              currentHostContext,
+              workInProgress,
+            )
+          : createTextInstance(
+              newText,
+              rootContainerInstance,
+              currentHostContext,
+              workInProgress,
+            );
     } else {
       workInProgress.stateNode = current.stateNode;
     }
   }
+}
+
+function completeSuspenseList(
+  workInProgress: Fiber,
+  renderState: SuspenseListRenderState,
+) {
+  if (!disableClientCache) {
+    // A list can discard a suspended row and take over its retry, or catch
+    // the suspension itself. In either case it must hold the storage until
+    // the content is revealed, even if no boundary committed for that row.
+    const laneStorage =
+      (workInProgress.flags & DidCapture) !== NoFlags
+        ? (renderState.laneStorage ?? getLaneStorageOfPosition())
+        : null;
+    if (laneStorage !== renderState.laneStorage) {
+      // The mutable render state may be shared with the current tree.
+      const newRenderState: SuspenseListRenderState = {
+        laneStorage: laneStorage,
+        isBackwards: renderState.isBackwards,
+        rendering: renderState.rendering,
+        renderingStartTime: renderState.renderingStartTime,
+        last: renderState.last,
+        tail: renderState.tail,
+        tailMode: renderState.tailMode,
+        treeForkCount: renderState.treeForkCount,
+      };
+      workInProgress.memoizedState = newRenderState;
+    }
+  }
+  bubbleProperties(workInProgress);
 }
 
 function cutOffTailIfNeeded(
@@ -1081,12 +1120,6 @@ function completeWork(
   // for hydration.
   popTreeContext(workInProgress);
   switch (workInProgress.tag) {
-    case IncompleteFunctionComponent: {
-      if (disableLegacyMode) {
-        break;
-      }
-      // Fallthrough
-    }
     case LazyComponent:
     case SimpleMemoComponent:
     case FunctionComponent:
@@ -1118,17 +1151,6 @@ function completeWork(
           workInProgress.flags |= Passive;
         }
       }
-
-      let previousCache: Cache | null = null;
-      if (current !== null) {
-        previousCache = current.memoizedState.cache;
-      }
-      const cache: Cache = workInProgress.memoizedState.cache;
-      if (cache !== previousCache) {
-        // Run passive effects to retain/release the cache.
-        workInProgress.flags |= Passive;
-      }
-      popCacheProvider(workInProgress, cache);
 
       if (enableTransitionTracing) {
         popRootMarkerInstance(workInProgress);
@@ -1588,29 +1610,6 @@ function completeWork(
         current !== null &&
         (current.memoizedState as null | SuspenseState) !== null;
 
-      if (nextDidTimeout) {
-        const offscreenFiber: Fiber = workInProgress.child as any;
-        let previousCache: Cache | null = null;
-        if (
-          offscreenFiber.alternate !== null &&
-          offscreenFiber.alternate.memoizedState !== null &&
-          offscreenFiber.alternate.memoizedState.cachePool !== null
-        ) {
-          previousCache = offscreenFiber.alternate.memoizedState.cachePool.pool;
-        }
-        let cache: Cache | null = null;
-        if (
-          offscreenFiber.memoizedState !== null &&
-          offscreenFiber.memoizedState.cachePool !== null
-        ) {
-          cache = offscreenFiber.memoizedState.cachePool.pool;
-        }
-        if (cache !== previousCache) {
-          // Run passive effects to retain/release the cache.
-          offscreenFiber.flags |= Passive;
-        }
-      }
-
       // If the suspended state of the boundary changes, we need to schedule
       // a passive effect, which is when we process the transitions
       if (nextDidTimeout !== prevDidTimeout) {
@@ -1634,6 +1633,17 @@ function completeWork(
           const offscreenFiber: Fiber = workInProgress.child as any;
           offscreenFiber.flags |= Visibility;
         }
+      }
+      if (
+        enableSuspenseThrottleConfig &&
+        prevDidTimeout &&
+        current !== null &&
+        current.memoizedState.dehydrated === null &&
+        !isCurrentTreeHidden()
+      ) {
+        // Only visible fallbacks have an independent deadline. A hidden
+        // child cannot reveal until its parent does.
+        trackSuspenseBoundaryRetry(workInProgress, nextDidTimeout);
       }
 
       const retryQueue: RetryQueue | null = workInProgress.updateQueue as any;
@@ -1679,19 +1689,6 @@ function completeWork(
       popProvider(context, workInProgress);
       bubbleProperties(workInProgress);
       return null;
-    case IncompleteClassComponent: {
-      if (disableLegacyMode) {
-        break;
-      }
-      // Same as class component case. I put it down here so that the tags are
-      // sequential to ensure this switch is compiled to a jump table.
-      const Component = workInProgress.type;
-      if (isLegacyContextProvider(Component)) {
-        popLegacyContext(workInProgress);
-      }
-      bubbleProperties(workInProgress);
-      return null;
-    }
     case SuspenseListComponent: {
       popSuspenseListContext(workInProgress);
 
@@ -1701,6 +1698,19 @@ function completeWork(
       if (renderState === null) {
         // We're running in the default, "independent" mode.
         // We don't do anything in this mode.
+        bubbleProperties(workInProgress);
+        return null;
+      }
+
+      if (
+        current !== null &&
+        workInProgress.child !== null &&
+        workInProgress.child === current.child
+      ) {
+        // The list bailed out without rendering its rows, because none of
+        // them had work. So its rows are the current fibers, not
+        // work-in-progress copies. There is nothing to complete, and we must
+        // not start a second pass on them.
         bubbleProperties(workInProgress);
         return null;
       }
@@ -1824,8 +1834,7 @@ function completeWork(
               !renderedTail.alternate &&
               !getIsHydrating() // We don't cut it if we're hydrating.
             ) {
-              // We're done.
-              bubbleProperties(workInProgress);
+              completeSuspenseList(workInProgress, renderState);
               return null;
             }
           } else if (
@@ -1923,7 +1932,7 @@ function completeWork(
         // Don't bubble properties in this case.
         return next;
       }
-      bubbleProperties(workInProgress);
+      completeSuspenseList(workInProgress, renderState);
       return null;
     }
     case ScopeComponent: {
@@ -1975,11 +1984,7 @@ function completeWork(
         }
       }
 
-      if (
-        !nextIsHidden ||
-        (!disableLegacyMode &&
-          (workInProgress.mode & ConcurrentMode) === NoMode)
-      ) {
+      if (!nextIsHidden) {
         bubbleProperties(workInProgress);
       } else {
         // Don't bubble properties for hidden children unless we're rendering
@@ -2010,42 +2015,8 @@ function completeWork(
         scheduleRetryEffect(workInProgress, retryQueue);
       }
 
-      let previousCache: Cache | null = null;
-      if (
-        current !== null &&
-        current.memoizedState !== null &&
-        current.memoizedState.cachePool !== null
-      ) {
-        previousCache = current.memoizedState.cachePool.pool;
-      }
-      let cache: Cache | null = null;
-      if (
-        workInProgress.memoizedState !== null &&
-        workInProgress.memoizedState.cachePool !== null
-      ) {
-        cache = workInProgress.memoizedState.cachePool.pool;
-      }
-      if (cache !== previousCache) {
-        // Run passive effects to retain/release the cache.
-        workInProgress.flags |= Passive;
-      }
-
       popTransition(workInProgress, current);
 
-      return null;
-    }
-    case CacheComponent: {
-      let previousCache: Cache | null = null;
-      if (current !== null) {
-        previousCache = current.memoizedState.cache;
-      }
-      const cache: Cache = workInProgress.memoizedState.cache;
-      if (cache !== previousCache) {
-        // Run passive effects to retain/release the cache.
-        workInProgress.flags |= Passive;
-      }
-      popCacheProvider(workInProgress, cache);
-      bubbleProperties(workInProgress);
       return null;
     }
     case TracingMarkerComponent: {
@@ -2082,12 +2053,6 @@ function completeWork(
         bubbleProperties(workInProgress);
       }
       return null;
-    }
-    case Throw: {
-      if (!disableLegacyMode) {
-        // Only Legacy Mode completes an errored node.
-        return null;
-      }
     }
   }
 

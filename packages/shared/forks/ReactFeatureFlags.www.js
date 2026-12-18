@@ -9,10 +9,9 @@
 
 import typeof * as FeatureFlagsType from 'shared/ReactFeatureFlags';
 import typeof * as ExportsType from './ReactFeatureFlags.www';
-import typeof * as DynamicFeatureFlags from './ReactFeatureFlags.www-dynamic';
 
 // Re-export dynamic flags from the www version.
-const dynamicFeatureFlags: DynamicFeatureFlags = require('ReactFeatureFlags');
+const dynamicFeatureFlags = require('ReactFeatureFlags');
 
 export const {
   alwaysThrottleRetries,
@@ -25,6 +24,7 @@ export const {
   enableObjectFiber,
   enableRetryLaneExpiration,
   enableTransitionTracing,
+  enableSuspenseThrottleConfig,
   retryLaneExpirationMs,
   syncLaneExpirationMs,
   transitionLaneExpirationMs,
@@ -63,11 +63,11 @@ export const enableSchedulingProfiler: boolean =
 
 export const disableLegacyContext = __EXPERIMENTAL__;
 
-export const enableLegacyCache: boolean = true;
-
 export const enableAsyncIterableChildren: boolean = false;
 export const enableFlightWeakThenables: boolean = false;
+export const enableFlightTee: boolean = false;
 export const enableFlightObjectReferences: boolean = false;
+export const enableFlightLedgers: boolean = false;
 
 export const enableTaint: boolean = false;
 
@@ -92,10 +92,6 @@ export const passChildrenWhenCloningPersistedNodes: boolean = false;
 export const disableClientCache: boolean = true;
 
 export const enableReactTestRendererWarning: boolean = false;
-
-export const disableLegacyMode: boolean = true;
-
-export const enableViewTransitionForPersistenceMode: boolean = false;
 
 export const enableGestureTransition: boolean = false;
 

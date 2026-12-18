@@ -40,6 +40,8 @@ import type {
 import type {ContextSnapshot} from './ReactFizzNewContext';
 import type {ComponentStackNode} from './ReactFizzComponentStack';
 import type {TreeContext} from './ReactFizzTreeContext';
+import type {AsyncDispatcher} from 'react-reconciler/src/ReactInternalTypes';
+import type {CacheRoot} from 'shared/ReactCacheNode';
 import type {ThenableState} from './ReactFizzThenable';
 
 import {describeObjectForErrorMessage} from 'shared/ReactSerializationErrors';
@@ -91,6 +93,7 @@ import {
   isWorkLoopExternallyDriven,
   supportsRequestStorage,
   requestStorage,
+  captureRequestContext,
   pushFormStateMarkerIsMatching,
   pushFormStateMarkerIsNotMatching,
   resetResumableState,
@@ -180,6 +183,7 @@ import {
 } from 'shared/ReactSymbols';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {
+  disableClientCache,
   disableLegacyContext,
   disableLegacyContextForFunctionComponents,
   enableScopeAPI,
@@ -188,7 +192,12 @@ import {
   enableViewTransitionParentEnterExit,
   enableFizzBlockingRender,
   enableCPUSuspense,
+  enableSuspenseThrottleConfig,
 } from 'shared/ReactFeatureFlags';
+import {
+  getValidSuspenseThrottle,
+  validateSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 
 import assign from 'shared/assign';
 import noop from 'shared/noop';
@@ -266,6 +275,9 @@ type SuspenseBoundary = {
   completedSegments: Array<Segment>, // completed but not yet flushed segments.
   byteSize: number, // used to determine whether to inline children boundaries.
   defer: boolean, // never inline deferred boundaries
+  // enableSuspenseThrottleConfig only. The boundary's own reveal throttle, if
+  // it has one.
+  throttle?: number | null,
   fallbackAbortableTasks: Set<Task>, // used to cancel task on the fallback if the boundary completes or gets canceled.
   contentState: HoistableState,
   fallbackState: HoistableState,
@@ -382,6 +394,7 @@ const STALLED_DEV = 14;
 const RENDER_ENDED = 'The render ended.';
 
 export opaque type Request = {
+  dispatcher: AsyncDispatcher,
   destination: null | Destination,
   flushScheduled: boolean,
   +resumableState: ResumableState,
@@ -439,6 +452,10 @@ export opaque type Request = {
   renderLifetimeController: null | AbortController,
   // Form state that was the result of an MPA submission, if it was provided.
   formState: null | ReactFormState<any, any>,
+  // Runs a callback in the async context the request was created in, with the
+  // request's own store set. Null where request storage isn't supported.
+  requestContext: null | RequestContext,
+  cache: null | CacheRoot,
   // DEV-only, warning dedupe
   didWarnForKey?: null | WeakSet<ComponentStackNode>,
 };
@@ -592,10 +609,20 @@ function RequestInstance(
   this.onFatalError = onFatalError === undefined ? noop : onFatalError;
   this.renderLifetimeController = null;
   this.formState = formState === undefined ? null : formState;
+  this.dispatcher = DefaultAsyncDispatcher;
+  this.cache = null;
+  const context = getRequestContext();
+  this.requestContext = context === null ? null : context.capture(this);
   if (__DEV__) {
     this.didWarnForKey = null;
   }
 }
+
+export type RequestContext = <A, R>(
+  callback: (request: Request, arg: A) => R,
+  request: Request,
+  arg: A,
+) => R;
 
 export function createRequest(
   children: ReactNodeList,
@@ -829,16 +856,59 @@ export function resumeAndPrerenderRequest(
   return request;
 }
 
+// Share one async context across all Fizz renderers loaded with the same
+// React, so a nested render in another copy shadows the outer request.
+export opaque type FizzAsyncContext: {
+  +getDispatcher: () => AsyncDispatcher | null,
+  ...
+} = {
+  getDispatcher: () => AsyncDispatcher | null,
+  getStore: () => Request | void,
+  capture: (request: Request) => RequestContext,
+};
+
+// $FlowFixMe[constant-condition]
+const localContext: FizzAsyncContext | null = supportsRequestStorage
+  ? {
+      getDispatcher() {
+        const request = requestStorage.getStore();
+        return request === undefined ? null : request.dispatcher;
+      },
+      getStore: () => requestStorage.getStore(),
+      capture: captureRequestContext,
+    }
+  : null;
+if (!disableClientCache && ReactSharedInternals.asyncContext == null) {
+  ReactSharedInternals.asyncContext = localContext;
+}
+
+function getRequestContext(): FizzAsyncContext | null {
+  return disableClientCache ? localContext : ReactSharedInternals.asyncContext;
+}
+
 let currentRequest: null | Request = null;
 
 export function resolveRequest(): null | Request {
   if (currentRequest) return currentRequest;
-  // $FlowFixMe[constant-condition]
-  if (supportsRequestStorage) {
-    const store = requestStorage.getStore();
-    if (store) return store;
+  const context = getRequestContext();
+  if (context !== null) {
+    const request = context.getStore();
+    // Only the renderer that created a request can interpret its private state.
+    if (request && request.dispatcher === DefaultAsyncDispatcher)
+      return request;
   }
   return null;
+}
+
+export function resolveRequestCache(): CacheRoot | null {
+  const request = resolveRequest();
+  if (request === null) {
+    return null;
+  }
+  if (request.cache === null) {
+    request.cache = new WeakMap();
+  }
+  return request.cache;
 }
 
 function pingTask(request: Request, task: Task): void {
@@ -850,10 +920,16 @@ function pingTask(request: Request, task: Task): void {
   } else {
     if (request.pingedTasks.length === 1) {
       request.flushScheduled = request.destination !== null;
+      // A ping comes from whoever resolved the thenable, which can be another
+      // request or a stream callback. Native promises resume in the context of
+      // the .then() call, but other thenables don't, so the retry runs in the
+      // request's own context instead of the caller's.
       if (request.trackedPostpones !== null || request.status === OPENING) {
-        scheduleMicrotask(() => performWork(request));
+        scheduleMicrotask(() =>
+          runInRequestContext(request, performWork, null),
+        );
       } else {
-        scheduleWork(() => performWork(request));
+        scheduleWork(() => runInRequestContext(request, performWork, null));
       }
     }
   }
@@ -908,6 +984,10 @@ function createSuspenseBoundary(
     boundary.errorMessage = null;
     boundary.errorStack = null;
     boundary.errorComponentStack = null;
+  }
+  if (enableSuspenseThrottleConfig) {
+    // Set by renderSuspenseBoundary and replaySuspenseBoundary.
+    boundary.throttle = null;
   }
   if (row !== null) {
     // This boundary will block this row from completing.
@@ -1470,6 +1550,20 @@ function fatalError(
   }
 }
 
+function setSuspenseBoundaryThrottle(
+  boundary: SuspenseBoundary,
+  value: mixed,
+): void {
+  if (__DEV__) {
+    validateSuspenseThrottle(
+      value,
+      'The `unstable_throttle` prop on <Suspense>',
+    );
+  }
+  const throttle = getValidSuspenseThrottle(value);
+  boundary.throttle = throttle;
+}
+
 function renderSuspenseBoundary(
   request: Request,
   someTask: Task,
@@ -1526,6 +1620,9 @@ function renderSuspenseBoundary(
     canHavePreamble(task.formatContext) ? createPreamble() : null,
     defer,
   );
+  if (enableSuspenseThrottleConfig) {
+    setSuspenseBoundaryThrottle(newBoundary, props.unstable_throttle);
+  }
 
   const insertionIndex = parentSegment.chunks.length;
   // The children of the boundary segment is actually the fallback.
@@ -1824,6 +1921,9 @@ function replaySuspenseBoundary(
     canHavePreamble(task.formatContext) ? createPreamble() : null,
     defer,
   );
+  if (enableSuspenseThrottleConfig) {
+    setSuspenseBoundaryThrottle(resumedBoundary, props.unstable_throttle);
+  }
   resumedBoundary.parentFlushed = true;
   // We restore the same id of this boundary as was used during prerender.
   resumedBoundary.rootSegmentID = id;
@@ -6221,6 +6321,7 @@ function flushCompletedBoundary(
     request.renderState,
     boundary.rootSegmentID,
     boundary.contentState,
+    enableSuspenseThrottleConfig ? boundary.throttle : null,
   );
 }
 
@@ -6512,14 +6613,7 @@ export function startWork(request: Request): void {
   } else {
     request.flushScheduled = request.destination !== null;
     // When prerendering we use microtasks for pinging work
-    // $FlowFixMe[constant-condition]
-    if (supportsRequestStorage) {
-      scheduleMicrotask(() =>
-        requestStorage.run(request, performWork, request),
-      );
-    } else {
-      scheduleMicrotask(() => performWork(request));
-    }
+    scheduleMicrotask(() => runInRequestContext(request, performWork, null));
     scheduleWork(() => {
       if (request.status === OPENING) {
         request.status = OPEN;
@@ -6535,18 +6629,36 @@ export function startWork(request: Request): void {
         // During a prerender we don't want to be too aggressive in emitting early preloads
         // because we aren't responding to a live request and we can wait for the prerender to
         // postpone before we emit anything.
-        // $FlowFixMe[constant-condition]
-        if (supportsRequestStorage) {
-          requestStorage.run(
-            request,
-            enqueueEarlyPreloadsAfterInitialWork,
-            request,
-          );
-        } else {
-          enqueueEarlyPreloadsAfterInitialWork(request);
-        }
+        runInRequestContext(
+          request,
+          enqueueEarlyPreloadsAfterInitialWork,
+          null,
+        );
       }
     });
+  }
+}
+
+// Work Fizz schedules for itself runs in the async context the request was
+// created in, not the context of whatever triggered it (a ping, an abort).
+function runInRequestContext<T>(
+  request: Request,
+  callback: (request: Request, arg: T) => void,
+  arg: T,
+): void {
+  let requestContext = request.requestContext;
+  if (requestContext === null && !disableClientCache) {
+    // A renderer with async storage may have loaded since the request
+    // started. Bind this retry to its own request, not the one that pinged it.
+    const context = getRequestContext();
+    if (context !== null) {
+      requestContext = request.requestContext = context.capture(request);
+    }
+  }
+  if (requestContext !== null) {
+    requestContext(callback, request, arg);
+  } else {
+    callback(request, arg);
   }
 }
 
@@ -6565,16 +6677,20 @@ function enqueueFlush(request: Request): void {
     request.destination !== null
   ) {
     request.flushScheduled = true;
-    scheduleWork(() => {
-      // We need to existence check destination again here because it might go away
-      // in between the enqueueFlush call and the work execution
-      const destination = request.destination;
-      if (destination) {
-        flushCompletedQueues(request, destination);
-      } else {
-        request.flushScheduled = false;
-      }
-    });
+    scheduleWork(() =>
+      runInRequestContext(request, performScheduledFlush, null),
+    );
+  }
+}
+
+function performScheduledFlush(request: Request): void {
+  // We need to existence check destination again here because it might go away
+  // in between the enqueueFlush call and the work execution
+  const destination = request.destination;
+  if (destination) {
+    flushCompletedQueues(request, destination);
+  } else {
+    request.flushScheduled = false;
   }
 }
 
@@ -6731,7 +6847,7 @@ export function abort(request: Request, reason: mixed): void {
   // Even though this looks async some renderers schedule work sync
   // So it is important that the finish step does not assume the stack
   // has unwinded yet
-  scheduleWork(() => finishAbort(request, abortableTasks));
+  scheduleWork(() => runInRequestContext(request, finishAbort, abortableTasks));
 }
 
 export function flushResources(request: Request): void {
