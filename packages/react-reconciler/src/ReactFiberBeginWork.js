@@ -19,7 +19,6 @@ import type {
   SuspenseListTailMode,
   TracingMarkerProps,
   ProfilerProps,
-  Thenable,
 } from 'shared/ReactTypes';
 import type {LazyComponent as LazyComponentType} from 'react/src/ReactLazy';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
@@ -195,10 +194,6 @@ import {
   getLaneStorageOfPosition,
   getHiddenLaneStorage,
 } from './ReactFiberLaneStorage';
-import {
-  peekEntangledActionLane,
-  peekEntangledActionThenable,
-} from './ReactFiberAsyncAction';
 import {
   pushHiddenContext,
   reuseHiddenContextOnStack,
@@ -778,7 +773,6 @@ function updateOffscreenComponent(
       // Rendering at offscreen, so we can clear the base lanes.
       const nextState: OffscreenState = {
         baseLanes: NoLanes,
-        deferredAction: null,
         laneStorage: getHiddenLaneStorage(workInProgress),
       };
       workInProgress.memoizedState = nextState;
@@ -813,29 +807,7 @@ function updateOffscreenComponent(
       pushTransition(workInProgress, transitions);
 
       // Push the lanes that were skipped when we bailed out.
-      let hiddenContext: OffscreenState = prevState;
-      const deferredAction = prevState.deferredAction;
-      if (
-        deferredAction !== null &&
-        deferredAction === peekEntangledActionThenable()
-      ) {
-        // The base lanes are the lanes that were rendered around this tree
-        // while it was hidden. One of them is there only because of an action
-        // that has not finished (see getDeferredAction). Nothing outside of
-        // this tree shows the updates of that lane yet: a component that reads
-        // one suspends until the action finishes. So the lane is not added to
-        // the render lanes. The updates in it are skipped, and they render
-        // when the root renders that lane.
-        hiddenContext = {
-          baseLanes: removeLanes(
-            prevState.baseLanes,
-            peekEntangledActionLane(),
-          ),
-          deferredAction: null,
-          laneStorage: null,
-        };
-      }
-      pushHiddenContext(workInProgress, hiddenContext);
+      pushHiddenContext(workInProgress, prevState);
     } else {
       // We weren't previously hidden, and we still aren't, so there's nothing
       // special to do. Need to push to the stack regardless, though, to avoid
@@ -880,49 +852,6 @@ function bailoutOffscreenComponent(
   return workInProgress.sibling;
 }
 
-// The lanes that render around a hidden tree are added to its base lanes, so
-// that they render inside the tree when it is revealed. One of them may be the
-// lane of an action that is still running. This returns that action if its
-// lane is in the base lanes only because of it, so that a tree that is
-// revealed while the action is still running can leave the lane out. See
-// updateOffscreenComponent.
-//
-// A lane number is not enough to tell. Lanes are reused, so the lane of the
-// action may already be in the base lanes because of an earlier transition
-// that has committed around this tree. Then the tree has to render that lane
-// to catch up with the rest of the screen, and we return null.
-function getDeferredAction(
-  prevState: OffscreenState | null,
-  renderLanes: Lanes,
-): Thenable<void> | null {
-  const action = peekEntangledActionThenable();
-  if (action === null) {
-    return null;
-  }
-  if (prevState !== null) {
-    if (prevState.deferredAction === action) {
-      // We already know that the lane is there because of this action.
-      return action;
-    }
-    if (includesSomeLane(prevState.baseLanes, peekEntangledActionLane())) {
-      // The lane was rendered around this tree before this action had it.
-      return null;
-    }
-  }
-  if (isCurrentTreeHidden()) {
-    // The render lanes include the base lanes of a parent that is hidden or
-    // was hidden, so the lane may be one that the parent has to catch up with.
-    // TODO: This means that a tree nested in another hidden tree still shows
-    // a fallback when it is revealed while the action is running. To tell the
-    // two cases apart here, the parent would have to track which of its base
-    // lanes it has to catch up with.
-    return null;
-  }
-  return includesSomeLane(renderLanes, peekEntangledActionLane())
-    ? action
-    : null;
-}
-
 function deferHiddenOffscreenComponent(
   current: Fiber | null,
   workInProgress: Fiber,
@@ -932,10 +861,6 @@ function deferHiddenOffscreenComponent(
 ) {
   const nextState: OffscreenState = {
     baseLanes: nextBaseLanes,
-    deferredAction: getDeferredAction(
-      current !== null ? current.memoizedState : null,
-      renderLanes,
-    ),
     laneStorage: getHiddenLaneStorage(workInProgress),
   };
   workInProgress.memoizedState = nextState;
@@ -1266,7 +1191,6 @@ function updateActivityComponent(
         // This tree hasn't been mounted yet so there are no baseLanes to carry over.
         const nextState: OffscreenState = {
           baseLanes: NoLanes,
-          deferredAction: null,
           laneStorage: getHiddenLaneStorage(primaryChildFragment),
         };
         primaryChildFragment.memoizedState = nextState;
@@ -2246,7 +2170,6 @@ const SUSPENDED_MARKER: SuspenseState = {
 function mountSuspenseOffscreenState(renderLanes: Lanes): OffscreenState {
   return {
     baseLanes: renderLanes,
-    deferredAction: getDeferredAction(null, renderLanes),
     // Hold the current position's storage so retries pick up the same entries.
     laneStorage: getLaneStorageOfPosition(),
   };
@@ -2258,7 +2181,6 @@ function updateSuspenseOffscreenState(
 ): OffscreenState {
   return {
     baseLanes: mergeLanes(prevOffscreenState.baseLanes, renderLanes),
-    deferredAction: getDeferredAction(prevOffscreenState, renderLanes),
     laneStorage: prevOffscreenState.laneStorage,
   };
 }
