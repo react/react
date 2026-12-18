@@ -1045,7 +1045,6 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
         events: ['load fn', 'load ready'],
       }));
 
-    // @gate FIXME
     it('function bound to its array', () =>
       runGraph({
         nodes: {
@@ -1056,7 +1055,6 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'container', other: 'container'},
       }));
 
-    // @gate FIXME
     it('function bound to its Map', () =>
       runGraph({
         nodes: {
@@ -1072,7 +1070,6 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'container', other: 'container'},
       }));
 
-    // @gate FIXME
     it('cycle first exposed through a bound function', () =>
       runGraph({
         nodes: {
@@ -1083,7 +1080,6 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'fn', other: 'fn'},
       }));
 
-    // @gate FIXME
     it('cycle first exposed through a Promise of a bound function', () =>
       runGraph({
         nodes: {
@@ -1095,7 +1091,6 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'exposure', other: 'exposure'},
       }));
 
-    // @gate FIXME
     it('a repeated Server Function bound to its loading container', () =>
       runGraph({
         nodes: {
@@ -1404,7 +1399,6 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
                   'link',
                   'component',
                   'failing component',
-                  'bound function',
                   'error',
                   'undefined',
                   'colon',
