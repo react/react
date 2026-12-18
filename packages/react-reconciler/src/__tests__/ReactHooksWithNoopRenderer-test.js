@@ -370,6 +370,115 @@ describe('ReactHooksWithNoopRenderer', () => {
       assertLog(['Count: 1']);
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Count: 1" />);
     });
+
+    it('does not render again for an update that was dropped because it changed nothing', async () => {
+      const committed = [];
+      let setObj;
+      function Component({page}) {
+        const [obj, _setObj] = useState(() => ({}));
+        setObj = _setObj;
+        useLayoutEffect(() => {
+          committed.push(obj);
+        });
+        Scheduler.log('Render ' + page);
+        return page;
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<Component page="a" />);
+      });
+      assertLog(['Render a']);
+
+      // This update does not change the state, and nothing else is pending,
+      // so React does not render.
+      await act(() => {
+        React.startTransition(() => {
+          setObj(o => o);
+        });
+      });
+      assertLog([]);
+
+      await act(() => {
+        // The component renders again for an unrelated reason.
+        ReactNoop.flushSync(() => {
+          root.render(<Component page="b" />);
+        });
+        // An urgent update replaces the object.
+        ReactNoop.flushSync(() => {
+          setObj(() => ({}));
+        });
+      });
+      // Nothing else was scheduled, so there is no other render, and the
+      // object from the urgent update stays.
+      assertLog(['Render b', 'Render b']);
+      expect(committed.length).toBe(3);
+      expect(committed[2]).not.toBe(committed[1]);
+      expect(root).toMatchRenderedOutput('b');
+    });
+
+    it('does not go back to an older state for an update that was dropped because it changed nothing', async () => {
+      let setCount;
+      function Counter({step}) {
+        const [count, _setCount] = useState(1);
+        const [prevStep, setPrevStep] = useState(step);
+        setCount = _setCount;
+        if (prevStep !== step) {
+          // Adjust the state when the prop changes.
+          setPrevStep(step);
+          _setCount(c => c + 10);
+        }
+        return <Text text={'Count: ' + count} />;
+      }
+
+      function App({step}) {
+        return (
+          <>
+            <Text text={'Step: ' + step} />
+            <Counter step={step} />
+          </>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<App step={0} />);
+      });
+      assertLog(['Step: 0', 'Count: 1']);
+
+      await act(async () => {
+        React.startTransition(() => {
+          root.render(<App step={1} />);
+        });
+        // The render has started, but it has not reached Counter yet.
+        await waitFor(['Step: 1']);
+        // This update does not change the state, so React does not render
+        // for it.
+        React.startTransition(() => {
+          setCount(c => c);
+        });
+      });
+      assertLog(['Count: 11']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="Step: 1" />
+          <span prop="Count: 11" />
+        </>,
+      );
+
+      // The component renders again for an unrelated reason. The count
+      // stays the same.
+      await act(() => {
+        root.render(<App step={1} />);
+      });
+      assertLog(['Step: 1', 'Count: 11']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="Step: 1" />
+          <span prop="Count: 11" />
+        </>,
+      );
+    });
   });
 
   describe('updates during the render phase', () => {
