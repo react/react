@@ -296,10 +296,19 @@ fn evaluate_instruction(
             value: value.clone(),
             loc: *loc,
         }),
-        InstructionValue::LoadGlobal { binding, loc } => Some(Constant::LoadGlobal {
-            binding: binding.clone(),
-            loc: *loc,
-        }),
+        InstructionValue::LoadGlobal { binding, loc } => {
+            // Module-local bindings can be reassigned later in the
+            // function or externally, so a load captures a snapshot
+            // rather than a constant.
+            if matches!(binding, NonLocalBinding::ModuleLocal { .. }) {
+                None
+            } else {
+                Some(Constant::LoadGlobal {
+                    binding: binding.clone(),
+                    loc: *loc,
+                })
+            }
+        }
         InstructionValue::ComputedLoad {
             object,
             property,
@@ -1193,5 +1202,44 @@ mod tests {
             &PrimitiveValue::Number(FloatValue::new(0.0)),
             &PrimitiveValue::Number(FloatValue::new(-0.0)),
         ));
+    }
+
+    #[test]
+    fn module_local_load_global_is_not_a_constant() {
+        use react_compiler_hir::{EvaluationOrder, Instruction, InstructionId};
+
+        let evaluate_load = |binding: NonLocalBinding| {
+            let mut func = placeholder_function();
+            func.instructions.push(Instruction {
+                id: EvaluationOrder(0),
+                lvalue: Place {
+                    identifier: IdentifierId(1),
+                    effect: Effect::Read,
+                    reactive: false,
+                    loc: None,
+                },
+                value: InstructionValue::LoadGlobal { binding, loc: None },
+                loc: None,
+                effects: None,
+            });
+            let mut constants = Constants::default();
+            let mut env = Environment::new();
+            evaluate_instruction(&mut constants, &mut func, &mut env, InstructionId(0))
+        };
+
+        // A module-local binding may be reassigned outside this function,
+        // so loading it produces a snapshot rather than a constant.
+        assert!(
+            evaluate_load(NonLocalBinding::ModuleLocal {
+                name: "i".to_string(),
+            })
+            .is_none()
+        );
+        assert!(
+            evaluate_load(NonLocalBinding::Global {
+                name: "globalVar".to_string(),
+            })
+            .is_some()
+        );
     }
 }
