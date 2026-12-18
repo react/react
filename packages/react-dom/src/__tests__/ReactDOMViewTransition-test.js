@@ -2859,5 +2859,89 @@ describe('ReactDOMViewTransition', () => {
         pendingUpdate();
       });
     });
+
+    // @gate enableViewTransition
+    it('commits right away and skips the View Transition when an input event updates state while it is starting', async () => {
+      const {assertConsoleWarnDev} = require('internal-test-utils');
+      let pendingUpdate = null;
+      let skipCount = 0;
+      document.startViewTransition = function ({update}) {
+        // Hold the mutation phase like a browser does until the old state
+        // has been captured.
+        pendingUpdate = update;
+        return {
+          ready: Promise.resolve(),
+          finished: Promise.resolve(),
+          skipTransition() {
+            skipCount++;
+          },
+        };
+      };
+
+      let setItems;
+      function App() {
+        const [items, _setItems] = React.useState(['a']);
+        const [text, setText] = React.useState('');
+        setItems = _setItems;
+        return (
+          <>
+            <input
+              type="text"
+              value={text}
+              onChange={e => setText(e.target.value)}
+            />
+            {items.map(item => (
+              <ViewTransition key={item}>
+                <div>{item}</div>
+              </ViewTransition>
+            ))}
+          </>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App />);
+      });
+
+      await act(() => {
+        startTransition(() => {
+          setItems(['a', 'b']);
+        });
+      });
+      // The commit is now waiting for the browser to start the transition.
+      expect(pendingUpdate).not.toBe(null);
+      expect(container.textContent).toBe('a');
+
+      const input = container.querySelector('input');
+      input.focus();
+      const setter = Object.getOwnPropertyDescriptor(
+        HTMLInputElement.prototype,
+        'value',
+      ).set;
+      setter.call(input, 'x');
+      input.dispatchEvent(new Event('input', {bubbles: true}));
+
+      // The update from the event is synchronous. It can't commit before the
+      // commit that is waiting, so that one finishes first, without the
+      // animation.
+      expect(skipCount).toBe(1);
+      expect(container.textContent).toBe('ab');
+      expect(input.value).toBe('x');
+      expect(document.activeElement).toBe(input);
+      // The warning is the one for flushSync, though nothing here calls it.
+      assertConsoleWarnDev([
+        'A flushSync update cancelled a View Transition because it was called ' +
+          'while the View Transition was still preparing. To preserve the synchronous ' +
+          'semantics, React had to skip the View Transition. If you can, try to avoid ' +
+          "flushSync() in a scenario that's likely to interfere.",
+      ]);
+
+      await act(() => {
+        pendingUpdate();
+      });
+      expect(container.textContent).toBe('ab');
+      expect(input.value).toBe('x');
+    });
   });
 });
