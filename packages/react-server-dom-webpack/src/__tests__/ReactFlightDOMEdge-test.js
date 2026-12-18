@@ -3690,12 +3690,85 @@ describe('ReactFlightDOMEdge', () => {
       "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer.",
     );
   });
+  // Feeds raw Flight rows to a client response, a few microtasks apart, so the
+  // reader's handling of particular shapes and orderings can be exercised
+  // without going through the writer.
+  function openRawResponse(options) {
+    const encoder = new TextEncoder();
+    let controller;
+    const stream = new ReadableStream({
+      start(c) {
+        controller = c;
+      },
+    });
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        moduleLoading: null,
+        serverModuleMap: webpackServerMap,
+      },
+      ...options,
+    });
+    const handle = {
+      root,
+      settled: false,
+      value: undefined,
+      write(row) {
+        controller.enqueue(encoder.encode(row + '\n'));
+      },
+      close() {
+        controller.close();
+      },
+    };
+    // Subscribe at open, as a renderer awaiting the model would, so the model
+    // initializes as its rows arrive rather than lazily on a later read.
+    root.then(value => {
+      handle.settled = true;
+      handle.value = value;
+    });
+    return handle;
+  }
 
   async function flushImmediates() {
     for (let i = 0; i < 20; i++) await null;
     await new Promise(resolve => setImmediate(resolve));
     for (let i = 0; i < 20; i++) await null;
   }
+
+  it('fills a bound server reference before delivering the model that holds it', async () => {
+    const serverModule = serverExports({read: async function read() {}});
+    const id = serverModule.read.$$id;
+    const rows = [
+      '0:{"read":"$h1"}',
+      '1:{"id":' + JSON.stringify(id) + ',"bound":"$@2"}',
+      '2:[1]',
+    ];
+    const orders = [
+      [0, 1, 2],
+      [0, 2, 1],
+      [1, 0, 2],
+      [1, 2, 0],
+      [2, 0, 1],
+      [2, 1, 0],
+    ];
+    for (let o = 0; o < orders.length; o++) {
+      const order = orders[o];
+      const response = openRawResponse();
+      let delivered = 'not delivered';
+      response.root.then(value => {
+        // The slot captured at the moment of delivery. A placeholder here would
+        // mean the model resolved before its bound function was constructed.
+        delivered = value.read;
+      });
+      for (let i = 0; i < order.length; i++) {
+        response.write(rows[order[i]]);
+        await flushImmediates();
+      }
+      response.close();
+      await flushImmediates();
+      expect(typeof delivered).toBe('function');
+    }
+  });
 
   it('keeps a Promise fulfilled when one of its callbacks throws', async () => {
     if (__DEV__) {
