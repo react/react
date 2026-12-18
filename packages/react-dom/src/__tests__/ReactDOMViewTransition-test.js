@@ -926,6 +926,150 @@ describe('ReactDOMViewTransition', () => {
     });
 
     // @gate enableViewTransition
+    it('does not fire onUpdate on the parent when a nested ViewTransition enters or exits', async () => {
+      const onUpdate = jest.fn();
+      const onEnter = jest.fn();
+      const onExit = jest.fn();
+
+      // By default, jsdom has no computed value for the properties that make
+      // an element clip its children, so every element is treated as changed.
+      // Report the initial values so that only real changes count.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+      // The parent does not change size when the child is added or removed.
+      Element.prototype.getBoundingClientRect = function () {
+        return new DOMRect(0, 0, 100, 20);
+      };
+
+      let setShow;
+      function Child() {
+        const [show, _setShow] = React.useState(false);
+        setShow = _setShow;
+        if (!show) {
+          return null;
+        }
+        return (
+          <ViewTransition onEnter={onEnter} onExit={onExit}>
+            <span>Child</span>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <div>
+                <Child />
+              </div>
+            </ViewTransition>,
+          );
+        });
+
+        // The child enters. This is not an update of the parent.
+        await act(() => {
+          startTransition(() => {
+            setShow(true);
+          });
+        });
+        expect(onEnter).toHaveBeenCalledTimes(1);
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        // The child exits. This is not an update of the parent either.
+        await act(() => {
+          startTransition(() => {
+            setShow(false);
+          });
+        });
+        expect(onExit).toHaveBeenCalledTimes(1);
+        expect(onUpdate).not.toHaveBeenCalled();
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+      }
+    });
+
+    // @gate enableViewTransition
+    it('does not fire onUpdate on the parent when a nested ViewTransition with enter and exit none is added or removed', async () => {
+      const onUpdate = jest.fn();
+
+      // See the test above.
+      const originalGetComputedStyle = window.getComputedStyle;
+      window.getComputedStyle = () => ({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+      // The parent does not change size when the child is added or removed.
+      Element.prototype.getBoundingClientRect = function () {
+        return new DOMRect(0, 0, 100, 20);
+      };
+
+      const mockStartViewTransition = document.startViewTransition;
+      const startViewTransition = jest.fn(mockStartViewTransition);
+      document.startViewTransition = startViewTransition;
+
+      let setShow;
+      function Child() {
+        const [show, _setShow] = React.useState(false);
+        setShow = _setShow;
+        if (!show) {
+          return null;
+        }
+        return (
+          <ViewTransition enter="none" exit="none">
+            <span>Child</span>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      try {
+        await act(() => {
+          root.render(
+            <ViewTransition onUpdate={onUpdate}>
+              <div>
+                <Child />
+              </div>
+            </ViewTransition>,
+          );
+        });
+
+        // The child does not animate when it is added. The parent does not
+        // update in its place.
+        await act(() => {
+          startTransition(() => {
+            setShow(true);
+          });
+        });
+        expect(startViewTransition).toHaveBeenCalledTimes(1);
+        expect(onUpdate).not.toHaveBeenCalled();
+
+        // The same when it is removed.
+        await act(() => {
+          startTransition(() => {
+            setShow(false);
+          });
+        });
+        expect(startViewTransition).toHaveBeenCalledTimes(2);
+        expect(onUpdate).not.toHaveBeenCalled();
+      } finally {
+        window.getComputedStyle = originalGetComputedStyle;
+        document.startViewTransition = mockStartViewTransition;
+      }
+    });
+
+    // @gate enableViewTransition
     it('fires onShare for paired named transitions instead of onEnter/onExit', async () => {
       const onShareA = jest.fn();
       const onExitA = jest.fn();
