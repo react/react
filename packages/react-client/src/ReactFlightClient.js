@@ -744,18 +744,21 @@ function wakeChunk<T>(
   response: Response,
   listeners: Array<InitializationReference | (T => mixed)>,
   value: T,
-  chunk: InitializedChunk<T>,
+  // Null if the chunk failed. The error is then in `value`.
+  chunk: null | InitializedChunk<T>,
 ): void {
   for (let i = 0; i < listeners.length; i++) {
     const listener = listeners[i];
     if (typeof listener === 'function') {
       listener(value);
+    } else if (chunk === null) {
+      rejectReference(response, listener.handler, value);
     } else {
       fulfillReference(response, listener, value, chunk);
     }
   }
 
-  if (__DEV__) {
+  if (__DEV__ && chunk !== null) {
     processChunkDebugInfo(response, chunk, value);
   }
 }
@@ -765,14 +768,7 @@ function rejectChunk(
   listeners: Array<InitializationReference | (mixed => mixed)>,
   error: mixed,
 ): void {
-  for (let i = 0; i < listeners.length; i++) {
-    const listener = listeners[i];
-    if (typeof listener === 'function') {
-      listener(error);
-    } else {
-      rejectReference(response, listener.handler, error);
-    }
-  }
+  wakeChunk(response, listeners, error, null);
 }
 
 function resolveBlockedCycle<T>(
