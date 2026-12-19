@@ -33,10 +33,8 @@ import {
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
 import {getLiveFiber} from './ReactFiberVersions';
 
-export function getNearestMountedFiber(
-  maybeOutdatedFiber: Fiber,
-): null | Fiber {
-  const fiber = getLiveFiber(maybeOutdatedFiber);
+export function getNearestMountedFiber(fiberToFind: Fiber): null | Fiber {
+  const fiber = getLiveFiber(fiberToFind);
   let node = fiber;
   let nearestMounted: null | Fiber = fiber;
   // If there is no alternate, this might be a new tree that isn't inserted
@@ -61,7 +59,8 @@ export function getNearestMountedFiber(
   if (node.tag === HostRoot) {
     // TODO: Check if this was a nested HostRoot when used with
     // renderContainerIntoSubtree.
-    return nearestMounted;
+    // Callers compare this with the fiber that they passed.
+    return nearestMounted === fiber ? fiberToFind : nearestMounted;
   }
   // If we didn't hit the root, that means that we're in an disconnected tree
   // that has been unmounted.
@@ -117,7 +116,10 @@ function assertIsMounted(fiber: Fiber) {
   }
 }
 
-export function findCurrentFiberUsingSlowPath(fiber: Fiber): Fiber | null {
+export function findCurrentFiberUsingSlowPath(
+  fiberToFind: Fiber,
+): Fiber | null {
+  const fiber = getLiveFiber(fiberToFind);
   const alternate = fiber.alternate;
   if (!alternate) {
     // If there is no alternate, then we only need to check if it is mounted.

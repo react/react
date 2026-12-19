@@ -22,8 +22,8 @@ let useState;
 let Activity;
 let Suspense;
 
-// A transition is paused, and what interrupts it is hydration.
-describe('ReactDOMResumingHydration', () => {
+// A transition is paused, and what interrupts it is an event or hydration.
+describe('ReactDOMResuming', () => {
   let container;
 
   beforeEach(() => {
@@ -119,5 +119,56 @@ describe('ReactDOMResumingHydration', () => {
       assertLog(['Button3']);
       expect(button.textContent).toBe('3');
     });
+  });
+
+  it('handles every click while a transition is paused', async () => {
+    let setPage;
+    function Text({text}) {
+      Scheduler.log(text);
+      return <i>{text}</i>;
+    }
+    function Button({page}) {
+      const [clicks, setClicks] = useState(0);
+      return (
+        <button onClick={() => setClicks(c => c + 1)}>
+          {clicks}:{page}
+        </button>
+      );
+    }
+    function App() {
+      const [page, _setPage] = useState(0);
+      setPage = _setPage;
+      return (
+        <div>
+          <Button page={page} />
+          {['A', 'B', 'C'].map(key => (
+            <Text key={key} text={key + page} />
+          ))}
+        </div>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    assertLog(['A0', 'B0', 'C0']);
+    const button = container.getElementsByTagName('button')[0];
+
+    await act(async () => {
+      // The transition has already rendered the button.
+      startTransition(() => setPage(1));
+      await waitFor(['A1']);
+      for (let clicks = 1; clicks <= 4; clicks++) {
+        button.click();
+        await null;
+        expect(button.textContent).toBe(clicks + ':0');
+      }
+      await waitForAll(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['B1', 'C1']
+          : ['A1', 'B1', 'C1'],
+      );
+    });
+    expect(button.textContent).toBe('4:1');
+    await act(() => button.click());
+    expect(button.textContent).toBe('5:1');
   });
 });

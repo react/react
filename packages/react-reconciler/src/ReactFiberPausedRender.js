@@ -278,7 +278,9 @@ export function markClassInstanceUsed(workInProgress: Fiber): void {
 function didChange(previous: Fiber, finished: Fiber): boolean {
   return (
     (finished.flags & PerformedWork) !== NoFlags ||
-    finished.memoizedProps !== previous.memoizedProps ||
+    // If a memo component accepts different props, only what's below it changes.
+    (finished.memoizedProps !== previous.memoizedProps &&
+      finished.tag !== MemoComponent) ||
     finished.memoizedState !== previous.memoizedState ||
     finished.updateQueue !== previous.updateQueue ||
     finished.ref !== previous.ref ||
@@ -302,9 +304,8 @@ export function commitVersions(root: FiberRoot, finishedWork: Fiber): void {
       continue;
     }
     const versions = trackVersions(finished);
-    if (versions.live !== null) {
-      versions.live = finished;
-    }
+    // Paused trees may have to find it, for example to delete it.
+    versions.live = finished;
     if (didChange(previous, finished)) {
       versions.lastChange = change;
       if (finished.tag === HostRoot) {
