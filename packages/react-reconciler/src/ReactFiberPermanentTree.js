@@ -124,7 +124,6 @@ function moveContent(work: Fiber, permanent: Fiber): void {
   permanent.childLanes = work.childLanes;
   permanent.subtreeFlags = work.subtreeFlags;
   permanent.ref = work.ref;
-  permanent.refCleanup = work.refCleanup;
   if (permanent.tag === HostComponent && work.memoizedState === null) {
     // It has no state. That's only for forms.
     if (supportsPersistence) {

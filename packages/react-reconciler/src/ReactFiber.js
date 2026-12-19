@@ -191,7 +191,6 @@ function FiberNode(
     this.index = source.index;
 
     this.ref = source.ref;
-    this.refCleanup = source.refCleanup;
 
     this.pendingProps = pendingProps;
     this.memoizedProps = source.memoizedProps;
@@ -238,7 +237,9 @@ function FiberNode(
   this.index = 0;
 
   this.ref = null;
-  this.refCleanup = null;
+  if (!enablePermanentTree) {
+    this.refCleanup = null;
+  }
 
   this.pendingProps = pendingProps;
   this.memoizedProps = null;
@@ -330,7 +331,6 @@ function createFiberImplObject(
     index: 0,
 
     ref: null,
-    refCleanup: null,
 
     // pendingProps - defined at the bottom as dynamic properties
     memoizedProps: null,
@@ -357,6 +357,8 @@ function createFiberImplObject(
 
   if (enablePermanentTree) {
     fiber.renderId = currentRenderId;
+  } else {
+    fiber.refCleanup = null;
   }
 
   if (enableProfilerTimer) {
@@ -532,7 +534,9 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
   workInProgress.sibling = current.sibling;
   workInProgress.index = current.index;
   workInProgress.ref = current.ref;
-  workInProgress.refCleanup = current.refCleanup;
+  if (!enablePermanentTree) {
+    workInProgress.refCleanup = current.refCleanup;
+  }
 
   if (enableProfilerTimer) {
     workInProgress.selfBaseDuration = current.selfBaseDuration;
