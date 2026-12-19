@@ -45,6 +45,7 @@ import {
   MutationMask,
   Placement,
   Update,
+  HostUpdate,
   ContentReset,
   NoFlags,
   Visibility,
@@ -890,7 +891,7 @@ function insertDestinationClonesOfFiber(
         clone = cloneMutableInstance(instance, false);
       }
 
-      if (flags & Update) {
+      if (flags & (Update | HostUpdate)) {
         const newProps = finishedWork.memoizedProps;
         const oldProps = current.memoizedProps;
         const type = finishedWork.type;
@@ -931,7 +932,7 @@ function insertDestinationClonesOfFiber(
         );
       }
       const clone = cloneMutableTextInstance(textInstance);
-      if (flags & Update) {
+      if (flags & (Update | HostUpdate)) {
         const newText: string = finishedWork.memoizedProps;
         const oldText: string = current.memoizedProps;
         commitTextUpdate(clone, newText, oldText);

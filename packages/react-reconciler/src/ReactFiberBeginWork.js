@@ -346,6 +346,11 @@ export function reconcileChildren(
   renderLanes: Lanes,
 ) {
   if (enablePermanentTree) {
+    if (nextChildren === null && current !== null && current.child === null) {
+      // There's nothing to compare, for example in an element with only text.
+      workInProgress.child = null;
+      return;
+    }
     // It may have begun before, and thrown.
     workInProgress.mode &= ~PartialChildrenMode;
   }

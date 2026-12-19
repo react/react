@@ -90,6 +90,7 @@ import {
   ChildDeletion,
   Snapshot,
   Update,
+  HostUpdate,
   Hydrate,
   Callback,
   Ref,
@@ -2142,7 +2143,7 @@ function commitMutationEffectsOnFiber(
           }
         }
 
-        if (flags & Update) {
+        if (flags & (Update | HostUpdate)) {
           const currentResource =
             current !== null ? current.memoizedState : null;
           const newResource = finishedWork.memoizedState;
@@ -2243,7 +2244,7 @@ function commitMutationEffectsOnFiber(
             safelyDetachRef(current, current.return);
           }
         }
-        if (current !== null && flags & Update) {
+        if (current !== null && flags & (Update | HostUpdate)) {
           const newProps = finishedWork.memoizedProps;
           const oldProps = current.memoizedProps;
           commitHostUpdate(finishedWork, newProps, oldProps);
@@ -2279,7 +2280,7 @@ function commitMutationEffectsOnFiber(
           commitHostResetTextContent(finishedWork);
         }
 
-        if (flags & Update) {
+        if (flags & (Update | HostUpdate)) {
           const instance: Instance = finishedWork.stateNode;
           if (instance != null) {
             // Commit the work prepared earlier.
@@ -2325,7 +2326,7 @@ function commitMutationEffectsOnFiber(
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
       commitReconciliationEffects(finishedWork, lanes);
 
-      if (flags & Update) {
+      if (flags & (Update | HostUpdate)) {
         if (supportsMutation) {
           if (finishedWork.stateNode === null) {
             throw new Error(

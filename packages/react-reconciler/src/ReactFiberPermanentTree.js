@@ -37,6 +37,7 @@ import {
   FunctionComponent,
   HostComponent,
   HostRoot,
+  HostText,
   MemoComponent,
   Mode,
   SimpleMemoComponent,
@@ -103,20 +104,11 @@ export function markViewTransitionInParents(viewTransition: Fiber): void {
 
 // Moves everything but the pointers to other fibers.
 function moveContent(work: Fiber, permanent: Fiber): void {
-  permanent.type = work.type;
-  permanent.stateNode = work.stateNode;
-  permanent.index = work.index;
-  permanent.ref = work.ref;
-  permanent.refCleanup = work.refCleanup;
   permanent.pendingProps = work.pendingProps;
   permanent.memoizedProps = work.memoizedProps;
-  permanent.updateQueue = work.updateQueue;
-  permanent.memoizedState = work.memoizedState;
-  permanent.dependencies = work.dependencies;
+  permanent.index = work.index;
   permanent.flags = work.flags;
-  permanent.subtreeFlags = work.subtreeFlags;
   permanent.lanes = work.lanes;
-  permanent.childLanes = work.childLanes;
   permanent.alternate = null;
   if (enableProfilerTimer) {
     permanent.actualDuration = work.actualDuration;
@@ -124,6 +116,29 @@ function moveContent(work: Fiber, permanent: Fiber): void {
     permanent.selfBaseDuration = work.selfBaseDuration;
     permanent.treeBaseDuration = work.treeBaseDuration;
   }
+  if (permanent.tag === HostText) {
+    // The others can't change.
+    return;
+  }
+  permanent.childLanes = work.childLanes;
+  permanent.subtreeFlags = work.subtreeFlags;
+  permanent.ref = work.ref;
+  permanent.refCleanup = work.refCleanup;
+  if (permanent.tag === HostComponent && work.memoizedState === null) {
+    // It has no state. That's only for forms.
+    if (supportsPersistence) {
+      permanent.stateNode = work.stateNode;
+    }
+    if (permanent.memoizedState !== null) {
+      permanent.memoizedState = null;
+    }
+    return;
+  }
+  permanent.type = work.type;
+  permanent.stateNode = work.stateNode;
+  permanent.updateQueue = work.updateQueue;
+  permanent.memoizedState = work.memoizedState;
+  permanent.dependencies = work.dependencies;
 }
 
 // Nodes that are too deep to continue with recursion. The order in which nodes
@@ -157,7 +172,17 @@ function settleChildren(
   if (hasPartialChildren(work)) {
     // The list of children stays as it is.
     while (child !== null) {
-      settle(child, child.alternate as any, depth);
+      const childPermanent: Fiber = child.alternate as any;
+      if (
+        child.child === null &&
+        childPermanent.child === null &&
+        childPermanent.tag === HostComponent
+      ) {
+        // Usually that's most of them.
+        moveContent(child, childPermanent);
+      } else {
+        settle(child, childPermanent, depth);
+      }
       child = child.sibling;
     }
     return;

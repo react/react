@@ -78,6 +78,7 @@ import {NoMode, ProfileMode, SuspenseyImagesMode} from './ReactTypeOfMode';
 import {
   Placement,
   Update,
+  HostUpdate,
   Visibility,
   NoFlags,
   DidCapture,
@@ -468,7 +469,7 @@ function updateHostComponent(
       return;
     }
 
-    markUpdate(workInProgress);
+    workInProgress.flags |= HostUpdate;
   } else if (supportsPersistence) {
     const currentInstance = current.stateNode;
     const oldProps = current.memoizedProps;
@@ -677,7 +678,7 @@ function updateHostText(
   if (supportsMutation) {
     // If the text differs, mark it as an update. All the work in done in commitWork.
     if (oldText !== newText) {
-      markUpdate(workInProgress);
+      workInProgress.flags |= HostUpdate;
     }
   } else if (supportsPersistence) {
     if (oldText !== newText) {

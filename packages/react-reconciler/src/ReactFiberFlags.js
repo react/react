@@ -7,7 +7,10 @@
  * @flow
  */
 
-import {enableCreateEventHandleAPI} from 'shared/ReactFeatureFlags';
+import {
+  enablePermanentTree,
+  enableCreateEventHandleAPI,
+} from 'shared/ReactFeatureFlags';
 
 export type Flags = number;
 
@@ -46,6 +49,12 @@ export const ViewTransitionNamedMount = ShouldSuspendCommit;
 export const DidDefer = ContentReset;
 export const FormReset = Snapshot;
 export const AffectedParentLayout = ContentReset;
+// The props of a host component or the text of a host text changed. It's not in
+// LayoutMask. Updates are only for the mutation phase, so the layout phase doesn't
+// have to visit everything that changed.
+export const HostUpdate: number = enablePermanentTree
+  ? ForceClientRender
+  : Update;
 
 // Union of all commit flags (flags with the lifetime of a particular commit)
 export const HostEffectMask = /*               */ 0b0000000000000000111111111111111;
@@ -105,11 +114,18 @@ export const BeforeMutationMask: number =
 // For View Transition support we use the snapshot phase to scan the tree for potentially
 // affected ViewTransition components.
 export const BeforeAndAfterMutationTransitionMask: number =
-  Snapshot | Update | Placement | ChildDeletion | Visibility | ContentReset;
+  Snapshot |
+  Update |
+  HostUpdate |
+  Placement |
+  ChildDeletion |
+  Visibility |
+  ContentReset;
 
-export const MutationMask =
+export const MutationMask: number =
   Placement |
   Update |
+  HostUpdate |
   ChildDeletion |
   ContentReset |
   Ref |
@@ -123,7 +139,8 @@ export const PassiveMask = Passive | Visibility | ChildDeletion;
 
 // For View Transitions we need to visit anything we visited in the snapshot phase to
 // restore the view-transition-name after committing the transition.
-export const PassiveTransitionMask: number = PassiveMask | Update | Placement;
+export const PassiveTransitionMask: number =
+  PassiveMask | Update | HostUpdate | Placement;
 
 // Union of tags that don't get reset on clones.
 // This allows certain concepts to persist without recalculating them,
