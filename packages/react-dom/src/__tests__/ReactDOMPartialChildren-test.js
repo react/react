@@ -233,4 +233,46 @@ describe('ReactDOMPartialChildren', () => {
       expect(container.textContent).toBe(text);
     }
   });
+
+  it('does not find what was rendered before a boundary suspended', async () => {
+    const {findDOMNode} =
+      ReactDOM.__DOM_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+    const found = [];
+    let instance;
+    let setPage;
+    const never = new Promise(() => {});
+    class Content extends React.Component {
+      render() {
+        instance = this;
+        return this.props.page === 0 ? <i>shown</i> : <b>abandoned</b>;
+      }
+    }
+    function Suspends({page}) {
+      if (page === 1) {
+        React.use(never);
+      }
+      return null;
+    }
+    function App() {
+      const [page, _setPage] = React.useState(0);
+      setPage = _setPage;
+      React.useLayoutEffect(() => {
+        found.push(findDOMNode(instance).outerHTML);
+      });
+      return (
+        <React.Suspense fallback="Loading">
+          <Content page={page} />
+          <Suspends page={page} />
+        </React.Suspense>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    await act(() => setPage(1));
+    expect(container.textContent).toBe('shownLoading');
+    expect(found).toEqual([
+      '<i>shown</i>',
+      '<i style="display: none;">shown</i>',
+    ]);
+  });
 });

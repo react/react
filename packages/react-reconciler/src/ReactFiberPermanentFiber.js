@@ -101,8 +101,26 @@ export function markTreeSettled(): void {
   unsettledRenderId = PermanentFiberId;
 }
 
+// Before something suspends, some of what's next to it may have rendered. That's
+// abandoned when the fallback shows, but the permanent fibers still point to it.
+// What's in the tree has parents that didn't go back to their previous children.
+function isInCommittedTree(work: Fiber): boolean {
+  let parent = work.return;
+  while (parent !== null) {
+    if (parent.alternate !== null && parent.alternate.child === parent.child) {
+      return false;
+    }
+    parent = parent.return;
+  }
+  return true;
+}
+
 function getCurrentFiber(fiber: Fiber): Fiber {
-  return getFinishedFiber(getPermanentFiber(fiber), unsettledRenderId) as any;
+  const permanent = getPermanentFiber(fiber);
+  const finished: Fiber = getFinishedFiber(permanent, unsettledRenderId) as any;
+  return finished === permanent || isInCommittedTree(finished)
+    ? finished
+    : permanent;
 }
 
 // To go through what's on the screen from outside of a render or commit. These
