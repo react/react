@@ -433,6 +433,11 @@ type QueuedListeners = {
   chunk: null | InitializedChunk<any>,
 };
 
+type QueuedReference = {
+  reference: InitializationReference,
+  value: any,
+};
+
 type Response = {
   _bundlerConfig: ServerConsumerModuleMap,
   _serverReferenceConfig: null | ServerManifest,
@@ -444,6 +449,8 @@ type Response = {
   _handlers: WeakMap<SomeChunk<any>, InitializationHandler>,
   _queuedListeners: null | Array<QueuedListeners>,
   _isFlushing: boolean,
+  _queuedReferences: null | Array<QueuedReference>,
+  _isContinuingReferences: boolean,
   _stringDecoder: StringDecoder,
   _closed: boolean,
   _closedReason: mixed,
@@ -2514,6 +2521,39 @@ function continueReference(
   reference: InitializationReference,
   value: any,
 ): void {
+  if (response._isContinuingReferences) {
+    // Continuing a reference filled the slot this one waits for. Continuing
+    // it here would nest one call per reference in a chain.
+    const queued = response._queuedReferences;
+    if (queued === null) {
+      response._queuedReferences = [{reference, value}];
+    } else {
+      queued.push({reference, value});
+    }
+    return;
+  }
+  response._isContinuingReferences = true;
+  try {
+    resumeReference(response, reference, value);
+    for (let i = 0; ; i++) {
+      const queued = response._queuedReferences;
+      if (queued === null || i === queued.length) {
+        break;
+      }
+      const next = queued[i];
+      resumeReference(response, next.reference, next.value);
+    }
+  } finally {
+    response._queuedReferences = null;
+    response._isContinuingReferences = false;
+  }
+}
+
+function resumeReference(
+  response: Response,
+  reference: InitializationReference,
+  value: any,
+): void {
   if (reference.pathIndex === CONSTRUCT) {
     try {
       constructReference(response, reference);
@@ -3610,6 +3650,8 @@ function ResponseInstance(
   this._handlers = new WeakMap();
   this._queuedListeners = null;
   this._isFlushing = false;
+  this._queuedReferences = null;
+  this._isContinuingReferences = false;
   // Preserve a leading U+FEFF instead of consuming it as an encoding signature.
   this._stringDecoder = createStringDecoder(true);
   this._closed = false;
