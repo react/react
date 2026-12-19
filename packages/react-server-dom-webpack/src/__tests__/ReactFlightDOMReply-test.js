@@ -553,6 +553,45 @@ describe('ReactFlightDOMReply', () => {
     expect(await response.result).toBe(fn);
   });
 
+  it('throws environment-neutral errors when calling, reading, or assigning a temporary reference', async () => {
+    function fn() {
+      return 'opaque function';
+    }
+
+    const temporaryReferences =
+      ReactServerDOMClient.createTemporaryReferenceSet();
+    const body = await ReactServerDOMClient.encodeReply(
+      {fn},
+      {
+        temporaryReferences,
+      },
+    );
+
+    const temporaryReferencesServer =
+      ReactServerDOMServer.createTemporaryReferenceSet();
+    const serverPayload = await ReactServerDOMServer.decodeReply(
+      body,
+      webpackServerMap,
+      {temporaryReferences: temporaryReferencesServer},
+    );
+
+    expect(() => serverPayload.fn()).toThrow(
+      'Attempted to call a temporary reference, which is not available in this environment. ' +
+        "It's not possible to invoke a temporary reference directly. It can " +
+        'only be rendered as a Component or passed through.',
+    );
+    expect(() => serverPayload.fn.foo).toThrow(
+      'Cannot access foo on a temporary reference. ' +
+        'You cannot dot into a temporary reference because it is not available in this environment. ' +
+        'You can only pass the value through.',
+    );
+    expect(() => {
+      serverPayload.fn.foo = 'bar';
+    }).toThrow(
+      'Cannot assign to a temporary reference because it is not available in this environment.',
+    );
+  });
+
   it('should supports streaming ReadableStream with objects', async () => {
     let controller1;
     let controller2;

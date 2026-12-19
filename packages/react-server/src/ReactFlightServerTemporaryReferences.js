@@ -79,14 +79,14 @@ const proxyHandlers: Proxy$traps<mixed> = {
     }
     throw new Error(
       // eslint-disable-next-line react-internal/safe-string-coercion
-      `Cannot access ${String(name)} on the server. ` +
-        'You cannot dot into a temporary client reference from a server component. ' +
-        'You can only pass the value through to the client.',
+      `Cannot access ${String(name)} on a temporary reference. ` +
+        'You cannot dot into a temporary reference because it is not available in this environment. ' +
+        'You can only pass the value through.',
     );
   },
   set: function () {
     throw new Error(
-      'Cannot assign to a temporary client reference from a server module.',
+      'Cannot assign to a temporary reference because it is not available in this environment.',
     );
   },
 };
@@ -98,9 +98,9 @@ export function createTemporaryReference<T>(
   const reference: TemporaryReference<any> = Object.defineProperties(
     function () {
       throw new Error(
-        `Attempted to call a temporary Client Reference from the server but it is on the client. ` +
-          `It's not possible to invoke a client function from the server, it can ` +
-          `only be rendered as a Component or passed to props of a Client Component.`,
+        'Attempted to call a temporary reference, which is not available in this environment. ' +
+          "It's not possible to invoke a temporary reference directly. It can " +
+          'only be rendered as a Component or passed through.',
       );
     } as any,
     {
