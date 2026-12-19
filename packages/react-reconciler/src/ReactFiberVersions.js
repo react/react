@@ -11,6 +11,8 @@ import type {Fiber} from './ReactInternalTypes';
 
 import {enableResumingInterruptedRenders} from 'shared/ReactFeatureFlags';
 
+import {enablePermanentTree} from './ReactFiberPermanentTreeFlag';
+
 // This doesn't import the rest of the reconciler, because some of what uses it
 // is loaded before that.
 
@@ -32,6 +34,13 @@ export function getLiveFiber(fiber: Fiber): Fiber {
     const versions = fiber.versions;
     if (versions !== null && versions.live !== null) {
       return versions.live;
+    }
+  }
+  if (enablePermanentTree) {
+    const permanent = fiber.alternate;
+    if (permanent !== null && permanent.alternate !== fiber) {
+      // This was only used for one render, and that has committed.
+      return permanent;
     }
   }
   return fiber;

@@ -181,6 +181,7 @@ import {createScopeInstance} from './ReactFiberScope';
 import {transferActualDuration} from './ReactProfilerTimer';
 import {
   enablePermanentTree,
+  canHavePartialChildren,
   hasPartialChildren,
 } from './ReactFiberPermanentTree';
 import {popTreeContext, pushTreeFork} from './ReactFiberTreeContext';
@@ -824,10 +825,37 @@ function isOnlyNewMounts(tail: Fiber): boolean {
   return true;
 }
 
+// The same as in bubbleProperties, if only some of the children were worked on.
+function bubbleDurationsOfPartialChildren(
+  current: Fiber,
+  completedWork: Fiber,
+  isPartial: boolean,
+): void {
+  let actualDuration: number = completedWork.actualDuration as any;
+  let treeBaseDuration: number = completedWork.selfBaseDuration as any;
+  let child = current.child;
+  while (child !== null) {
+    const work = child.alternate;
+    if (isPartial && work !== null && work.return === completedWork) {
+      actualDuration += work.actualDuration as any;
+      treeBaseDuration += work.treeBaseDuration as any;
+    } else {
+      treeBaseDuration += child.treeBaseDuration as any;
+    }
+    child = child.sibling;
+  }
+  completedWork.actualDuration = actualDuration;
+  completedWork.treeBaseDuration = treeBaseDuration;
+}
+
 let renderLanesOfCompletedWork: Lanes = NoLanes;
 
 function bubbleProperties(completedWork: Fiber) {
-  if (enablePermanentTree && completedWork.alternate !== null) {
+  if (
+    enablePermanentTree &&
+    completedWork.alternate !== null &&
+    canHavePartialChildren(completedWork)
+  ) {
     const current: Fiber = completedWork.alternate;
     const isPartial = hasPartialChildren(completedWork);
     if (isPartial || current.child === completedWork.child) {
@@ -837,12 +865,38 @@ function bubbleProperties(completedWork: Fiber) {
       let flags = current.subtreeFlags & StaticMask;
       if (isPartial) {
         lanes = removeLanes(lanes, renderLanesOfCompletedWork);
+        if (lanes !== NoLanes) {
+          // Usually there's nothing else. If there is, find out what it is from
+          // the children that weren't worked on.
+          lanes = NoLanes;
+          let child = current.child;
+          while (child !== null) {
+            const childWork = child.alternate;
+            if (
+              childWork === null ||
+              childWork.return !== completedWork ||
+              childWork.renderId !== completedWork.renderId
+            ) {
+              lanes = mergeLanes(
+                lanes,
+                mergeLanes(child.lanes, child.childLanes),
+              );
+            }
+            child = child.sibling;
+          }
+        }
         let work = completedWork.child;
         while (work !== null) {
           lanes = mergeLanes(lanes, mergeLanes(work.lanes, work.childLanes));
           flags |= work.subtreeFlags | work.flags;
           work = work.sibling;
         }
+      }
+      if (
+        enableProfilerTimer &&
+        (completedWork.mode & ProfileMode) !== NoMode
+      ) {
+        bubbleDurationsOfPartialChildren(current, completedWork, isPartial);
       }
       completedWork.subtreeFlags |= flags;
       completedWork.childLanes = lanes;

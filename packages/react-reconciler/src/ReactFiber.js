@@ -179,8 +179,10 @@ function FiberNode(
     this.isPartial = false;
   }
 
-  if (enableResumingInterruptedRenders) {
+  if (enableResumingInterruptedRenders || enablePermanentTree) {
     this.renderId = currentRenderId;
+  }
+  if (enableResumingInterruptedRenders) {
     this.versions = null;
   }
 
@@ -286,8 +288,13 @@ function createFiberImplObject(
     mode,
   };
 
-  if (enableResumingInterruptedRenders) {
+  if (enablePermanentTree) {
+    fiber.isPartial = false;
+  }
+  if (enableResumingInterruptedRenders || enablePermanentTree) {
     fiber.renderId = currentRenderId;
+  }
+  if (enableResumingInterruptedRenders) {
     fiber.versions = null;
   }
 
@@ -477,6 +484,9 @@ export function resetWorkInProgress(
   // Reset the effect flags but keep any Placement tags, since that's something
   // that child fiber is setting, not the reconciliation.
   workInProgress.flags &= StaticMask | Placement;
+  if (enablePermanentTree) {
+    workInProgress.isPartial = false;
+  }
 
   // The effects are no longer valid.
 

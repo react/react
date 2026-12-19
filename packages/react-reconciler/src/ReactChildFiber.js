@@ -70,6 +70,7 @@ import {
   enablePermanentTree,
 } from './ReactFiberPermanentTree';
 import {hasChangedProvider} from './ReactFiberNewContext';
+import {isInRevealedTree} from './ReactFiberHiddenContext';
 import is from 'shared/objectIs';
 import hasOwnProperty from 'shared/hasOwnProperty';
 import {includesSomeLane} from './ReactFiberLane';
@@ -2119,7 +2120,9 @@ export function cloneChildFibers(
   if (
     enablePermanentTree &&
     current !== null &&
-    canHavePartialChildren(workInProgress)
+    canHavePartialChildren(workInProgress) &&
+    !isInRevealedTree() &&
+    !hasChangedProvider()
   ) {
     // Only work on the children that have work.
     let previous: Fiber | null = null;

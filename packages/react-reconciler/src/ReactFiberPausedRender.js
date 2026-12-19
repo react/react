@@ -19,6 +19,7 @@ import is from 'shared/objectIs';
 import shallowEqual from 'shared/shallowEqual';
 
 import {getLiveFiber} from './ReactFiberVersions';
+import {enablePermanentTree} from './ReactFiberPermanentTree';
 import {
   DidCapture,
   DidPropagateContext,
@@ -225,6 +226,9 @@ export function getWritableAlternate(current: Fiber): Fiber | null {
 }
 
 export function markFiberOwner(current: Fiber, workInProgress: Fiber): void {
+  if (enablePermanentTree) {
+    workInProgress.renderId = currentRenderId;
+  }
   if (enableResumingInterruptedRenders) {
     // It's about to be overwritten.
     if (childrenToReuse.size !== 0) {
@@ -508,11 +512,13 @@ export function startRender(
   root: FiberRoot,
   entangledLanes: Lanes,
 ): PausedRender | null {
+  if (enableResumingInterruptedRenders || enablePermanentTree) {
+    currentRenderId = ++lastRenderId;
+  }
   if (!enableResumingInterruptedRenders) {
     return null;
   }
   currentRoot = root;
-  currentRenderId = ++lastRenderId;
   resumedRender = null;
   attempt = null;
   keptFibers.clear();

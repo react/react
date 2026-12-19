@@ -11,6 +11,7 @@ import type {Fiber} from './ReactInternalTypes';
 import type {StackCursor} from './ReactFiberStack';
 import type {Lanes} from './ReactFiberLane';
 
+import {enablePermanentTree} from './ReactFiberPermanentTree';
 import {createCursor, push, pop} from './ReactFiberStack';
 
 import {
@@ -35,7 +36,28 @@ export const currentTreeHiddenStackCursor: StackCursor<HiddenContext | null> =
 export const prevEntangledRenderLanesCursor: StackCursor<Lanes> =
   createCursor(NoLanes);
 
+// How many trees on the stack were hidden and are about to be shown. That
+// mounts the effects and refs of everything in them, so all children have to be
+// in the finished tree, not only the ones with work.
+let revealedTrees: number = 0;
+
+function isBeingRevealed(fiber: Fiber): boolean {
+  const current = fiber.alternate;
+  return (
+    current !== null &&
+    current.memoizedState !== null &&
+    fiber.pendingProps.mode !== 'hidden'
+  );
+}
+
+export function isInRevealedTree(): boolean {
+  return revealedTrees > 0;
+}
+
 export function pushHiddenContext(fiber: Fiber, context: HiddenContext): void {
+  if (enablePermanentTree && isBeingRevealed(fiber)) {
+    revealedTrees++;
+  }
   const prevEntangledRenderLanes = getEntangledRenderLanes();
   push(prevEntangledRenderLanesCursor, prevEntangledRenderLanes, fiber);
   push(currentTreeHiddenStackCursor, context, fiber);
@@ -62,6 +84,9 @@ export function reuseHiddenContextOnStack(fiber: Fiber): void {
 }
 
 export function popHiddenContext(fiber: Fiber): void {
+  if (enablePermanentTree && isBeingRevealed(fiber)) {
+    revealedTrees--;
+  }
   // Restore the previous render lanes from the stack
   setEntangledRenderLanes(prevEntangledRenderLanesCursor.current);
 

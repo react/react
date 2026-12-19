@@ -206,6 +206,7 @@ import {
   peekEntangledActionThenable,
 } from './ReactFiberAsyncAction';
 import {
+  isInRevealedTree,
   pushHiddenContext,
   reuseHiddenContextOnStack,
   isCurrentTreeHidden,
@@ -343,10 +344,15 @@ export function reconcileChildren(
   nextChildren: any,
   renderLanes: Lanes,
 ) {
+  if (enablePermanentTree) {
+    // It may have begun before, and thrown.
+    workInProgress.isPartial = false;
+  }
   if (
     enablePermanentTree &&
     current !== null &&
     canHavePartialChildren(workInProgress) &&
+    !isInRevealedTree() &&
     reconcileChildrenInPlace(current, workInProgress, nextChildren, renderLanes)
   ) {
     return;
@@ -384,6 +390,9 @@ function forceUnmountCurrentAndReconcile(
   nextChildren: any,
   renderLanes: Lanes,
 ) {
+  if (enablePermanentTree) {
+    workInProgress.isPartial = false;
+  }
   // This function is fork of reconcileChildren. It's used in cases where we
   // want to reconcile without matching against the existing set. This has the
   // effect of all current children being unmounted; even if the type and key

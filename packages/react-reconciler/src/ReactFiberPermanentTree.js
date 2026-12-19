@@ -9,11 +9,13 @@
 
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 
+import {enablePermanentTree} from './ReactFiberPermanentTreeFlag';
 import {
   enableProfilerTimer,
   enableResumingInterruptedRenders,
 } from 'shared/ReactFeatureFlags';
 
+import {supportsPersistence} from './ReactFiberConfig';
 import {
   ClassComponent,
   ContextProvider,
@@ -31,7 +33,7 @@ import {
 // and once it has committed, and its effects have run, their content moves into
 // the permanent ones.
 
-export const enablePermanentTree: boolean = false;
+export {enablePermanentTree};
 
 // Whether the children of this work-in-progress fiber are only those that have
 // work. All the others are in the permanent fiber.
@@ -40,6 +42,10 @@ export function hasPartialChildren(workInProgress: Fiber): boolean {
 }
 
 export function canHavePartialChildren(fiber: Fiber): boolean {
+  if (supportsPersistence) {
+    // Host components are created again with all their children.
+    return false;
+  }
   switch (fiber.tag) {
     case FunctionComponent:
     case ClassComponent:
@@ -55,6 +61,37 @@ export function canHavePartialChildren(fiber: Fiber): boolean {
     default:
       return false;
   }
+}
+
+// The next sibling of a fiber of a tree that's committing, and the parent to
+// continue with if there is none. If only some of the children of a node were
+// worked on, the others are found through the permanent fibers.
+export function getSiblingInFinishedTree(
+  fiber: Fiber,
+  parent: Fiber,
+  renderId: number,
+): Fiber | null {
+  let sibling;
+  if (parent.isPartial === true) {
+    const permanent =
+      fiber.alternate !== null && fiber.renderId === renderId
+        ? fiber.alternate
+        : fiber;
+    sibling = permanent.sibling;
+  } else {
+    sibling = fiber.sibling;
+  }
+  if (sibling !== null) {
+    const work = sibling.alternate;
+    if (
+      work !== null &&
+      work.renderId === renderId &&
+      sibling.renderId !== renderId
+    ) {
+      return work;
+    }
+  }
+  return sibling;
 }
 
 // Moves everything but the pointers to other fibers.

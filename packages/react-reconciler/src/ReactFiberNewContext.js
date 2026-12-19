@@ -92,8 +92,24 @@ function didProviderChange(providerFiber: Fiber): boolean {
   );
 }
 
+// Whether something above has a different value than before that a component
+// could read. Then all children have to be visited, to find out if they do.
 export function hasChangedProvider(): boolean {
-  return changedProviders > 0;
+  return changedProviders > 0 || didHostTransitionChange();
+}
+
+function didHostTransitionChange(): boolean {
+  const provider = getHostTransitionProvider();
+  if (provider === null) {
+    return false;
+  }
+  const current = provider.alternate;
+  if (current === null) {
+    return false;
+  }
+  const oldStateHook: Hook = current.memoizedState;
+  const newStateHook: Hook = provider.memoizedState;
+  return oldStateHook.memoizedState !== newStateHook.memoizedState;
 }
 
 export function pushProvider<T>(

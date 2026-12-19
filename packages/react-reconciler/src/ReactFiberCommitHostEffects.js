@@ -59,7 +59,7 @@ import {
 } from './ReactFiberConfig';
 import {
   enablePermanentTree,
-  hasPartialChildren,
+  getSiblingInFinishedTree,
 } from './ReactFiberPermanentTree';
 import {captureCommitPhaseError} from './ReactFiberWorkLoop';
 import {trackHostMutation} from './ReactFiberMutationTracking';
@@ -271,7 +271,71 @@ function isHostParent(fiber: Fiber): boolean {
   );
 }
 
+// The same as getHostSibling, for trees in which only some of the children were
+// worked on.
+function getHostSiblingInPartialTree(fiber: Fiber): ?Instance {
+  const renderId = fiber.renderId;
+  let node: Fiber = fiber;
+  let parent: Fiber | null = fiber.return;
+  // The parents between a node and the one that has the sibling.
+  const parents: Array<Fiber | null> = [];
+  siblings: while (true) {
+    let sibling = null;
+    while (sibling === null) {
+      if (parent === null) {
+        return null;
+      }
+      sibling = getSiblingInFinishedTree(node, parent, renderId);
+      if (sibling === null) {
+        if (isHostParent(parent)) {
+          return null;
+        }
+        node = parent;
+        parent = parents.length > 0 ? (parents.pop() as any) : node.return;
+      }
+    }
+    node = sibling;
+    while (
+      node.tag !== HostComponent &&
+      node.tag !== HostText &&
+      node.tag !== DehydratedFragment
+    ) {
+      if (
+        (supportsSingletons &&
+          node.tag === HostSingleton &&
+          isSingletonScope(node.type)) ||
+        node.flags & Placement ||
+        node.tag === HostPortal
+      ) {
+        continue siblings;
+      }
+      let child = node.child;
+      if (node.isPartial === true && node.alternate !== null) {
+        child = node.alternate.child;
+        if (child !== null) {
+          const work = child.alternate;
+          if (work !== null && work.renderId === renderId) {
+            child = work;
+          }
+        }
+      }
+      if (child === null) {
+        continue siblings;
+      }
+      parents.push(parent);
+      parent = node;
+      node = child;
+    }
+    if (!(node.flags & Placement)) {
+      return node.stateNode;
+    }
+  }
+}
+
 function getHostSibling(fiber: Fiber): ?Instance {
+  if (enablePermanentTree) {
+    return getHostSiblingInPartialTree(fiber);
+  }
   // We're going to search forward into the tree until we find a sibling host
   // node. Unfortunately, if multiple insertions are done in a row we have to
   // search past them. This leads to exponential search for the next sibling.
@@ -279,17 +343,6 @@ function getHostSibling(fiber: Fiber): ?Instance {
   let node: Fiber = fiber;
   siblings: while (true) {
     // If we didn't find anything, let's try the next sibling.
-    if (
-      enablePermanentTree &&
-      node.return !== null &&
-      hasPartialChildren(node.return) &&
-      node.alternate !== null
-    ) {
-      // Only the permanent fibers know all the siblings.
-      const parent: Fiber = node.return;
-      node = node.alternate;
-      node.return = parent;
-    }
     while (node.sibling === null) {
       if (node.return === null || isHostParent(node.return)) {
         // If we pop out of the root or hit the parent the fiber we are the
