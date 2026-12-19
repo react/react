@@ -448,6 +448,7 @@ type Response = {
   _chunks: Map<number, SomeChunk<any>>,
   _handlers: WeakMap<SomeChunk<any>, InitializationHandler>,
   _queuedListeners: null | Array<QueuedListeners>,
+  _queuedGroupChecks: Array<BlockedGroup>,
   _isFlushing: boolean,
   _queuedReferences: null | Array<QueuedReference>,
   _isContinuingReferences: boolean,
@@ -774,20 +775,50 @@ function wakeChunk<T>(
     }
     return;
   }
+  flushWork(response, listeners, value, chunk);
+}
+
+function flushGroupChecks(response: Response): void {
+  if (!response._isFlushing && response._queuedGroupChecks.length > 0) {
+    flushWork(response, null, undefined, null);
+  }
+}
+
+function flushWork<T>(
+  response: Response,
+  listeners: null | Array<InitializationReference | (T => mixed)>,
+  value: T,
+  chunk: null | InitializedChunk<T>,
+): void {
   response._isFlushing = true;
   try {
-    notifyListeners(response, listeners, value, chunk);
-    // Notifying the listeners can queue more.
-    for (let i = 0; ; i++) {
-      const queued = response._queuedListeners;
-      if (queued === null || i === queued.length) {
+    if (listeners !== null) {
+      notifyListeners(response, listeners, value, chunk);
+    }
+    const checks = response._queuedGroupChecks;
+    let nextListeners = 0;
+    let nextCheck = 0;
+    // Notifying listeners and checking groups can both queue more.
+    for (;;) {
+      for (;;) {
+        const queued = response._queuedListeners;
+        if (queued === null || nextListeners === queued.length) {
+          break;
+        }
+        const next = queued[nextListeners++];
+        notifyListeners(response, next.listeners, next.value, next.chunk);
+      }
+      if (nextCheck === checks.length) {
         break;
       }
-      const next = queued[i];
-      notifyListeners(response, next.listeners, next.value, next.chunk);
+      // A group is checked when no chunk is in the middle of telling its
+      // listeners. A check before that could see a group whose member has
+      // failed without the others knowing.
+      checkBlockedGroup(response, checks[nextCheck++]);
     }
   } finally {
     response._queuedListeners = null;
+    response._queuedGroupChecks.length = 0;
     response._isFlushing = false;
   }
 }
@@ -1103,6 +1134,10 @@ type InitializationReference = {
   path: Array<string>,
   // The chunk the reference waits for.
   chunk: SomeChunk<any>,
+  // Whether the handler has stopped waiting for this reference.
+  released: boolean,
+  // Whether the slot holds its final value.
+  fulfilled: boolean,
   // If the path reached a slot that is not fulfilled yet, the reference waits
   // for that slot. `pathIndex` is where to continue in `path`.
   pathIndex: number,
@@ -1123,7 +1158,11 @@ type PendingInitializationHandler = {
   // The controller of a stream whose chunk is blocked on its debug info. Null
   // for every other model.
   reason: null | FlightStreamController,
+  // How many of `references` are not released yet.
   deps: number,
+  references: null | Array<InitializationReference>,
+  // The group this handler is in. Null until its first group check.
+  group: null | BlockedGroup,
   errored: false,
 };
 type ErroredInitializationHandler = {
@@ -1133,8 +1172,24 @@ type ErroredInitializationHandler = {
   // The error the handler was rejected with.
   reason: mixed,
   deps: number,
+  references: null | Array<InitializationReference>,
+  group: null | BlockedGroup,
   errored: true,
 };
+
+// Handlers whose chunks wait on each other, so they have to be initialized
+// together. When two groups are merged, one of them takes all the handlers,
+// and the other one is left empty.
+type BlockedGroup = {
+  size: number,
+  handlers: Array<InitializationHandler>,
+  // The references of these handlers that a check has not looked at yet, and
+  // the one that the group is waiting for now.
+  unchecked: Array<InitializationReference>,
+  waitingFor: null | InitializationReference,
+  checkQueued: boolean,
+};
+
 type InitializationHandler =
   | PendingInitializationHandler
   | ErroredInitializationHandler;
@@ -1149,6 +1204,8 @@ function createInitializationHandler(
     value: null,
     reason: null,
     deps,
+    references: null,
+    group: null,
     errored: false,
   };
 }
@@ -1162,6 +1219,8 @@ function createErroredInitializationHandler(
     value: null,
     reason,
     deps: 0,
+    references: null,
+    group: null,
     errored: true,
   };
 }
@@ -1434,6 +1493,7 @@ function initializeModelChunk<T>(
     if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
       initializingChunk = prevChunk;
     }
+    flushGroupChecks(response);
   }
 }
 
@@ -1536,6 +1596,7 @@ export function endRow(
     if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
       initializingChunk = row.prevChunk;
     }
+    flushGroupChecks(response);
   }
   if (__DEV__) {
     // After the listeners, like the listener `resolveModelChunk` adds.
@@ -1558,18 +1619,28 @@ export function abortRow(
   if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
     initializingChunk = row.prevChunk;
   }
-  if (chunk.status !== BLOCKED) {
-    return;
-  }
-  const pendingChunk: PendingChunk<any> | PendingWeakChunk<any> = chunk as any;
-  pendingChunk.status = row.prevStatus as any;
   const response = unwrapWeakResponse(weakResponse);
-  if (row.prevStatus === PENDING) {
-    // `beginRow` released it. Retain the Response again while it waits.
-    retainPendingChunk(response);
-  }
-  if (response._closed) {
-    settleChunkOnClose(response, pendingChunk, row.id, response._closedReason);
+  try {
+    if (chunk.status !== BLOCKED) {
+      return;
+    }
+    const pendingChunk: PendingChunk<any> | PendingWeakChunk<any> =
+      chunk as any;
+    pendingChunk.status = row.prevStatus as any;
+    if (row.prevStatus === PENDING) {
+      // `beginRow` released it. Retain the Response again while it waits.
+      retainPendingChunk(response);
+    }
+    if (response._closed) {
+      settleChunkOnClose(
+        response,
+        pendingChunk,
+        row.id,
+        response._closedReason,
+      );
+    }
+  } finally {
+    flushGroupChecks(response);
   }
 }
 
@@ -2154,6 +2225,7 @@ function releaseReference(
   response: Response,
   reference: InitializationReference,
 ): void {
+  reference.released = true;
   const handler = reference.handler;
   handler.deps--;
   initializeChunkIfUnblocked(response, handler);
@@ -2464,6 +2536,8 @@ function fulfillReferenceSlot(
   value: any,
 ): void {
   const {handler, parentObject, key} = reference;
+  reference.fulfilled = true;
+  queueGroupCheckIfWaitingFor(response, reference);
   assignReferenceSlot(reference, parentObject, value);
 
   if (__DEV__ && !reference.isDebug) {
@@ -2538,6 +2612,194 @@ function resumeReference(
     }
   } else {
     fulfillReference(response, reference, value, reference.pathIndex);
+  }
+}
+
+function queueGroupCheck(
+  response: Response,
+  handler: InitializationHandler,
+): void {
+  const group = getBlockedGroup(handler);
+  if (!group.checkQueued) {
+    group.checkQueued = true;
+    response._queuedGroupChecks.push(group);
+  }
+}
+
+// A group stops at the first reference it has to wait for. When that
+// reference is fulfilled or released, the group looks at the rest.
+function queueGroupCheckIfWaitingFor(
+  response: Response,
+  reference: InitializationReference,
+): void {
+  const handler = reference.handler;
+  if (
+    handler.group !== null &&
+    getBlockedGroup(handler).waitingFor === reference
+  ) {
+    queueGroupCheck(response, handler);
+  }
+}
+
+// The group the handler is in. It starts out as the handler alone.
+function getBlockedGroup(handler: InitializationHandler): BlockedGroup {
+  let group: BlockedGroup;
+  if (handler.group === null) {
+    group = handler.group = {
+      size: 1,
+      handlers: [handler],
+      unchecked: handler.references === null ? [] : handler.references.slice(),
+      waitingFor: null,
+      checkQueued: false,
+    };
+    return group;
+  }
+  return handler.group;
+}
+
+// Chunks that wait on each other cannot be initialized one at a time. They
+// are initialized together, once every reference in them is fulfilled and
+// every reference that leads out of the group has been released.
+//
+// A check goes through a group's references one at a time, and stops at the
+// first one that leads to a chunk that is not initialized. That is the
+// reference the group waits for. If that chunk is in another group, and
+// following the waits from that group leads back here, all those groups are
+// merged into one, and the check goes on with the references that are left.
+// A group with nothing left to wait for is initialized.
+//
+// A group waits on one reference at a time. To tell whether another
+// group's waits lead back to the one being checked, the check follows them
+// from group to group.
+function checkBlockedGroup(response: Response, queued: BlockedGroup): void {
+  queued.checkQueued = false;
+  let group = queued;
+  if (group.handlers.length === 0) {
+    // It was merged into another group, which has been checked since.
+    return;
+  }
+  // Look again at the reference the group was waiting for, with the rest.
+  group.waitingFor = null;
+  const first = group.handlers[0];
+  if (
+    first.errored ||
+    first.chunk === null ||
+    (first.chunk as SomeChunk<any>).status !== BLOCKED
+  ) {
+    return;
+  }
+  let unchecked = group.unchecked;
+  while (unchecked.length > 0) {
+    const reference = unchecked[unchecked.length - 1];
+    if (reference.released) {
+      unchecked.pop();
+      continue;
+    }
+    if (!reference.fulfilled) {
+      // The slot is not fulfilled yet. The group is checked again when it is.
+      group.waitingFor = reference;
+      return;
+    }
+    const target = response._handlers.get(reference.chunk);
+    if (target === undefined) {
+      // The chunk is not waiting for anything that a group check can see.
+      group.waitingFor = reference;
+      return;
+    }
+    const other = getBlockedGroup(target);
+    if (other === group) {
+      unchecked.pop();
+      continue;
+    }
+    // Follow the waits from `other`, from group to group, to see whether
+    // they lead back here.
+    // FIXME: This is slow for a long chain of rows that are blocked on one
+    // row that has not arrived. Nothing is merged, so each row that is parsed
+    // walks the whole chain below it. Fixed in #38839, which keeps the waits
+    // in a link-cut tree.
+    const chain: Array<BlockedGroup> = [];
+    const visited: Set<BlockedGroup> = new Set();
+    let largest = group;
+    let current: null | BlockedGroup = other;
+    while (current !== null && current !== group && !visited.has(current)) {
+      visited.add(current);
+      chain.push(current);
+      if (current.size > largest.size) {
+        largest = current;
+      }
+      const waitingFor = current.waitingFor;
+      const next =
+        waitingFor === null
+          ? undefined
+          : response._handlers.get(waitingFor.chunk);
+      current = next === undefined ? null : getBlockedGroup(next);
+    }
+    if (current !== group) {
+      // They do not lead back here.
+      group.waitingFor = reference;
+      return;
+    }
+    // They do. These handlers all wait on each other and are one group now.
+    if (largest !== group) {
+      mergeBlockedGroups(largest, group);
+    }
+    for (let i = 0; i < chain.length; i++) {
+      const member = chain[i];
+      if (member !== largest) {
+        mergeBlockedGroups(largest, member);
+      }
+    }
+    largest.waitingFor = null;
+    group = largest;
+    unchecked = group.unchecked;
+  }
+  initializeBlockedGroup(response, group.handlers);
+}
+
+function mergeBlockedGroups(into: BlockedGroup, other: BlockedGroup): void {
+  into.size += other.size;
+  const unchecked = into.unchecked;
+  const otherUnchecked = other.unchecked;
+  for (let i = 0; i < otherUnchecked.length; i++) {
+    unchecked.push(otherUnchecked[i]);
+  }
+  other.unchecked = [];
+  const handlers = into.handlers;
+  const otherHandlers = other.handlers;
+  for (let i = 0; i < otherHandlers.length; i++) {
+    const handler = otherHandlers[i];
+    handler.group = into;
+    handlers.push(handler);
+  }
+  other.handlers = [];
+}
+
+// Mark every chunk of the group before waking any listener, since a
+// listener can read one chunk through another.
+function initializeBlockedGroup(
+  response: Response,
+  handlers: Array<InitializationHandler>,
+): void {
+  const initialized: Array<InitializedChunk<any>> = [];
+  const listeners = [];
+  for (let i = 0; i < handlers.length; i++) {
+    const handler = handlers[i];
+    const chunk = handler.chunk;
+    if (
+      handler.errored ||
+      chunk === null ||
+      (chunk as SomeChunk<any>).status !== BLOCKED
+    ) {
+      continue;
+    }
+    unregisterHandler(response, handler);
+    initialized.push(chunk as any);
+    listeners.push(
+      markChunkInitialized(response, chunk, handler.value, handler.reason),
+    );
+  }
+  for (let i = 0; i < initialized.length; i++) {
+    wakeInitializedChunk(response, initialized[i], listeners[i]);
   }
 }
 
@@ -2661,6 +2923,7 @@ function unregisterHandler(
   if (chunk !== null) {
     response._handlers.delete(chunk);
   }
+  handler.references = null;
 }
 
 function addDependency(): InitializationHandler {
@@ -2691,6 +2954,8 @@ function createInitializationReference<T>(
     map,
     path,
     chunk,
+    released: false,
+    fulfilled: false,
     pathIndex: 0,
     listeners: null,
     input: null,
@@ -2699,6 +2964,16 @@ function createInitializationReference<T>(
   };
   if (__DEV__) {
     reference.isDebug = isAwaitingDebugInfo;
+  }
+  if (handler.references === null) {
+    handler.references = [reference];
+  } else {
+    handler.references.push(reference);
+  }
+  if (handler.group !== null) {
+    // A group check is already going through the handler's references. Add
+    // this one to the ones it has not looked at yet.
+    getBlockedGroup(handler).unchecked.push(reference);
   }
   return reference;
 }
@@ -3625,6 +3900,7 @@ function ResponseInstance(
   this._chunks = chunks;
   this._handlers = new WeakMap();
   this._queuedListeners = null;
+  this._queuedGroupChecks = [];
   this._isFlushing = false;
   this._queuedReferences = null;
   this._isContinuingReferences = false;
