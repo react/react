@@ -512,6 +512,7 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
 
   if (enablePermanentTree) {
     workInProgress.mode = current.mode;
+    workInProgress.stateNode = current.stateNode;
   }
 
   // Reset all effects except static ones.
@@ -591,6 +592,9 @@ export function resetWorkInProgress(
     }
   } else {
     // Reset to the cloned values that createWorkInProgress would've.
+    if (enablePermanentTree) {
+      workInProgress.stateNode = current.stateNode;
+    }
     workInProgress.childLanes = current.childLanes;
     workInProgress.lanes = current.lanes;
 

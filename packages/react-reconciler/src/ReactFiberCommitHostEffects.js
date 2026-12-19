@@ -58,6 +58,7 @@ import {
   releaseSingletonInstance,
   isSingletonScope,
 } from './ReactFiberConfig';
+import {forEachLeafUpdate} from './ReactFiberLeafUpdates';
 import {
   getFirstChildInFinishedTree,
   getSiblingInFinishedTree,
@@ -144,6 +145,18 @@ export function commitHostUpdate(
   } catch (error) {
     captureCommitPhaseError(finishedWork, finishedWork.return, error);
   }
+}
+
+function commitLeafUpdate(leaf: Fiber, nextProps: any): void {
+  if (leaf.tag === HostText) {
+    commitHostTextUpdate(leaf, nextProps, leaf.memoizedProps);
+  } else {
+    commitHostUpdate(leaf, nextProps, leaf.memoizedProps);
+  }
+}
+
+export function commitLeafUpdates(finishedWork: Fiber): void {
+  forEachLeafUpdate(finishedWork, commitLeafUpdate);
 }
 
 export function commitHostTextUpdate(

@@ -27,6 +27,7 @@ import {
   getPermanentFiber,
   hasPartialChildren,
 } from './ReactFiberPermanentFiber';
+import {forEachLeafUpdate, hasLeafUpdates} from './ReactFiberLeafUpdates';
 import {isInRevealedTree} from './ReactFiberHiddenContext';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {
@@ -339,6 +340,12 @@ export function trackChangesOfCommit(
       } else if (isTransitionAwareForm(finished)) {
         markContextChanged(pausedRenders, HostTransitionContext);
       }
+    }
+    if (hasLeafUpdates(finished)) {
+      getNodeChanges(root, permanent).below = change;
+      forEachLeafUpdate(finished, leaf => {
+        getNodeChanges(root, leaf).self = change;
+      });
     }
     if (finished.child !== permanent.child) {
       getNodeChanges(root, permanent).below = change;
