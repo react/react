@@ -100,6 +100,7 @@ import {
   LayoutStatic,
 } from './ReactFiberFlags';
 import {
+  enablePermanentTree,
   disableLegacyContext,
   disableLegacyContextForFunctionComponents,
   enableProfilerCommitHooks,
@@ -176,7 +177,6 @@ import {markDehydratedBoundary} from './ReactFiberPausedRender';
 import {
   canRenderPartialChildren,
   markViewTransitionInParents,
-  enablePermanentTree,
 } from './ReactFiberPermanentTree';
 import {
   pushHostContext,
@@ -352,6 +352,7 @@ export function reconcileChildren(
   if (
     enablePermanentTree &&
     current !== null &&
+    current.child !== null &&
     canRenderPartialChildren(current, renderLanes) &&
     !isInRevealedTree() &&
     reconcileChildrenInPlace(current, workInProgress, nextChildren, renderLanes)

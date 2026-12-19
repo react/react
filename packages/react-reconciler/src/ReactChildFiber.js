@@ -51,6 +51,7 @@ import {
 } from './ReactWorkTags';
 import isArray from 'shared/isArray';
 import {
+  enablePermanentTree,
   enableAsyncIterableChildren,
   enableOptimisticKey,
 } from 'shared/ReactFeatureFlags';
@@ -67,7 +68,6 @@ import {
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {
   canRenderPartialChildren,
-  enablePermanentTree,
   hasPartialChildren,
 } from './ReactFiberPermanentTree';
 import {PartialChildrenMode} from './ReactTypeOfMode';

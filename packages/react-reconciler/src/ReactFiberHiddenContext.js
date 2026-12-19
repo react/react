@@ -11,7 +11,7 @@ import type {Fiber} from './ReactInternalTypes';
 import type {StackCursor} from './ReactFiberStack';
 import type {Lanes} from './ReactFiberLane';
 
-import {enablePermanentTree} from './ReactFiberPermanentTree';
+import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import {createCursor, push, pop} from './ReactFiberStack';
 
 import {

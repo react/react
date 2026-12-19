@@ -10,10 +10,9 @@
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
 
-import {enablePermanentTree} from './ReactFiberPermanentTreeFlag';
 import {
+  enablePermanentTree,
   enableProfilerTimer,
-  enableResumingInterruptedRenders,
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 
@@ -46,8 +45,6 @@ import {
 // EXPERIMENT. Every node has one permanent fiber. A render uses scratch fibers,
 // and once it has committed, and its effects have run, their content moves into
 // the permanent ones.
-
-export {enablePermanentTree};
 
 // Whether the children of this work-in-progress fiber are only those that have
 // work. All the others are in the permanent fiber.
@@ -174,13 +171,6 @@ function moveContent(work: Fiber, permanent: Fiber): void {
     permanent.actualStartTime = work.actualStartTime;
     permanent.selfBaseDuration = work.selfBaseDuration;
     permanent.treeBaseDuration = work.treeBaseDuration;
-  }
-  if (enableResumingInterruptedRenders) {
-    const versions = work.versions;
-    permanent.versions = versions;
-    if (versions !== null) {
-      versions.live = permanent;
-    }
   }
 }
 

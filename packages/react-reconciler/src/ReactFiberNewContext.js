@@ -18,6 +18,7 @@ import type {Lanes} from './ReactFiberLane';
 import type {TransitionStatus} from './ReactFiberConfig';
 import type {Hook} from './ReactFiberHooks';
 
+import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import {isPrimaryRenderer, HostTransitionContext} from './ReactFiberConfig';
 import {createCursor, push, pop} from './ReactFiberStack';
 import {
@@ -32,7 +33,6 @@ import {
   NeedsPropagation,
 } from './ReactFiberFlags';
 
-import {enablePermanentTree} from './ReactFiberPermanentTree';
 import is from 'shared/objectIs';
 import {getHostTransitionProvider} from './ReactFiberHostContext';
 

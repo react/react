@@ -41,8 +41,7 @@ import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
 import type {ComponentStackNode} from 'react-server/src/ReactFizzComponentStack';
 import type {ThenableState} from './ReactFiberThenable';
 import type {ScheduledGesture} from './ReactFiberGestureScheduler';
-import type {PausedRender} from './ReactFiberPausedRender';
-import type {FiberVersions} from './ReactFiberVersions';
+import type {NodeChanges, PausedRender} from './ReactFiberPausedRender';
 
 // Unwind Circular: moved from ReactFiberHooks.old
 export type HookType =
@@ -174,11 +173,9 @@ export type Fiber = {
   // memory if we need to.
   alternate: Fiber | null,
 
-  // enableResumingInterruptedRenders only. The render that this fiber was last
-  // written by, and what's shared by all fibers of this node.
-  // See ReactFiberPausedRender.
+  // enablePermanentTree only. The render that this fiber is used by. See
+  // ReactFiberPermanentFiber.
   renderId: number,
-  versions: null | FiberVersions,
 
   // Time spent rendering this Fiber and its descendants for the current update.
   // This tells us how well the tree makes use of sCU for memoization.
@@ -308,6 +305,8 @@ type BaseFiberRootProperties = {
 
   // enableResumingInterruptedRenders only
   pausedRenders: null | Array<PausedRender>,
+  // What changed since, by permanent fiber.
+  changedNodes: null | Map<Fiber, NodeChanges>,
 };
 
 // The following attributes are only used by DevTools and are only present in DEV builds.

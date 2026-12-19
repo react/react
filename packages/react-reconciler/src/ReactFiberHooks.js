@@ -129,7 +129,7 @@ import {
   getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
-import {getLiveFiber, isSameNode} from './ReactFiberVersions';
+import {getPermanentFiber, isSameNode} from './ReactFiberPermanentFiber';
 import {markDidReadStore} from './ReactFiberPausedRender';
 import {now} from './Scheduler';
 import {
@@ -3759,8 +3759,8 @@ function dispatchSetStateInternal<S, A>(
     next: null as any,
   };
 
-  // Whether other updates are waiting is only known to the live fibers.
-  const fiber = getLiveFiber(boundFiber);
+  // Only this one knows whether other updates are waiting.
+  const fiber = getPermanentFiber(boundFiber);
   if (isRenderPhaseUpdate(fiber)) {
     enqueueRenderPhaseUpdate(queue, update);
   } else {

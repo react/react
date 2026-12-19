@@ -18,6 +18,7 @@ import type {
 } from './ReactFiberConfig';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 
+import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import {
   HostRoot,
   HostComponent,
@@ -58,7 +59,6 @@ import {
   isSingletonScope,
 } from './ReactFiberConfig';
 import {
-  enablePermanentTree,
   getFirstChildInFinishedTree,
   getSiblingInFinishedTree,
 } from './ReactFiberPermanentTree';

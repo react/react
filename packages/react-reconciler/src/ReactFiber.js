@@ -16,7 +16,7 @@ import type {
   ActivityProps,
   ReactKey,
 } from 'shared/ReactTypes';
-import type {Fiber} from './ReactInternalTypes';
+import type {Dependencies, Fiber} from './ReactInternalTypes';
 import type {WorkTag} from './ReactWorkTags';
 import type {TypeOfMode} from './ReactTypeOfMode';
 import type {Lanes} from './ReactFiberLane';
@@ -35,7 +35,7 @@ import {
   isHostSingletonType,
 } from './ReactFiberConfig';
 import {
-  enableResumingInterruptedRenders,
+  enablePermanentTree,
   enableProfilerTimer,
   enableScopeAPI,
   enableLegacyHidden,
@@ -45,10 +45,9 @@ import {
   enableSuspenseyImages,
   enableOptimisticKey,
 } from 'shared/ReactFeatureFlags';
-import {enablePermanentTree} from './ReactFiberPermanentTree';
 import {
   currentRenderId,
-  getWritableAlternate,
+  getUnusedAlternate,
   markFiberOwner,
 } from './ReactFiberPausedRender';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
@@ -137,13 +136,94 @@ if (__DEV__) {
   }
 }
 
+// These are mutated during the render phase, so they can't be shared with the
+// current fiber.
+function cloneDependencies(dependencies: Dependencies | null) {
+  return dependencies === null
+    ? null
+    : __DEV__
+      ? {
+          lanes: dependencies.lanes,
+          firstContext: dependencies.firstContext,
+          _debugThenableState: dependencies._debugThenableState,
+        }
+      : {
+          lanes: dependencies.lanes,
+          firstContext: dependencies.firstContext,
+        };
+}
+
+function initializeDebugFields(fiber: $FlowFixMe): void {
+  if (__DEV__) {
+    // This isn't directly used but is handy for debugging internals:
+    fiber._debugInfo = null;
+    fiber._debugOwner = null;
+    fiber._debugStack = null;
+    fiber._debugTask = null;
+    fiber._debugNeedsRemount = false;
+    fiber._debugHookTypes = null;
+    if (!hasBadMapPolyfill && typeof Object.preventExtensions === 'function') {
+      Object.preventExtensions(fiber);
+    }
+  }
+}
+
 function FiberNode(
   this: $FlowFixMe,
   tag: WorkTag,
   pendingProps: mixed,
   key: ReactKey,
   mode: TypeOfMode,
+  source: Fiber | null,
 ) {
+  if (enablePermanentTree && source !== null) {
+    // The order has to be the same as below, so that all fibers have the same
+    // shape.
+    this.tag = tag;
+    this.key = key;
+    this.elementType = source.elementType;
+    this.type = source.type;
+    this.stateNode = source.stateNode;
+
+    this.return = null;
+    this.child = source.child;
+    this.sibling = source.sibling;
+    this.index = source.index;
+
+    this.ref = source.ref;
+    this.refCleanup = source.refCleanup;
+
+    this.pendingProps = pendingProps;
+    this.memoizedProps = source.memoizedProps;
+    this.updateQueue = source.updateQueue;
+    this.memoizedState = source.memoizedState;
+    this.dependencies = cloneDependencies(source.dependencies);
+
+    this.mode = mode;
+
+    // Static effects are not specific to a render.
+    this.flags = source.flags & StaticMask;
+    this.subtreeFlags = NoFlags;
+    this.deletions = null;
+
+    this.lanes = source.lanes;
+    this.childLanes = source.childLanes;
+
+    this.alternate = source;
+    this.renderId = currentRenderId;
+
+    if (enableProfilerTimer) {
+      this.actualDuration = -0;
+      this.actualStartTime = -1.1;
+      this.selfBaseDuration = source.selfBaseDuration;
+      this.treeBaseDuration = source.treeBaseDuration;
+    }
+    if (__DEV__) {
+      initializeDebugFields(this);
+    }
+    return;
+  }
+
   // Instance
   this.tag = tag;
   this.key = key;
@@ -177,11 +257,8 @@ function FiberNode(
   this.childLanes = NoLanes;
 
   this.alternate = null;
-  if (enableResumingInterruptedRenders || enablePermanentTree) {
+  if (enablePermanentTree) {
     this.renderId = currentRenderId;
-  }
-  if (enableResumingInterruptedRenders) {
-    this.versions = null;
   }
 
   if (enableProfilerTimer) {
@@ -205,16 +282,7 @@ function FiberNode(
   }
 
   if (__DEV__) {
-    // This isn't directly used but is handy for debugging internals:
-    this._debugInfo = null;
-    this._debugOwner = null;
-    this._debugStack = null;
-    this._debugTask = null;
-    this._debugNeedsRemount = false;
-    this._debugHookTypes = null;
-    if (!hasBadMapPolyfill && typeof Object.preventExtensions === 'function') {
-      Object.preventExtensions(this);
-    }
+    initializeDebugFields(this);
   }
 }
 
@@ -236,9 +304,10 @@ function createFiberImplClass(
   pendingProps: mixed,
   key: ReactKey,
   mode: TypeOfMode,
+  source: Fiber | null = null,
 ): Fiber {
   // $FlowFixMe[invalid-constructor]: the shapes are exact here but Flow doesn't like constructors
-  return new FiberNode(tag, pendingProps, key, mode);
+  return new FiberNode(tag, pendingProps, key, mode, source);
 }
 
 function createFiberImplObject(
@@ -286,11 +355,8 @@ function createFiberImplObject(
     mode: enablePermanentTree ? mode & ~ModesOfOneFiber : mode,
   };
 
-  if (enableResumingInterruptedRenders || enablePermanentTree) {
+  if (enablePermanentTree) {
     fiber.renderId = currentRenderId;
-  }
-  if (enableResumingInterruptedRenders) {
-    fiber.versions = null;
   }
 
   if (enableProfilerTimer) {
@@ -338,9 +404,52 @@ export function isFunctionClassComponent(
   return shouldConstruct(type);
 }
 
+function copyDebugFields(current: Fiber, workInProgress: Fiber): void {
+  if (__DEV__) {
+    workInProgress._debugInfo = current._debugInfo;
+    workInProgress._debugNeedsRemount = current._debugNeedsRemount;
+    switch (workInProgress.tag) {
+      case FunctionComponent:
+      case SimpleMemoComponent:
+      case MemoComponent:
+      case ClassComponent:
+      case ForwardRef:
+        workInProgress.type = resolveTypeForHotReloading(current.type);
+        break;
+      default:
+        break;
+    }
+  }
+}
+
+// Copies a fiber to work on. This is the same as what createWorkInProgress does
+// with one that exists already.
+function createWorkFiber(current: Fiber, pendingProps: any): Fiber {
+  const workInProgress = createFiberImplClass(
+    current.tag,
+    pendingProps,
+    current.key,
+    current.mode,
+    current,
+  );
+  current.alternate = workInProgress;
+  markFiberOwner(current, workInProgress);
+  if (__DEV__) {
+    workInProgress._debugOwner = current._debugOwner;
+    workInProgress._debugStack = current._debugStack;
+    workInProgress._debugTask = current._debugTask;
+    workInProgress._debugHookTypes = current._debugHookTypes;
+    copyDebugFields(current, workInProgress);
+  }
+  return workInProgress;
+}
+
 // This is used to create an alternate fiber to do work on.
 export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
-  let workInProgress = getWritableAlternate(current);
+  let workInProgress = getUnusedAlternate(current);
+  if (enablePermanentTree && !enableObjectFiber && workInProgress === null) {
+    return createWorkFiber(current, pendingProps);
+  }
   if (workInProgress === null) {
     // We use a double buffering pooling technique because we know that we'll
     // only ever need at most two versions of a tree. We pool the "other" unused
@@ -416,22 +525,7 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
   workInProgress.memoizedState = current.memoizedState;
   workInProgress.updateQueue = current.updateQueue;
 
-  // Clone the dependencies object. This is mutated during the render phase, so
-  // it cannot be shared with the current fiber.
-  const currentDependencies = current.dependencies;
-  workInProgress.dependencies =
-    currentDependencies === null
-      ? null
-      : __DEV__
-        ? {
-            lanes: currentDependencies.lanes,
-            firstContext: currentDependencies.firstContext,
-            _debugThenableState: currentDependencies._debugThenableState,
-          }
-        : {
-            lanes: currentDependencies.lanes,
-            firstContext: currentDependencies.firstContext,
-          };
+  workInProgress.dependencies = cloneDependencies(current.dependencies);
 
   // These will be overridden during the parent's reconciliation
   workInProgress.sibling = current.sibling;
@@ -445,19 +539,7 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
   }
 
   if (__DEV__) {
-    workInProgress._debugInfo = current._debugInfo;
-    workInProgress._debugNeedsRemount = current._debugNeedsRemount;
-    switch (workInProgress.tag) {
-      case FunctionComponent:
-      case SimpleMemoComponent:
-      case MemoComponent:
-      case ClassComponent:
-      case ForwardRef:
-        workInProgress.type = resolveTypeForHotReloading(current.type);
-        break;
-      default:
-        break;
-    }
+    copyDebugFields(current, workInProgress);
   }
 
   return workInProgress;
@@ -528,22 +610,7 @@ export function resetWorkInProgress(
       workInProgress.key = current.key;
     }
 
-    // Clone the dependencies object. This is mutated during the render phase, so
-    // it cannot be shared with the current fiber.
-    const currentDependencies = current.dependencies;
-    workInProgress.dependencies =
-      currentDependencies === null
-        ? null
-        : __DEV__
-          ? {
-              lanes: currentDependencies.lanes,
-              firstContext: currentDependencies.firstContext,
-              _debugThenableState: currentDependencies._debugThenableState,
-            }
-          : {
-              lanes: currentDependencies.lanes,
-              firstContext: currentDependencies.firstContext,
-            };
+    workInProgress.dependencies = cloneDependencies(current.dependencies);
 
     if (enableProfilerTimer) {
       // Note: We don't reset the actualTime counts. It's useful to accumulate

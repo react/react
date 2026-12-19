@@ -46,6 +46,7 @@ import {
 import type {TransitionTypes} from 'react/src/ReactTransitionType';
 
 import {
+  enablePermanentTree,
   enableCreateEventHandleAPI,
   enableProfilerTimer,
   enableProfilerCommitHooks,
@@ -419,18 +420,16 @@ import {
   stopCommittedGesture,
 } from './ReactFiberGestureScheduler';
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
-import {
-  enablePermanentTree,
-  settlePermanentTree,
-} from './ReactFiberPermanentTree';
+import {settlePermanentTree} from './ReactFiberPermanentTree';
 import {
   AlreadyComplete,
   ContinueWithChildren,
   RenderFromCurrent,
   didResumePausedRender,
-  commitVersions,
+  trackChangesOfCommit,
   discardPausedRenders,
   getResumedWorkStatus,
+  isContinuingRender,
   markCaptured,
   markThrew,
   markUnwound,
@@ -3266,7 +3265,7 @@ function workLoopConcurrentByScheduler() {
 }
 
 function performUnitOfWork(unitOfWork: Fiber): void {
-  if (enableResumingInterruptedRenders) {
+  if (enableResumingInterruptedRenders && isContinuingRender) {
     switch (getResumedWorkStatus(unitOfWork)) {
       case AlreadyComplete:
         completeResumedUnitOfWork(unitOfWork);
@@ -3999,7 +3998,7 @@ function commitRoot(
   if (finishedRender !== null && finishedRender.root === root) {
     finishedRender = null;
   }
-  commitVersions(root, finishedWork);
+  trackChangesOfCommit(root, finishedWork);
 
   // Check which lanes no longer have any work scheduled on them, and mark
   // those as finished.

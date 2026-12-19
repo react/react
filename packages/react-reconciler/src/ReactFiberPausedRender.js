@@ -10,19 +10,20 @@
 import type {ReactContext} from 'shared/ReactTypes';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
-import type {FiberVersions} from './ReactFiberVersions';
 import type {Lane, Lanes} from './ReactFiberLane';
 
-import {enableResumingInterruptedRenders} from 'shared/ReactFeatureFlags';
+import {
+  enablePermanentTree,
+  enableResumingInterruptedRenders,
+} from 'shared/ReactFeatureFlags';
 
 import is from 'shared/objectIs';
 import shallowEqual from 'shared/shallowEqual';
 
 import {HostTransitionContext} from './ReactFiberConfig';
-import {getLiveFiber} from './ReactFiberVersions';
+import {PermanentFiberId, getPermanentFiber} from './ReactFiberPermanentFiber';
 import {
   canRenderPartialChildren,
-  enablePermanentTree,
   hasPartialChildren,
 } from './ReactFiberPermanentTree';
 import {isInRevealedTree} from './ReactFiberHiddenContext';
@@ -72,17 +73,22 @@ import {
 //
 // Two questions have to be answered for that:
 //
-// 1. Which fibers can a render write to? Usually a node has two: the current
-//    one and its alternate. A paused tree owns the ones it's made of. If a
-//    render needs an alternate that a paused tree owns, it creates another one.
+// 1. Which fibers can a render write to? A paused tree owns the ones it's made
+//    of. A render never uses those of another tree. What's committed is in the
+//    permanent fibers, so nothing else points to the ones of a render.
 //
-// 2. What in a paused tree is still valid? Every change gets a number. A node
-//    remembers the number of the last change to it, and to anything below it.
-//    What a paused tree rendered before a change is outdated, and what's above
+// 2. What in a paused tree is still valid? Every change gets a number. The root
+//    remembers the last change to each node, and to anything below it. What a paused tree rendered before a change is outdated, and what's above
 //    it has to be gone through to get there. Everything else is kept without
 //    looking at it.
 //
 // Both are only tracked while something is paused.
+
+// The numbers of the last change to a node, and to anything below it.
+export type NodeChanges = {
+  self: number,
+  below: number,
+};
 
 export type PausedRender = {
   id: number,
@@ -128,6 +134,8 @@ let lastRenderId: number = 0;
 export let currentRenderId: number = 0;
 let currentRoot: FiberRoot | null = null;
 let resumedRender: PausedRender | null = null;
+// The same as whether that's set. It's checked for each unit of work.
+export let isContinuingRender: boolean = false;
 // What we know about the render in progress in case it doesn't commit. The same
 // as resumedRender if there is one.
 let attempt: PausedRender | null = null;
@@ -197,22 +205,22 @@ function getAttempt(): PausedRender {
   return attempt;
 }
 
-function trackVersions(fiber: Fiber): FiberVersions {
-  let versions = fiber.versions;
-  if (versions === null) {
-    versions = {live: null, lastChange: 0, lastChangeBelow: 0};
-    fiber.versions = versions;
+function getNodeChanges(root: FiberRoot, permanent: Fiber): NodeChanges {
+  let changedNodes = root.changedNodes;
+  if (changedNodes === null) {
+    changedNodes = root.changedNodes = new Map();
   }
-  const alternate = fiber.alternate;
-  if (alternate !== null) {
-    alternate.versions = versions;
+  let changes = changedNodes.get(permanent);
+  if (changes === undefined) {
+    changes = {self: 0, below: 0};
+    changedNodes.set(permanent, changes);
   }
-  return versions;
+  return changes;
 }
 
-// Returns the alternate of a current fiber, if the render in progress can write
-// to it.
-export function getWritableAlternate(current: Fiber): Fiber | null {
+// Returns a fiber that the render in progress can use for its work on this node,
+// if there is one.
+export function getUnusedAlternate(current: Fiber): Fiber | null {
   const alternate = current.alternate;
   if (
     enableResumingInterruptedRenders &&
@@ -223,7 +231,6 @@ export function getWritableAlternate(current: Fiber): Fiber | null {
     if (pausedRenders !== null) {
       for (let i = 0; i < pausedRenders.length; i++) {
         if (pausedRenders[i].id === alternate.renderId) {
-          trackVersions(current).live = current;
           return null;
         }
       }
@@ -234,6 +241,7 @@ export function getWritableAlternate(current: Fiber): Fiber | null {
 
 export function markFiberOwner(current: Fiber, workInProgress: Fiber): void {
   if (enablePermanentTree) {
+    current.renderId = PermanentFiberId;
     workInProgress.renderId = currentRenderId;
   }
   if (enableResumingInterruptedRenders) {
@@ -244,24 +252,18 @@ export function markFiberOwner(current: Fiber, workInProgress: Fiber): void {
     if (keptFibers.size !== 0) {
       keptFibers.delete(workInProgress);
     }
-    workInProgress.renderId = currentRenderId;
-    const versions = current.versions;
-    workInProgress.versions = versions;
-    if (versions !== null && versions.live !== null) {
-      versions.live = current;
-    }
   }
 }
 
-function markChanged(fiber: Fiber): void {
+function markChanged(root: FiberRoot, fiber: Fiber): void {
   const change = ++lastChange;
-  const live = getLiveFiber(fiber);
-  trackVersions(live).lastChange = change;
-  let parent = live.return;
+  const node = getPermanentFiber(fiber);
+  getNodeChanges(root, node).self = change;
+  let parent = node.return;
   while (parent !== null) {
-    const liveParent = getLiveFiber(parent);
-    trackVersions(liveParent).lastChangeBelow = change;
-    parent = liveParent.return;
+    const permanentParent = getPermanentFiber(parent);
+    getNodeChanges(root, permanentParent).below = change;
+    parent = permanentParent.return;
   }
 }
 
@@ -273,7 +275,7 @@ export function markUpdatedWhilePaused(root: FiberRoot, fiber: Fiber): void {
       // Not paused anymore, but we haven't looked at it yet.
       (resumedRender !== null && currentRoot === root))
   ) {
-    markChanged(fiber);
+    markChanged(root, fiber);
   }
 }
 
@@ -285,7 +287,7 @@ export function markClassInstanceUsed(workInProgress: Fiber): void {
     currentRoot !== null &&
     currentRoot.pausedRenders !== null
   ) {
-    markChanged(workInProgress);
+    markChanged(currentRoot, workInProgress);
   }
 }
 
@@ -303,7 +305,10 @@ function didChange(previous: Fiber, finished: Fiber): boolean {
 }
 
 // Called when a tree is about to commit.
-export function commitVersions(root: FiberRoot, finishedWork: Fiber): void {
+export function trackChangesOfCommit(
+  root: FiberRoot,
+  finishedWork: Fiber,
+): void {
   const pausedRenders = root.pausedRenders;
   if (!enableResumingInterruptedRenders || pausedRenders === null) {
     return;
@@ -312,41 +317,44 @@ export function commitVersions(root: FiberRoot, finishedWork: Fiber): void {
   const nodes = [finishedWork];
   while (nodes.length > 0) {
     const finished: Fiber = nodes.pop() as any;
-    const previous = finished.alternate;
-    if (previous === null) {
+    const permanent = finished.alternate;
+    if (permanent === null) {
       // It was mounted, and so was everything below it.
       continue;
     }
-    const versions = trackVersions(finished);
-    // Paused trees may have to find it, for example to delete it.
-    versions.live = finished;
-    if (didChange(previous, finished)) {
-      versions.lastChange = change;
+    if (didChange(permanent, finished)) {
       if (finished.tag === HostRoot) {
-        // Everything in the paused trees may depend on this. Continue, so that
-        // nodes with more than two fibers find the live ones.
-        root.pausedRenders = null;
-      } else if (
+        // Everything in the paused trees may depend on this.
+        discardPausedRenders(root);
+        return;
+      }
+      getNodeChanges(root, permanent).self = change;
+      if (
         finished.tag === ContextProvider &&
-        !is(finished.memoizedProps.value, previous.memoizedProps.value)
+        !is(finished.memoizedProps.value, permanent.memoizedProps.value)
       ) {
-        for (let i = 0; i < pausedRenders.length; i++) {
-          pausedRenders[i].changedContexts.add(finished.type);
-        }
+        markContextChanged(pausedRenders, finished.type);
       } else if (isTransitionAwareForm(finished)) {
-        for (let i = 0; i < pausedRenders.length; i++) {
-          pausedRenders[i].changedContexts.add(HostTransitionContext);
-        }
+        markContextChanged(pausedRenders, HostTransitionContext);
       }
     }
-    if (finished.child !== previous.child) {
-      versions.lastChangeBelow = change;
+    if (finished.child !== permanent.child) {
+      getNodeChanges(root, permanent).below = change;
       let child = finished.child;
       while (child !== null) {
         nodes.push(child);
         child = child.sibling;
       }
     }
+  }
+}
+
+function markContextChanged(
+  pausedRenders: Array<PausedRender>,
+  context: ReactContext<any>,
+): void {
+  for (let i = 0; i < pausedRenders.length; i++) {
+    pausedRenders[i].changedContexts.add(context);
   }
 }
 
@@ -405,7 +413,7 @@ function markNotStarted(
 function copyFields(fiber: Fiber): {[string]: any} {
   const fields: {[string]: any} = {};
   for (const key in fiber) {
-    if (key !== 'alternate' && key !== 'versions') {
+    if (key !== 'alternate') {
       fields[key] = (fiber as any)[key];
     }
   }
@@ -523,6 +531,7 @@ export function pauseRender(
 export function discardPausedRenders(root: FiberRoot): void {
   if (enableResumingInterruptedRenders) {
     root.pausedRenders = null;
+    root.changedNodes = null;
   }
 }
 
@@ -531,7 +540,7 @@ export function startRender(
   root: FiberRoot,
   entangledLanes: Lanes,
 ): PausedRender | null {
-  if (enableResumingInterruptedRenders || enablePermanentTree) {
+  if (enablePermanentTree) {
     currentRenderId = ++lastRenderId;
   }
   if (!enableResumingInterruptedRenders) {
@@ -539,6 +548,7 @@ export function startRender(
   }
   currentRoot = root;
   resumedRender = null;
+  isContinuingRender = false;
   attempt = null;
   keptFibers.clear();
   childrenToReuse.clear();
@@ -558,11 +568,14 @@ export function startRender(
   }
   root.pausedRenders = remaining.length > 0 ? remaining : null;
   if (resumedRender !== null) {
+    isContinuingRender = true;
     attempt = resumedRender;
     currentRenderId = resumedRender.id;
     keptFibers.add(resumedRender.root);
-    connectToCurrent(resumedRender.root);
-    markOutdatedReads(resumedRender);
+    connectToPermanent(resumedRender.root);
+    markOutdatedReads(root, resumedRender);
+  } else if (root.pausedRenders === null) {
+    root.changedNodes = null;
   }
   return resumedRender;
 }
@@ -582,6 +595,7 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
   }
   if (currentRoot === root) {
     resumedRender = null;
+    isContinuingRender = false;
     attempt = null;
     keptFibers.clear();
   }
@@ -591,6 +605,9 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
       isSubsetOfLanes(root.pendingLanes, paused.lanes),
     );
     root.pausedRenders = remaining.length > 0 ? remaining : null;
+  }
+  if (root.pausedRenders === null) {
+    root.changedNodes = null;
   }
 }
 
@@ -609,10 +626,10 @@ export function markDidReadStore(): void {
 }
 
 // Marks the components that read something that has a different value now.
-function markOutdatedReads(paused: PausedRender): void {
+function markOutdatedReads(root: FiberRoot, paused: PausedRender): void {
   const {changedContexts, didReadStore} = paused;
   if (changedContexts.size > 0 || didReadStore) {
-    markOutdatedReadsInTree(paused.root, changedContexts, false);
+    markOutdatedReadsInTree(root, paused.root, changedContexts, false);
     changedContexts.clear();
   }
 }
@@ -620,6 +637,7 @@ function markOutdatedReads(paused: PausedRender): void {
 // If the contexts changed in the tree itself, what it shares with the current
 // tree is outdated too.
 function markOutdatedReadsInTree(
+  root: FiberRoot,
   tree: Fiber,
   changedContexts: Set<ReactContext<any>>,
   includeShared: boolean,
@@ -631,7 +649,7 @@ function markOutdatedReadsInTree(
       readsChangedContext(node, changedContexts) ||
       ((node.flags & StoreConsistency) !== NoFlags && readsChangedStore(node))
     ) {
-      markChanged(node);
+      markChanged(root, node);
     }
     let child = node.child;
     if (includeShared || (child !== null && child.renderId === node.renderId)) {
@@ -686,7 +704,7 @@ function readsChangedStore(fiber: Fiber): boolean {
 
 // Called before a kept node begins again.
 function collectChildrenToReuse(workInProgress: Fiber): void {
-  if (resumedRender === null) {
+  if (resumedRender === null || currentRoot === null) {
     return;
   }
   let child = workInProgress.child;
@@ -696,6 +714,7 @@ function collectChildrenToReuse(workInProgress: Fiber): void {
   if (isTransitionAwareForm(workInProgress)) {
     // The transition may have a different state now.
     markOutdatedReadsInTree(
+      currentRoot,
       workInProgress,
       new Set([HostTransitionContext]),
       true,
@@ -705,7 +724,7 @@ function collectChildrenToReuse(workInProgress: Fiber): void {
   const lastRendered = renderedAt.get(workInProgress) || startedAt;
   while (child !== null) {
     if (child.alternate !== null && !notStarted.has(child)) {
-      connectToCurrent(child);
+      connectToPermanent(child);
       childrenToReuse.set(child.alternate as any, child);
       // The node is about to get a newer number, which isn't true for these.
       if (!renderedAt.has(child)) {
@@ -737,7 +756,11 @@ function rendersTheSame(current: Fiber, child: Fiber, nextProps: any): boolean {
 // Returns the fiber of a child that was kept, if it would render the same with
 // these props.
 export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
-  if (!enableResumingInterruptedRenders || childrenToReuse.size === 0) {
+  if (
+    !enableResumingInterruptedRenders ||
+    currentRoot === null ||
+    childrenToReuse.size === 0
+  ) {
     return null;
   }
   const child = childrenToReuse.get(current);
@@ -751,7 +774,7 @@ export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
       !is(child.memoizedProps.value, nextProps.value)
     ) {
       // What's below it read the value from before.
-      markOutdatedReadsInTree(child, new Set([child.type]), true);
+      markOutdatedReadsInTree(currentRoot, child, new Set([child.type]), true);
     }
     // What's below it may still be.
     collectChildrenToReuse(child);
@@ -765,19 +788,12 @@ export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
   return child;
 }
 
-// Makes a fiber of a paused tree the alternate of the current one, which may be
-// a different one than when it was cloned.
-function connectToCurrent(workInProgress: Fiber): void {
-  const base = workInProgress.alternate;
-  if (base === null) {
-    return;
+// Another render may have worked on the node since.
+function connectToPermanent(workInProgress: Fiber): void {
+  const permanent = workInProgress.alternate;
+  if (permanent !== null) {
+    permanent.alternate = workInProgress;
   }
-  const versions = base.versions;
-  const current =
-    versions !== null && versions.live !== null ? versions.live : base;
-  workInProgress.versions = versions;
-  workInProgress.alternate = current;
-  current.alternate = workInProgress;
 }
 
 // Whether a new host node was created already, with everything that's in it. If
@@ -788,38 +804,6 @@ function hasUnmountedInstance(fiber: Fiber): boolean {
     fiber.alternate === null &&
     fiber.stateNode !== null
   );
-}
-
-// The children to delete may have been committed again since. Then there's a
-// different current fiber for them.
-function getCurrentDeletions(
-  parent: Fiber,
-  deletions: Array<Fiber>,
-): Array<Fiber> {
-  const current = parent.alternate;
-  if (current === null) {
-    return deletions;
-  }
-  const nodes: Set<mixed> = new Set();
-  for (let i = 0; i < deletions.length; i++) {
-    const deletion = deletions[i];
-    nodes.add(deletion);
-    if (deletion.versions !== null) {
-      nodes.add(deletion.versions);
-    }
-  }
-  const currentDeletions = [];
-  let child = current.child;
-  while (child !== null) {
-    if (
-      nodes.has(child) ||
-      (child.versions !== null && nodes.has(child.versions))
-    ) {
-      currentDeletions.push(child);
-    }
-    child = child.sibling;
-  }
-  return currentDeletions;
 }
 
 // Whether addChildrenWithWork can find the children that the tree doesn't have
@@ -845,31 +829,36 @@ export const RenderFromCurrent = 3;
 
 // Called for each unit of work.
 export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
-  if (resumedRender === null || !keptFibers.delete(workInProgress)) {
+  if (
+    resumedRender === null ||
+    currentRoot === null ||
+    !keptFibers.delete(workInProgress)
+  ) {
     return RenderNormally;
   }
   const {incomplete, notStarted, renderedAt, startedAt} = resumedRender;
-  connectToCurrent(workInProgress);
+  connectToPermanent(workInProgress);
   if (childrenToReuse.size !== 0 && workInProgress.alternate !== null) {
     childrenToReuse.delete(workInProgress.alternate);
   }
-  const versions = workInProgress.versions;
+  const changedNodes = currentRoot.changedNodes;
+  const changes =
+    changedNodes !== null
+      ? changedNodes.get(getPermanentFiber(workInProgress))
+      : undefined;
   const isIncomplete = incomplete.delete(workInProgress);
   const isNotStarted = notStarted.delete(workInProgress);
   const lastRendered = renderedAt.get(workInProgress);
   const since = lastRendered !== undefined ? lastRendered : startedAt;
 
-  if (isNotStarted || (versions !== null && versions.lastChange > since)) {
+  if (isNotStarted || (changes !== undefined && changes.self > since)) {
     if (!isNotStarted) {
       collectChildrenToReuse(workInProgress);
     }
     renderedAt.set(workInProgress, lastChange);
     return RenderFromCurrent;
   }
-  if (
-    !isIncomplete &&
-    (versions === null || versions.lastChangeBelow <= since)
-  ) {
+  if (!isIncomplete && (changes === undefined || changes.below <= since)) {
     return AlreadyComplete;
   }
   let child = workInProgress.child;
@@ -892,12 +881,6 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     // The lanes that this marked in the current tree may be gone.
     (DidPropagateContext | Incomplete | ShouldCapture)
   );
-  if (workInProgress.deletions !== null) {
-    workInProgress.deletions = getCurrentDeletions(
-      workInProgress,
-      workInProgress.deletions,
-    );
-  }
   while (child !== null) {
     keptFibers.add(child);
     if (lastRendered !== undefined && !renderedAt.has(child)) {

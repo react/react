@@ -31,6 +31,7 @@ import type {
 } from './ReactFiberOffscreenComponent';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import {
+  enablePermanentTree,
   enableLegacyHidden,
   enableSuspenseCallback,
   enableScopeAPI,
@@ -180,7 +181,6 @@ import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
 import {transferActualDuration} from './ReactProfilerTimer';
 import {
-  enablePermanentTree,
   canHavePartialChildren,
   hasPartialChildren,
 } from './ReactFiberPermanentTree';
@@ -851,14 +851,14 @@ function bubbleDurationsOfPartialChildren(
 let renderLanesOfCompletedWork: Lanes = NoLanes;
 
 function bubbleProperties(completedWork: Fiber) {
-  if (
-    enablePermanentTree &&
-    completedWork.alternate !== null &&
-    canHavePartialChildren(completedWork)
-  ) {
+  if (enablePermanentTree && completedWork.alternate !== null) {
     const current: Fiber = completedWork.alternate;
     const isPartial = hasPartialChildren(completedWork);
-    if (isPartial || current.child === completedWork.child) {
+    if (
+      isPartial ||
+      (current.child === completedWork.child &&
+        canHavePartialChildren(completedWork))
+    ) {
       // Start from what's known about all the children, and add the ones that
       // were worked on.
       let lanes = current.childLanes;

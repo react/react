@@ -141,8 +141,12 @@ export const enableCPUSuspense = __EXPERIMENTAL__;
 // Test this at Meta before enabling.
 export const enableNoCloningMemoCache: boolean = false;
 
+// Every node keeps one fiber, instead of two that take turns. A render only
+// creates fibers for what it works on.
+export const enablePermanentTree: boolean = false;
+
 // Continue an interrupted render from the components it already rendered,
-// instead of starting over.
+// instead of starting over. Needs enablePermanentTree.
 export const enableResumingInterruptedRenders: boolean = false;
 
 // Test in www before enabling in open source.

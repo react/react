@@ -31,10 +31,10 @@ import {
   Fragment,
 } from './ReactWorkTags';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
-import {getLiveFiber} from './ReactFiberVersions';
+import {getPermanentFiber} from './ReactFiberPermanentFiber';
 
 export function getNearestMountedFiber(fiberToFind: Fiber): null | Fiber {
-  const fiber = getLiveFiber(fiberToFind);
+  const fiber = getPermanentFiber(fiberToFind);
   let node = fiber;
   let nearestMounted: null | Fiber = fiber;
   // If there is no alternate, this might be a new tree that isn't inserted
@@ -119,7 +119,7 @@ function assertIsMounted(fiber: Fiber) {
 export function findCurrentFiberUsingSlowPath(
   fiberToFind: Fiber,
 ): Fiber | null {
-  const fiber = getLiveFiber(fiberToFind);
+  const fiber = getPermanentFiber(fiberToFind);
   const alternate = fiber.alternate;
   if (!alternate) {
     // If there is no alternate, then we only need to check if it is mounted.
