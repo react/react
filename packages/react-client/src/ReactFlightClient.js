@@ -305,6 +305,8 @@ type SomeChunk<T> =
   | ErroredChunk<T>
   | HaltedChunk<T>;
 
+function ignoreReject() {}
+
 // $FlowFixMe[missing-this-annot]
 function ReactPromise(status: any, value: any, reason: any) {
   this.status = status;
@@ -341,27 +343,32 @@ function reactPromiseThen<T>(
       initializeLedgerChunk(chunk);
       break;
   }
-  if (__DEV__) {
-    // Because only native Promises get picked up when we're awaiting we need to wrap
-    // this in a native Promise in DEV. This means that these callbacks are no longer sync
-    // but the lazy initialization is still sync and the .value can be inspected after,
-    // allowing it to be read synchronously anyway.
-    const resolveCallback = resolve;
-    const rejectCallback = reject;
-    const wrapperPromise: Promise<T> = new Promise((res, rej) => {
-      resolve = value => {
+  // A callback is user code, so it is not called in the middle of the
+  // client's work. It goes through a native Promise and runs in a microtask.
+  // In DEV, a native Promise is also what gets picked up when we're awaiting.
+  const resolveCallback = resolve;
+  const rejectCallback = reject;
+  const wrapperPromise: Promise<T> = new Promise((res, rej) => {
+    resolve = value => {
+      if (__DEV__) {
         // $FlowFixMe[prop-missing]
         wrapperPromise._debugInfo = this._debugInfo;
-        res(value);
-      };
-      reject = reason => {
+      }
+      res(value);
+    };
+    reject = reason => {
+      if (__DEV__) {
         // $FlowFixMe[prop-missing]
         wrapperPromise._debugInfo = this._debugInfo;
-        rej(reason);
-      };
-    });
-    wrapperPromise.then(resolveCallback, rejectCallback);
-  }
+      }
+      rej(reason);
+    };
+  });
+  wrapperPromise.then(
+    resolveCallback,
+    // Without a handler, a rejection would be reported as unhandled.
+    typeof rejectCallback === 'function' ? rejectCallback : ignoreReject,
+  );
   // The status might have changed after initialization.
   switch (chunk.status) {
     case INITIALIZED:
