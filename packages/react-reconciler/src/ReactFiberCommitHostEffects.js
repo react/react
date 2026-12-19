@@ -59,6 +59,7 @@ import {
 } from './ReactFiberConfig';
 import {
   enablePermanentTree,
+  getFirstChildInFinishedTree,
   getSiblingInFinishedTree,
 } from './ReactFiberPermanentTree';
 import {captureCommitPhaseError} from './ReactFiberWorkLoop';
@@ -309,16 +310,7 @@ function getHostSiblingInPartialTree(fiber: Fiber): ?Instance {
       ) {
         continue siblings;
       }
-      let child = node.child;
-      if (node.isPartial === true && node.alternate !== null) {
-        child = node.alternate.child;
-        if (child !== null) {
-          const work = child.alternate;
-          if (work !== null && work.renderId === renderId) {
-            child = work;
-          }
-        }
-      }
+      const child = getFirstChildInFinishedTree(node, renderId);
       if (child === null) {
         continue siblings;
       }
@@ -398,6 +390,7 @@ function insertOrAppendPlacementNodeIntoContainer(
   before: ?Instance,
   parent: Container,
   parentFragmentInstances: null | Array<FragmentInstanceType>,
+  renderId: number,
 ): void {
   const {tag} = node;
   const isHost = tag === HostComponent || tag === HostText;
@@ -431,24 +424,16 @@ function insertOrAppendPlacementNodeIntoContainer(
     }
   }
 
-  const child = node.child;
-  if (child !== null) {
+  let child = getFirstChildInFinishedTree(node, renderId);
+  while (child !== null) {
     insertOrAppendPlacementNodeIntoContainer(
       child,
       before,
       parent,
       parentFragmentInstances,
+      renderId,
     );
-    let sibling = child.sibling;
-    while (sibling !== null) {
-      insertOrAppendPlacementNodeIntoContainer(
-        sibling,
-        before,
-        parent,
-        parentFragmentInstances,
-      );
-      sibling = sibling.sibling;
-    }
+    child = getSiblingInFinishedTree(child, node, renderId);
   }
 }
 
@@ -457,6 +442,7 @@ function insertOrAppendPlacementNode(
   before: ?Instance,
   parent: Instance,
   parentFragmentInstances: null | Array<FragmentInstanceType>,
+  renderId: number,
 ): void {
   const {tag} = node;
   const isHost = tag === HostComponent || tag === HostText;
@@ -489,19 +475,16 @@ function insertOrAppendPlacementNode(
     }
   }
 
-  const child = node.child;
-  if (child !== null) {
-    insertOrAppendPlacementNode(child, before, parent, parentFragmentInstances);
-    let sibling = child.sibling;
-    while (sibling !== null) {
-      insertOrAppendPlacementNode(
-        sibling,
-        before,
-        parent,
-        parentFragmentInstances,
-      );
-      sibling = sibling.sibling;
-    }
+  let child = getFirstChildInFinishedTree(node, renderId);
+  while (child !== null) {
+    insertOrAppendPlacementNode(
+      child,
+      before,
+      parent,
+      parentFragmentInstances,
+      renderId,
+    );
+    child = getSiblingInFinishedTree(child, node, renderId);
   }
 }
 
@@ -547,6 +530,7 @@ function commitPlacement(finishedWork: Fiber): void {
           before,
           parent,
           parentFragmentInstances,
+          finishedWork.renderId,
         );
         break;
       }
@@ -569,6 +553,7 @@ function commitPlacement(finishedWork: Fiber): void {
         before,
         parent,
         parentFragmentInstances,
+        finishedWork.renderId,
       );
       break;
     }
@@ -581,6 +566,7 @@ function commitPlacement(finishedWork: Fiber): void {
         before,
         parent,
         parentFragmentInstances,
+        finishedWork.renderId,
       );
       break;
     }

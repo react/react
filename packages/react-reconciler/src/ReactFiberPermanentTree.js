@@ -15,7 +15,10 @@ import {
   enableResumingInterruptedRenders,
 } from 'shared/ReactFeatureFlags';
 
-import {supportsPersistence} from './ReactFiberConfig';
+import {
+  supportsPersistence,
+  updateFragmentInstanceFiber,
+} from './ReactFiberConfig';
 import {
   ClassComponent,
   ContextProvider,
@@ -63,35 +66,44 @@ export function canHavePartialChildren(fiber: Fiber): boolean {
   }
 }
 
-// The next sibling of a fiber of a tree that's committing, and the parent to
-// continue with if there is none. If only some of the children of a node were
-// worked on, the others are found through the permanent fibers.
+// If a fiber was worked on in the render that's committing, returns the fiber
+// that has the result.
+function getFinishedFiber(fiber: Fiber | null, renderId: number): Fiber | null {
+  if (enablePermanentTree && fiber !== null && fiber.renderId !== renderId) {
+    const work = fiber.alternate;
+    if (work !== null && work.renderId === renderId) {
+      return work;
+    }
+  }
+  return fiber;
+}
+
+// To go through all the children of a node in a tree that's committing. If only
+// some of them were worked on, the others are found through the permanent fibers.
+export function getFirstChildInFinishedTree(
+  parent: Fiber,
+  renderId: number,
+): Fiber | null {
+  if (hasPartialChildren(parent)) {
+    const permanentParent: Fiber = parent.alternate as any;
+    return getFinishedFiber(permanentParent.child, renderId);
+  }
+  return parent.child;
+}
+
 export function getSiblingInFinishedTree(
   fiber: Fiber,
   parent: Fiber,
   renderId: number,
 ): Fiber | null {
-  let sibling;
-  if (parent.isPartial === true) {
-    const permanent =
+  if (hasPartialChildren(parent)) {
+    const permanent: Fiber =
       fiber.alternate !== null && fiber.renderId === renderId
         ? fiber.alternate
         : fiber;
-    sibling = permanent.sibling;
-  } else {
-    sibling = fiber.sibling;
+    return getFinishedFiber(permanent.sibling, renderId);
   }
-  if (sibling !== null) {
-    const work = sibling.alternate;
-    if (
-      work !== null &&
-      work.renderId === renderId &&
-      sibling.renderId !== renderId
-    ) {
-      return work;
-    }
-  }
-  return sibling;
+  return fiber.sibling;
 }
 
 // Moves everything but the pointers to other fibers.
@@ -135,6 +147,9 @@ function settle(work: Fiber, permanent: Fiber, depth: number): void {
   const firstChild = work.child;
   const isShared = firstChild === permanent.child;
   moveContent(work, permanent);
+  if (permanent.tag === Fragment && permanent.stateNode !== null) {
+    updateFragmentInstanceFiber(permanent, permanent.stateNode);
+  }
   if (isShared) {
     // It bailed out.
   } else if (depth > MAX_DEPTH) {

@@ -1,0 +1,247 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * @emails react-core
+ * @jest-environment node
+ */
+
+'use strict';
+
+let React;
+let ReactNoop;
+let Scheduler;
+let act;
+let assertLog;
+let useState;
+
+// If only some of the children of a node have work, the others may not be
+// visited. These are things that still have to know about them.
+describe('ReactPartialChildren', () => {
+  let set;
+
+  beforeEach(() => {
+    jest.resetModules();
+    React = require('react');
+    ReactNoop = require('react-noop-renderer');
+    Scheduler = require('scheduler');
+    ({useState} = React);
+    ({act, assertLog} = require('internal-test-utils'));
+    set = {};
+  });
+
+  function State({name}) {
+    const [value, setValue] = useState(0);
+    set[name] = setValue;
+    return <span prop={name + value} />;
+  }
+
+  async function render(element) {
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(element));
+    return root;
+  }
+
+  it('moves all host nodes of a component of which only a part changed', async () => {
+    const Part = React.memo(({name}) => <span prop={name} />);
+    function Item({name}) {
+      return (
+        <>
+          <Part name={name + ':first'} />
+          <State name={name} />
+          <Part name={name + ':last'} />
+        </>
+      );
+    }
+    function List() {
+      const [items, setItems] = useState(['a', 'b', 'c']);
+      set.items = setItems;
+      return items.map(name => <Item key={name} name={name} />);
+    }
+    const root = await render(<List />);
+    await act(() => {
+      set.a(1);
+      set.items(['b', 'c', 'a']);
+    });
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="b:first" />
+        <span prop="b0" />
+        <span prop="b:last" />
+        <span prop="c:first" />
+        <span prop="c0" />
+        <span prop="c:last" />
+        <span prop="a:first" />
+        <span prop="a1" />
+        <span prop="a:last" />
+      </>,
+    );
+  });
+
+  it('inserts before a sibling that did not change', async () => {
+    function Maybe({name}) {
+      const [isShown, setIsShown] = useState(false);
+      set[name] = setIsShown;
+      return isShown ? <span prop={name} /> : null;
+    }
+    const root = await render(
+      <div>
+        <Maybe name="1" />
+        <>
+          <Maybe name="2" />
+        </>
+        <>
+          <span prop="static" />
+        </>
+        <Maybe name="3" />
+      </div>,
+    );
+    await act(() => set[2](true));
+    await act(() => set[3](true));
+    await act(() => set[1](true));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="1" />
+        <span prop="2" />
+        <span prop="static" />
+        <span prop="3" />
+      </div>,
+    );
+  });
+
+  it('updates a consumer next to a component that has an update', async () => {
+    const Theme = React.createContext('light');
+    const Consumer = React.memo(() => <span prop={React.useContext(Theme)} />);
+    const Wrapper = React.memo(() => <Consumer />);
+    const children = (
+      <div>
+        <State name="a" />
+        <Wrapper />
+        <Consumer />
+      </div>
+    );
+    function App() {
+      const [theme, setTheme] = useState('light');
+      set.theme = setTheme;
+      return <Theme value={theme}>{children}</Theme>;
+    }
+    const root = await render(<App />);
+    await act(() => {
+      set.a(1);
+      set.theme('dark');
+    });
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="a1" />
+        <span prop="dark" />
+        <span prop="dark" />
+      </div>,
+    );
+  });
+
+  it('mounts all effects of a tree that is shown together with an update', async () => {
+    function Effect({name}) {
+      const [value, setValue] = useState(0);
+      set[name] = setValue;
+      React.useLayoutEffect(() => {
+        Scheduler.log('mount ' + name + value);
+        return () => Scheduler.log('unmount ' + name + value);
+      }, [name, value]);
+      return null;
+    }
+    const children = (
+      <div>
+        <Effect name="a" />
+        <Effect name="b" />
+        <Effect name="c" />
+      </div>
+    );
+    function App() {
+      const [mode, setMode] = useState('visible');
+      set.mode = setMode;
+      return <React.Activity mode={mode}>{children}</React.Activity>;
+    }
+    await render(<App />);
+    assertLog(['mount a0', 'mount b0', 'mount c0']);
+    await act(() => set.mode('hidden'));
+    assertLog(['unmount a0', 'unmount b0', 'unmount c0']);
+    await act(() => {
+      set.b(1);
+      set.mode('visible');
+    });
+    assertLog(['mount a0', 'mount b1', 'mount c0']);
+  });
+
+  it('settles if data arrives for a boundary that was deleted', async () => {
+    let resolve;
+    const data = new Promise(r => (resolve = r));
+    function Data() {
+      const [isLoading, setIsLoading] = useState(false);
+      set.load = setIsLoading;
+      return isLoading ? React.use(data) : 'ready';
+    }
+    function App() {
+      const [isShown, setIsShown] = useState(true);
+      set.shown = setIsShown;
+      return (
+        <div>
+          {isShown ? (
+            <React.Suspense fallback="loading">
+              <Data />
+            </React.Suspense>
+          ) : null}
+        </div>
+      );
+    }
+    const root = await render(<App />);
+    await act(() => ReactNoop.flushSync(() => set.load(true)));
+    expect(root).toMatchRenderedOutput(<div>loading</div>);
+    await act(() => ReactNoop.flushSync(() => set.shown(false)));
+    await act(() => resolve('data'));
+    expect(root).toMatchRenderedOutput(<div />);
+    expect(Scheduler.unstable_hasPendingWork()).toBe(false);
+  });
+
+  it('continues to work after an error in a list with an update', async () => {
+    class ErrorBoundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        return this.state.error !== null
+          ? 'caught ' + this.state.error.message
+          : this.props.children;
+      }
+    }
+    function Throws() {
+      const [shouldThrow, setShouldThrow] = useState(false);
+      set.error = setShouldThrow;
+      if (shouldThrow) {
+        throw new Error('oops');
+      }
+      return 'fine';
+    }
+    const root = await render(
+      <div>
+        <State name="a" />
+        <ErrorBoundary>
+          <State name="b" />
+          <Throws />
+        </ErrorBoundary>
+        <State name="c" />
+      </div>,
+    );
+    await act(() => set.error(true));
+    await act(() => set.c(1));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop="a0" />
+        caught oops
+        <span prop="c1" />
+      </div>,
+    );
+  });
+});
