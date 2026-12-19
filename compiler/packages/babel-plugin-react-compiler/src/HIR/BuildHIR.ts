@@ -149,7 +149,7 @@ export function lower(
         InstructionKind.Let,
         param,
         place,
-        'Assignment',
+        'Destructure',
       );
     } else if (param.isRestElement()) {
       const place: Place = {

@@ -6199,7 +6199,7 @@ fn lower_inner(
                     InstructionKind::Let,
                     param,
                     place,
-                    AssignmentStyle::Assignment,
+                    AssignmentStyle::Destructure,
                 )?;
             }
             react_compiler_ast::patterns::PatternLike::MemberExpression(member) => {
