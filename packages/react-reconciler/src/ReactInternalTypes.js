@@ -41,6 +41,7 @@ import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
 import type {ComponentStackNode} from 'react-server/src/ReactFizzComponentStack';
 import type {ThenableState} from './ReactFiberThenable';
 import type {ScheduledGesture} from './ReactFiberGestureScheduler';
+import type {InterruptedRender} from './ReactFiberResuming';
 
 // Unwind Circular: moved from ReactFiberHooks.old
 export type HookType =
@@ -297,6 +298,10 @@ type BaseFiberRootProperties = {
   // enableGestureTransition only
   pendingGestures: null | ScheduledGesture,
   gestureClone: null | Instance,
+
+  // enableResumingInterruptedRenders only. Work that was done for lanes that
+  // are still pending.
+  interruptedRenders: null | Array<InterruptedRender>,
 };
 
 // The following attributes are only used by DevTools and are only present in DEV builds.

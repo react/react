@@ -171,6 +171,7 @@ import {
 } from './ReactFiberConfig';
 import type {ActivityInstance, SuspenseInstance} from './ReactFiberConfig';
 import {shouldError, shouldSuspend} from './ReactFiberReconciler';
+import {resumeComponent, saveRenderedComponent} from './ReactFiberResuming';
 import {
   pushHostContext,
   pushHostContainer,
@@ -438,22 +439,46 @@ function updateForwardRef(
 
   // The rest is a fork of updateFunctionComponent
   prepareToReadContext(workInProgress, renderLanes);
-  if (enableSchedulingProfiler) {
-    markComponentRenderStarted(workInProgress);
-  }
-
-  const nextChildren = renderWithHooks(
+  let nextChildren;
+  let hasId = false;
+  const resumed = resumeComponent(
     current,
     workInProgress,
     render,
-    propsWithoutRef,
+    nextProps,
     ref,
     renderLanes,
   );
-  const hasId = checkDidRenderIdHook();
-
-  if (enableSchedulingProfiler) {
-    markComponentRenderStopped();
+  if (resumed !== null) {
+    didReceiveUpdate = true;
+    nextChildren = resumed.children;
+  } else {
+    if (enableSchedulingProfiler) {
+      markComponentRenderStarted(workInProgress);
+    }
+    nextChildren = renderWithHooks(
+      current,
+      workInProgress,
+      render,
+      propsWithoutRef,
+      ref,
+      renderLanes,
+    );
+    hasId = checkDidRenderIdHook();
+    if (enableSchedulingProfiler) {
+      markComponentRenderStopped();
+    }
+    if (current === null || didReceiveUpdate) {
+      saveRenderedComponent(
+        current,
+        workInProgress,
+        render,
+        nextProps,
+        ref,
+        nextChildren,
+        renderLanes,
+      );
+    }
   }
 
   if (current !== null && !didReceiveUpdate) {
@@ -1522,23 +1547,24 @@ function updateFunctionComponent(
     context = getMaskedContext(workInProgress, unmaskedContext);
   }
 
-  let nextChildren;
-  let hasId;
   prepareToReadContext(workInProgress, renderLanes);
-  if (enableSchedulingProfiler) {
-    markComponentRenderStarted(workInProgress);
-  }
-  if (__DEV__) {
-    nextChildren = renderWithHooks(
-      current,
-      workInProgress,
-      Component,
-      nextProps,
-      context,
-      renderLanes,
-    );
-    hasId = checkDidRenderIdHook();
+  let nextChildren;
+  let hasId = false;
+  const resumed = resumeComponent(
+    current,
+    workInProgress,
+    Component,
+    nextProps,
+    context,
+    renderLanes,
+  );
+  if (resumed !== null) {
+    didReceiveUpdate = true;
+    nextChildren = resumed.children;
   } else {
+    if (enableSchedulingProfiler) {
+      markComponentRenderStarted(workInProgress);
+    }
     nextChildren = renderWithHooks(
       current,
       workInProgress,
@@ -1548,9 +1574,20 @@ function updateFunctionComponent(
       renderLanes,
     );
     hasId = checkDidRenderIdHook();
-  }
-  if (enableSchedulingProfiler) {
-    markComponentRenderStopped();
+    if (enableSchedulingProfiler) {
+      markComponentRenderStopped();
+    }
+    if (current === null || didReceiveUpdate) {
+      saveRenderedComponent(
+        current,
+        workInProgress,
+        Component,
+        nextProps,
+        context,
+        nextChildren,
+        renderLanes,
+      );
+    }
   }
 
   if (current !== null && !didReceiveUpdate) {
@@ -1594,6 +1631,18 @@ export function replayFunctionComponent(
   const hasId = checkDidRenderIdHook();
   if (enableSchedulingProfiler) {
     markComponentRenderStopped();
+  }
+
+  if (current === null || didReceiveUpdate) {
+    saveRenderedComponent(
+      current,
+      workInProgress,
+      Component,
+      workInProgress.pendingProps,
+      secondArg,
+      nextChildren,
+      renderLanes,
+    );
   }
 
   if (current !== null && !didReceiveUpdate) {

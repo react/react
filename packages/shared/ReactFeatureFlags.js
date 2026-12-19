@@ -141,6 +141,10 @@ export const enableCPUSuspense = __EXPERIMENTAL__;
 // Test this at Meta before enabling.
 export const enableNoCloningMemoCache: boolean = false;
 
+// Continue an interrupted render from the components it already rendered,
+// instead of starting over.
+export const enableResumingInterruptedRenders: boolean = false;
+
 // Test in www before enabling in open source.
 // Enables DOM-server to stream its instruction set as data-attributes
 // (handled with an MutationObserver) instead of inline-scripts

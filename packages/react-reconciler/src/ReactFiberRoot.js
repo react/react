@@ -31,6 +31,7 @@ import {
   enableUpdaterTracking,
   enableTransitionTracing,
   enableViewTransition,
+  enableResumingInterruptedRenders,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
   enableSuspenseThrottleConfig,
@@ -108,6 +109,10 @@ function FiberRootNode(
 
   if (enableViewTransition) {
     this.transitionTypes = null;
+  }
+
+  if (enableResumingInterruptedRenders) {
+    this.interruptedRenders = null;
   }
 
   if (enableSuspenseThrottleConfig) {

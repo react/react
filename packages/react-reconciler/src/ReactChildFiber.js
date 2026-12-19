@@ -64,6 +64,7 @@ import {
 } from './ReactFiber';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {getIsHydrating} from './ReactFiberHydrationContext';
+import {createOrResumeFiberFromElement} from './ReactFiberResuming';
 import {pushTreeFork} from './ReactFiberTreeContext';
 import {
   SuspenseException,
@@ -613,7 +614,11 @@ function createChildReconciler(
       }
     }
     // Insert
-    const created = createFiberFromElement(element, returnFiber.mode, lanes);
+    const created = createOrResumeFiberFromElement(
+      element,
+      returnFiber.mode,
+      lanes,
+    );
     coerceRef(created, element);
     created.return = returnFiber;
     if (__DEV__) {
@@ -726,7 +731,7 @@ function createChildReconciler(
     if (typeof newChild === 'object' && newChild !== null) {
       switch (newChild.$$typeof) {
         case REACT_ELEMENT_TYPE: {
-          const created = createFiberFromElement(
+          const created = createOrResumeFiberFromElement(
             newChild,
             returnFiber.mode,
             lanes,
@@ -1778,7 +1783,11 @@ function createChildReconciler(
       validateFragmentProps(element, created, returnFiber);
       return created;
     } else {
-      const created = createFiberFromElement(element, returnFiber.mode, lanes);
+      const created = createOrResumeFiberFromElement(
+        element,
+        returnFiber.mode,
+        lanes,
+      );
       coerceRef(created, element);
       created.return = returnFiber;
       if (__DEV__) {

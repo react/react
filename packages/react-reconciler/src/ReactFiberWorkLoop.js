@@ -410,6 +410,13 @@ import {
   stopCommittedGesture,
 } from './ReactFiberGestureScheduler';
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
+import {
+  discardInterruptedRenders,
+  markRenderedWithSideEffect,
+  releaseInterruptedRendersOnCommit,
+  saveInterruptedRender,
+  startResumableRender,
+} from './ReactFiberResuming';
 
 const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
 
@@ -902,6 +909,8 @@ export function peekLaneOutsideRender(): Lane {
 }
 
 export function requestDeferredLane(): Lane {
+  // Every attempt has to request the lane, or the deferred work is not spawned.
+  markRenderedWithSideEffect();
   if (workInProgressDeferredLane === NoLane) {
     // If there are multiple useDeferredValue hooks in the same render, the
     // tasks that they spawn should all be batched together, so they should all
@@ -1237,6 +1246,7 @@ export function performWorkOnRoot(
         }
         // A store was mutated in an interleaved event. Render again,
         // synchronously, to block further mutations.
+        discardInterruptedRenders(root);
         exitStatus = renderRootSync(root, lanes, false);
         // We assume the tree is now consistent because we didn't yield to any
         // concurrent events.
@@ -1333,6 +1343,9 @@ function recoverFromConcurrentError(
 
   // Before rendering again, save the errors from the previous attempt.
   const errorsFromFirstAttempt = workInProgressRootConcurrentErrors;
+
+  // The error may have been caused by a data race, so render everything again.
+  discardInterruptedRenders(root);
 
   const wasRootDehydrated = supportsHydration && isRootDehydrated(root);
   if (wasRootDehydrated) {
@@ -2314,6 +2327,7 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
 
   pendingEffectsLanes = NoLanes;
 
+  saveInterruptedRender();
   resetWorkInProgressStack();
   workInProgressRoot = root;
   const rootWorkInProgress = createWorkInProgress(root.current, null);
@@ -2356,6 +2370,7 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
     getEntangledLanes(root, lanes);
 
   finishQueueingConcurrentUpdates(root);
+  startResumableRender(root, entangledRenderLanes);
 
   if (__DEV__) {
     resetOwnerStackLimit();
@@ -3851,6 +3866,7 @@ function commitRoot(
     updatedLanes,
     suspendedRetryLanes,
   );
+  releaseInterruptedRendersOnCommit(root, lanes);
 
   // Reset this before firing side effects so we can detect recursive updates.
   didIncludeCommitPhaseUpdate = false;

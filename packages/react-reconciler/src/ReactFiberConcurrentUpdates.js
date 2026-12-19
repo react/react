@@ -28,6 +28,7 @@ import {NoLane, NoLanes, mergeLanes, markHiddenUpdate} from './ReactFiberLane';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
 import {HostRoot, OffscreenComponent} from './ReactWorkTags';
 import {OffscreenVisible} from './ReactFiberOffscreenComponent';
+import {invalidateRenderedComponent} from './ReactFiberResuming';
 
 export type ConcurrentUpdate = {
   next: ConcurrentUpdate,
@@ -77,6 +78,8 @@ export function finishQueueingConcurrentUpdates(root: FiberRoot): void {
       concurrentQueues[concurrentQueuesIndex++] = updatedRoot;
       continue;
     }
+
+    invalidateRenderedComponent(root, fiber);
 
     // $FlowFixMe[invalid-compare]
     if (queue !== null && update !== null) {
