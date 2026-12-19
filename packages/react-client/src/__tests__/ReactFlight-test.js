@@ -605,6 +605,40 @@ describe('ReactFlight', () => {
       `);
   });
 
+  it('gives the same value to every place that has it when it is first sent as the value of a Promise', async () => {
+    const formData = new FormData();
+    formData.append('a', '1');
+    const values = [
+      {a: 1},
+      new Map([['a', 1]]),
+      new Set(['a']),
+      formData,
+      new Error('Oops'),
+      {
+        *[Symbol.iterator]() {
+          yield 'a';
+        },
+      },
+    ];
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i];
+      const firstPromise = Promise.resolve(value);
+      const secondPromise = Promise.resolve({value});
+      const transport = ReactNoopFlightServer.render(
+        {first: firstPromise, second: secondPromise},
+        {onError() {}},
+      );
+      // Let the server write both values.
+      await firstPromise;
+      await secondPromise;
+      const result = await ReactNoopFlightClient.read(transport);
+      const first = await result.first;
+      const second = await result.second;
+      expect(typeof first).toBe('object');
+      expect(second.value).toBe(first);
+    }
+  });
+
   it('can transport FormData (no blobs)', async () => {
     function ComponentClient({prop}) {
       return `
