@@ -3218,6 +3218,58 @@ describe('ReactFlight', () => {
     );
   });
 
+  // @gate enableAsyncIterableChildren
+  it('preserves state when a Server Component reorders the items of an async iterable', async () => {
+    let nextState = 0;
+    function StatefulClient() {
+      const [state] = React.useState(() => 'state' + nextState++);
+      return <span>{state}</span>;
+    }
+    const Stateful = clientReference(StatefulClient);
+
+    async function* ServerComponent({order}) {
+      for (let i = 0; i < order.length; i++) {
+        yield <Stateful key={order[i]} />;
+      }
+    }
+
+    const transport = ReactNoopFlightServer.render(
+      <div>
+        <ServerComponent order={['a', 'b']} />
+      </div>,
+    );
+
+    await act(async () => {
+      ReactNoop.render(await ReactNoopFlightClient.read(transport));
+    });
+
+    expect(ReactNoop).toMatchRenderedOutput(
+      <div>
+        <span>state0</span>
+        <span>state1</span>
+      </div>,
+    );
+
+    // The items are the children of the async iterable, like the items of
+    // an array. Their state should move with their keys.
+    const transport2 = ReactNoopFlightServer.render(
+      <div>
+        <ServerComponent order={['b', 'a']} />
+      </div>,
+    );
+
+    await act(async () => {
+      ReactNoop.render(await ReactNoopFlightClient.read(transport2));
+    });
+
+    expect(ReactNoop).toMatchRenderedOutput(
+      <div>
+        <span>state1</span>
+        <span>state0</span>
+      </div>,
+    );
+  });
+
   // @gate !__DEV__ || enableComponentPerformanceTrack
   it('preserves debug info for server-to-server pass through', async () => {
     function ThirdPartyLazyComponent() {
