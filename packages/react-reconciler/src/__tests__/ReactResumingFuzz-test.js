@@ -241,7 +241,8 @@ function generateInterruption(rand, ids, options) {
     };
   }
   if (n < 24 && options.suspense) {
-    return {op: 'resolve', index: rand.range(4)};
+    // Data can be there before React is told about it.
+    return {op: 'resolve', index: rand.range(4), early: rand.range(3) === 0};
   }
   if (n < 27) {
     return {op: 'advance', ms: pick(rand, [100, 10000])};
@@ -308,6 +309,24 @@ function generateTransitions(rand, ids, maxUnits) {
   return ops;
 }
 
+// Shows fallbacks, and gets to the end of trying those boundaries again. When
+// that continues after an interruption, only some of the data may be there.
+function generateSuspendedRetry(rand, ids) {
+  const everything = 10000;
+  const ops = [
+    {op: 'update', mode: 'sync', targets: ids.map(id => ({id}))},
+    {op: 'work', units: everything},
+    {op: 'work', units: everything},
+    {op: 'update', mode: 'sync', targets: generateTargets(rand, ids, 2)},
+  ];
+  const resolved = 1 + rand.range(2);
+  for (let i = 0; i < resolved; i++) {
+    ops.push({op: 'resolve', index: rand.range(4), early: chance(rand, 70)});
+  }
+  ops.push({op: 'work', units: everything});
+  return ops;
+}
+
 // Numbers the updates, so that they keep their numbers when others are removed.
 function numberUpdates(script) {
   let next = 1;
@@ -342,9 +361,15 @@ function generateCase(seed) {
   const ids = [];
   const roots = generateRoots(rand, options, ids);
   const script = [];
+  // With a deferred value, boundaries that are throttled can keep canceling each
+  // other forever. React does that with or without this feature.
+  const canRetryTogether =
+    options.suspense && !JSON.stringify(roots).includes('"deferred"');
   const rounds = 1 + rand.range(3);
   for (let i = 0; i < rounds; i++) {
-    if (chance(rand, 50)) {
+    if (canRetryTogether && chance(rand, 30)) {
+      script.push(...generateSuspendedRetry(rand, ids));
+    } else if (chance(rand, 50)) {
       script.push(...generateTransitions(rand, ids, 2 + ids.length));
     } else {
       script.push(generateTransition(rand, ids));
@@ -1280,7 +1305,11 @@ async function runCase(environment, testCase, stats) {
     throwFailures();
   }
 
-  function resolvePending(index) {
+  function resolvePending(index, isEarly) {
+    if (isEarly && app.pending.length > 0) {
+      app.pending[index % app.pending.length].isResolved = true;
+      return;
+    }
     if (app.pending.length > 0) {
       const [record] = app.pending.splice(index % app.pending.length, 1);
       debug('  resolved ' + record.key);
@@ -1531,7 +1560,7 @@ async function runCase(environment, testCase, stats) {
         await settle();
         break;
       case 'resolve':
-        resolvePending(op.index);
+        resolvePending(op.index, op.early);
         break;
       case 'advance':
         Scheduler.unstable_advanceTime(op.ms);

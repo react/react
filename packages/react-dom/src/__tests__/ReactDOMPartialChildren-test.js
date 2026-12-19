@@ -145,4 +145,92 @@ describe('ReactDOMPartialChildren', () => {
       'before,2,changed,new,after',
     ]);
   });
+
+  it('shows a suspended tree again that is in a portal', async () => {
+    const pending = new Map();
+    const resolved = new Set();
+    const steps = [];
+    function AsyncStep({text}) {
+      if (!resolved.has(text)) {
+        if (!pending.has(text)) {
+          let resolve;
+          const promise = new Promise(r => (resolve = r));
+          promise.resolve = () => {
+            resolved.add(text);
+            resolve();
+          };
+          pending.set(text, promise);
+        }
+        throw pending.get(text);
+      }
+      return null;
+    }
+    class Child extends React.Component {
+      state = {step: 1};
+      componentDidMount() {
+        steps[this.props.id] = () => this.setState(s => ({step: s.step + 1}));
+      }
+      render() {
+        return (
+          <>
+            <React.Suspense fallback={<div>fallback</div>}>
+              <div>
+                <AsyncStep text={this.state.step + '+' + this.props.id} />
+                {this.props.children}
+              </div>
+            </React.Suspense>
+            <button>Hide</button>
+          </>
+        );
+      }
+    }
+    class Tree extends React.Component {
+      container = React.createRef(null);
+      componentDidMount() {
+        this.setState({});
+      }
+      render() {
+        return (
+          <>
+            <div ref={this.container} />
+            <div>
+              {this.container.current !== null
+                ? ReactDOM.createPortal(
+                    <>
+                      <Child id={this.props.id}>{this.props.children}</Child>
+                      <button>Remove</button>
+                    </>,
+                    this.container.current,
+                  )
+                : null}
+            </div>
+          </>
+        );
+      }
+    }
+    async function resolveAll() {
+      await act(async () => {
+        pending.forEach(promise => promise.resolve());
+        await null;
+      });
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <>
+          <Tree id={0}>one</Tree>
+          <Tree id={1}>two</Tree>
+        </>,
+      ),
+    );
+    await resolveAll();
+    const text = 'oneHideRemovetwoHideRemove';
+    expect(container.textContent).toBe(text);
+    for (let i = 0; i < 3; i++) {
+      await act(() => ReactDOM.flushSync(() => steps[0]()));
+      await act(() => ReactDOM.flushSync(() => steps[1]()));
+      await resolveAll();
+      expect(container.textContent).toBe(text);
+    }
+  });
 });

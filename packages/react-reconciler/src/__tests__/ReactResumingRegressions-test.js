@@ -507,4 +507,101 @@ describe('ReactResumingRegressions', () => {
         : ['Page1', 'Last', 'Last', 'unmount2'],
     );
   });
+
+  it('keeps a fallback that is still needed after a paused reveal continues', async () => {
+    const pending = new Map();
+    const resolved = new Set();
+    function AsyncText({text}) {
+      if (!resolved.has(text)) {
+        if (!pending.has(text)) {
+          let resolve;
+          const promise = new Promise(r => (resolve = r));
+          pending.set(text, {promise, resolve});
+        }
+        throw pending.get(text).promise;
+      }
+      return <span prop={text} />;
+    }
+    function resolveText(text) {
+      resolved.add(text);
+      pending.get(text).resolve();
+    }
+    function advance(ms) {
+      Scheduler.unstable_advanceTime(ms);
+      jest.advanceTimersByTime(ms);
+    }
+    let setCount;
+    function Count() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      return <b prop={count} />;
+    }
+    function App() {
+      return (
+        <>
+          <Count />
+          <div>
+            <React.Suspense fallback={<i prop="A" />}>
+              <AsyncText text="A" />
+            </React.Suspense>
+          </div>
+          <div>
+            <React.Suspense fallback={<i prop="B" />}>
+              <AsyncText text="B" />
+            </React.Suspense>
+          </div>
+        </>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    root.render(<App />);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <b prop={0} />
+        <div>
+          <i prop="A" />
+        </div>
+        <div>
+          <i prop="B" />
+        </div>
+      </>,
+    );
+
+    // Both were tried again, and suspended again. This pauses that render. When
+    // it continues, A is ready, but B still needs its fallback.
+    ReactNoop.flushSync(() => setCount(1));
+    resolved.add('A');
+    await waitForAll([]);
+    resolveText('A');
+    await waitForAll([]);
+    advance(1000);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <b prop={1} />
+        <div>
+          <span prop="A" />
+        </div>
+        <div>
+          <i prop="B" />
+        </div>
+      </>,
+    );
+    resolveText('B');
+    await waitForAll([]);
+    advance(1000);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <b prop={1} />
+        <div>
+          <span prop="A" />
+        </div>
+        <div>
+          <span prop="B" />
+        </div>
+      </>,
+    );
+  });
 });

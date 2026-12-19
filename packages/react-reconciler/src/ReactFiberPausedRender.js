@@ -111,9 +111,10 @@ export type PausedRender = {
   deletions: Map<Fiber, Array<Fiber>>,
   // Suspense boundaries that switched to their fallback, as they were before.
   boundaries: Map<Fiber, SuspenseBoundaryCheckpoint>,
-  // Boundaries that weren't hydrated. What was decided about them, like whether
-  // to give up on hydrating, has to be decided again.
-  dehydrated: Set<Fiber>,
+  // Boundaries that have to begin again. Those that weren't hydrated, because
+  // what was decided about them, like whether to give up on hydrating, may be
+  // different now. And those that suspended, but can't go back to a checkpoint.
+  boundariesToRestart: Set<Fiber>,
   // Contexts that another tree changed since, and whether external stores were
   // read. Those can have changed without a change to the nodes that read them.
   changedContexts: Set<ReactContext<any>>,
@@ -197,7 +198,7 @@ function getAttempt(): PausedRender {
       notStarted: new Set(),
       deletions: new Map(),
       boundaries: new Map(),
-      dehydrated: new Set(),
+      boundariesToRestart: new Set(),
       changedContexts: new Set(),
       didReadStore: false,
       didError: false,
@@ -434,7 +435,7 @@ export function markCaptured(boundary: Fiber): void {
   if (!enableResumingInterruptedRenders) {
     return;
   }
-  const {boundaries, notStarted} = getAttempt();
+  const {boundaries, boundariesToRestart} = getAttempt();
   const primaryChild = boundary.child;
   if (
     boundary.tag === SuspenseComponent &&
@@ -447,7 +448,7 @@ export function markCaptured(boundary: Fiber): void {
       primaryChildFields: copyFields(primaryChild),
     });
   } else {
-    notStarted.add(boundary);
+    boundariesToRestart.add(boundary);
   }
 }
 
@@ -480,7 +481,8 @@ export function pauseRender(
   paused.skippedLanes = skippedLanes;
   paused.deferredLane = deferredLane;
 
-  const {incomplete, notStarted, deletions, boundaries} = paused;
+  const {incomplete, notStarted, deletions, boundaries, boundariesToRestart} =
+    paused;
   if (next !== null) {
     if (!keptFibers.has(next)) {
       notStarted.add(next);
@@ -507,7 +509,7 @@ export function pauseRender(
     }
   });
   boundaries.clear();
-  paused.dehydrated.forEach(boundary => {
+  boundariesToRestart.forEach(boundary => {
     notStarted.add(boundary);
     let parent = boundary.return;
     while (parent !== null) {
@@ -515,7 +517,7 @@ export function pauseRender(
       parent = parent.return;
     }
   });
-  paused.dehydrated.clear();
+  boundariesToRestart.clear();
   deletions.forEach((deletionsOfFiber, fiber) => {
     fiber.deletions = deletionsOfFiber;
   });
@@ -615,7 +617,7 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
 // Called when a boundary that isn't hydrated yet begins.
 export function markDehydratedBoundary(workInProgress: Fiber): void {
   if (enableResumingInterruptedRenders) {
-    getAttempt().dehydrated.add(workInProgress);
+    getAttempt().boundariesToRestart.add(workInProgress);
   }
 }
 
