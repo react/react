@@ -15,7 +15,7 @@ const {
 
 async function createFixture(
   graph,
-  {React, ReactServer, WebpackMock, observeProps},
+  {React, ReactServer, WebpackMock, observeProps, createServerReference},
 ) {
   checkReachability(graph);
   const {nodes} = graph;
@@ -31,6 +31,8 @@ async function createFixture(
   const valueMetadata = new Map();
   const bytes = new Map();
   const expectedErrors = new Map();
+  // The error that an unwritable value throws, if the writer reaches it.
+  let unwritable = null;
 
   const values = {};
   const getValue = name => {
@@ -83,7 +85,36 @@ async function createFixture(
           '<span title="' + node.host + '"></span>',
         );
         break;
+      case 'opaqueElement':
+        // A plain client element. With a temporary reference set it is sent as
+        // an opaque marker and comes back as the original object.
+        values[name] = React.createElement('div', {'data-fuzz': name});
+        valueMetadata.set(values[name], {type: 'opaque'});
+        break;
+      case 'opaqueFunction': {
+        const fn = () => {};
+        Object.defineProperty(fn, 'name', {value: 'opaque_' + name});
+        values[name] = fn;
+        valueMetadata.set(fn, {type: 'opaque'});
+        break;
+      }
+      case 'opaqueSymbol':
+        values[name] = Symbol('opaque_' + name);
+        valueMetadata.set(values[name], {type: 'opaque'});
+        break;
       case 'module': {
+        if (createServerReference !== undefined) {
+          // Replies cannot carry client references. Use a Server Function
+          // whose module loads when the corresponding event is released.
+          values[name] = createServerFunction(() => node.module, {
+            label: name,
+            loadError:
+              node.fail === undefined
+                ? undefined
+                : new Error('module ' + name + ' failed to ' + node.fail),
+          });
+          break;
+        }
         const load = createResolvablePromise();
         const evaluate = node.async === true ? createResolvablePromise() : null;
         const loadError =
@@ -131,6 +162,34 @@ async function createFixture(
           reference,
           evaluateEvent === null ? [loadEvent] : [loadEvent, evaluateEvent],
         );
+        break;
+      }
+      case 'unwritable': {
+        // Reading the property throws, which fails the row that the server
+        // is writing. Nothing else here reads it: the metadata keeps the
+        // checks from looking inside.
+        const error = createError('cannot write ' + name);
+        const object = {};
+        Object.defineProperty(object, 'field0', {
+          enumerable: true,
+          get() {
+            throw error;
+          },
+        });
+        values[name] = object;
+        valueMetadata.set(object, {type: 'unwritable'});
+        // The failure needs no event of its own. It is there as soon as the
+        // row is written.
+        const writeEvent = createEvent('write ' + name, () => {}, {
+          error: valueMetadata.get(error),
+        });
+        writeEvent.released = true;
+        writeEvent.isWrite = true;
+        requiredEvents.set(object, [writeEvent]);
+        if (serializedNodes.has(name)) {
+          unwritable = error;
+          expectedErrors.set(error, 'thrown while writing ' + name);
+        }
         break;
       }
       case 'error':
@@ -181,6 +240,14 @@ async function createFixture(
       case 'iterator':
         values[name] = createIterator(node.iterator.map(buildValue));
         break;
+      case 'syncThenable': {
+        // A thenable that settles synchronously during serialization.
+        const target = buildValue(node.syncThenable);
+        const thenable = {then: resolve => resolve(target)};
+        values[name] = thenable;
+        valueMetadata.set(thenable, {type: 'thenable', value: target});
+        break;
+      }
       case 'error':
         values[name] = createAggregateError(
           node.error,
@@ -374,6 +441,7 @@ async function createFixture(
     valueMetadata,
     bytes,
     expectedErrors,
+    unwritable,
     unrelatedEvent,
     rootPromise,
     resolvedModel: rootPromise === null ? null : model,
@@ -402,23 +470,31 @@ async function createFixture(
 
   function createServerFunction(
     implementation,
-    {bound = [], label, loaded = false} = {},
+    {bound = [], label, loadError, loaded = false} = {},
   ) {
     const ready = loaded ? null : createResolvablePromise();
     const exported = WebpackMock.serverExports(
       {fn: implementation},
       ready === null ? undefined : ready.promise,
     );
-    const fn = bound.length ? exported.fn.bind(null, ...bound) : exported.fn;
+    const reference =
+      createServerReference === undefined
+        ? exported.fn
+        : createServerReference(exported.fn.$$id, () => {
+            throw new Error('The fuzz does not call back into the server.');
+          });
+    const fn = bound.length ? reference.bind(null, ...bound) : reference;
     const result = implementation(...bound);
     valueMetadata.set(fn, {type: 'function', bound, args: [], result});
     if (ready === null) {
       return fn;
     }
     const event = createEvent(
-      'load ' + (label || 'server function'),
-      () => ready.resolve(),
-      {isClient: true},
+      (loadError !== undefined ? 'reject ' : 'load ') +
+        (label || 'server function'),
+      () =>
+        loadError !== undefined ? ready.reject(loadError) : ready.resolve(),
+      {isClient: true, error: loadError},
     );
     events.push(event);
     requiredEvents.set(fn, [event]);
@@ -516,14 +592,22 @@ async function createFixture(
   // Client-side cancellation must not break later server writes.
   function createCanceledStream(items, {label = 'canceled stream'} = {}) {
     let controller;
+    let abandoned = false;
     const stream = new ReadableStream({
       start(c) {
         controller = c;
         controller.enqueue(items[0]);
       },
+      cancel() {
+        // The server gives up on a stream when it fails to write an item.
+        abandoned = true;
+      },
     });
     events.push(
       createEvent('enqueue into ' + label + ' after cancellation', () => {
+        if (abandoned) {
+          return;
+        }
         controller.enqueue({discarded: true});
         controller.close();
       }),
@@ -556,9 +640,19 @@ async function createFixture(
   function createStream(items, {label = 'stream', failure} = {}) {
     let controller;
     let produced = 0;
-    const stream = new ReadableStream({start: c => (controller = c)});
+    let abandoned = false;
+    const stream = new ReadableStream({
+      start: c => (controller = c),
+      cancel() {
+        // The server gives up on a stream when it fails to write an item.
+        abandoned = true;
+      },
+    });
     const streamEvents = [];
     const pump = () => {
+      if (abandoned) {
+        return;
+      }
       while (produced < items.length && streamEvents[produced].released) {
         controller.enqueue(items[produced++]);
       }
