@@ -8585,6 +8585,50 @@ if (!process.env.CI) {
     testsTypescriptEslintParserV4.invalid.filter(predicate);
 }
 
+const testsTypescriptEslintParserV5 = {
+  valid: [
+    {
+      code: normalizeIndent`
+        function App({value}) {
+          useEffect(() => {
+            console.log(value);
+          }, [value] satisfies readonly unknown[]);
+        }
+      `,
+    },
+  ],
+  invalid: [
+    {
+      code: normalizeIndent`
+        function App({value}) {
+          useEffect(() => {
+            console.log(value);
+          }, [] as const satisfies readonly unknown[]);
+        }
+      `,
+      errors: [
+        {
+          message:
+            "React Hook useEffect has a missing dependency: 'value'. " +
+            'Either include it or remove the dependency array.',
+          suggestions: [
+            {
+              desc: 'Update the dependencies array to be: [value]',
+              output: normalizeIndent`
+                function App({value}) {
+                  useEffect(() => {
+                    console.log(value);
+                  }, [value] as const satisfies readonly unknown[]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+  ],
+};
+
 describe('rules-of-hooks/exhaustive-deps', () => {
   const parserOptionsV7 = {
     ecmaFeatures: {
@@ -8749,10 +8793,12 @@ describe('rules-of-hooks/exhaustive-deps', () => {
     ReactHooksESLintRule,
     {
       valid: [
+        ...testsTypescriptEslintParserV5.valid,
         ...testsTypescriptEslintParserV4.valid,
         ...testsTypescriptEslintParser.valid,
       ],
       invalid: [
+        ...testsTypescriptEslintParserV5.invalid,
         ...testsTypescriptEslintParserV4.invalid,
         ...testsTypescriptEslintParser.invalid,
       ],
@@ -8769,10 +8815,12 @@ describe('rules-of-hooks/exhaustive-deps', () => {
     ReactHooksESLintRule,
     {
       valid: [
+        ...testsTypescriptEslintParserV5.valid,
         ...testsTypescriptEslintParserV4.valid,
         ...testsTypescriptEslintParser.valid,
       ],
       invalid: [
+        ...testsTypescriptEslintParserV5.invalid,
         ...testsTypescriptEslintParserV4.invalid,
         ...testsTypescriptEslintParser.invalid,
       ],
