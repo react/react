@@ -604,4 +604,43 @@ describe('ReactResumingRegressions', () => {
       </>,
     );
   });
+
+  it('keeps fallbacks if several roots try their boundaries again', async () => {
+    const never = new Promise(() => {});
+    function Never() {
+      Scheduler.log('Never');
+      throw never;
+    }
+    function App({name}) {
+      return (
+        <div>
+          <React.Suspense fallback={<i prop={name + 1} />}>
+            <Never />
+          </React.Suspense>
+          <React.Suspense fallback={<i prop={name + 2} />}>
+            <p>
+              <Never />
+            </p>
+          </React.Suspense>
+        </div>
+      );
+    }
+    const names = ['a', 'b', 'c', 'd'];
+    const roots = names.map(() => ReactNoop.createRoot());
+    roots.forEach((root, i) => root.render(<App name={names[i]} />));
+    for (let step = 0; step < 20; step++) {
+      await waitForAll([]).catch(() => {});
+      Scheduler.unstable_clearLog();
+      Scheduler.unstable_advanceTime(100);
+      jest.advanceTimersByTime(100);
+    }
+    roots.forEach((root, i) => {
+      expect(root).toMatchRenderedOutput(
+        <div>
+          <i prop={names[i] + 1} />
+          <i prop={names[i] + 2} />
+        </div>,
+      );
+    });
+  });
 });

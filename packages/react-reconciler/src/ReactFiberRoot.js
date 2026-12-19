@@ -113,6 +113,7 @@ function FiberRootNode(
 
   if (enableResumingInterruptedRenders) {
     this.pausedRenders = null;
+    this.finishedRender = null;
     this.changedNodes = null;
   }
 

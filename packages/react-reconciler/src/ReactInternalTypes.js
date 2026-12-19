@@ -41,7 +41,11 @@ import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
 import type {ComponentStackNode} from 'react-server/src/ReactFizzComponentStack';
 import type {ThenableState} from './ReactFiberThenable';
 import type {ScheduledGesture} from './ReactFiberGestureScheduler';
-import type {NodeChanges, PausedRender} from './ReactFiberPausedRender';
+import type {
+  NodeChanges,
+  PausableRender,
+  PausedRender,
+} from './ReactFiberPausedRender';
 
 // Unwind Circular: moved from ReactFiberHooks.old
 export type HookType =
@@ -305,6 +309,8 @@ type BaseFiberRootProperties = {
 
   // enableResumingInterruptedRenders only
   pausedRenders: null | Array<PausedRender>,
+  // Got to the end, but didn't commit yet.
+  finishedRender: null | PausableRender,
   // What changed since, by permanent fiber.
   changedNodes: null | Map<Fiber, NodeChanges>,
 };

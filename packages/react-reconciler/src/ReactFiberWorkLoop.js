@@ -420,6 +420,7 @@ import {
   stopCommittedGesture,
 } from './ReactFiberGestureScheduler';
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
+import type {PausableRender} from './ReactFiberPausedRender';
 import {settlePermanentTree} from './ReactFiberPermanentTree';
 import {markTreeUnsettled} from './ReactFiberPermanentFiber';
 import {
@@ -427,6 +428,7 @@ import {
   ContinueWithChildren,
   RenderFromCurrent,
   didResumePausedRender,
+  getAttempt,
   trackChangesOfCommit,
   discardPausedRenders,
   getResumedWorkStatus,
@@ -2110,70 +2112,70 @@ function finalizeRender(lanes: Lanes, finalizationTime: number): void {
   }
 }
 
-// A render that got to the end, but may not commit. For example, because
-// something suspended.
-let finishedRender: null | {
+// What's needed to pause the current render, or null if it has to start over.
+function getPausableRender(
   root: FiberRoot,
-  finishedWork: Fiber,
   lanes: Lanes,
-} = null;
+): PausableRender | null {
+  if (
+    workInProgressSuspendedReason === SuspendedOnError ||
+    workInProgressSuspendedReason === SuspendedOnHydration ||
+    workInProgressRootConcurrentErrors !== null ||
+    workInProgressRootRecoverableErrors !== null ||
+    workInProgressRootRenderPhaseUpdatedLanes !== NoLanes ||
+    (enableSuspenseThrottleConfig &&
+      workInProgressRootFirstReveal !== Infinity) ||
+    getIsHydrating()
+  ) {
+    return null;
+  }
+  return {
+    attempt: getAttempt(),
+    rootWorkInProgress: root.current.alternate as any,
+    lanes,
+    entangledLanes: workInProgressRootEntangledRenderLanes,
+    skippedLanes: workInProgressRootSkippedLanes,
+    deferredLane: workInProgressDeferredLane,
+  };
+}
 
+// The render got to the end. It may still not commit, for example because
+// something suspended. But it may also commit later, while another root renders.
 function markRenderFinished(root: FiberRoot, lanes: Lanes): void {
   if (enableResumingInterruptedRenders) {
-    finishedRender = {
-      root,
-      finishedWork: root.current.alternate as any,
-      lanes,
-    };
+    root.finishedRender = getPausableRender(root, lanes);
   }
 }
 
 // Called to render from scratch, because something may have changed that React
 // isn't told about.
 function discardUncommittedRenders(root: FiberRoot): void {
-  finishedRender = null;
-  discardPausedRenders(root);
+  if (enableResumingInterruptedRenders) {
+    root.finishedRender = null;
+    discardPausedRenders(root);
+  }
 }
 
-function pauseUncommittedRender(): void {
+// Called before a root starts to render. This interrupts the render in progress,
+// no matter which root that's for. A finished one is only replaced by another
+// render of the same root.
+function pauseUncommittedRenders(root: FiberRoot): void {
   if (!enableResumingInterruptedRenders) {
     return;
   }
-  const finished = finishedRender;
-  finishedRender = null;
-  let root;
-  let rootWorkInProgress;
-  let lanes;
   if (workInProgressRoot !== null && workInProgress !== null) {
-    root = workInProgressRoot;
-    rootWorkInProgress = root.current.alternate as any as Fiber;
-    lanes = workInProgressRootRenderLanes;
-  } else if (finished !== null) {
-    root = finished.root;
-    rootWorkInProgress = finished.finishedWork;
-    lanes = finished.lanes;
-  } else {
-    return;
-  }
-  if (
-    workInProgressSuspendedReason !== SuspendedOnError &&
-    workInProgressSuspendedReason !== SuspendedOnHydration &&
-    workInProgressRootConcurrentErrors === null &&
-    workInProgressRootRecoverableErrors === null &&
-    workInProgressRootRenderPhaseUpdatedLanes === NoLanes &&
-    (!enableSuspenseThrottleConfig ||
-      workInProgressRootFirstReveal === Infinity) &&
-    !getIsHydrating()
-  ) {
-    pauseRender(
-      root,
-      rootWorkInProgress,
-      workInProgress,
-      lanes,
-      workInProgressRootEntangledRenderLanes,
-      workInProgressRootSkippedLanes,
-      workInProgressDeferredLane,
+    const interrupted = getPausableRender(
+      workInProgressRoot,
+      workInProgressRootRenderLanes,
     );
+    if (interrupted !== null) {
+      pauseRender(workInProgressRoot, interrupted, workInProgress);
+    }
+  }
+  const finished = root.finishedRender;
+  if (finished !== null) {
+    root.finishedRender = null;
+    pauseRender(root, finished, null);
   }
 }
 
@@ -2415,7 +2417,7 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
 
   pendingEffectsLanes = NoLanes;
 
-  pauseUncommittedRender();
+  pauseUncommittedRenders(root);
   resetWorkInProgressStack();
   const resumedRender = startRender(root, getEntangledLanes(root, lanes));
   workInProgressRoot = root;
@@ -3996,8 +3998,8 @@ function commitRoot(
   suspendedCommitReason: SuspendedCommitReason, // Profiling-only
   completedRenderEndTime: number, // Profiling-only
 ) {
-  if (finishedRender !== null && finishedRender.root === root) {
-    finishedRender = null;
+  if (enableResumingInterruptedRenders) {
+    root.finishedRender = null;
   }
   trackChangesOfCommit(root, finishedWork);
 

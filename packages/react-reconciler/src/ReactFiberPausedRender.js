@@ -183,7 +183,7 @@ function canContinueInside(fiber: Fiber): boolean {
   }
 }
 
-function getAttempt(): PausedRender {
+export function getAttempt(): PausedRender {
   if (attempt === null) {
     attempt = {
       id: currentRenderId,
@@ -452,27 +452,38 @@ export function markCaptured(boundary: Fiber): void {
   }
 }
 
-// Called before another render starts, if the last one didn't commit. `next` is
-// the node that it would have worked on next, or null if it got to the end.
-export function pauseRender(
-  root: FiberRoot,
+// A render that would have to start over if it doesn't commit.
+export type PausableRender = {
+  attempt: PausedRender,
   rootWorkInProgress: Fiber,
-  next: Fiber | null,
   lanes: Lanes,
   entangledLanes: Lanes,
   skippedLanes: Lanes,
   deferredLane: Lane,
+};
+
+// Called before another render starts, if this one won't commit. `next` is the
+// node that it would have worked on next, or null if it got to the end.
+export function pauseRender(
+  root: FiberRoot,
+  render: PausableRender,
+  next: Fiber | null,
 ): void {
+  const {
+    attempt: paused,
+    rootWorkInProgress,
+    lanes,
+    entangledLanes,
+    skippedLanes,
+    deferredLane,
+  } = render;
   if (
     !enableResumingInterruptedRenders ||
     lanes === NoLanes ||
     includesBlockingLane(entangledLanes) ||
-    isGestureRender(lanes)
+    isGestureRender(lanes) ||
+    paused.didError
   ) {
-    return;
-  }
-  const paused = getAttempt();
-  if (paused.didError) {
     return;
   }
   paused.root = rootWorkInProgress;
