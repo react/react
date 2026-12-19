@@ -281,7 +281,7 @@ function generateOptions(rand, maxSize) {
     size: 2 + rand.range(maxSize - 1),
     suspense: chance(rand, 40),
     activity: chance(rand, 40),
-    roots: chance(rand, 12) ? 2 : 1,
+    roots: chance(rand, 30) ? 2 + rand.range(2) : 1,
   };
 }
 
@@ -1123,9 +1123,38 @@ async function runCase(environment, testCase, stats) {
   }
 
   // What has to be true for anything that was committed.
+  // A boundary that's on the screen shows its children or its fallback.
+  function checkFallbacks(visible) {
+    const fallbacks = new Set();
+    const collect = nodes =>
+      nodes.forEach(node => {
+        if (node.fallback !== undefined && !node.hidden) {
+          fallbacks.add(node.fallback);
+        }
+        if (node.children) {
+          collect(node.children);
+        }
+      });
+    roots.forEach(root => collect(readScreen(root.getChildren(), false)));
+    const check = spec => {
+      if (
+        spec.kind === 'suspense' &&
+        spec.children.length > 0 &&
+        visible.has(spec.id) &&
+        !fallbacks.has(spec.id) &&
+        !spec.children.some(child => visible.has(child.id))
+      ) {
+        app.fail('fallback', `${spec.id} shows neither children nor fallback`);
+      }
+      spec.children.forEach(check);
+    };
+    testCase.roots.forEach(check);
+  }
+
   function checkCommit() {
     throwFailures();
     const visible = readVisibleNodes();
+    checkFallbacks(visible);
     visible.forEach(({data, children}) => {
       const {id, state} = data;
       if (children[0].text !== '#' + state) {
