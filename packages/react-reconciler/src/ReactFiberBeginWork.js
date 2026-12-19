@@ -131,6 +131,7 @@ import {
   mountChildFibers,
   reconcileChildFibers,
   cloneChildFibers,
+  reconcileChildrenInPlace,
   validateSuspenseListChildren,
 } from './ReactChildFiber';
 import {
@@ -172,6 +173,10 @@ import {
 import type {ActivityInstance, SuspenseInstance} from './ReactFiberConfig';
 import {shouldError, shouldSuspend} from './ReactFiberReconciler';
 import {markDehydratedBoundary} from './ReactFiberPausedRender';
+import {
+  canHavePartialChildren,
+  enablePermanentTree,
+} from './ReactFiberPermanentTree';
 import {
   pushHostContext,
   pushHostContainer,
@@ -338,6 +343,14 @@ export function reconcileChildren(
   nextChildren: any,
   renderLanes: Lanes,
 ) {
+  if (
+    enablePermanentTree &&
+    current !== null &&
+    canHavePartialChildren(workInProgress) &&
+    reconcileChildrenInPlace(current, workInProgress, nextChildren, renderLanes)
+  ) {
+    return;
+  }
   if (current === null) {
     // If this is a fresh new component that hasn't been rendered yet, we
     // won't update its child set by applying minimal side-effects. Instead,

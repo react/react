@@ -46,6 +46,8 @@ import {
   HostPortal,
   Fragment,
   FunctionComponent,
+  HostComponent,
+  SimpleMemoComponent,
 } from './ReactWorkTags';
 import isArray from 'shared/isArray';
 import {
@@ -67,6 +69,9 @@ import {
   canHavePartialChildren,
   enablePermanentTree,
 } from './ReactFiberPermanentTree';
+import {hasChangedProvider} from './ReactFiberNewContext';
+import is from 'shared/objectIs';
+import hasOwnProperty from 'shared/hasOwnProperty';
 import {includesSomeLane} from './ReactFiberLane';
 import {getIsHydrating} from './ReactFiberHydrationContext';
 import {reuseChild} from './ReactFiberPausedRender';
@@ -2267,4 +2272,156 @@ export function validateSuspenseListChildren(
       }
     }
   }
+}
+
+// The same as shallowEqual, but faster if the children are different, which is
+// usually the case.
+function hasSameProps(prevProps: any, nextProps: any): boolean {
+  if (!is(prevProps.children, nextProps.children)) {
+    return false;
+  }
+  let count = 0;
+  for (const name in nextProps) {
+    if (hasOwnProperty.call(nextProps, name)) {
+      if (
+        !is(prevProps[name], nextProps[name]) ||
+        !hasOwnProperty.call(prevProps, name)
+      ) {
+        return false;
+      }
+      count++;
+    }
+  }
+  for (const name in prevProps) {
+    if (hasOwnProperty.call(prevProps, name)) {
+      count--;
+    }
+  }
+  return count === 0;
+}
+
+// Whether a child would render something different with these props. If not,
+// it doesn't have to be worked on.
+function needsWork(child: Fiber, nextProps: any): boolean {
+  const prevProps: any = child.memoizedProps;
+  if (prevProps === nextProps) {
+    return false;
+  }
+  switch (child.tag) {
+    case SimpleMemoComponent:
+      return !hasSameProps(prevProps, nextProps);
+    case HostComponent:
+      switch (child.type) {
+        case 'input':
+        case 'textarea':
+        case 'select':
+          // These are set to their value in every render.
+          return true;
+        default:
+          return !hasSameProps(prevProps, nextProps);
+      }
+    default:
+      return true;
+  }
+}
+
+// If the children are the same nodes in the same order, only the ones that
+// changed have to be worked on, and the list can stay as it is. Returns false if
+// they aren't.
+export function reconcileChildrenInPlace(
+  current: Fiber,
+  workInProgress: Fiber,
+  nextChildren: any,
+  lanes: Lanes,
+): boolean {
+  if (typeof nextChildren !== 'object' || nextChildren === null) {
+    return false;
+  }
+  const isList = isArray(nextChildren);
+  const count = isList ? nextChildren.length : 1;
+  // Something in the children may read a context that changed.
+  const mayHaveContextChange = hasChangedProvider();
+  const firstChild = current.child;
+  let previous: Fiber | null = null;
+  let child = firstChild;
+  let i = 0;
+  for (; i < count; i++) {
+    const nextChild = isList ? nextChildren[i] : nextChildren;
+    if (
+      nextChild === null ||
+      nextChild === undefined ||
+      typeof nextChild === 'boolean'
+    ) {
+      continue;
+    }
+    if (child === null || child.index !== i) {
+      break;
+    }
+    let nextProps: any;
+    let nextRef = null;
+    let isUnchanged;
+    if (typeof nextChild === 'object') {
+      if (nextChild.$$typeof === REACT_ELEMENT_TYPE) {
+        if (
+          child.key !== nextChild.key ||
+          child.elementType !== nextChild.type ||
+          nextChild.type === REACT_FRAGMENT_TYPE
+        ) {
+          break;
+        }
+        nextProps = nextChild.props;
+        if (nextProps.ref !== undefined) {
+          nextRef = nextProps.ref;
+        }
+        isUnchanged =
+          !mayHaveContextChange &&
+          child.ref === nextRef &&
+          !includesSomeLane(child.lanes | child.childLanes, lanes) &&
+          !needsWork(child, nextProps);
+      } else if (
+        isArray(nextChild) &&
+        child.tag === Fragment &&
+        child.key === null
+      ) {
+        nextProps = nextChild;
+        isUnchanged = false;
+      } else {
+        break;
+      }
+    } else if (
+      (typeof nextChild === 'string' || typeof nextChild === 'number') &&
+      nextChild !== '' &&
+      child.tag === HostText
+    ) {
+      // It's a string or a number.
+      nextProps = '' + nextChild;
+      isUnchanged = child.memoizedProps === nextProps;
+    } else {
+      break;
+    }
+    if (!isUnchanged) {
+      const work = createWorkInProgress(child, nextProps);
+      work.return = workInProgress;
+      work.sibling = null;
+      work.ref = nextRef;
+      if (__DEV__ && nextChild.$$typeof === REACT_ELEMENT_TYPE) {
+        work._debugOwner = nextChild._owner;
+      }
+      if (previous === null) {
+        workInProgress.child = work;
+      } else {
+        previous.sibling = work;
+      }
+      previous = work;
+    }
+    child = child.sibling;
+  }
+  if (i < count || child !== null) {
+    // Something was added, removed or moved.
+    workInProgress.child = firstChild;
+    return false;
+  }
+  // If nothing changed, it shares its children with the current fiber.
+  workInProgress.isPartial = previous !== null;
+  return true;
 }

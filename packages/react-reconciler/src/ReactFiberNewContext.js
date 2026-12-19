@@ -32,6 +32,7 @@ import {
   NeedsPropagation,
 } from './ReactFiberFlags';
 
+import {enablePermanentTree} from './ReactFiberPermanentTree';
 import is from 'shared/objectIs';
 import {getHostTransitionProvider} from './ReactFiberHostContext';
 
@@ -79,11 +80,30 @@ export function exitDisallowedContextReadInDEV(): void {
   }
 }
 
+// How many of the providers on the stack have a different value than before.
+let changedProviders: number = 0;
+
+function didProviderChange(providerFiber: Fiber): boolean {
+  const current = providerFiber.alternate;
+  return (
+    current !== null &&
+    providerFiber.tag === ContextProvider &&
+    !is(current.memoizedProps.value, providerFiber.pendingProps.value)
+  );
+}
+
+export function hasChangedProvider(): boolean {
+  return changedProviders > 0;
+}
+
 export function pushProvider<T>(
   providerFiber: Fiber,
   context: ReactContext<T>,
   nextValue: T,
 ): void {
+  if (enablePermanentTree && didProviderChange(providerFiber)) {
+    changedProviders++;
+  }
   // $FlowFixMe[constant-condition]
   if (isPrimaryRenderer) {
     push(valueCursor, context._currentValue, providerFiber);
@@ -130,6 +150,9 @@ export function popProvider(
   context: ReactContext<any>,
   providerFiber: Fiber,
 ): void {
+  if (enablePermanentTree && didProviderChange(providerFiber)) {
+    changedProviders--;
+  }
   const currentValue = valueCursor.current;
 
   // $FlowFixMe[constant-condition]

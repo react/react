@@ -416,7 +416,10 @@ import {
   stopCommittedGesture,
 } from './ReactFiberGestureScheduler';
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
-import {settlePermanentTree} from './ReactFiberPermanentTree';
+import {
+  enablePermanentTree,
+  settlePermanentTree,
+} from './ReactFiberPermanentTree';
 import {
   AlreadyComplete,
   ContinueWithChildren,
@@ -3313,6 +3316,16 @@ function performUnitOfWork(unitOfWork: Fiber): void {
     } else {
       next = beginWork(current, unitOfWork, entangledRenderLanes);
     }
+  }
+
+  if (
+    enablePermanentTree &&
+    next !== null &&
+    current !== null &&
+    next === current.child
+  ) {
+    // It shares its children with the current fiber, so none have work.
+    next = null;
   }
 
   unitOfWork.memoizedProps = unitOfWork.pendingProps;
