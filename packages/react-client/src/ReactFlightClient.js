@@ -2248,13 +2248,12 @@ function fulfillReference(
   initializeChunkIfUnblocked(response, handler);
 }
 
-function fulfillReferenceSlot(
-  response: Response,
+function assignReferenceSlot(
   reference: InitializationReference,
+  parentObject: Object,
   value: any,
-  fulfilledChunk: SomeChunk<any>,
 ): void {
-  const {handler, parentObject, key} = reference;
+  const {handler, key} = reference;
   if (
     key !== __PROTO__ &&
     // $FlowFixMe[constant-condition]
@@ -2281,31 +2280,44 @@ function fulfillReferenceSlot(
     const element: any = handler.value;
     switch (key) {
       case '3':
-        if (__DEV__ && !reference.isDebug) {
-          transferReferencedDebugInfo(handler.chunk, fulfilledChunk);
-        }
         element.props = value;
         break;
       case '4':
-        // This path doesn't call transferReferencedDebugInfo because this reference is to a debug chunk.
         if (__DEV__) {
           element._owner = value;
         }
         break;
       case '5':
-        // This path doesn't call transferReferencedDebugInfo because this reference is to a debug chunk.
         if (__DEV__) {
           element._debugStack = value;
         }
         break;
-      default:
-        if (__DEV__ && !reference.isDebug) {
-          transferReferencedDebugInfo(handler.chunk, fulfilledChunk);
-        }
-        break;
     }
-  } else if (__DEV__ && !reference.isDebug) {
-    transferReferencedDebugInfo(handler.chunk, fulfilledChunk);
+  }
+}
+
+function fulfillReferenceSlot(
+  response: Response,
+  reference: InitializationReference,
+  value: any,
+  fulfilledChunk: SomeChunk<any>,
+): void {
+  const {handler, parentObject, key} = reference;
+  assignReferenceSlot(reference, parentObject, value);
+
+  if (__DEV__ && !reference.isDebug) {
+    if (
+      isElementFields(parentObject) &&
+      typeof handler.value === 'object' &&
+      handler.value !== null &&
+      handler.value.$$typeof === REACT_ELEMENT_TYPE &&
+      (key === '4' || key === '5')
+    ) {
+      // This reference is to a debug chunk, the owner or stack of an
+      // element, whose debug info is not transferred.
+    } else {
+      transferReferencedDebugInfo(handler.chunk, fulfilledChunk);
+    }
   }
 }
 
