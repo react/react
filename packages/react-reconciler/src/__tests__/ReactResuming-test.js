@@ -689,4 +689,401 @@ describe('ReactResuming', () => {
     expect(renders).toBe(10);
     expect(root).toMatchRenderedOutput('[9]0123456789');
   });
+
+  describe('bugs of earlier implementations', () => {
+    it('deletes what is current when a kept parent removes a child', async () => {
+      let setPage;
+      let setCount;
+      function Counter() {
+        const [count, _setCount] = useState(0);
+        setCount = _setCount;
+        useEffect(() => {
+          Scheduler.log('mount ' + count);
+          return () => Scheduler.log('unmount ' + count);
+        }, [count]);
+        return <span>{count}</span>;
+      }
+      function Page() {
+        const [page, _setPage] = useState(0);
+        setPage = _setPage;
+        return (
+          <>
+            {page === 0 ? <Counter key="counter" /> : null}
+            <Text key="A" text={'A' + page} />
+            <Text key="B" text={'B' + page} />
+          </>
+        );
+      }
+      const root = await renderNextToInput(<Page />);
+      assertLog(['A0', 'B0', 'mount 0']);
+
+      startTransition(() => setPage(1));
+      await waitFor(['A1']);
+      // The paused tree has already decided to delete this component.
+      ReactNoop.flushSync(() => setCount(1));
+      assertLog(['unmount 0', 'mount 1']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          []
+          <span>1</span>
+          {'A0'}
+          {'B0'}
+        </>,
+      );
+      await waitForAll(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['B1', 'unmount 1']
+          : ['A1', 'B1', 'unmount 1'],
+      );
+      expect(root).toMatchRenderedOutput('[]A1B1');
+    });
+
+    it('mounts again if a context changed that only a new component reads', async () => {
+      const Theme = React.createContext('light');
+      let setTheme;
+      let setPage;
+      function New() {
+        return <Text text={'new:' + useContext(Theme)} />;
+      }
+      function Provider({children}) {
+        const [theme, _setTheme] = useState('light');
+        setTheme = _setTheme;
+        return <Theme value={theme}>{children}</Theme>;
+      }
+      function Page() {
+        const [page, _setPage] = useState(0);
+        setPage = _setPage;
+        return page === 1 ? (
+          <div>
+            <New />
+            <Text text="B" />
+          </div>
+        ) : null;
+      }
+      const root = await renderNextToInput(
+        <Provider>
+          <Page />
+        </Provider>,
+      );
+      startTransition(() => setPage(1));
+      await waitFor(['new:light']);
+      ReactNoop.flushSync(() => setTheme('dark'));
+      await act(() => {});
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput(
+        <>
+          []<div>new:darkB</div>
+        </>,
+      );
+    });
+
+    it('commits a class with its own props and state', async () => {
+      let setPage;
+      let setOther;
+      let instance;
+      class Class extends React.Component {
+        state = {derived: null};
+        static getDerivedStateFromProps(props) {
+          return {derived: 'state' + props.page};
+        }
+        componentDidUpdate(prevProps, prevState) {
+          Scheduler.log(
+            `update ${prevProps.page}->${this.props.page} ` +
+              `${prevState.derived}->${this.state.derived}`,
+          );
+        }
+        render() {
+          instance = this;
+          return <Text text={'class' + this.props.page} />;
+        }
+      }
+      function Page() {
+        const [page, _setPage] = useState(0);
+        const [other, _setOther] = useState(0);
+        setPage = _setPage;
+        setOther = _setOther;
+        return (
+          <>
+            <Class page={page} other={other} />
+            <Text text={'B' + page} />
+          </>
+        );
+      }
+      const root = await renderNextToInput(<Page />);
+      assertLog(['class0', 'B0']);
+
+      startTransition(() => setPage(1));
+      await waitFor(['class1']);
+      // Unrelated, so the class is kept.
+      ReactNoop.flushSync(() => setInput('x'));
+      await waitForAll(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['B1', 'update 0->1 state0->state1']
+          : ['class1', 'B1', 'update 0->1 state0->state1'],
+      );
+      expect(instance.props.page).toBe(1);
+
+      startTransition(() => setPage(2));
+      await waitFor(['class2']);
+      // Renders the class again, with other props.
+      ReactNoop.flushSync(() => setOther(1));
+      assertLog(['class1', 'B1', 'update 1->1 state1->state1']);
+      expect(instance.props.page).toBe(1);
+      expect(instance.state.derived).toBe('state1');
+      await waitForAll(['class2', 'B2', 'update 1->2 state1->state2']);
+      expect(instance.props.page).toBe(2);
+      expect(instance.state.derived).toBe('state2');
+      expect(root).toMatchRenderedOutput('[x]class2B2');
+    });
+
+    it('does not bring back an interrupted update that was undone', async () => {
+      const setLeaves = [];
+      let setStep;
+      function Leaf({n, step}) {
+        const [active, setActive] = useState(false);
+        Scheduler.log('render');
+        setLeaves[n] = setActive;
+        return `${step}${active ? '*' : ''} `;
+      }
+      function Branch({from, depth, step}) {
+        const [own, setOwn] = useState(0);
+        Scheduler.log('render');
+        if (depth === 0) {
+          setStep = setOwn;
+        }
+        const value = depth === 0 ? own : step;
+        const size = 27 / 3 ** depth;
+        return size === 1 ? (
+          <Leaf n={from} step={value} />
+        ) : (
+          [0, 1, 2].map(i => (
+            <Branch
+              key={i}
+              from={from + (i * size) / 3}
+              depth={depth + 1}
+              step={value}
+            />
+          ))
+        );
+      }
+      const components = 40 + 27;
+      // Interrupt after every component.
+      for (let n = 1; n < components; n++) {
+        const root = ReactNoop.createRoot();
+        await act(() => root.render(<Branch from={0} depth={0} />));
+        assertLog(new Array(components).fill('render'));
+
+        startTransition(() => setStep(1));
+        await waitFor(new Array(n).fill('render'));
+        ReactNoop.flushSync(() => setLeaves[17](true));
+        assertLog(['render']);
+        startTransition(() => setStep(0));
+        await act(() => {});
+        Scheduler.unstable_clearLog();
+        const expected = Array.from({length: 27}, (_, leaf) =>
+          leaf === 17 ? '0* ' : '0 ',
+        ).join('');
+        expect(root).toMatchRenderedOutput(expected);
+      }
+    });
+  });
+
+  describe('several updates', () => {
+    // Two counters and an input. Remembers everything that was on the screen.
+    async function setup() {
+      const set = {};
+      const screens = [];
+      const values = {};
+      function Counter({name}) {
+        const [value, setValue] = useState('');
+        set[name] = setValue;
+        React.useLayoutEffect(() => {
+          values[name] = value;
+          if (name === 'C' || value !== '') {
+            screens.push(JSON.stringify(values));
+          }
+        }, [name, value]);
+        return <Text text={`${name}:${value} `} />;
+      }
+      const root = await renderNextToInput(
+        <>
+          <Counter name="A" />
+          <Counter name="B" />
+          <Counter name="C" />
+        </>,
+      );
+      Scheduler.unstable_clearLog();
+      const add = (name, letter) => set[name](v => v + letter);
+      screens.length = 0;
+      return {root, add, screens};
+    }
+
+    it('shows updates in the same lane together if one is made while paused', async () => {
+      const {root, add, screens} = await setup();
+      let setOther;
+      function Other() {
+        const [other, _setOther] = useState(0);
+        setOther = _setOther;
+        return other;
+      }
+      const otherRoot = ReactNoop.createRoot();
+      await act(() => otherRoot.render(<Other />));
+
+      startTransition(() => {
+        add('A', '1');
+        add('B', '1');
+        add('C', '1');
+      });
+      await waitFor(['A:1 ']);
+      ReactNoop.flushSync(() => setInput('x'));
+
+      // There are 10 lanes for transitions, and they are reused in order. Go
+      // through all the others, so that the next one is in the paused lane.
+      for (let i = 0; i < 9; i++) {
+        startTransition(() => setOther(i));
+        await null;
+      }
+      startTransition(() => add('A', '2'));
+      await act(() => {});
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput('[x]A:12 B:1 C:1 ');
+      expect(screens.filter(screen => screen.includes('"A":"1"'))).toEqual([]);
+    });
+
+    it('keeps the order of updates to the same state', async () => {
+      const {root, add} = await setup();
+      startTransition(() => add('A', '1'));
+      await waitFor(['A:1 ']);
+      ReactNoop.flushSync(() => add('A', '2'));
+      startTransition(() => add('A', '3'));
+      ReactNoop.flushSync(() => add('A', '4'));
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput('[]A:24 B: C: ');
+      await act(() => {});
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput('[]A:1234 B: C: ');
+    });
+
+    it('finishes several transitions that interrupt each other', async () => {
+      const {root, add} = await setup();
+      startTransition(() => {
+        add('A', '1');
+        add('B', '1');
+      });
+      await waitFor(['A:1 ']);
+      ReactNoop.flushSync(() => setInput('x'));
+      await null;
+      startTransition(() => {
+        add('B', '2');
+        add('C', '2');
+      });
+      ReactNoop.flushSync(() => add('C', '3'));
+      await null;
+      startTransition(() => add('A', '4'));
+      ReactNoop.flushSync(() => setInput('xy'));
+      Scheduler.unstable_clearLog();
+      await act(() => {});
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput('[xy]A:14 B:12 C:23 ');
+    });
+  });
+
+  describe('cache and stores', () => {
+    // @gate !disableClientCache
+    it('uses the same cached values after a pause', async () => {
+      const load = React.cache(key => {
+        Scheduler.log('load ' + key);
+        return {key};
+      });
+      const seen = [];
+      let setPage;
+      function Reader({name, page}) {
+        const value = load('page' + page);
+        seen.push(value);
+        return <Text text={name + value.key} />;
+      }
+      function Urgent() {
+        const [count, setCount] = useState(0);
+        setInput = setCount;
+        // In another lane, so it has its own cache.
+        load('urgent' + count);
+        return count;
+      }
+      function Page() {
+        const [page, _setPage] = useState(0);
+        setPage = _setPage;
+        return ['A', 'B', 'C'].map(name => (
+          <Reader key={name} name={name} page={page} />
+        ));
+      }
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <>
+            <Urgent />
+            <Page />
+          </>,
+        ),
+      );
+      Scheduler.unstable_clearLog();
+      seen.length = 0;
+
+      startTransition(() => setPage(1));
+      await waitFor(['load page1', 'Apage1']);
+      ReactNoop.flushSync(() => setInput(1));
+      assertLog(['load urgent1']);
+      await waitFor(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['Bpage1']
+          : ['Apage1', 'Bpage1'],
+      );
+      ReactNoop.flushSync(() => setInput(2));
+      assertLog(['load urgent2']);
+      // It's never loaded again.
+      await waitForAll(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['Cpage1']
+          : ['Apage1', 'Bpage1', 'Cpage1'],
+      );
+      expect(new Set(seen).size).toBe(1);
+      expect(root).toMatchRenderedOutput('2Apage1Bpage1Cpage1');
+    });
+
+    [false, true].forEach(expires => {
+      it(`never shows an outdated store value${expires ? ' if the transition expires' : ''}`, async () => {
+        let value = 'old';
+        const subscribe = () => () => {};
+        const shown = [];
+        let setPage;
+        function Reader({name}) {
+          const current = useSyncExternalStore(subscribe, () => value);
+          React.useLayoutEffect(() => {
+            shown.push(name + current);
+          });
+          return <Text text={name + current} />;
+        }
+        function Page() {
+          const [page, _setPage] = useState(0);
+          setPage = _setPage;
+          return page === 1
+            ? ['A', 'B', 'C'].map(name => <Reader key={name} name={name} />)
+            : null;
+        }
+        const root = await renderNextToInput(<Page />);
+
+        startTransition(() => setPage(1));
+        await waitFor(['Aold']);
+        ReactNoop.flushSync(() => setInput('x'));
+        // Nothing is subscribed yet, so React isn't told.
+        value = 'new';
+        if (expires) {
+          Scheduler.unstable_advanceTime(10000);
+        }
+        await act(() => {});
+        Scheduler.unstable_clearLog();
+        expect(root).toMatchRenderedOutput('[x]AnewBnewCnew');
+        expect(shown).toEqual(['Anew', 'Bnew', 'Cnew']);
+      });
+    });
+  });
 });

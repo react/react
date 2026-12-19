@@ -8,7 +8,7 @@
  */
 
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
-import type {Lanes} from './ReactFiberLane';
+import type {Lane, Lanes} from './ReactFiberLane';
 
 import {enableResumingInterruptedRenders} from 'shared/ReactFeatureFlags';
 
@@ -74,6 +74,7 @@ let borrowingRoot: FiberRoot | null = null;
 // The render that is being continued, and the nodes in it that were kept but
 // that we haven't come across yet.
 let resumedRender: PausedRender | null = null;
+let resumedRoot: FiberRoot | null = null;
 const keptFibers: Set<Fiber> = new Set();
 
 function canContinueInside(fiber: Fiber): boolean {
@@ -160,6 +161,7 @@ export function resumeRenderOrStartBorrowing(
   lanes: Lanes,
 ): PausedRender | null {
   resumedRender = null;
+  resumedRoot = null;
   keptFibers.clear();
   borrowingRoot = null;
   if (!enableResumingInterruptedRenders) {
@@ -176,6 +178,7 @@ export function resumeRenderOrStartBorrowing(
       return null;
     }
     resumedRender = paused;
+    resumedRoot = root;
     keptFibers.add(workInProgress);
     return paused;
   }
@@ -185,6 +188,10 @@ export function resumeRenderOrStartBorrowing(
   }
   borrowingRoot = root;
   return null;
+}
+
+export function didResumePausedRender(root: FiberRoot): boolean {
+  return enableResumingInterruptedRenders && resumedRoot === root;
 }
 
 export function shouldBorrowFiber(current: Fiber): boolean {
@@ -242,12 +249,33 @@ export function returnBorrowedFibers(root: FiberRoot): void {
   }
 }
 
-// Called when an update is added to its queue. While nodes are borrowed, the
-// paused tree isn't connected to the current one, so it has to be told.
-export function markUpdateInPausedRender(root: FiberRoot, fiber: Fiber): void {
+// Called when an update is added to its queue.
+export function markUpdateInPausedRender(
+  root: FiberRoot,
+  fiber: Fiber,
+  lane: Lane,
+): void {
   if (!enableResumingInterruptedRenders) {
     return;
   }
+  const workInProgressRootFiber = root.current.alternate;
+  if (
+    resumedRender !== null &&
+    workInProgressRootFiber !== null &&
+    keptFibers.has(workInProgressRootFiber)
+  ) {
+    // The paused render is about to continue. If the update is in its lanes, it
+    // has to be shown together with what was already rendered.
+    if (includesSomeLane(resumedRender.lanes, lane)) {
+      markOutdated(resumedRender, fiber);
+      if (fiber.alternate !== null) {
+        markOutdated(resumedRender, fiber.alternate);
+      }
+    }
+    return;
+  }
+  // While nodes are borrowed, the paused tree isn't connected to the current
+  // one, so it has to be told about every update.
   const borrowed = root.borrowedFibers;
   const paused = root.pausedRender;
   if (borrowed === null || paused === null) {

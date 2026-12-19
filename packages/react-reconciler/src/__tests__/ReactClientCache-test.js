@@ -244,7 +244,7 @@ describe('ReactClientCache', () => {
     assertLog(['Compute A2']);
   });
 
-  // @gate !disableClientCache
+  // @gate !disableClientCache || enableResumingInterruptedRenders
   it('reuses cached results when an interrupted render restarts', async () => {
     let setUrgent;
     function Urgent() {
@@ -278,7 +278,11 @@ describe('ReactClientCache', () => {
       ReactNoop.flushSync(() => setUrgent(1));
       assertLog(['Urgent 1']);
     });
-    assertLog(['Urgent 1', 'Render A1', 'Yield 1', 'Yield 2']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Urgent 1', 'Yield 2']
+        : ['Urgent 1', 'Render A1', 'Yield 1', 'Yield 2'],
+    );
     expect(root).toMatchRenderedOutput('A1');
   });
 

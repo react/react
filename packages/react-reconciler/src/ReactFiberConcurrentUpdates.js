@@ -304,7 +304,7 @@ function markUpdateLaneFromFiberToRoot(
 
   if (node.tag === HostRoot) {
     const root: FiberRoot = node.stateNode;
-    markUpdateInPausedRender(root, sourceFiber);
+    markUpdateInPausedRender(root, sourceFiber, lane);
     if (isHidden && update !== null) {
       markHiddenUpdate(root, update, lane);
     }

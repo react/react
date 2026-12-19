@@ -1,0 +1,123 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * @emails react-core
+ */
+
+'use strict';
+
+let React;
+let ReactDOMClient;
+let ReactDOMServer;
+let Scheduler;
+let act;
+let assertLog;
+let waitFor;
+let waitForAll;
+let startTransition;
+let useState;
+let Activity;
+let Suspense;
+
+// A transition is paused, and what interrupts it is hydration.
+describe('ReactDOMResumingHydration', () => {
+  let container;
+
+  beforeEach(() => {
+    jest.resetModules();
+    React = require('react');
+    ReactDOMClient = require('react-dom/client');
+    ReactDOMServer = require('react-dom/server');
+    Scheduler = require('scheduler');
+    ({startTransition, useState, Activity, Suspense} = React);
+    ({act, assertLog, waitFor, waitForAll} = require('internal-test-utils'));
+    container = document.createElement('div');
+    document.body.appendChild(container);
+  });
+
+  afterEach(() => {
+    document.body.removeChild(container);
+  });
+
+  const boundaries = {
+    Suspense: ({children}) => (
+      <Suspense fallback="Loading">{children}</Suspense>
+    ),
+    Activity: ({children}) => <Activity>{children}</Activity>,
+  };
+
+  Object.keys(boundaries).forEach(name => {
+    it(`hydrates ${name} for a click while a transition is paused`, async () => {
+      const Boundary = boundaries[name];
+      let setPage;
+      function Text({text}) {
+        Scheduler.log(text);
+        return <i>{text}</i>;
+      }
+      function Button() {
+        const [clicks, setClicks] = useState(0);
+        Scheduler.log('Button' + clicks);
+        return <button onClick={() => setClicks(c => c + 1)}>{clicks}</button>;
+      }
+      const dehydrated = (
+        <Boundary>
+          <Button />
+        </Boundary>
+      );
+      function Page() {
+        const [page, _setPage] = useState(0);
+        setPage = _setPage;
+        return ['A', 'B', 'C'].map(key => <Text key={key} text={key + page} />);
+      }
+      function App() {
+        return (
+          <>
+            <p>
+              <Page />
+            </p>
+            {dehydrated}
+          </>
+        );
+      }
+      container.innerHTML = ReactDOMServer.renderToString(<App />);
+      Scheduler.unstable_clearLog();
+      const button = container.getElementsByTagName('button')[0];
+      const text = () => container.getElementsByTagName('p')[0].textContent;
+
+      await act(async () => {
+        ReactDOMClient.hydrateRoot(container, <App />);
+        // Hydrates the shell, but not the boundary.
+        await waitFor(['A0', 'B0', 'C0']);
+
+        startTransition(() => setPage(1));
+        await waitFor(['A1']);
+        expect(text()).toBe('A0B0C0');
+        button.click();
+        await null;
+        // The click hydrates the boundary first, then updates it.
+        expect(button.textContent).toBe('1');
+        expect(text()).toBe('A0B0C0');
+        assertLog(['Button0', 'Button1']);
+        button.click();
+        await null;
+        expect(button.textContent).toBe('2');
+        assertLog(['Button2']);
+        await waitForAll(
+          gate(flags => flags.enableResumingInterruptedRenders)
+            ? ['B1', 'C1']
+            : ['A1', 'B1', 'C1'],
+        );
+      });
+      expect(text()).toBe('A1B1C1');
+      // It's the server's node, and still works.
+      expect(container.getElementsByTagName('button')[0]).toBe(button);
+      expect(button.textContent).toBe('2');
+      await act(() => button.click());
+      assertLog(['Button3']);
+      expect(button.textContent).toBe('3');
+    });
+  });
+});

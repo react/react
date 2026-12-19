@@ -416,6 +416,7 @@ import {
   AlreadyComplete,
   ContinueWithChildren,
   RenderFromCurrent,
+  didResumePausedRender,
   discardPausedRender,
   getResumedWorkStatus,
   pauseRender,
@@ -1196,7 +1197,9 @@ export function performWorkOnRoot(
     ? renderRootConcurrent(root, lanes)
     : renderRootSync(root, lanes, true);
 
-  let renderWasConcurrent = shouldTimeSlice;
+  // If this continued a paused render, other things happened in between, even if
+  // the rest of it didn't yield.
+  let renderWasConcurrent = shouldTimeSlice || didResumePausedRender(root);
 
   do {
     if (exitStatus === RootInProgress) {
