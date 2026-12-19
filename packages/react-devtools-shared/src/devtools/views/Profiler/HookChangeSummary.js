@@ -110,12 +110,19 @@ const filterHooks = (
 type Props = {|
   fiberID: number,
   hooks: ChangeDescription['hooks'],
+  storeCount?: ChangeDescription['storeCount'],
   state: ChangeDescription['state'],
   displayMode?: 'detailed' | 'compact',
 |};
 
 const HookChangeSummary: component(...props: Props) = memo(
-  ({hooks, fiberID, state, displayMode = 'detailed'}: Props) => {
+  ({
+    hooks,
+    storeCount = 0,
+    fiberID,
+    state,
+    displayMode = 'detailed',
+  }: Props) => {
     const {parseHookNames, toggleParseHookNames, inspectedElement} = useContext(
       InspectedElementContext,
     );
@@ -147,8 +154,14 @@ const HookChangeSummary: component(...props: Props) = memo(
 
     const hookParsingFailed = parseHookNames && hookNames === null;
 
+    // A conditional read can move between custom Hooks. The inspected
+    // tree cannot tell us where a store was read in an earlier commit.
+    const storeSummary =
+      storeCount > 0 ? (
+        <div>{storeCount === 1 ? '• Store changed' : '• Stores changed'}</div>
+      ) : null;
     if (!hooks?.length) {
-      return <span>No hooks changed</span>;
+      return storeSummary ?? <span>No hooks changed</span>;
     }
 
     if (
@@ -159,9 +172,12 @@ const HookChangeSummary: component(...props: Props) = memo(
       const hookIds = hooks.map(hookId => String(hookId + 1));
       const hookWord = hookIds.length === 1 ? '• Hook' : '• Hooks';
       return (
-        <span>
-          {hookWord} {hookListFormatter.format(hookIds)} changed
-        </span>
+        <>
+          <span>
+            {hookWord} {hookListFormatter.format(hookIds)} changed
+          </span>
+          {storeSummary}
+        </>
       );
     }
 
@@ -202,6 +218,7 @@ const HookChangeSummary: component(...props: Props) = memo(
             hookNames={hookNames}
           />
         ))}
+        {storeSummary}
       </div>
     );
   },

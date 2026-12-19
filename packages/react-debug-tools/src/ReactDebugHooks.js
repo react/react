@@ -10,6 +10,7 @@ import type {StackFrame as ParsedStackFrame} from 'error-stack-parser';
 import type {
   Awaited,
   ReactContext,
+  ReactStore,
   StartTransitionOptions,
   Usable,
   Thenable,
@@ -36,6 +37,7 @@ import {
   REACT_MEMO_CACHE_SENTINEL,
   REACT_CONTEXT_TYPE,
   REACT_RECOVERABLE_TYPE,
+  REACT_STORE_TYPE,
 } from 'shared/ReactSymbols';
 import hasOwnProperty from 'shared/hasOwnProperty';
 
@@ -114,6 +116,17 @@ function getPrimitiveStackCache(): Map<string, Array<any>> {
         };
         Dispatcher.use(recoverable as any);
         Dispatcher.use({
+          $$typeof: REACT_STORE_TYPE,
+          _reducer: null,
+          _committed: null,
+          _transition: null,
+          _initial: null,
+          _owner: null,
+          _notify: null,
+          _readers: null,
+          update() {},
+        } as any);
+        Dispatcher.use({
           then() {},
           status: 'fulfilled',
           value: null,
@@ -144,6 +157,23 @@ function getPrimitiveStackCache(): Map<string, Array<any>> {
 }
 
 let currentFiber: null | Fiber = null;
+
+function readStore<T>(store: ReactStore<T>): T {
+  // Show the value the component rendered with, if it read this store.
+  if (currentFiber !== null) {
+    const updateQueue: any = currentFiber.updateQueue;
+    if (updateQueue != null && updateQueue.storeReads != null) {
+      // Pairs of a store and the value that was read.
+      const storeReads = updateQueue.storeReads;
+      for (let i = 0; i < storeReads.length; i += 2) {
+        if (storeReads[i] === store) {
+          return storeReads[i + 1];
+        }
+      }
+    }
+  }
+  return store._latest;
+}
 let currentHook: null | Hook = null;
 let currentContextDependency: null | ContextDependency<mixed> = null;
 let currentThenableIndex: number = 0;
@@ -260,6 +290,21 @@ function use<T>(usable: Usable<T>): T {
       hookLog.push({
         displayName: context.displayName || 'Context',
         primitive: 'Context (use)',
+        stackError: new Error(),
+        value,
+        debugInfo: null,
+        dispatcherHookName: 'Use',
+      });
+
+      return value;
+    } else if (usable.$$typeof === REACT_STORE_TYPE) {
+      const store: ReactStore<T> = usable as any;
+      const value = readStore(store);
+
+      hookLog.push({
+        // Like use(context), show what was read rather than "Use".
+        displayName: 'Store',
+        primitive: 'Store',
         stackError: new Error(),
         value,
         debugInfo: null,
@@ -1114,6 +1159,8 @@ function buildTree(
     const id =
       primitive === 'Context' ||
       primitive === 'Context (use)' ||
+      // Stores don't use a slot in the list of Hooks.
+      primitive === 'Store' ||
       primitive === 'DebugValue' ||
       primitive === 'Promise' ||
       primitive === 'Unresolved' ||

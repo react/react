@@ -70,6 +70,13 @@ export type ReactContext<T> = {
   displayName?: string,
 };
 
+export type ReactStore<T> = {
+  $$typeof: symbol,
+  _initial: T,
+  _latest: T,
+  set: (next: T) => void,
+};
+
 export type ReactPortal = {
   $$typeof: symbol | number,
   key: ReactKey,
@@ -165,7 +172,11 @@ export type StartTransitionOptions = {
   name?: string,
 };
 
-export type Usable<T> = Thenable<T> | ReactContext<T> | ReactRecoverable;
+export type Usable<T> =
+  | Thenable<T>
+  | ReactContext<T>
+  | ReactRecoverable
+  | ReactStore<T>;
 
 export type ReactCustomFormAction = {
   name?: string,

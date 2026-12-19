@@ -219,6 +219,17 @@ export function enqueueConcurrentClassUpdate<State>(
   );
 }
 
+// A store already knows its root. Its subscriptions can be installed
+// during mutation, before Placement flags on ancestors are cleared.
+export function enqueueConcurrentStoreUpdate(
+  root: FiberRoot,
+  fiber: Fiber,
+  lane: Lane,
+): void {
+  enqueueUpdate(fiber, null, null, lane);
+  concurrentQueues[concurrentQueuesIndex - 1] = root;
+}
+
 export function enqueueConcurrentRenderForLane(
   fiber: Fiber,
   lane: Lane,
