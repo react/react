@@ -236,8 +236,13 @@ describe('ReactResumingRegressions', () => {
         <>
           <span prop={count} />
           {child}
+          <Last />
         </>
       );
+    }
+    // So that there's something left to interrupt.
+    function Last() {
+      return null;
     }
     function Other() {
       const [other, _setOther] = useState(0);

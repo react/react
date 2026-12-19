@@ -2085,7 +2085,7 @@ function completeWork(
           if (
             (!enableLegacyHidden ||
               workInProgress.tag !== LegacyHiddenComponent) &&
-            workInProgress.subtreeFlags & (Placement | Update)
+            workInProgress.subtreeFlags & (Placement | Update | HostUpdate)
           ) {
             workInProgress.flags |= Visibility;
           }

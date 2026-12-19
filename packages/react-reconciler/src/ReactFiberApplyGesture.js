@@ -840,7 +840,7 @@ function insertDestinationClonesOfFiber(
           // We cannot apply mutations to Host Singletons since by definition
           // they cannot be cloned. Therefore we warn in DEV if this commit
           // had any effect.
-          if (flags & Update) {
+          if (flags & (Update | HostUpdate)) {
             const newProps = finishedWork.memoizedProps;
             const oldProps = current.memoizedProps;
             const instance = finishedWork.stateNode;

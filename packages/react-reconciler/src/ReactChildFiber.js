@@ -70,11 +70,11 @@ import {canRenderPartialChildren} from './ReactFiberPermanentTree';
 import {hasPartialChildren} from './ReactFiberPermanentFiber';
 import {PartialChildrenMode} from './ReactTypeOfMode';
 import {
-  addLeafUpdate,
-  canHaveLeafUpdates,
-  clearLeafUpdates,
-  isLeafUpdate,
-} from './ReactFiberLeafUpdates';
+  canHaveDirectUpdates,
+  clearDirectUpdates,
+  updateDirectly,
+  NeedsFiber,
+} from './ReactFiberDirectUpdates';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {isInRevealedTree} from './ReactFiberHiddenContext';
 import is from 'shared/objectIs';
@@ -2420,7 +2420,8 @@ export function reconcileChildrenInPlace(
   const count = isList ? nextChildren.length : 1;
   // Something in the children may read a context that changed.
   const mayHaveContextChange = hasChangedProvider();
-  const mayHaveLeafUpdates = canHaveLeafUpdates(workInProgress);
+  const mayHaveDirectUpdates =
+    !mayHaveContextChange && canHaveDirectUpdates(workInProgress);
   const firstChild = current.child;
   let previous: Fiber | null = null;
   let child = firstChild;
@@ -2485,12 +2486,13 @@ export function reconcileChildrenInPlace(
     if (isUnchanged) {
       disconnectUnusedWork(child, workInProgress);
     } else if (
-      mayHaveLeafUpdates &&
-      isLeafUpdate(child, nextProps) &&
-      child.ref === nextRef
+      mayHaveDirectUpdates &&
+      child.ref === nextRef &&
+      // A component somewhere below may have work, even if its element is the same.
+      !includesSomeLane(child.lanes | child.childLanes, lanes) &&
+      updateDirectly(workInProgress, child, nextProps) !== NeedsFiber
     ) {
       disconnectUnusedWork(child, workInProgress);
-      addLeafUpdate(workInProgress, child, nextProps);
     } else {
       const work =
         reuseChild(child, nextProps) || createWorkInProgress(child, nextProps);
@@ -2512,7 +2514,7 @@ export function reconcileChildrenInPlace(
   if (i < count || child !== null) {
     // Something was added, removed or moved.
     workInProgress.child = firstChild;
-    clearLeafUpdates(workInProgress);
+    clearDirectUpdates(workInProgress);
     return false;
   }
   // If nothing changed, it shares its children with the current fiber.

@@ -27,7 +27,7 @@ import {
   getPermanentFiber,
   hasPartialChildren,
 } from './ReactFiberPermanentFiber';
-import {forEachLeafUpdate, hasLeafUpdates} from './ReactFiberLeafUpdates';
+import {forEachDirectUpdate, hasDirectUpdates} from './ReactFiberDirectUpdates';
 import {isInRevealedTree} from './ReactFiberHiddenContext';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {
@@ -341,9 +341,9 @@ export function trackChangesOfCommit(
         markContextChanged(pausedRenders, HostTransitionContext);
       }
     }
-    if (hasLeafUpdates(finished)) {
+    if (hasDirectUpdates(finished)) {
       getNodeChanges(root, permanent).below = change;
-      forEachLeafUpdate(finished, leaf => {
+      forEachDirectUpdate(finished, leaf => {
         getNodeChanges(root, leaf).self = change;
       });
     }

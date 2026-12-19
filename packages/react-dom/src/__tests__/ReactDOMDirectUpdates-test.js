@@ -1,0 +1,344 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * @emails react-core
+ */
+
+'use strict';
+
+let React;
+let ReactDOMClient;
+let ReactDOM;
+let Scheduler;
+let act;
+let waitFor;
+let waitForAll;
+
+// Elements whose props or text change are updated without fibers. See
+// ReactFiberDirectUpdates.
+describe('ReactDOMDirectUpdates', () => {
+  jest.setTimeout(600000);
+
+  let container;
+  let root;
+
+  beforeEach(() => {
+    jest.resetModules();
+    React = require('react');
+    ReactDOM = require('react-dom');
+    ReactDOMClient = require('react-dom/client');
+    Scheduler = require('scheduler');
+    ({act, waitFor, waitForAll} = require('internal-test-utils'));
+    container = document.createElement('div');
+    document.body.appendChild(container);
+    root = ReactDOMClient.createRoot(container);
+  });
+
+  afterEach(() => {
+    document.body.removeChild(container);
+  });
+
+  const render = element => act(() => root.render(element));
+
+  it('updates back to elements that were rendered before', async () => {
+    const Page = ({element}) => element;
+    const elements = [0, 1].map(value => (
+      <div>
+        <p title={'title ' + value}>
+          <b>{value}</b>
+          {'text ' + value}
+        </p>
+        <i>same</i>
+      </div>
+    ));
+    const order = [0, 1, 0, 1, 1, 0];
+    for (let i = 0; i < order.length; i++) {
+      const index = order[i];
+      await render(<Page element={elements[index]} />);
+      expect(container.innerHTML).toBe(
+        `<div><p title="title ${index}"><b>${index}</b>text ${index}</p>` +
+          '<i>same</i></div>',
+      );
+    }
+  });
+
+  it('updates components inside of elements that are the same', async () => {
+    const Context = React.createContext('');
+    let setCount;
+    function Count() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return <b>{count + React.useContext(Context)}</b>;
+    }
+    const same = (
+      <p>
+        <Count />
+      </p>
+    );
+    let setTitle;
+    function Page() {
+      const [title, _setTitle] = React.useState('a');
+      setTitle = _setTitle;
+      return (
+        <div title={title}>
+          <section>{same}</section>
+        </div>
+      );
+    }
+    const page = <Page />;
+    const text = () => container.querySelector('b').textContent;
+    await render(<Context value="x">{page}</Context>);
+    expect(text()).toBe('0x');
+    await act(() => setTitle('b'));
+    await act(() => {
+      setTitle('c');
+      setCount(1);
+    });
+    expect(text()).toBe('1x');
+    await act(() => {
+      root.render(<Context value="y">{page}</Context>);
+      setTitle('d');
+    });
+    expect(text()).toBe('1y');
+    expect(container.firstChild.title).toBe('d');
+  });
+
+  it('calls the event handler of the last render', async () => {
+    const log = [];
+    const Button = ({value}) => (
+      <div>
+        <button onClick={() => log.push(value)}>Same text</button>
+      </div>
+    );
+    for (let value = 0; value < 3; value++) {
+      await render(<Button value={value} />);
+      container.querySelector('button').click();
+    }
+    expect(log).toEqual([0, 1, 2]);
+  });
+
+  it('attaches a ref that changes', async () => {
+    const log = [];
+    const Page = ({value}) => (
+      <div>
+        <p ref={element => log.push(element === null ? 'detach' : value)}>
+          {value}
+        </p>
+      </div>
+    );
+    await render(<Page value={0} />);
+    await render(<Page value={1} />);
+    expect(log).toEqual([0, 'detach', 1]);
+  });
+
+  it('continues a paused render after an element that it changes was updated', async () => {
+    let setA;
+    let setB;
+    function Later() {
+      Scheduler.log('Later');
+      return null;
+    }
+    const Cell = React.memo(({a, b}) => (
+      <div title={a}>
+        <p>{a}</p>
+        <p>{b}</p>
+      </div>
+    ));
+    function Page() {
+      const [a, _setA] = React.useState(0);
+      const [b, _setB] = React.useState(0);
+      setA = _setA;
+      setB = _setB;
+      return (
+        <>
+          <Cell a={a} b={b} />
+          <Later />
+          <Later />
+        </>
+      );
+    }
+    await render(<Page />);
+    Scheduler.unstable_clearLog();
+    React.startTransition(() => setA(1));
+    await waitFor(['Later']);
+    ReactDOM.flushSync(() => setB(1));
+    Scheduler.unstable_clearLog();
+    expect(container.innerHTML).toBe('<div title="0"><p>0</p><p>1</p></div>');
+    await waitForAll(['Later', 'Later']);
+    expect(container.innerHTML).toBe('<div title="1"><p>1</p><p>1</p></div>');
+  });
+
+  it('keeps hidden content hidden if it updates', async () => {
+    let setText;
+    function Content() {
+      const [text, _setText] = React.useState('a');
+      setText = _setText;
+      return (
+        <p style={{color: text === 'a' ? 'red' : 'blue'}}>
+          <b>{text}</b>
+        </p>
+      );
+    }
+    await render(
+      <React.Activity mode="hidden">
+        <Content />
+      </React.Activity>,
+    );
+    const element = container.querySelector('p');
+    expect(element.style.display).toBe('none');
+    await act(() => setText('b'));
+    expect(element.textContent).toBe('b');
+    expect(element.style.color).toBe('blue');
+    expect(element.style.display).toBe('none');
+  });
+
+  // DIRECT_UPDATES_TREES=5000 runs more.
+  it('has the same result as rendering from scratch', async () => {
+    const Context = React.createContext(0);
+    let seed = 1;
+    const random = max => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % max;
+    };
+    let nextKey = 0;
+    const tags = ['div', 'p', 'b', 'i', 'section', 'input', 'select', 'svg'];
+    const kinds = {
+      Plain: props => props.children,
+      Memo: React.memo(props => props.children),
+      Reads: ({children}) => (
+        <u>
+          {React.useContext(Context)}
+          {children}
+        </u>
+      ),
+      Provides: ({value, children}) => (
+        <Context value={value}>{children}</Context>
+      ),
+    };
+    // Describes an element, so that it can be changed.
+    const create = depth => {
+      const roll = random(depth > 3 ? 4 : 12);
+      if (roll < 2) {
+        return {text: random(5)};
+      }
+      if (roll === 2) {
+        return {nothing: [null, false, undefined][random(3)]};
+      }
+      const node = {
+        type: tags[random(depth > 3 ? 4 : tags.length)],
+        props: {title: 't' + random(3), 'data-x': random(2)},
+        key: random(4) === 0 ? 'k' + nextKey++ : null,
+        isStatic: random(5) === 0,
+        children: [],
+      };
+      if (roll > 8) {
+        node.type = Object.keys(kinds)[random(4)];
+        node.props = {value: random(3)};
+      }
+      if (node.type !== 'input') {
+        const count = random(4);
+        for (let i = 0; i < count; i++) {
+          node.children.push(create(depth + 1));
+        }
+      }
+      if (node.type === 'select') {
+        node.children = [
+          {type: 'option', props: {}, key: null, children: [{text: 1}]},
+        ];
+      }
+      return node;
+    };
+    const change = (node, depth) => {
+      if (!node.children) {
+        return random(3) === 0 ? create(depth) : node;
+      }
+      if (random(14) === 0) {
+        return create(depth);
+      }
+      if (random(3) === 0) {
+        // Nothing in it changes.
+        return node;
+      }
+      const next = {...node, props: {...node.props}, element: undefined};
+      if (random(3) === 0) {
+        if ('title' in next.props && random(3) === 0) {
+          delete next.props.title;
+        } else {
+          next.props.title = 't' + random(3);
+        }
+        next.props.value = 'value' in node.props ? random(3) : next.props.value;
+        if (next.props.value === undefined) {
+          delete next.props.value;
+        }
+      }
+      next.children = node.children.map(child => change(child, depth + 1));
+      if (random(12) === 0 && node.type !== 'input') {
+        next.children.splice(random(4), random(2), create(depth + 1));
+      }
+      return next;
+    };
+    const toElement = node => {
+      if (node.text !== undefined) {
+        return node.text;
+      }
+      if (!node.children) {
+        return node.nothing;
+      }
+      if (node.isStatic && node.element) {
+        return node.element;
+      }
+      const type = kinds[node.type] || node.type;
+      const props = {...node.props};
+      if (node.key !== null) {
+        props.key = node.key;
+      }
+      if (type === 'input') {
+        delete props.children;
+        node.element = React.createElement(type, props);
+      } else {
+        node.element = React.createElement(
+          type,
+          props,
+          ...node.children.map(toElement),
+        );
+      }
+      return node.element;
+    };
+    const App = ({element}) => <main>{element}</main>;
+    const error = console.error;
+    // Some of it is nested in ways that aren't valid.
+    console.error = () => {};
+    try {
+      const trees = +process.env.DIRECT_UPDATES_TREES || 60;
+      for (let i = 0; i < trees; i++) {
+        root = ReactDOMClient.createRoot(document.createElement('div'));
+        let node = create(0);
+        for (let step = 0; step < 12; step++) {
+          const current = node;
+          const element = toElement(current);
+          ReactDOM.flushSync(() => root.render(<App element={element} />));
+          const fresh = document.createElement('div');
+          const freshRoot = ReactDOMClient.createRoot(fresh);
+          ReactDOM.flushSync(() => freshRoot.render(<App element={element} />));
+          const updated = root._internalRoot.containerInfo;
+          if (!updated.isEqualNode(fresh)) {
+            throw new Error(
+              `Tree ${i}, step ${step}\nExpected: ${fresh.innerHTML}\n` +
+                `Received: ${updated.innerHTML}`,
+            );
+          }
+          freshRoot.unmount();
+          // React cleans up its roots in a microtask.
+          await null;
+          Scheduler.unstable_flushAllWithoutAsserting();
+          node = change(node, 0);
+        }
+      }
+    } finally {
+      console.error = error;
+    }
+  });
+});

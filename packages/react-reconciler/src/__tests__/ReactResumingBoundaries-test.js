@@ -166,7 +166,8 @@ describe('ReactResumingBoundaries', () => {
           }
           expect({n, ...outcome.result}).toEqual({n, ...expected});
         }
-        expect(interruptions).toBeGreaterThan(2);
+        // Elements that only change their props are no work to interrupt.
+        expect(interruptions).toBeGreaterThan(1);
       });
     });
   });

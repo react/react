@@ -158,7 +158,7 @@ import {
   pickArbitraryLane,
 } from './ReactFiberLane';
 import {PartialChildrenMode, StrictLegacyMode} from './ReactTypeOfMode';
-import {clearLeafUpdates} from './ReactFiberLeafUpdates';
+import {clearDirectUpdates} from './ReactFiberDirectUpdates';
 import {
   shouldSetTextContent,
   isSuspenseInstancePending,
@@ -347,7 +347,7 @@ export function reconcileChildren(
   renderLanes: Lanes,
 ) {
   if (enablePermanentTree) {
-    clearLeafUpdates(workInProgress);
+    clearDirectUpdates(workInProgress);
     if (nextChildren === null && current !== null && current.child === null) {
       // There's nothing to compare, for example in an element with only text.
       workInProgress.child = null;

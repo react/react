@@ -16,7 +16,7 @@ import {
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 
-import {settleLeafUpdates} from './ReactFiberLeafUpdates';
+import {settleDirectUpdates} from './ReactFiberDirectUpdates';
 import {
   PermanentFiberId,
   hasPartialChildren,
@@ -150,7 +150,7 @@ const MAX_DEPTH = 500;
 function settle(work: Fiber, permanent: Fiber, depth: number): void {
   const firstChild = work.child;
   const isShared = firstChild === permanent.child;
-  settleLeafUpdates(work);
+  settleDirectUpdates(work);
   moveContent(work, permanent);
   if (permanent.tag === Fragment && permanent.stateNode !== null) {
     updateFragmentInstanceFiber(permanent, permanent.stateNode);

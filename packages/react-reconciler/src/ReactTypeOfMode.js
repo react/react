@@ -27,5 +27,8 @@ export const SuspenseyImagesMode = /*            */ 0b0100000;
 export const PartialChildrenMode = /*            */ 0b1000000;
 // There's a ViewTransition somewhere below. It's not reset if that unmounts.
 export const HasViewTransitionMode = /*         */ 0b10000000;
+// It's an element that can't be updated without a fiber, because of something in
+// it. See ReactFiberDirectUpdates.
+export const NeedsFiberMode = /*               */ 0b100000000;
 export const ModesOfOneFiber: TypeOfMode =
-  PartialChildrenMode | HasViewTransitionMode;
+  PartialChildrenMode | HasViewTransitionMode | NeedsFiberMode;

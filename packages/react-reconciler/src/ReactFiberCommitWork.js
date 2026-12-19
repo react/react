@@ -237,7 +237,7 @@ import {
   commitHostMount,
   commitHostHydratedInstance,
   commitHostUpdate,
-  commitLeafUpdates,
+  commitDirectUpdates,
   commitHostTextUpdate,
   commitHostResetTextContent,
   commitShowHideSuspenseBoundary,
@@ -2093,7 +2093,7 @@ function commitMutationEffectsOnFiber(
         }
       }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitLeafUpdates(finishedWork);
+      commitDirectUpdates(finishedWork);
       commitReconciliationEffects(finishedWork, lanes);
 
       if (flags & Update) {
@@ -2262,7 +2262,7 @@ function commitMutationEffectsOnFiber(
 
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
 
-      commitLeafUpdates(finishedWork);
+      commitDirectUpdates(finishedWork);
       offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden;
 
       commitReconciliationEffects(finishedWork, lanes);
