@@ -39,6 +39,7 @@ import {
   enableSchedulingProfiler,
   enableTransitionTracing,
   enableNoCloningMemoCache,
+  enableResumingInterruptedRenders,
   enableViewTransition,
   enableGestureTransition,
 } from 'shared/ReactFeatureFlags';
@@ -3942,7 +3943,13 @@ function isRenderPhaseUpdate(fiber: Fiber): boolean {
   const alternate = fiber.alternate;
   return (
     fiber === currentlyRenderingFiber ||
-    (alternate !== null && alternate === currentlyRenderingFiber)
+    (alternate !== null &&
+      (alternate === currentlyRenderingFiber ||
+        // The component may be rendering with a temporary fiber.
+        // See ReactFiberPausedRender.
+        (enableResumingInterruptedRenders &&
+          alternate.alternate !== null &&
+          alternate.alternate === currentlyRenderingFiber)))
   );
 }
 

@@ -171,7 +171,6 @@ import {
 } from './ReactFiberConfig';
 import type {ActivityInstance, SuspenseInstance} from './ReactFiberConfig';
 import {shouldError, shouldSuspend} from './ReactFiberReconciler';
-import {resumeComponent, saveRenderedComponent} from './ReactFiberResuming';
 import {
   pushHostContext,
   pushHostContainer,
@@ -439,46 +438,22 @@ function updateForwardRef(
 
   // The rest is a fork of updateFunctionComponent
   prepareToReadContext(workInProgress, renderLanes);
-  let nextChildren;
-  let hasId = false;
-  const resumed = resumeComponent(
+  if (enableSchedulingProfiler) {
+    markComponentRenderStarted(workInProgress);
+  }
+
+  const nextChildren = renderWithHooks(
     current,
     workInProgress,
     render,
-    nextProps,
+    propsWithoutRef,
     ref,
     renderLanes,
   );
-  if (resumed !== null) {
-    didReceiveUpdate = true;
-    nextChildren = resumed.children;
-  } else {
-    if (enableSchedulingProfiler) {
-      markComponentRenderStarted(workInProgress);
-    }
-    nextChildren = renderWithHooks(
-      current,
-      workInProgress,
-      render,
-      propsWithoutRef,
-      ref,
-      renderLanes,
-    );
-    hasId = checkDidRenderIdHook();
-    if (enableSchedulingProfiler) {
-      markComponentRenderStopped();
-    }
-    if (current === null || didReceiveUpdate) {
-      saveRenderedComponent(
-        current,
-        workInProgress,
-        render,
-        nextProps,
-        ref,
-        nextChildren,
-        renderLanes,
-      );
-    }
+  const hasId = checkDidRenderIdHook();
+
+  if (enableSchedulingProfiler) {
+    markComponentRenderStopped();
   }
 
   if (current !== null && !didReceiveUpdate) {
@@ -1547,24 +1522,13 @@ function updateFunctionComponent(
     context = getMaskedContext(workInProgress, unmaskedContext);
   }
 
-  prepareToReadContext(workInProgress, renderLanes);
   let nextChildren;
-  let hasId = false;
-  const resumed = resumeComponent(
-    current,
-    workInProgress,
-    Component,
-    nextProps,
-    context,
-    renderLanes,
-  );
-  if (resumed !== null) {
-    didReceiveUpdate = true;
-    nextChildren = resumed.children;
-  } else {
-    if (enableSchedulingProfiler) {
-      markComponentRenderStarted(workInProgress);
-    }
+  let hasId;
+  prepareToReadContext(workInProgress, renderLanes);
+  if (enableSchedulingProfiler) {
+    markComponentRenderStarted(workInProgress);
+  }
+  if (__DEV__) {
     nextChildren = renderWithHooks(
       current,
       workInProgress,
@@ -1574,20 +1538,19 @@ function updateFunctionComponent(
       renderLanes,
     );
     hasId = checkDidRenderIdHook();
-    if (enableSchedulingProfiler) {
-      markComponentRenderStopped();
-    }
-    if (current === null || didReceiveUpdate) {
-      saveRenderedComponent(
-        current,
-        workInProgress,
-        Component,
-        nextProps,
-        context,
-        nextChildren,
-        renderLanes,
-      );
-    }
+  } else {
+    nextChildren = renderWithHooks(
+      current,
+      workInProgress,
+      Component,
+      nextProps,
+      context,
+      renderLanes,
+    );
+    hasId = checkDidRenderIdHook();
+  }
+  if (enableSchedulingProfiler) {
+    markComponentRenderStopped();
   }
 
   if (current !== null && !didReceiveUpdate) {
@@ -1631,18 +1594,6 @@ export function replayFunctionComponent(
   const hasId = checkDidRenderIdHook();
   if (enableSchedulingProfiler) {
     markComponentRenderStopped();
-  }
-
-  if (current === null || didReceiveUpdate) {
-    saveRenderedComponent(
-      current,
-      workInProgress,
-      Component,
-      workInProgress.pendingProps,
-      secondArg,
-      nextChildren,
-      renderLanes,
-    );
   }
 
   if (current !== null && !didReceiveUpdate) {
@@ -3862,6 +3813,41 @@ function checkScheduledUpdateOrContext(
     return true;
   }
   return false;
+}
+
+// Enters a node that began before the render was interrupted, to continue with
+// its children. See canContinueInside in ReactFiberPausedRender.
+export function pushResumedWork(
+  workInProgress: Fiber,
+  renderLanes: Lanes,
+): void {
+  switch (workInProgress.tag) {
+    case HostRoot: {
+      pushHostRootContext(workInProgress);
+      const root: FiberRoot = workInProgress.stateNode;
+      pushRootTransition(workInProgress, root, renderLanes);
+      if (enableTransitionTracing) {
+        pushRootMarkerInstance(workInProgress);
+      }
+      resetHydrationState();
+      break;
+    }
+    case HostComponent:
+      pushHostContext(workInProgress);
+      break;
+    case ClassComponent:
+      if (isLegacyContextProvider(workInProgress.type)) {
+        pushLegacyContextProvider(workInProgress);
+      }
+      break;
+    case ContextProvider:
+      pushProvider(
+        workInProgress,
+        workInProgress.type,
+        workInProgress.memoizedProps.value,
+      );
+      break;
+  }
 }
 
 function attemptEarlyBailoutIfNoScheduledUpdate(

@@ -44,6 +44,7 @@ import {
   enableSuspenseyImages,
   enableOptimisticKey,
 } from 'shared/ReactFeatureFlags';
+import {borrowFiber, shouldBorrowFiber} from './ReactFiberPausedRender';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
 import {
   ClassComponent,
@@ -293,7 +294,7 @@ function createFiberImplObject(
   return fiber;
 }
 
-const createFiber = enableObjectFiber
+export const createFiber = enableObjectFiber
   ? createFiberImplObject
   : createFiberImplClass;
 
@@ -318,7 +319,9 @@ export function isFunctionClassComponent(
 
 // This is used to create an alternate fiber to do work on.
 export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
-  let workInProgress = current.alternate;
+  let workInProgress = shouldBorrowFiber(current)
+    ? borrowFiber(current, pendingProps)
+    : current.alternate;
   if (workInProgress === null) {
     // We use a double buffering pooling technique because we know that we'll
     // only ever need at most two versions of a tree. We pool the "other" unused

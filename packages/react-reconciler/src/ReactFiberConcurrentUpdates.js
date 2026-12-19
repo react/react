@@ -28,7 +28,10 @@ import {NoLane, NoLanes, mergeLanes, markHiddenUpdate} from './ReactFiberLane';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
 import {HostRoot, OffscreenComponent} from './ReactWorkTags';
 import {OffscreenVisible} from './ReactFiberOffscreenComponent';
-import {invalidateRenderedComponent} from './ReactFiberResuming';
+import {
+  getPermanentFiber,
+  markUpdateInPausedRender,
+} from './ReactFiberPausedRender';
 
 export type ConcurrentUpdate = {
   next: ConcurrentUpdate,
@@ -79,8 +82,6 @@ export function finishQueueingConcurrentUpdates(root: FiberRoot): void {
       continue;
     }
 
-    invalidateRenderedComponent(root, fiber);
-
     // $FlowFixMe[invalid-compare]
     if (queue !== null && update !== null) {
       const pending = queue.pending;
@@ -114,11 +115,12 @@ export function getConcurrentlyUpdatedLanesForRoot(root: FiberRoot): Lanes {
 }
 
 function enqueueUpdate(
-  fiber: Fiber,
+  updatedFiber: Fiber,
   queue: ConcurrentQueue | null,
   update: ConcurrentUpdate | null,
   lane: Lane,
 ) {
+  const fiber = getPermanentFiber(updatedFiber);
   // Don't update the `childLanes` on the return path yet. If we already in
   // the middle of rendering, wait until after it has completed.
   concurrentQueues[concurrentQueuesIndex++] = fiber;
@@ -246,10 +248,11 @@ export function unsafe_markUpdateLaneFromFiberToRoot(
 }
 
 function markUpdateLaneFromFiberToRoot(
-  sourceFiber: Fiber,
+  updatedFiber: Fiber,
   update: ConcurrentUpdate | null,
   lane: Lane,
 ): null | FiberRoot {
+  const sourceFiber = getPermanentFiber(updatedFiber);
   // Update the source fiber's lanes
   sourceFiber.lanes = mergeLanes(sourceFiber.lanes, lane);
   let alternate = sourceFiber.alternate;
@@ -258,9 +261,10 @@ function markUpdateLaneFromFiberToRoot(
   }
   // Walk the parent path to the root and update the child lanes.
   let isHidden = false;
-  let parent = sourceFiber.return;
+  let parentOrPausedParent = sourceFiber.return;
   let node = sourceFiber;
-  while (parent !== null) {
+  while (parentOrPausedParent !== null) {
+    const parent = getPermanentFiber(parentOrPausedParent);
     parent.childLanes = mergeLanes(parent.childLanes, lane);
     alternate = parent.alternate;
     if (alternate !== null) {
@@ -295,11 +299,12 @@ function markUpdateLaneFromFiberToRoot(
     }
 
     node = parent;
-    parent = parent.return;
+    parentOrPausedParent = parent.return;
   }
 
   if (node.tag === HostRoot) {
     const root: FiberRoot = node.stateNode;
+    markUpdateInPausedRender(root, sourceFiber);
     if (isHidden && update !== null) {
       markHiddenUpdate(root, update, lane);
     }
@@ -308,7 +313,8 @@ function markUpdateLaneFromFiberToRoot(
   return null;
 }
 
-function getRootForUpdatedFiber(sourceFiber: Fiber): FiberRoot | null {
+function getRootForUpdatedFiber(updatedFiber: Fiber): FiberRoot | null {
+  const sourceFiber = getPermanentFiber(updatedFiber);
   // TODO: We will detect and infinite update loop and throw even if this fiber
   // has already unmounted. This isn't really necessary but it happens to be the
   // current behavior we've used for several release cycles. Consider not

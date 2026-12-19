@@ -18,6 +18,8 @@ let assertConsoleErrorDev;
 let assertLog;
 let waitFor;
 let waitForAll;
+let waitForPaint;
+let ContinuousEventPriority;
 let startTransition;
 let useState;
 let useEffect;
@@ -59,6 +61,9 @@ describe('ReactResuming', () => {
     assertLog = InternalTestUtils.assertLog;
     waitFor = InternalTestUtils.waitFor;
     waitForAll = InternalTestUtils.waitForAll;
+    waitForPaint = InternalTestUtils.waitForPaint;
+    ContinuousEventPriority =
+      require('react-reconciler/constants').ContinuousEventPriority;
   });
 
   function Text({text}) {
@@ -305,6 +310,51 @@ describe('ReactResuming', () => {
     await act(() => finish());
     Scheduler.unstable_clearLog();
     expect(root).toMatchRenderedOutput('[]Count:11 Other:1');
+  });
+
+  it('does not lose an urgent update to a parent of the interrupted work', async () => {
+    let setShown;
+    const setCounts = {};
+    function Child({name}) {
+      const [count, setCount] = useState(0);
+      setCounts[name] = setCount;
+      return <Text text={name + count} />;
+    }
+    function Parent() {
+      const [shown, _setShown] = useState(true);
+      setShown = _setShown;
+      return shown ? (
+        <>
+          <Child name="A" />
+          <Child name="B" />
+        </>
+      ) : (
+        'hidden'
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<Parent />));
+    assertLog(['A0', 'B0']);
+    // Update once, so that the state setters belong to fibers that the next
+    // render works on.
+    await act(() => {
+      setCounts.A(1);
+      setCounts.B(1);
+    });
+    assertLog(['A1', 'B1']);
+
+    startTransition(() => {
+      setCounts.A(2);
+      setCounts.B(2);
+    });
+    await waitFor(['A2']);
+    ReactNoop.unstable_runWithPriority(ContinuousEventPriority, () => {
+      setShown(false);
+    });
+    await waitForPaint([]);
+    expect(root).toMatchRenderedOutput('hidden');
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('hidden');
   });
 
   it('includes an urgent update that was made before the transition ones', async () => {
