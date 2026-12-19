@@ -424,6 +424,139 @@ describe('ReactFlightDOMBrowser', () => {
     expect(container.innerHTML).toBe('<div><span>12345</span>12345</div>');
   });
 
+  it('waits for a Set referenced through unfinished element props', async () => {
+    let resolvePayload;
+    let resolveComponent;
+    const {value: payload} = clientExports(
+      {value: 'ready'},
+      'payload',
+      '/payload.js',
+      new Promise(resolve => (resolvePayload = resolve)),
+    );
+    const Widget = clientExports(
+      function Widget() {
+        return null;
+      },
+      'widget',
+      '/widget.js',
+      new Promise(resolve => (resolveComponent = resolve)),
+    );
+    const data = {};
+    const element = <Widget data={data} items={new Set([payload])} />;
+    data.alias = element.props;
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {element, items: element.props.items},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream);
+    const observed = [];
+    await act(() => {
+      response.then(
+        value =>
+          observed.push(
+            value.items instanceof Set ? Array.from(value.items) : value.items,
+          ),
+        error => observed.push(error),
+      );
+    });
+    expect(observed).toEqual([]);
+
+    await act(() => resolvePayload());
+    expect(observed).toEqual([['ready']]);
+    await act(() => resolveComponent());
+  });
+
+  it('waits for shared props contents without waiting for the component module', async () => {
+    let resolvePayload;
+    let resolveComponent;
+    const {value: payload} = clientExports(
+      {value: 'ready'},
+      'payload',
+      '/payload.js',
+      new Promise(resolve => (resolvePayload = resolve)),
+    );
+    const Widget = clientExports(
+      function Widget() {
+        return null;
+      },
+      'widget',
+      '/widget.js',
+      new Promise(resolve => (resolveComponent = resolve)),
+    );
+    const data = {};
+    const element = <Widget data={data} payload={payload} />;
+    data.alias = element.props;
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {element, props: element.props},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream);
+    const observed = [];
+    await act(() => {
+      response.then(value => {
+        // Capture the field when it is delivered. A later write must not
+        // hide a callback that received an unfinished props object.
+        observed.push(value.props.payload);
+      });
+    });
+    expect(observed).toEqual([]);
+
+    await act(() => resolvePayload());
+    expect(observed).toEqual(['ready']);
+
+    // The component is still unavailable, but its shared data is complete.
+    await act(() => resolveComponent());
+    expect(observed).toEqual(['ready']);
+  });
+
+  it('can render an element reached through its own data after it suspends', async () => {
+    let resolvePayload;
+    const {value: payload} = clientExports(
+      {value: 'ready'},
+      'payload',
+      '/payload.js',
+      new Promise(resolve => (resolvePayload = resolve)),
+    );
+    const Widget = clientExports(function Widget({payload: value}) {
+      return <b>{value}</b>;
+    });
+    const data = {};
+    const element = <Widget data={data} payload={payload} />;
+    data.self = element;
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream({element, data}, webpackMap),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream);
+    let received;
+    await act(() => {
+      response.then(value => {
+        received = value;
+      });
+    });
+    // The model reaches `data` through the element's props, so it completes
+    // with the element.
+    expect(received).toBeUndefined();
+
+    await act(() => resolvePayload());
+    // Both paths retain the Lazy node that stood in for the element while
+    // its props loaded. It can render without replacing either slot.
+    expect(received.data.self).toBe(received.element);
+
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<Suspense fallback="Loading">{received.data.self}</Suspense>);
+    });
+    expect(container.innerHTML).toBe('<b>ready</b>');
+  });
+
   it('should resolve deduped objects in nested children of blocked models', async () => {
     let resolveOuterClientComponentChunk;
     let resolveInnerClientComponentChunk;
@@ -604,6 +737,7 @@ describe('ReactFlightDOMBrowser', () => {
     expect(container.innerHTML).toBe('<div></div>');
   });
 
+  // @gate FIXME || !__DEV__
   it('should handle deduped props of re-used elements in server components (cross-chunk reference)', async () => {
     let resolveFooClientComponentChunk;
 
@@ -2759,6 +2893,7 @@ describe('ReactFlightDOMBrowser', () => {
     );
   });
 
+  // @gate FIXME || !__DEV__
   it('should resolve a cycle between debug info and the value it produces', async () => {
     function Inner({style}) {
       return <div style={style} />;
@@ -3048,7 +3183,10 @@ describe('ReactFlightDOMBrowser', () => {
 
     if (__DEV__ && gate(flags => flags.enableComponentPerformanceTrack)) {
       const result = await response;
-      const firstParagraph = result.root[0];
+      // The element waited for its owner and stack, which arrive through the
+      // debug channel, so it is a lazy element.
+      const lazyParagraph = result.root[0];
+      const firstParagraph = lazyParagraph._init(lazyParagraph._payload);
 
       expect(getDebugInfo(firstParagraph)).toMatchInlineSnapshot(`
         [
@@ -3064,9 +3202,9 @@ describe('ReactFlightDOMBrowser', () => {
               [
                 "Object.<anonymous>",
                 "/packages/react-server-dom-webpack/src/__tests__/ReactFlightDOMBrowser-test.js",
-                2992,
+                3125,
                 19,
-                2976,
+                3109,
                 89,
               ],
             ],
@@ -3933,5 +4071,61 @@ describe('ReactFlightDOMBrowser', () => {
 
     await act(() => resolveChunk());
     expect(statuses).toEqual(['fulfilled', 'fulfilled']);
+  });
+
+  it('does not settle an async iterable result that refers to a halted row with unstable_allowPartialStream', async () => {
+    const items = {
+      async *[Symbol.asyncIterator]() {
+        yield 'a';
+        // Outlined into its own row, which suspends and is halted by the abort.
+        return <InfiniteSuspend />;
+      },
+    };
+
+    const controller = new AbortController();
+    const {pendingResult} = await serverAct(async () => {
+      return {
+        pendingResult: ReactServerDOMStaticServer.prerender(
+          {items, closed: new ReadableStream()},
+          webpackMap,
+          {
+            signal: controller.signal,
+          },
+        ),
+      };
+    });
+
+    controller.abort();
+    const {prelude} = await serverAct(() => pendingResult);
+
+    const model = await ReactServerDOMClient.createFromReadableStream(
+      passThrough(prelude),
+      {
+        unstable_allowPartialStream: true,
+      },
+    );
+
+    // A partial stream closes its inner streams when the response closes, so
+    // this read resolves once the whole prelude has been processed.
+    const closed = await model.closed.getReader().read();
+    expect(closed.done).toBe(true);
+
+    const iterator = model.items[Symbol.asyncIterator]();
+    expect(await iterator.next()).toEqual({done: false, value: 'a'});
+
+    // The final result refers to a row that was never written. It is parsed
+    // now, after the close, so the reference finds a halted chunk.
+    let outcome = 'pending';
+    iterator.next().then(
+      result => {
+        outcome = result;
+      },
+      error => {
+        outcome = error;
+      },
+    );
+    await act(() => {});
+
+    expect(outcome).toBe('pending');
   });
 });

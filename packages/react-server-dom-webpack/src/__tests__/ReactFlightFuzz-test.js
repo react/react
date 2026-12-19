@@ -1180,7 +1180,6 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
         ],
       }));
 
-    // @gate FIXME
     it('props object referenced again while a prop is loading', () =>
       runGraph({
         nodes: {
@@ -1205,9 +1204,7 @@ describe.each(['node', 'edge'])('ReactFlightFuzz (%s)', host => {
         roots: {entry: 'element', other: 'selected'},
       }));
 
-    // This fails on most runs until references are fulfilled early.
-    // eslint-disable-next-line jest/no-disabled-tests
-    it.skip('element reaching itself through its props', () =>
+    it('element reaching itself through its props', () =>
       runGraph({
         nodes: {
           payload: {module: 'export-0'},
