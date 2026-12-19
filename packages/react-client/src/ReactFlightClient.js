@@ -130,6 +130,9 @@ import {injectInternals} from './ReactFlightClientDevToolsHook';
 
 import {OMITTED_PROP_ERROR} from 'shared/ReactFlightPropertyAccess';
 
+import type {WaitForestNode} from 'shared/ReactFlightWaitForest';
+import {findWaitRoot, linkWait, cutWait} from 'shared/ReactFlightWaitForest';
+
 import ReactVersion from 'shared/ReactVersion';
 
 import isArray from 'shared/isArray';
@@ -433,6 +436,11 @@ type QueuedListeners = {
   chunk: null | InitializedChunk<any>,
 };
 
+type QueuedReference = {
+  reference: InitializationReference,
+  value: any,
+};
+
 type Response = {
   _bundlerConfig: ServerConsumerModuleMap,
   _serverReferenceConfig: null | ServerManifest,
@@ -441,8 +449,12 @@ type Response = {
   _encodeFormAction: void | EncodeFormActionCallback,
   _nonce: ?string,
   _chunks: Map<number, SomeChunk<any>>,
+  _handlers: WeakMap<SomeChunk<any>, InitializationHandler>,
   _queuedListeners: null | Array<QueuedListeners>,
+  _queuedGroupChecks: Array<BlockedGroup>,
   _isFlushing: boolean,
+  _queuedReferences: null | Array<QueuedReference>,
+  _isContinuingReferences: boolean,
   _stringDecoder: StringDecoder,
   _closed: boolean,
   _closedReason: mixed,
@@ -766,20 +778,50 @@ function wakeChunk<T>(
     }
     return;
   }
+  flushWork(response, listeners, value, chunk);
+}
+
+function flushGroupChecks(response: Response): void {
+  if (!response._isFlushing && response._queuedGroupChecks.length > 0) {
+    flushWork(response, null, undefined, null);
+  }
+}
+
+function flushWork<T>(
+  response: Response,
+  listeners: null | Array<InitializationReference | (T => mixed)>,
+  value: T,
+  chunk: null | InitializedChunk<T>,
+): void {
   response._isFlushing = true;
   try {
-    notifyListeners(response, listeners, value, chunk);
-    // Notifying the listeners can queue more.
-    for (let i = 0; ; i++) {
-      const queued = response._queuedListeners;
-      if (queued === null || i === queued.length) {
+    if (listeners !== null) {
+      notifyListeners(response, listeners, value, chunk);
+    }
+    const checks = response._queuedGroupChecks;
+    let nextListeners = 0;
+    let nextCheck = 0;
+    // Notifying listeners and checking groups can both queue more.
+    for (;;) {
+      for (;;) {
+        const queued = response._queuedListeners;
+        if (queued === null || nextListeners === queued.length) {
+          break;
+        }
+        const next = queued[nextListeners++];
+        notifyListeners(response, next.listeners, next.value, next.chunk);
+      }
+      if (nextCheck === checks.length) {
         break;
       }
-      const next = queued[i];
-      notifyListeners(response, next.listeners, next.value, next.chunk);
+      // A group is checked when no chunk is in the middle of telling its
+      // listeners. A check before that could see a group whose member has
+      // failed without the others knowing.
+      checkBlockedGroup(response, checks[nextCheck++]);
     }
   } finally {
     response._queuedListeners = null;
+    response._queuedGroupChecks.length = 0;
     response._isFlushing = false;
   }
 }
@@ -797,7 +839,7 @@ function notifyListeners<T>(
     } else if (chunk === null) {
       rejectReference(response, listener.handler, value);
     } else {
-      fulfillReference(response, listener, value);
+      releaseReference(response, listener, chunk);
     }
   }
 
@@ -812,33 +854,6 @@ function rejectChunk(
   error: mixed,
 ): void {
   wakeChunk(response, listeners, error, null);
-}
-
-function resolveBlockedCycle<T>(
-  resolvedChunk: SomeChunk<T>,
-  reference: InitializationReference,
-): null | InitializationHandler {
-  const referencedChunk = reference.handler.chunk;
-  if (referencedChunk === null) {
-    return null;
-  }
-  if (referencedChunk === resolvedChunk) {
-    // We found the cycle. We can resolve the blocked cycle now.
-    return reference.handler;
-  }
-  const resolveListeners = referencedChunk.value;
-  if (resolveListeners !== null) {
-    for (let i = 0; i < resolveListeners.length; i++) {
-      const listener = resolveListeners[i];
-      if (typeof listener !== 'function') {
-        const foundHandler = resolveBlockedCycle(resolvedChunk, listener);
-        if (foundHandler !== null) {
-          return foundHandler;
-        }
-      }
-    }
-  }
-  return null;
 }
 
 function wakeChunkIfInitialized<T>(
@@ -1070,9 +1085,23 @@ function resolveModuleChunk<T>(
   }
 }
 
+// Until a reference is fulfilled, its slot holds the reference object itself.
+// This tag tells it apart from a parsed value.
+const UNFULFILLED_REFERENCE_TYPE: symbol = Symbol('react.flight.reference');
+function isUnfulfilledReference(value: any): boolean {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    value.$$typeof === UNFULFILLED_REFERENCE_TYPE
+  );
+}
+
 type InitializationReference = {
+  $$typeof: symbol,
   handler: InitializationHandler,
-  parentObject: Object,
+  // The slot that the reference fills is `parentObject[key]`. `parentObject` is
+  // null if the reference only waits for a chunk.
+  parentObject: null | Object,
   key: string,
   map: (
     response: Response,
@@ -1083,6 +1112,26 @@ type InitializationReference = {
   path: Array<string>,
   // The chunk the reference waits for.
   chunk: SomeChunk<any>,
+  // For a Set or a Map: the collection itself. It is created empty and put in
+  // the slot before its entries are fulfilled.
+  collection: null | Set<any> | Map<any, any>,
+  // Whether the handler has stopped waiting for this reference.
+  released: boolean,
+  // Whether the slot holds its final value. In DEV, a debug entry is the
+  // exception: it counts as fulfilled before it is created. See
+  // constructReference.
+  fulfilled: boolean,
+  // If the path reached a slot that is not fulfilled yet, the reference waits
+  // for that slot. `pathIndex` is where to continue in `path`.
+  pathIndex: number,
+  // The references whose paths wait for this one's slot.
+  listeners: null | Array<InitializationReference>,
+  // For a reference whose value is built by `map`, like a Map: the value that
+  // `map` reads, while a slot in it is not fulfilled yet, and how far the
+  // search for such a slot has got.
+  input: any,
+  inputIndex: number,
+  inputNames: null | Array<string>,
   isDebug?: boolean, // DEV-only
 };
 type PendingInitializationHandler = {
@@ -1092,7 +1141,11 @@ type PendingInitializationHandler = {
   // The controller of a stream whose chunk is blocked on its debug info. Null
   // for every other model.
   reason: null | FlightStreamController,
+  // How many of `references` are not released yet.
   deps: number,
+  references: null | Array<InitializationReference>,
+  // The group this handler is in. Null until its first group check.
+  group: null | BlockedGroup,
   errored: false,
 };
 type ErroredInitializationHandler = {
@@ -1102,8 +1155,28 @@ type ErroredInitializationHandler = {
   // The error the handler was rejected with.
   reason: mixed,
   deps: number,
+  references: null | Array<InitializationReference>,
+  group: null | BlockedGroup,
   errored: true,
 };
+
+// Handlers whose chunks wait on each other, so they have to be initialized
+// together. When two groups are merged, one of them takes all the handlers,
+// and the other one is left empty.
+type BlockedGroup = {
+  size: number,
+  handlers: Array<InitializationHandler>,
+  // The references of these handlers that a check has not looked at yet, and
+  // the one that the group is waiting for now.
+  unchecked: Array<InitializationReference>,
+  waitingFor: null | InitializationReference,
+  checkQueued: boolean,
+  // Used by the link-cut tree in ReactFlightWaitForest.
+  pathParent: null | WaitForestNode,
+  pathLeft: null | WaitForestNode,
+  pathRight: null | WaitForestNode,
+};
+
 type InitializationHandler =
   | PendingInitializationHandler
   | ErroredInitializationHandler;
@@ -1118,6 +1191,8 @@ function createInitializationHandler(
     value: null,
     reason: null,
     deps,
+    references: null,
+    group: null,
     errored: false,
   };
 }
@@ -1131,6 +1206,8 @@ function createErroredInitializationHandler(
     value: null,
     reason,
     deps: 0,
+    references: null,
+    group: null,
     errored: true,
   };
 }
@@ -1150,13 +1227,14 @@ function initializeDebugChunk(
     isInitializingDebugInfo = true;
     try {
       if (debugChunk.status === RESOLVED_MODEL) {
-        // Find the index of this debug info by walking the linked list.
-        let idx = debugInfo.length;
+        // The entry's index is its position in the chain: the older chunks
+        // come first, whether they have initialized yet or not. Debug info
+        // referenced by this chunk is added only once it completes, after
+        // these.
+        let idx = 0;
         let c = debugChunk._debugChunk;
         while (c !== null) {
-          if (c.status !== INITIALIZED) {
-            idx++;
-          }
+          idx++;
           c = c._debugChunk;
         }
         // Initializing the model for the first time.
@@ -1187,35 +1265,86 @@ function initializeDebugChunk(
           default:
             throw initializedChunk.reason;
         }
-      } else {
+      } else if (prevIsInitializingDebugInfo) {
+        // This chunk is a debug chunk itself. The entries of a chunk are
+        // added in the order they were sent, so each debug chunk waits for
+        // the one before it, and fails if that one failed.
         switch (debugChunk.status) {
-          case INITIALIZED: {
-            // Already done.
-            break;
-          }
           case BLOCKED:
           case PENDING:
           case PENDING_WEAK: {
-            // Signal to the caller that we need to wait.
-            waitForReference(
-              debugChunk,
-              {}, // noop, since we'll have already added an entry to debug info
-              'debug', // noop, but we need it to not be empty string since that indicates the root object
+            if (initializingHandler === null) {
+              initializingHandler = createInitializationHandler(null, 0);
+            }
+            fulfillReferenceIfParsed(
               response,
-              initializeDebugInfo,
-              [''], // path
-              true,
+              waitForChunk(response, initializingHandler, debugChunk),
             );
             break;
           }
-          default:
+          case ERRORED:
             throw debugChunk.reason;
+        }
+      } else {
+        // The debug chunks were initialized as they arrived, before this
+        // chunk had parsed, so the references that fill their entries belong
+        // to no handler. This chunk's handler takes them over, because the
+        // chunk is not complete until every entry is fulfilled.
+        let c: null | SomeChunk<any> = debugChunk;
+        while (c !== null) {
+          switch (c.status) {
+            case BLOCKED:
+            case PENDING:
+            case PENDING_WEAK:
+              adoptDebugReferences(c, debugInfo);
+              break;
+            case ERRORED:
+              throw c.reason;
+          }
+          c = c._debugChunk;
         }
       }
     } catch (error) {
       triggerErrorOnChunk(response, chunk, error);
     } finally {
       isInitializingDebugInfo = prevIsInitializingDebugInfo;
+    }
+  }
+}
+
+function adoptDebugReferences(
+  debugChunk: SomeChunk<any>,
+  debugInfo: Array<ReactDebugInfoEntry>,
+): void {
+  if (__DEV__) {
+    const listeners: null | Array<InitializationReference | (any => mixed)> =
+      debugChunk.value as any;
+    if (listeners === null) {
+      return;
+    }
+    for (let i = 0; i < listeners.length; i++) {
+      const listener = listeners[i];
+      if (
+        typeof listener === 'function' ||
+        listener.released ||
+        listener.parentObject !== debugInfo ||
+        listener.map !== initializeDebugInfo
+      ) {
+        continue;
+      }
+      const orphan = listener.handler;
+      if (orphan.chunk !== null) {
+        // Another chunk's handler already has this reference.
+        continue;
+      }
+      orphan.deps--;
+      const handler = addDependency();
+      listener.handler = handler;
+      if (handler.references === null) {
+        handler.references = [listener];
+      } else {
+        handler.references.push(listener);
+      }
     }
   }
 }
@@ -1254,8 +1383,8 @@ function beginChunkInitialization<T>(
 }
 
 // Completes a chunk once its model's value exists. The chunk is initialized now,
-// or stays BLOCKED until the references the value is waiting on resolve, or
-// errors if the value's handler errored.
+// or stays BLOCKED until the references the value is waiting on are released,
+// or errors if the value's handler errored.
 function completeChunkInitialization<T>(
   response: Response,
   cyclicChunk: BlockedChunk<T>,
@@ -1274,89 +1403,34 @@ function completeChunkInitialization<T>(
       }
       return;
     }
-    // Record on the handler which chunk it completes, and with what value,
-    // before the listeners below are examined. `resolveBlockedCycle` walks
-    // from a reference to its handler and on to that handler's chunk. A cycle
-    // that closes through `cyclicChunk` is only found once `handler.chunk` is
-    // `cyclicChunk`.
+    // The whole model can be one reference that is not fulfilled yet. Like
+    // any slot, `handler.value` holds that reference until it is fulfilled.
     handler.value = value;
-    handler.chunk = cyclicChunk;
+    registerHandler(response, handler, cyclicChunk);
   }
 
   const listeners = cyclicChunk.value;
-  const rejectListeners = cyclicChunk.reason;
-  cyclicChunk.value = null;
-  cyclicChunk.reason = null;
-  if (listeners !== null) {
-    // These listeners were added to `cyclicChunk` while its model was
-    // parsing. They come from models that were parsed nested inside that
-    // parse and that pointed back at `cyclicChunk`. They fall in two groups.
-    //
-    // A reference whose handler is transitively waiting on `cyclicChunk` is a
-    // cycle. Neither side can complete before the other, so one of them has
-    // to accept the value as it is now. The reference receives the current
-    // object, and the outstanding references fill it in place.
-    //
-    // Every other listener waits. Its handler is not waiting on
-    // `cyclicChunk`, so it can receive the value once the model has resolved
-    // its own references, like any reference into a blocked chunk does.
-    // Handing it the value now would complete that handler with an object
-    // that still has references outstanding. Function listeners have no
-    // handler and always wait.
-    let cyclic: null | Array<InitializationReference> = null;
-    let deferred: null | Array<InitializationReference | (T => mixed)> = null;
-    for (let i = 0; i < listeners.length; i++) {
-      const listener = listeners[i];
-      if (
-        typeof listener !== 'function' &&
-        resolveBlockedCycle(cyclicChunk, listener) !== null
-      ) {
-        if (cyclic === null) {
-          cyclic = [];
-        }
-        cyclic.push(listener);
-        // A reference is queued for rejection as the same object that is
-        // queued for resolution. It is fulfilled below, so its rejection
-        // entry goes.
-        if (rejectListeners !== null) {
-          const rejectionIdx = rejectListeners.indexOf(listener);
-          if (rejectionIdx !== -1) {
-            rejectListeners.splice(rejectionIdx, 1);
-          }
-        }
-      } else {
-        if (deferred === null) {
-          deferred = [];
-        }
-        deferred.push(listener);
-      }
-    }
-    // Put the deferred listeners back on `cyclicChunk` before any cyclic
-    // reference is fulfilled. Fulfilling one can complete `cyclicChunk`, and
-    // completion wakes what is queued on it at that moment.
-    if (deferred !== null) {
-      cyclicChunk.value = deferred;
-      cyclicChunk.reason = rejectListeners;
-    }
-    if (cyclic !== null) {
-      for (let i = 0; i < cyclic.length; i++) {
-        fulfillReference(response, cyclic[i], value);
-      }
-    }
+  if (handler !== null && listeners !== null) {
+    // These listeners are references to `cyclicChunk` that were made before
+    // or during its parse. Its value exists now, so they can be fulfilled.
+    // They are released when `cyclicChunk` is initialized.
+    fulfillListenersFromModel(response, listeners, handler);
   }
 
   if ((cyclicChunk as any).status !== BLOCKED) {
-    // Fulfilling a cyclic reference completed `cyclicChunk`, or failed and
-    // errored it. A failure rejects the reference's handler. The rejection
-    // reaches `cyclicChunk`, directly or through the cycle, because
-    // `handler.chunk` is set.
+    // Fulfilling a reference failed and errored `cyclicChunk`, or
+    // `initializeDebugChunk` errored it before the parse.
     return;
   }
   if (handler !== null && handler.deps > 0) {
-    // The model references chunks that have not resolved yet. `cyclicChunk`
-    // stays BLOCKED, with the deferred listeners queued on it, until the last
-    // of those resolves.
+    // The model references chunks that are not initialized yet. `cyclicChunk`
+    // stays BLOCKED until they are, or until a group check initializes it
+    // together with the chunks it waits for.
+    queueGroupCheck(response, handler);
     return;
+  }
+  if (handler !== null) {
+    unregisterHandler(response, handler);
   }
   initializeBlockedChunk(response, cyclicChunk, value, null);
 }
@@ -1398,6 +1472,7 @@ function initializeModelChunk<T>(
     if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
       initializingChunk = prevChunk;
     }
+    flushGroupChecks(response);
   }
 }
 
@@ -1500,6 +1575,7 @@ export function endRow(
     if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
       initializingChunk = row.prevChunk;
     }
+    flushGroupChecks(response);
   }
   if (__DEV__) {
     // After the listeners, like the listener `resolveModelChunk` adds.
@@ -1522,18 +1598,28 @@ export function abortRow(
   if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
     initializingChunk = row.prevChunk;
   }
-  if (chunk.status !== BLOCKED) {
-    return;
-  }
-  const pendingChunk: PendingChunk<any> | PendingWeakChunk<any> = chunk as any;
-  pendingChunk.status = row.prevStatus as any;
   const response = unwrapWeakResponse(weakResponse);
-  if (row.prevStatus === PENDING) {
-    // `beginRow` released it. Retain the Response again while it waits.
-    retainPendingChunk(response);
-  }
-  if (response._closed) {
-    settleChunkOnClose(response, pendingChunk, row.id, response._closedReason);
+  try {
+    if (chunk.status !== BLOCKED) {
+      return;
+    }
+    const pendingChunk: PendingChunk<any> | PendingWeakChunk<any> =
+      chunk as any;
+    pendingChunk.status = row.prevStatus as any;
+    if (row.prevStatus === PENDING) {
+      // `beginRow` released it. Retain the Response again while it waits.
+      retainPendingChunk(response);
+    }
+    if (response._closed) {
+      settleChunkOnClose(
+        response,
+        pendingChunk,
+        row.id,
+        response._closedReason,
+      );
+    }
+  } finally {
+    flushGroupChecks(response);
   }
 }
 
@@ -1756,7 +1842,10 @@ function initializeElement(
 
   // TODO: We should be freezing the element but currently, we might write into
   // _debugInfo later. We could move it into _store which remains mutable.
-  Object.freeze(element.props);
+  if (!isUnfulfilledReference(element.props)) {
+    // An element that failed can still have a reference in place of its props.
+    Object.freeze(element.props);
+  }
 }
 
 // Enters the scope of an element whose props are about to be parsed or built.
@@ -1785,13 +1874,15 @@ export function completeElement(
 ):
   | React$Element<any>
   | LazyComponent<React$Element<any>, SomeChunk<React$Element<any>>> {
+  // An owner or stack that is not there yet is null until its reference is
+  // fulfilled. See fulfillReferenceSlot.
   return createElement(
     unwrapWeakResponse(weakResponse),
     type,
     key,
     props,
-    owner,
-    stack,
+    __DEV__ && !isUnfulfilledReference(owner) ? owner : null,
+    __DEV__ && !isUnfulfilledReference(stack) ? stack : null,
     validated,
   );
 }
@@ -1907,7 +1998,8 @@ function createElement(
       const blockedChunk: BlockedChunk<React$Element<any>> =
         createBlockedChunk(response);
       handler.value = element;
-      handler.chunk = blockedChunk;
+      registerHandler(response, handler, blockedChunk);
+      queueGroupCheck(response, handler);
       const lazyNode = createLazyChunkWrapper(blockedChunk, validated);
       if (__DEV__) {
         // After we have initialized any blocked references, initialize stack etc.
@@ -2063,6 +2155,25 @@ function wakeInitializedChunk<T>(
   }
 }
 
+function fillCollection(
+  collection: Set<any> | Map<any, any>,
+  entries: Array<any>,
+): void {
+  if (!isArray(entries)) {
+    // The loops below go by `length`.
+    throw new Error('Invalid reference.');
+  }
+  if (collection instanceof Set) {
+    for (let i = 0; i < entries.length; i++) {
+      collection.add(entries[i]);
+    }
+  } else {
+    for (let i = 0; i < entries.length; i++) {
+      collection.set(entries[i][0], entries[i][1]);
+    }
+  }
+}
+
 // Initializes the handler's chunk once the handler has no references left to
 // wait on. `handler.chunk` is null while the handler's model is still parsing.
 // `initializeModelChunk` handles that case when the parse ends.
@@ -2086,6 +2197,7 @@ function initializeChunkIfUnblocked(
   // `handler.reason` is the controller of a stream whose chunk was blocked on
   // its debug info, and null otherwise. It becomes the initialized chunk's
   // `reason` either way.
+  unregisterHandler(response, handler);
   initializeBlockedChunk(response, chunk, handler.value, handler.reason);
 }
 
@@ -2111,21 +2223,161 @@ function isElementFields(parentObject: Object): boolean {
 function releaseReference(
   response: Response,
   reference: InitializationReference,
+  chunk: InitializedChunk<any>,
 ): void {
+  if (reference.released) {
+    return;
+  }
   const handler = reference.handler;
+  if (__DEV__) {
+    const parentObject = reference.parentObject;
+    if (parentObject !== null && !reference.isDebug) {
+      if (
+        isElementFields(parentObject) &&
+        (reference.key === '4' || reference.key === '5')
+      ) {
+        // This reference is to a debug chunk, the owner or stack of an
+        // element, whose debug info is not transferred.
+      } else {
+        transferReferencedDebugInfo(handler.chunk, chunk);
+      }
+    }
+  }
+  // Nothing left to do if the handler's chunk has settled or the handler
+  // has failed.
+  const handlerChunk: null | SomeChunk<any> = handler.chunk;
+  if (
+    handler.errored ||
+    (handlerChunk !== null && handlerChunk.status !== BLOCKED)
+  ) {
+    reference.released = true;
+    return;
+  }
+  if (!reference.fulfilled) {
+    if (reference.parentObject === null) {
+      fulfillReferenceSlot(response, reference, chunk.value);
+    } else if (reference.pathIndex === 0) {
+      fulfillReference(response, reference, chunk.value, 1);
+    }
+  } else if (__DEV__) {
+    createDebugEntry(response, reference);
+  }
+  // `released` and `deps` change together, and only after the slot is
+  // fulfilled, because fulfilling it can run a group check.
+  reference.released = true;
   handler.deps--;
-  initializeChunkIfUnblocked(response, handler);
+  if (handler.deps === 0) {
+    initializeChunkIfUnblocked(response, handler);
+  } else {
+    queueGroupCheckIfWaitingFor(response, reference);
+  }
+}
+
+function fulfillListenersFromModel(
+  response: Response,
+  listeners: Array<InitializationReference | (any => mixed)>,
+  handler: InitializationHandler,
+): void {
+  for (let i = 0; i < listeners.length; i++) {
+    const chunk: null | SomeChunk<any> = handler.chunk;
+    if (chunk === null || chunk.status !== BLOCKED) {
+      // Fulfilling a reference failed and errored the chunk, which rejected
+      // the rest of the listeners.
+      return;
+    }
+    const listener = listeners[i];
+    if (typeof listener === 'function') {
+      continue;
+    }
+    // A reference that was made after the model was parsed has already
+    // started on its path.
+    if (!listener.fulfilled && listener.pathIndex === 0) {
+      fulfillReferenceFromModel(response, listener, handler);
+    }
+  }
+}
+
+function fulfillReferenceIfParsed(
+  response: Response,
+  reference: InitializationReference,
+): void {
+  const chunk = reference.chunk;
+  switch (chunk.status) {
+    case INITIALIZED:
+      fulfillReference(response, reference, chunk.value, 1);
+      break;
+    case BLOCKED: {
+      const target = response._handlers.get(chunk);
+      if (target !== undefined) {
+        fulfillReferenceFromModel(response, reference, target);
+      }
+      break;
+    }
+  }
+}
+
+function fulfillReferenceFromModel(
+  response: Response,
+  reference: InitializationReference,
+  target: InitializationHandler,
+): void {
+  const root = getUnfulfilledRoot(target);
+  if (root !== null) {
+    // The whole model is one reference that is not fulfilled yet.
+    if (reference.parentObject === null) {
+      const waiters = reference.listeners;
+      if (waiters !== null) {
+        reference.listeners = null;
+        for (let i = 0; i < waiters.length; i++) {
+          addSlotListener(root, waiters[i]);
+        }
+      }
+      reference.fulfilled = true;
+      queueGroupCheckIfWaitingFor(response, reference);
+    } else {
+      reference.pathIndex = 1;
+      addSlotListener(root, reference);
+    }
+    return;
+  }
+  const value = target.value;
+  if (reference.parentObject === null) {
+    fulfillReferenceSlot(response, reference, value);
+  } else {
+    fulfillReference(response, reference, value, 1);
+  }
+}
+
+function getUnfulfilledRoot(
+  handler: InitializationHandler,
+): null | InitializationReference {
+  const value = handler.value;
+  return isUnfulfilledReference(value) ? value : null;
+}
+
+function addSlotListener(
+  slot: InitializationReference,
+  reference: InitializationReference,
+): void {
+  if (slot.listeners === null) {
+    slot.listeners = [reference];
+  } else {
+    slot.listeners.push(reference);
+  }
 }
 
 function fulfillReference(
   response: Response,
   reference: InitializationReference,
   value: any,
+  index: number,
 ): void {
-  const {handler, parentObject, key, map, path} = reference;
+  const {handler, map, path} = reference;
 
   try {
-    for (let i = 1; i < path.length; i++) {
+    for (let i = index; i < path.length; i++) {
+      // The chunks whose Lazy was unwrapped for this part of the path.
+      let unwrapped: null | Set<SomeChunk<any>> = null;
       while (
         typeof value === 'object' &&
         value !== null &&
@@ -2151,37 +2403,51 @@ function fulfillReference(
           }
           switch (referencedChunk.status) {
             case INITIALIZED: {
+              if (unwrapped === null) {
+                unwrapped = new Set();
+              } else if (unwrapped.has(referencedChunk)) {
+                // The Lazy leads back to itself, so there is nothing in it.
+                throw new Error('Invalid reference.');
+              }
+              unwrapped.add(referencedChunk);
               value = referencedChunk.value;
               continue;
             }
-            case BLOCKED: {
-              // It is possible that we're blocked on our own chunk if it's a cycle.
-              // Before adding the listener to the inner chunk, let's check if it would
-              // result in a cycle.
-              const cyclicHandler = resolveBlockedCycle(
-                referencedChunk,
-                reference,
-              );
-              if (cyclicHandler !== null) {
-                // This reference points back to this chunk. We can resolve the cycle by
-                // using the value from that handler.
-                value = cyclicHandler.value;
-                continue;
-              }
-              // Fallthrough
-            }
+            case BLOCKED:
             case PENDING:
-            case PENDING_WEAK: {
-              // If we're not yet initialized we need to skip what we've already drilled
-              // through and then wait for the next value to become available.
-              path.splice(0, i - 1);
-              addReferenceListener(referencedChunk, reference);
-              return;
-            }
+            case PENDING_WEAK:
             case HALTED: {
-              // Do nothing. We couldn't fulfill.
-              // TODO: Mark downstreams as halted too.
-              return;
+              // The Lazy stands for an element whose chunk is not initialized
+              // yet. The handler waits for that chunk too.
+              const wait = waitForChunk(response, handler, referencedChunk);
+              const lazyHandler =
+                referencedChunk.status === BLOCKED
+                  ? response._handlers.get(referencedChunk)
+                  : undefined;
+              if (lazyHandler === undefined) {
+                // The chunk is still being parsed, or has not arrived.
+                // Continue from here once it has been parsed.
+                reference.pathIndex = i;
+                addSlotListener(wait, reference);
+                return;
+              }
+              if (unwrapped === null) {
+                unwrapped = new Set();
+              } else if (unwrapped.has(referencedChunk)) {
+                // The Lazy leads back to itself, so there is nothing in it.
+                throw new Error('Invalid reference.');
+              }
+              unwrapped.add(referencedChunk);
+              // The element exists, so the path can go on into it.
+              fulfillReferenceFromModel(response, wait, lazyHandler);
+              const root = getUnfulfilledRoot(lazyHandler);
+              if (root !== null) {
+                reference.pathIndex = i;
+                addSlotListener(root, reference);
+                return;
+              }
+              value = lazyHandler.value;
+              continue;
             }
             default: {
               rejectReference(
@@ -2200,12 +2466,21 @@ function fulfillReference(
         value !== null &&
         hasOwnProperty.call(value, name)
       ) {
-        value = value[name];
+        const slot = value[name];
+        if (isUnfulfilledReference(slot)) {
+          // Continue from here once the slot is fulfilled.
+          reference.pathIndex = i + 1;
+          addSlotListener(slot, reference);
+          return;
+        }
+        value = slot;
       } else {
         throw new Error('Invalid reference.');
       }
     }
 
+    // The chunks whose Lazy was unwrapped at the end of the path.
+    let unwrappedAtEnd: null | Set<SomeChunk<any>> = null;
     while (
       typeof value === 'object' &&
       value !== null &&
@@ -2215,10 +2490,9 @@ function fulfillReference(
       // while it was blocked by other data. If it's no longer blocked, we can unwrap it.
       const referencedChunk: SomeChunk<any> = value._payload;
       if (referencedChunk === handler.chunk) {
-        // This is a reference to the thing we're currently blocking. We can peak
-        // inside of it to get the value.
-        value = handler.value;
-        continue;
+        // This is a reference to the thing we're currently blocking. Its
+        // element is not complete yet, so the Lazy itself is the value.
+        break;
       } else {
         switch (referencedChunk.status) {
           case RESOLVED_MODEL:
@@ -2230,6 +2504,13 @@ function fulfillReference(
         }
         switch (referencedChunk.status) {
           case INITIALIZED: {
+            if (unwrappedAtEnd === null) {
+              unwrappedAtEnd = new Set();
+            } else if (unwrappedAtEnd.has(referencedChunk)) {
+              // The Lazy leads back to itself, so there is nothing in it.
+              throw new Error('Invalid reference.');
+            }
+            unwrappedAtEnd.add(referencedChunk);
             value = referencedChunk.value;
             continue;
           }
@@ -2238,13 +2519,222 @@ function fulfillReference(
       break;
     }
 
-    const mappedValue = map(response, value, parentObject, key);
-    fulfillReferenceSlot(response, reference, mappedValue);
+    if ((map as any) !== createModel) {
+      // `map` reads its input, so it is called once the input is complete.
+      reference.input = value;
+      constructReference(response, reference);
+      return;
+    }
+    fulfillReferenceSlot(response, reference, value);
   } catch (error) {
     rejectReference(response, reference.handler, error);
+  }
+}
+
+function waitForChunk(
+  response: Response,
+  handler: InitializationHandler,
+  chunk:
+    | BlockedChunk<any>
+    | PendingChunk<any>
+    | PendingWeakChunk<any>
+    | HaltedChunk<any>,
+): InitializationReference {
+  const wait = createInitializationReference(
+    handler,
+    chunk,
+    null,
+    '',
+    createModel,
+    EMPTY_REFERENCE_PATH,
+    false,
+  );
+  handler.deps++;
+  addReferenceListener(chunk, wait);
+  return wait;
+}
+
+function constructReference(
+  response: Response,
+  reference: InitializationReference,
+): void {
+  if (reference.fulfilled) {
     return;
   }
-  releaseReference(response, reference);
+  if (
+    __DEV__ &&
+    reference.map === initializeDebugInfo &&
+    reference.chunk.status !== INITIALIZED
+  ) {
+    // React and DevTools read a debug entry as soon as it is in the array,
+    // and creating it reads the whole entry. So it is created once the row
+    // it comes from is initialized. Until then the reference only counts as
+    // fulfilled, so that the two rows can be initialized together if they
+    // wait on each other.
+    reference.fulfilled = true;
+    queueGroupCheckIfWaitingFor(response, reference);
+    return;
+  }
+  if (!waitForInputSlots(reference, reference.input)) {
+    return;
+  }
+  fulfillReferenceSlot(response, reference, mapReference(response, reference));
+}
+
+// Creates a debug entry that constructReference left for later.
+function createDebugEntry(
+  response: Response,
+  reference: InitializationReference,
+): void {
+  if (__DEV__) {
+    if (reference.input !== null && reference.map === initializeDebugInfo) {
+      fulfillReferenceSlot(
+        response,
+        reference,
+        mapReference(response, reference),
+      );
+    }
+  }
+}
+
+function waitForInputSlots(
+  reference: InitializationReference,
+  input: any,
+): boolean {
+  if (
+    reference.map !== extractIterator &&
+    typeof input === 'object' &&
+    input !== null
+  ) {
+    // `map` reads its input. A Map, for example, copies its entries. So
+    // every slot of the input has to be fulfilled first. An iterator does
+    // not read its entries when it is created.
+    const pending = findPendingInput(reference, input);
+    if (pending !== null) {
+      reference.pathIndex = CONSTRUCT;
+      addSlotListener(pending, reference);
+      return false;
+    }
+  }
+  return true;
+}
+
+// The `pathIndex` of a reference that has finished its path and is waiting to
+// call `map`.
+const CONSTRUCT = -1;
+
+const SERVER_REFERENCE_FIELDS = ['id', 'bound', 'name', 'env', 'location'];
+
+// A fulfilled slot stays fulfilled, so the search continues from where the
+// last one stopped.
+function findPendingInput(
+  reference: InitializationReference,
+  input: any,
+): null | InitializationReference {
+  if (isArray(input)) {
+    // A Map reads the key and value of each entry, and FormData the name
+    // and value.
+    const hasEntryPairs =
+      (reference.map as any) === createMap ||
+      (reference.map as any) === createFormData;
+    for (let i = reference.inputIndex; i < input.length; i++) {
+      const slot = input[i];
+      if (isUnfulfilledReference(slot)) {
+        reference.inputIndex = i;
+        return slot;
+      }
+      if (hasEntryPairs && typeof slot === 'object' && slot !== null) {
+        const entryKey = slot[0];
+        if (isUnfulfilledReference(entryKey)) {
+          reference.inputIndex = i;
+          return entryKey;
+        }
+        const entryValue = slot[1];
+        if (isUnfulfilledReference(entryValue)) {
+          reference.inputIndex = i;
+          return entryValue;
+        }
+      }
+    }
+    reference.inputIndex = input.length;
+    return null;
+  }
+  if (getPrototypeOf(input) !== ObjectPrototype) {
+    return null;
+  }
+  if (
+    (reference.map as any) === loadServerReference ||
+    (reference.map as any) === loadServerObjectReference
+  ) {
+    // Many Server References can share one row of metadata. Each one only
+    // reads these fields, so it doesn't go over the other properties.
+    for (let i = 0; i < SERVER_REFERENCE_FIELDS.length; i++) {
+      const slot = input[SERVER_REFERENCE_FIELDS[i]];
+      if (isUnfulfilledReference(slot)) {
+        return slot;
+      }
+    }
+    return null;
+  }
+  if (
+    __DEV__ &&
+    ((reference.map as any) === resolveErrorDev ||
+      (reference.map as any) === initializeDebugInfo)
+  ) {
+    // These read every property.
+    let names = reference.inputNames;
+    if (names === null) {
+      const keys: Array<string> = Object.keys(input) as any;
+      names = reference.inputNames = keys;
+    }
+    for (let i = reference.inputIndex; i < names.length; i++) {
+      const slot = input[names[i]];
+      if (isUnfulfilledReference(slot)) {
+        reference.inputIndex = i;
+        return slot;
+      }
+    }
+    reference.inputIndex = names.length;
+  }
+  // The others only read the items of an array.
+  return null;
+}
+
+function mapReference(
+  response: Response,
+  reference: InitializationReference,
+): any {
+  const input = reference.input;
+  reference.input = null;
+  const collection = reference.collection;
+  if (collection !== null) {
+    // Every entry is fulfilled now, so they can be added.
+    fillCollection(collection, input);
+    return collection;
+  }
+  // `map` is called outside of a parse here. If it starts something that the
+  // model has to wait for, like a module load, that has to count against this
+  // handler.
+  const handler = reference.handler;
+  const prevHandler = initializingHandler;
+  const prevChunk = initializingChunk;
+  initializingHandler = handler;
+  if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
+    initializingChunk = handler.chunk;
+  }
+  try {
+    return reference.map(
+      response,
+      input,
+      reference.parentObject as any,
+      reference.key,
+    );
+  } finally {
+    initializingHandler = prevHandler;
+    if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
+      initializingChunk = prevChunk;
+    }
+  }
 }
 
 function assignReferenceSlot(
@@ -2253,17 +2743,18 @@ function assignReferenceSlot(
   value: any,
 ): void {
   const {handler, key} = reference;
-  if (
-    key !== __PROTO__ &&
-    // $FlowFixMe[constant-condition]
-    (!usedWithSSR || parentObject !== ELEMENT_FIELDS)
-  ) {
+  // $FlowFixMe[constant-condition]
+  if (usedWithSSR && parentObject === ELEMENT_FIELDS) {
+    // The fields of an element built from its parts have no slot to write
+    // to. Keep the value for waitForReference, which returns it if the
+    // reference was fulfilled right away.
+    reference.input = value;
+  } else if (key !== __PROTO__) {
     parentObject[key] = value;
   }
 
-  // If this is the root object for a model reference, where `handler.value`
-  // is a stale `null`, the resolved value can be used directly.
-  if (key === '' && handler.value === null) {
+  // If the whole model is this reference, its value is the model.
+  if (handler.value === reference) {
     handler.value = value;
   }
 
@@ -2300,22 +2791,292 @@ function fulfillReferenceSlot(
   reference: InitializationReference,
   value: any,
 ): void {
-  const {handler, parentObject, key} = reference;
-  assignReferenceSlot(reference, parentObject, value);
+  reference.fulfilled = true;
+  queueGroupCheckIfWaitingFor(response, reference);
+  if (reference.key === 'then' && typeof value === 'function') {
+    // A function in a `then` slot would make the containing object a thenable.
+    // `createModel` drops it too.
+    value = null;
+  }
+  if (reference.parentObject !== null) {
+    assignReferenceSlot(reference, reference.parentObject, value);
+  }
 
-  if (__DEV__ && !reference.isDebug) {
-    if (
-      isElementFields(parentObject) &&
-      typeof handler.value === 'object' &&
-      handler.value !== null &&
-      handler.value.$$typeof === REACT_ELEMENT_TYPE &&
-      (key === '4' || key === '5')
-    ) {
-      // This reference is to a debug chunk, the owner or stack of an
-      // element, whose debug info is not transferred.
-    } else {
-      transferReferencedDebugInfo(handler.chunk, reference.chunk);
+  // The references that were waiting for this slot continue on their paths.
+  const waiters = reference.listeners;
+  if (waiters !== null) {
+    reference.listeners = null;
+    for (let i = 0; i < waiters.length; i++) {
+      const waiter = waiters[i];
+      if (isUnfulfilledReference(value)) {
+        // The slot holds another reference. The waiter waits for that one.
+        addSlotListener(value, waiter);
+      } else {
+        continueReference(response, waiter, value);
+      }
     }
+  }
+}
+
+function continueReference(
+  response: Response,
+  reference: InitializationReference,
+  value: any,
+): void {
+  if (response._isContinuingReferences) {
+    // Continuing a reference filled the slot this one waits for. Continuing
+    // it here would nest one call per reference in a chain.
+    const queued = response._queuedReferences;
+    if (queued === null) {
+      response._queuedReferences = [{reference, value}];
+    } else {
+      queued.push({reference, value});
+    }
+    return;
+  }
+  response._isContinuingReferences = true;
+  try {
+    resumeReference(response, reference, value);
+    for (let i = 0; ; i++) {
+      const queued = response._queuedReferences;
+      if (queued === null || i === queued.length) {
+        break;
+      }
+      const next = queued[i];
+      resumeReference(response, next.reference, next.value);
+    }
+  } finally {
+    response._queuedReferences = null;
+    response._isContinuingReferences = false;
+  }
+}
+
+function resumeReference(
+  response: Response,
+  reference: InitializationReference,
+  value: any,
+): void {
+  if (reference.pathIndex === CONSTRUCT) {
+    try {
+      constructReference(response, reference);
+    } catch (error) {
+      rejectReference(response, reference.handler, error);
+    }
+  } else {
+    fulfillReference(response, reference, value, reference.pathIndex);
+  }
+}
+
+function queueGroupCheck(
+  response: Response,
+  handler: InitializationHandler,
+): void {
+  const group = getBlockedGroup(handler);
+  if (!group.checkQueued) {
+    group.checkQueued = true;
+    response._queuedGroupChecks.push(group);
+  }
+}
+
+// A group stops at the first reference it has to wait for. When that
+// reference is fulfilled or released, the group looks at the rest.
+function queueGroupCheckIfWaitingFor(
+  response: Response,
+  reference: InitializationReference,
+): void {
+  const handler = reference.handler;
+  if (
+    handler.group !== null &&
+    getBlockedGroup(handler).waitingFor === reference
+  ) {
+    queueGroupCheck(response, handler);
+  }
+}
+
+// The group the handler is in. It starts out as the handler alone.
+function getBlockedGroup(handler: InitializationHandler): BlockedGroup {
+  let group: BlockedGroup;
+  if (handler.group === null) {
+    group = handler.group = {
+      size: 1,
+      handlers: [handler],
+      unchecked: handler.references === null ? [] : handler.references.slice(),
+      waitingFor: null,
+      checkQueued: false,
+      pathParent: null,
+      pathLeft: null,
+      pathRight: null,
+    };
+    return group;
+  }
+  return handler.group;
+}
+
+// Chunks that wait on each other cannot be initialized one at a time. They
+// are initialized together, once every reference in them is fulfilled and
+// every reference that leads out of the group has been released.
+//
+// A check goes through a group's references one at a time, and stops at the
+// first one that leads to a chunk that is not initialized. That is the
+// reference the group waits for. If that chunk is in another group, and
+// following the waits from that group leads back here, all those groups are
+// merged into one, and the check goes on with the references that are left.
+// A group with nothing left to wait for is initialized.
+//
+// A group waits on one reference at a time, so the waits form a forest. It
+// is kept as a link-cut tree, which tells whether another group's waits
+// lead back to the one being checked. Groups that do are merged instead of
+// linked, so the forest has no loops.
+function checkBlockedGroup(response: Response, queued: BlockedGroup): void {
+  queued.checkQueued = false;
+  let group = queued;
+  if (group.handlers.length === 0) {
+    // It was merged into another group, which has been checked since.
+    return;
+  }
+  // Look again at the reference the group was waiting for, with the rest.
+  cutWait(group);
+  group.waitingFor = null;
+  const first = group.handlers[0];
+  if (
+    first.errored ||
+    first.chunk === null ||
+    (first.chunk as SomeChunk<any>).status !== BLOCKED
+  ) {
+    return;
+  }
+  let unchecked = group.unchecked;
+  while (unchecked.length > 0) {
+    const reference = unchecked[unchecked.length - 1];
+    if (reference.released) {
+      unchecked.pop();
+      continue;
+    }
+    if (!reference.fulfilled) {
+      // The slot is not fulfilled yet. The group is checked again when it is.
+      group.waitingFor = reference;
+      return;
+    }
+    const target = response._handlers.get(reference.chunk);
+    if (target === undefined) {
+      // The chunk is not waiting for anything that a group check can see.
+      group.waitingFor = reference;
+      return;
+    }
+    const other = getBlockedGroup(target);
+    if (other === group) {
+      unchecked.pop();
+      continue;
+    }
+    if (findWaitRoot(other) !== group) {
+      // The waits from `other` do not lead back here.
+      group.waitingFor = reference;
+      linkWait(group, other);
+      return;
+    }
+    // They do. These handlers all wait on each other and are one group now.
+    const chain: Array<BlockedGroup> = [];
+    let largest = group;
+    for (let current = other; current !== group; ) {
+      chain.push(current);
+      if (current.size > largest.size) {
+        largest = current;
+      }
+      const waitingFor = current.waitingFor;
+      const next =
+        waitingFor === null
+          ? undefined
+          : response._handlers.get(waitingFor.chunk);
+      if (next === undefined) {
+        // The waits don't lead back here after all.
+        group.waitingFor = reference;
+        return;
+      }
+      current = getBlockedGroup(next);
+    }
+    // The waits around the loop are cut before any member is linked to the
+    // merged group, so that the forest never holds a loop.
+    for (let i = 0; i < chain.length; i++) {
+      cutWait(chain[i]);
+    }
+    if (largest !== group) {
+      mergeBlockedGroups(largest, group);
+      linkWait(group, largest);
+    }
+    for (let i = 0; i < chain.length; i++) {
+      const member = chain[i];
+      if (member !== largest) {
+        mergeBlockedGroups(largest, member);
+        linkWait(member, largest);
+      }
+    }
+    largest.waitingFor = null;
+    group = largest;
+    unchecked = group.unchecked;
+  }
+  initializeBlockedGroup(response, group.handlers);
+}
+
+// The forest of waits is a link-cut tree in shared/ReactFlightWaitForest.
+// A group's parent is the group its wait leads into, or the group it merged
+// into.
+function mergeBlockedGroups(into: BlockedGroup, other: BlockedGroup): void {
+  into.size += other.size;
+  const unchecked = into.unchecked;
+  const otherUnchecked = other.unchecked;
+  for (let i = 0; i < otherUnchecked.length; i++) {
+    unchecked.push(otherUnchecked[i]);
+  }
+  other.unchecked = [];
+  const handlers = into.handlers;
+  const otherHandlers = other.handlers;
+  for (let i = 0; i < otherHandlers.length; i++) {
+    const handler = otherHandlers[i];
+    handler.group = into;
+    handlers.push(handler);
+  }
+  other.handlers = [];
+}
+
+// Mark every chunk of the group before waking any listener, since a
+// listener can read one chunk through another.
+function initializeBlockedGroup(
+  response: Response,
+  handlers: Array<InitializationHandler>,
+): void {
+  if (__DEV__) {
+    // Every row of the group is complete now, so the debug entries that
+    // were waiting for one of them can be created, before any row is
+    // handed out.
+    for (let i = 0; i < handlers.length; i++) {
+      const references = handlers[i].references;
+      if (references !== null) {
+        for (let j = 0; j < references.length; j++) {
+          createDebugEntry(response, references[j]);
+        }
+      }
+    }
+  }
+  const initialized: Array<InitializedChunk<any>> = [];
+  const listeners = [];
+  for (let i = 0; i < handlers.length; i++) {
+    const handler = handlers[i];
+    const chunk = handler.chunk;
+    if (
+      handler.errored ||
+      chunk === null ||
+      (chunk as SomeChunk<any>).status !== BLOCKED
+    ) {
+      continue;
+    }
+    unregisterHandler(response, handler);
+    initialized.push(chunk as any);
+    listeners.push(
+      markChunkInitialized(response, chunk, handler.value, handler.reason),
+    );
+  }
+  for (let i = 0; i < initialized.length; i++) {
+    wakeInitializedChunk(response, initialized[i], listeners[i]);
   }
 }
 
@@ -2339,6 +3100,7 @@ function rejectReference(
   if (chunk === null || chunk.status !== BLOCKED) {
     return;
   }
+  unregisterHandler(response, handler);
 
   if (__DEV__) {
     if (
@@ -2414,8 +3176,54 @@ function waitForReference<T>(
   );
   addReferenceListener(referencedChunk, reference);
 
-  // Return a place holder value for now.
-  return null as any;
+  if (
+    path.length === 0 &&
+    ((map as any) === createSet || (map as any) === createMap)
+  ) {
+    // Create the collection before its entries exist, so that an entry that
+    // refers back to it gets this same object.
+    const collection: Set<any> | Map<any, any> =
+      (map as any) === createSet ? new Set() : new Map();
+    reference.collection = collection;
+    fulfillReferenceIfParsed(response, reference);
+    return collection as any;
+  }
+
+  fulfillReferenceIfParsed(response, reference);
+  if (key === __PROTO__) {
+    return null as any;
+  }
+  if (reference.fulfilled) {
+    // $FlowFixMe[constant-condition]
+    if (usedWithSSR && parentObject === ELEMENT_FIELDS) {
+      // Nothing is written to the fields of an element built from its
+      // parts. See assignReferenceSlot.
+      return reference.input;
+    }
+    return parentObject[key];
+  }
+  // The slot holds the reference until it is fulfilled.
+  return reference as any;
+}
+
+function registerHandler(
+  response: Response,
+  handler: InitializationHandler,
+  chunk: BlockedChunk<any>,
+): void {
+  handler.chunk = chunk;
+  response._handlers.set(chunk, handler);
+}
+
+function unregisterHandler(
+  response: Response,
+  handler: InitializationHandler,
+): void {
+  const chunk = handler.chunk;
+  if (chunk !== null) {
+    response._handlers.delete(chunk);
+  }
+  handler.references = null;
 }
 
 function addDependency(): InitializationHandler {
@@ -2432,22 +3240,41 @@ function addDependency(): InitializationHandler {
 function createInitializationReference<T>(
   handler: InitializationHandler,
   chunk: SomeChunk<any>,
-  parentObject: Object,
+  parentObject: null | Object,
   key: string,
   map: (response: Response, model: any, parentObject: Object, key: string) => T,
   path: Array<string>,
   isAwaitingDebugInfo: boolean, // DEV-only
 ): InitializationReference {
   const reference: InitializationReference = {
+    $$typeof: UNFULFILLED_REFERENCE_TYPE,
     handler,
     parentObject,
     key,
     map,
     path,
     chunk,
+    collection: null,
+    released: false,
+    fulfilled: false,
+    pathIndex: 0,
+    listeners: null,
+    input: null,
+    inputIndex: 0,
+    inputNames: null,
   };
   if (__DEV__) {
     reference.isDebug = isAwaitingDebugInfo;
+  }
+  if (handler.references === null) {
+    handler.references = [reference];
+  } else {
+    handler.references.push(reference);
+  }
+  if (handler.group !== null) {
+    // A group check is already going through the handler's references. Add
+    // this one to the ones it has not looked at yet.
+    getBlockedGroup(handler).unchecked.push(reference);
   }
   return reference;
 }
@@ -2625,7 +3452,9 @@ function transferReferencedDebugInfo(
       }
       for (let i = 0; i < referencedDebugInfo.length; ++i) {
         const debugInfoEntry = referencedDebugInfo[i];
-        if (debugInfoEntry.name != null) {
+        if (debugInfoEntry === undefined) {
+          // A reserved entry that has not been initialized yet.
+        } else if (debugInfoEntry.name != null) {
           debugInfoEntry as ReactComponentInfo;
           // We're not transferring Component info since we use Component info
           // in Debug info to fill in gaps between Fibers for the parent stack.
@@ -3316,13 +4145,19 @@ function parseModelTuple(
   if (tuple[0] === REACT_ELEMENT_TYPE) {
     // TODO: Consider having React just directly accept these arrays as elements.
     // Or even change the ReactElement type to be an array.
+    // An owner or stack that is not there yet is null until its slot is
+    // fulfilled. See fulfillReferenceSlot.
     return createElement(
       response,
       tuple[1],
       tuple[2],
       tuple[3],
-      __DEV__ ? (tuple as any)[4] : null,
-      __DEV__ ? (tuple as any)[5] : null,
+      __DEV__ && !isUnfulfilledReference((tuple as any)[4])
+        ? (tuple as any)[4]
+        : null,
+      __DEV__ && !isUnfulfilledReference((tuple as any)[5])
+        ? (tuple as any)[5]
+        : null,
       __DEV__ ? (tuple as any)[6] : 0,
     );
   }
@@ -3366,8 +4201,12 @@ function ResponseInstance(
   this._encodeFormAction = encodeFormAction;
   this._nonce = nonce;
   this._chunks = chunks;
+  this._handlers = new WeakMap();
   this._queuedListeners = null;
+  this._queuedGroupChecks = [];
   this._isFlushing = false;
+  this._queuedReferences = null;
+  this._isContinuingReferences = false;
   // Preserve a leading U+FEFF instead of consuming it as an encoding signature.
   this._stringDecoder = createStringDecoder(true);
   this._closed = false;
@@ -3879,6 +4718,7 @@ function resolveStream<T: ReadableStream | $AsyncIterable<any, any, void>>(
       if ((enableProfilerTimer && enableComponentPerformanceTrack) || __DEV__) {
         initializingChunk = cyclicChunk;
       }
+      let blockedOnDebugInfo = false;
       try {
         initializeDebugChunk(response, chunk);
         if (initializingHandler !== null) {
@@ -3888,13 +4728,19 @@ function resolveStream<T: ReadableStream | $AsyncIterable<any, any, void>>(
             // Leave blocked until we can resolve all the debug info.
             initializingHandler.value = stream;
             initializingHandler.reason = controller;
-            initializingHandler.chunk = cyclicChunk;
-            return;
+            const handler = initializingHandler;
+            registerHandler(response, handler, cyclicChunk);
+            queueGroupCheck(response, handler);
+            blockedOnDebugInfo = true;
           }
         }
       } finally {
         initializingHandler = prevHandler;
         initializingChunk = prevChunk;
+      }
+      if (blockedOnDebugInfo) {
+        flushGroupChecks(response);
+        return;
       }
     }
   }
@@ -4257,7 +5103,7 @@ function createErrorDev(
     // TODO: This is not resilient to the owner loading later in an Error like a debug channel.
     // The whole error serialization should probably go through the regular model at least for DEV.
     const owner = getOutlinedModel(response, ownerRef, {}, '', createModel);
-    if (owner !== null) {
+    if (owner !== null && !isUnfulfilledReference(owner)) {
       ownerTask = initializeFakeTask(response, owner);
     }
   }
@@ -5242,8 +6088,9 @@ function resolveDebugModel(
         // blocked on other things but chunk should no longer be pending.
         // If it's still pending that suggests that it was referencing an object in the debug
         // channel, but no debug channel was wired up so it's missing. In this case we can just
-        // drop the debug info instead of halting the whole stream.
-        parentChunk._debugChunk = null;
+        // drop the debug info instead of halting the whole stream. The earlier debug chunks
+        // stay in the chain, because an entry's index is its position in it.
+        parentChunk._debugChunk = previousChunk;
       }
     }
   }
