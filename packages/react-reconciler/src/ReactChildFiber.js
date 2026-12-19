@@ -68,6 +68,7 @@ import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {
   canHavePartialChildren,
   enablePermanentTree,
+  hasPartialChildren,
 } from './ReactFiberPermanentTree';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {isInRevealedTree} from './ReactFiberHiddenContext';
@@ -2104,6 +2105,71 @@ export function resetChildReconcilerOnUnwind(): void {
   thenableIndexCounter = 0;
 }
 
+// Whether Fast Refresh is about to replace a child with a new one.
+function needsToRemountChild(parent: Fiber): boolean {
+  if (__DEV__) {
+    let child = parent.child;
+    while (child !== null) {
+      if (child._debugNeedsRemount) {
+        return true;
+      }
+      child = child.sibling;
+    }
+  }
+  return false;
+}
+
+// An earlier attempt of the same render may have worked on a child that has no
+// work anymore.
+function disconnectUnusedWork(child: Fiber, workInProgress: Fiber): void {
+  const work = child.alternate;
+  if (work !== null && work.renderId === workInProgress.renderId) {
+    child.alternate = null;
+  }
+}
+
+// If a paused tree only has the children that had work, adds those that got some
+// since.
+export function addChildrenWithWork(
+  workInProgress: Fiber,
+  renderLanes: Lanes,
+): void {
+  const current = workInProgress.alternate;
+  if (!enablePermanentTree || current === null) {
+    return;
+  }
+  const isShared = workInProgress.child === current.child;
+  if (!isShared && !hasPartialChildren(workInProgress)) {
+    return;
+  }
+  let nextKept = isShared ? null : workInProgress.child;
+  let previous: Fiber | null = null;
+  let child = current.child;
+  while (child !== null) {
+    let work: Fiber | null = null;
+    if (nextKept !== null && nextKept.alternate === child) {
+      work = nextKept;
+      nextKept = nextKept.sibling;
+    } else if (includesSomeLane(child.lanes | child.childLanes, renderLanes)) {
+      work = createWorkInProgress(child, child.pendingProps);
+      work.return = workInProgress;
+    }
+    if (work !== null) {
+      if (previous === null) {
+        workInProgress.child = work;
+      } else {
+        previous.sibling = work;
+      }
+      previous = work;
+    }
+    child = child.sibling;
+  }
+  if (previous !== null) {
+    previous.sibling = null;
+    workInProgress.isPartial = true;
+  }
+}
+
 export function cloneChildFibers(
   current: Fiber | null,
   workInProgress: Fiber,
@@ -2122,14 +2188,17 @@ export function cloneChildFibers(
     current !== null &&
     canHavePartialChildren(workInProgress) &&
     !isInRevealedTree() &&
-    !hasChangedProvider()
+    !hasChangedProvider() &&
+    !needsToRemountChild(workInProgress)
   ) {
     // Only work on the children that have work.
     let previous: Fiber | null = null;
     let child: Fiber | null = workInProgress.child;
     while (child !== null) {
       if (includesSomeLane(child.lanes | child.childLanes, renderLanes)) {
-        const work = createWorkInProgress(child, child.pendingProps);
+        const work =
+          reuseChild(child, child.pendingProps) ||
+          createWorkInProgress(child, child.pendingProps);
         work.return = workInProgress;
         work.sibling = null;
         if (previous === null) {
@@ -2138,6 +2207,8 @@ export function cloneChildFibers(
           previous.sibling = work;
         }
         previous = work;
+      } else {
+        disconnectUnusedWork(child, workInProgress);
       }
       child = child.sibling;
     }
@@ -2360,6 +2431,9 @@ export function reconcileChildrenInPlace(
     if (child === null || child.index !== i) {
       break;
     }
+    if (__DEV__ && child._debugNeedsRemount) {
+      break;
+    }
     let nextProps: any;
     let nextRef = null;
     let isUnchanged;
@@ -2403,7 +2477,8 @@ export function reconcileChildrenInPlace(
       break;
     }
     if (!isUnchanged) {
-      const work = createWorkInProgress(child, nextProps);
+      const work =
+        reuseChild(child, nextProps) || createWorkInProgress(child, nextProps);
       work.return = workInProgress;
       work.sibling = null;
       work.ref = nextRef;
@@ -2416,6 +2491,8 @@ export function reconcileChildrenInPlace(
         previous.sibling = work;
       }
       previous = work;
+    } else {
+      disconnectUnusedWork(child, workInProgress);
     }
     child = child.sibling;
   }

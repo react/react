@@ -402,7 +402,10 @@ import {
   getSuspenseHandler,
   getShellBoundary,
 } from './ReactFiberSuspenseContext';
-import {resetChildReconcilerOnUnwind} from './ReactChildFiber';
+import {
+  addChildrenWithWork,
+  resetChildReconcilerOnUnwind,
+} from './ReactChildFiber';
 import {
   ensureRootIsScheduled,
   flushSyncWorkOnAllRoots,
@@ -3270,7 +3273,11 @@ function performUnitOfWork(unitOfWork: Fiber): void {
         return;
       case ContinueWithChildren:
         pushResumedWork(unitOfWork, entangledRenderLanes);
-        if (unitOfWork.child !== null) {
+        addChildrenWithWork(unitOfWork, entangledRenderLanes);
+        if (
+          unitOfWork.child !== null &&
+          unitOfWork.child.return === unitOfWork
+        ) {
           workInProgress = unitOfWork.child;
         } else {
           completeUnitOfWork(unitOfWork);

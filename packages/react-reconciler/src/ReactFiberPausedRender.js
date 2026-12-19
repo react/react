@@ -20,7 +20,13 @@ import shallowEqual from 'shared/shallowEqual';
 
 import {HostTransitionContext} from './ReactFiberConfig';
 import {getLiveFiber} from './ReactFiberVersions';
-import {enablePermanentTree} from './ReactFiberPermanentTree';
+import {
+  canHavePartialChildren,
+  enablePermanentTree,
+  hasPartialChildren,
+} from './ReactFiberPermanentTree';
+import {isInRevealedTree} from './ReactFiberHiddenContext';
+import {hasChangedProvider} from './ReactFiberNewContext';
 import {
   DidCapture,
   DidPropagateContext,
@@ -234,6 +240,9 @@ export function markFiberOwner(current: Fiber, workInProgress: Fiber): void {
     // It's about to be overwritten.
     if (childrenToReuse.size !== 0) {
       childrenToReuse.delete(current);
+    }
+    if (keptFibers.size !== 0) {
+      keptFibers.delete(workInProgress);
     }
     workInProgress.renderId = currentRenderId;
     const versions = current.versions;
@@ -735,8 +744,8 @@ export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
   if (child === undefined) {
     return null;
   }
-  childrenToReuse.delete(current);
   if (!rendersTheSame(current, child, nextProps)) {
+    childrenToReuse.delete(current);
     if (
       child.tag === ContextProvider &&
       !is(child.memoizedProps.value, nextProps.value)
@@ -813,6 +822,17 @@ function getCurrentDeletions(
   return currentDeletions;
 }
 
+// Whether addChildrenWithWork can find the children that the tree doesn't have
+// yet, because they had no work when it was paused.
+function canAddChildrenWithWork(workInProgress: Fiber): boolean {
+  return (
+    enablePermanentTree &&
+    canHavePartialChildren(workInProgress) &&
+    !isInRevealedTree() &&
+    !hasChangedProvider()
+  );
+}
+
 export const RenderNormally = 0;
 export const AlreadyComplete = 1;
 export const ContinueWithChildren = 2;
@@ -825,6 +845,9 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
   }
   const {incomplete, notStarted, renderedAt, startedAt} = resumedRender;
   connectToCurrent(workInProgress);
+  if (childrenToReuse.size !== 0 && workInProgress.alternate !== null) {
+    childrenToReuse.delete(workInProgress.alternate);
+  }
   const versions = workInProgress.versions;
   const isIncomplete = incomplete.delete(workInProgress);
   const isNotStarted = notStarted.delete(workInProgress);
@@ -845,14 +868,19 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     return AlreadyComplete;
   }
   let child = workInProgress.child;
+  // Whether it shares its children with what was current then.
+  const isShared = child !== null && child.renderId !== workInProgress.renderId;
   if (
     !canContinueInside(workInProgress) ||
     hasUnmountedInstance(workInProgress) ||
-    // It bailed out, so it shares its children with what was current then.
-    (child !== null && child.renderId !== workInProgress.renderId)
+    ((isShared || hasPartialChildren(workInProgress)) &&
+      !canAddChildrenWithWork(workInProgress))
   ) {
     renderedAt.set(workInProgress, lastChange);
     return RenderFromCurrent;
+  }
+  if (isShared) {
+    child = null;
   }
 
   workInProgress.flags &= ~(

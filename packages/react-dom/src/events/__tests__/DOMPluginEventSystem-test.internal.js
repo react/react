@@ -2074,8 +2074,18 @@ describe('DOMPluginEventSystem', () => {
               return <button ref={ref}>Press me</button>;
             }
 
+            // There's something left to render after Test, to yield before that.
+            function Sibling() {
+              return null;
+            }
+
             const root = ReactDOMClient.createRoot(container);
-            root.render(<Test counter={0} />);
+            root.render(
+              <>
+                <Test counter={0} />
+                <Sibling />
+              </>,
+            );
 
             await waitForAll(['Test']);
 
@@ -2088,7 +2098,12 @@ describe('DOMPluginEventSystem', () => {
 
             // Increase counter
             React.startTransition(() => {
-              root.render(<Test counter={1} />);
+              root.render(
+                <>
+                  <Test counter={1} />
+                  <Sibling />
+                </>,
+              );
             });
             // Yield before committing
             await waitFor(['Test']);
