@@ -7,6 +7,7 @@
  * @flow
  */
 
+import {createCommittedTree} from 'react-devtools-shared/src/backend/fiber/shared/DevToolsFiberCommittedTree';
 import {didFiberRender} from 'react-devtools-shared/src/backend/fiber/shared/DevToolsFiberChangeDetection';
 
 import type {Fiber, FiberRoot} from 'react-reconciler/src/ReactInternalTypes';
@@ -112,6 +113,8 @@ export function createProfilerTools(
   profilingState: ProfilingState,
   getUid: (fiber: Fiber) => string,
 ): ProfilerTools {
+  const {markCommitted, wasWorkedOn, getPreviousFiber} = createCommittedTree();
+
   // Walk the fiber tree collecting timing for fibers that actually rendered.
   // Matches the same didFiberRender check and display-name filtering as the
   // DevTools Profiler — only fibers with a non-null display name are recorded,
@@ -124,7 +127,7 @@ export function createProfilerTools(
     const {ReactTypeOfWork, getDisplayNameForFiber} = internals;
     const displayName = getDisplayNameForFiber(fiber);
     if (displayName != null) {
-      const prevFiber = fiber.alternate;
+      const prevFiber = getPreviousFiber(fiber);
       if (
         prevFiber == null ||
         didFiberRender(ReactTypeOfWork, prevFiber, fiber)
@@ -136,7 +139,9 @@ export function createProfilerTools(
           let selfDuration: number = actual;
           let child = fiber.child;
           while (child !== null) {
-            selfDuration -= child.actualDuration || 0;
+            if (wasWorkedOn(child)) {
+              selfDuration -= child.actualDuration || 0;
+            }
             child = child.sibling;
           }
           self = selfDuration;
@@ -153,7 +158,9 @@ export function createProfilerTools(
     // Recurse into children regardless of whether this node rendered.
     let child = fiber.child;
     while (child !== null) {
-      collectDurations(internals, child, durations);
+      if (wasWorkedOn(child)) {
+        collectDurations(internals, child, durations);
+      }
       child = child.sibling;
     }
   }
@@ -201,6 +208,7 @@ export function createProfilerTools(
         return;
       }
       const durations: Array<CommitComponent> = [];
+      markCommitted(root.current);
       collectDurations(internals, root.current, durations);
       const rootFiber = root.current;
       const record: CommitRecord = {

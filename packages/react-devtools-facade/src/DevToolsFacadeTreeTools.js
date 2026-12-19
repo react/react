@@ -12,6 +12,7 @@ import {
   getOwnerStackByFiberInDev,
   getSourceLocationByFiber,
 } from 'react-devtools-shared/src/backend/fiber/DevToolsFiberComponentStack';
+import {getPermanentFiber} from 'react-devtools-shared/src/backend/fiber/shared/DevToolsFiberCommittedTree';
 import {getDispatcherRef} from 'react-devtools-shared/src/backend/shared/DevToolsReactDispatcher';
 import {inspectHooksOfFiberWithoutDefaultDispatcher} from 'react-debug-tools';
 
@@ -294,7 +295,8 @@ export function createTreeTools(
   const fiberToUid: WeakMap<Fiber, string> = new WeakMap();
   let nextId: number = 0;
 
-  function getUid(fiber: Fiber): string {
+  function getUid(anyFiber: Fiber): string {
+    const fiber = getPermanentFiber(anyFiber);
     let uid = fiberToUid.get(fiber);
     if (uid != null) return uid;
     const alt = fiber.alternate;
