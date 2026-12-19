@@ -21,7 +21,7 @@ import shallowEqual from 'shared/shallowEqual';
 import {HostTransitionContext} from './ReactFiberConfig';
 import {getLiveFiber} from './ReactFiberVersions';
 import {
-  canHavePartialChildren,
+  canRenderPartialChildren,
   enablePermanentTree,
   hasPartialChildren,
 } from './ReactFiberPermanentTree';
@@ -824,10 +824,15 @@ function getCurrentDeletions(
 
 // Whether addChildrenWithWork can find the children that the tree doesn't have
 // yet, because they had no work when it was paused.
-function canAddChildrenWithWork(workInProgress: Fiber): boolean {
+function canAddChildrenWithWork(
+  workInProgress: Fiber,
+  renderLanes: Lanes,
+): boolean {
+  const current = workInProgress.alternate;
   return (
     enablePermanentTree &&
-    canHavePartialChildren(workInProgress) &&
+    current !== null &&
+    canRenderPartialChildren(current, renderLanes) &&
     !isInRevealedTree() &&
     !hasChangedProvider()
   );
@@ -874,7 +879,7 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     !canContinueInside(workInProgress) ||
     hasUnmountedInstance(workInProgress) ||
     ((isShared || hasPartialChildren(workInProgress)) &&
-      !canAddChildrenWithWork(workInProgress))
+      !canAddChildrenWithWork(workInProgress, resumedRender.entangledLanes))
   ) {
     renderedAt.set(workInProgress, lastChange);
     return RenderFromCurrent;

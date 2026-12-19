@@ -8,17 +8,23 @@
  */
 
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
+import type {Lanes} from './ReactFiberLane';
 
 import {enablePermanentTree} from './ReactFiberPermanentTreeFlag';
 import {
   enableProfilerTimer,
   enableResumingInterruptedRenders,
+  enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 
 import {
   supportsPersistence,
   updateFragmentInstanceFiber,
 } from './ReactFiberConfig';
+import {
+  includesOnlyViewTransitionEligibleLanes,
+  isGestureRender,
+} from './ReactFiberLane';
 import {
   ClassComponent,
   ContextProvider,
@@ -31,6 +37,11 @@ import {
   Mode,
   SimpleMemoComponent,
 } from './ReactWorkTags';
+import {
+  HasViewTransitionMode,
+  NoMode,
+  PartialChildrenMode,
+} from './ReactTypeOfMode';
 
 // EXPERIMENT. Every node has one permanent fiber. A render uses scratch fibers,
 // and once it has committed, and its effects have run, their content moves into
@@ -41,7 +52,10 @@ export {enablePermanentTree};
 // Whether the children of this work-in-progress fiber are only those that have
 // work. All the others are in the permanent fiber.
 export function hasPartialChildren(workInProgress: Fiber): boolean {
-  return enablePermanentTree && workInProgress.isPartial === true;
+  return (
+    enablePermanentTree &&
+    (workInProgress.mode & PartialChildrenMode) !== NoMode
+  );
 }
 
 export function canHavePartialChildren(fiber: Fiber): boolean {
@@ -63,6 +77,38 @@ export function canHavePartialChildren(fiber: Fiber): boolean {
       return true;
     default:
       return false;
+  }
+}
+
+// Whether a render can leave out the children that have no work.
+export function canRenderPartialChildren(
+  current: Fiber,
+  renderLanes: Lanes,
+): boolean {
+  if (!canHavePartialChildren(current) || isGestureRender(renderLanes)) {
+    // A gesture clones everything that's on the screen.
+    return false;
+  }
+  return !(
+    enableViewTransition &&
+    // What didn't change can still move, and view transitions animate that.
+    (current.mode & HasViewTransitionMode) !== NoMode &&
+    includesOnlyViewTransitionEligibleLanes(renderLanes)
+  );
+}
+
+// Called when a ViewTransition mounts.
+export function markViewTransitionInParents(viewTransition: Fiber): void {
+  if (!enablePermanentTree) {
+    return;
+  }
+  let parent = viewTransition.return;
+  while (parent !== null && (parent.mode & HasViewTransitionMode) === NoMode) {
+    parent.mode |= HasViewTransitionMode;
+    if (parent.alternate !== null) {
+      parent.alternate.mode |= HasViewTransitionMode;
+    }
+    parent = parent.return;
   }
 }
 
@@ -166,7 +212,7 @@ function settleChildren(
   depth: number,
 ): void {
   let child = firstChild;
-  if (work.isPartial === true) {
+  if (hasPartialChildren(work)) {
     // The list of children stays as it is.
     while (child !== null) {
       settle(child, child.alternate as any, depth);

@@ -66,10 +66,11 @@ import {
 } from './ReactFiber';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {
-  canHavePartialChildren,
+  canRenderPartialChildren,
   enablePermanentTree,
   hasPartialChildren,
 } from './ReactFiberPermanentTree';
+import {PartialChildrenMode} from './ReactTypeOfMode';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {isInRevealedTree} from './ReactFiberHiddenContext';
 import is from 'shared/objectIs';
@@ -2166,7 +2167,7 @@ export function addChildrenWithWork(
   }
   if (previous !== null) {
     previous.sibling = null;
-    workInProgress.isPartial = true;
+    workInProgress.mode |= PartialChildrenMode;
   }
 }
 
@@ -2186,7 +2187,7 @@ export function cloneChildFibers(
   if (
     enablePermanentTree &&
     current !== null &&
-    canHavePartialChildren(workInProgress) &&
+    canRenderPartialChildren(current, renderLanes) &&
     !isInRevealedTree() &&
     !hasChangedProvider() &&
     !needsToRemountChild(workInProgress)
@@ -2213,7 +2214,7 @@ export function cloneChildFibers(
       child = child.sibling;
     }
     if (previous !== null) {
-      workInProgress.isPartial = true;
+      workInProgress.mode |= PartialChildrenMode;
       return;
     }
   }
@@ -2502,6 +2503,8 @@ export function reconcileChildrenInPlace(
     return false;
   }
   // If nothing changed, it shares its children with the current fiber.
-  workInProgress.isPartial = previous !== null;
+  if (previous !== null) {
+    workInProgress.mode |= PartialChildrenMode;
+  }
   return true;
 }

@@ -1916,6 +1916,110 @@ describe('ReactDOMViewTransition', () => {
       expect(onParentExitNested).toHaveBeenCalledTimes(1);
     });
 
+    // @gate enableViewTransition
+    it('animates siblings that did not change, because they may move', async () => {
+      const names = [];
+      const startViewTransition = document.startViewTransition;
+      document.startViewTransition = function (options) {
+        names.push(
+          Array.from(container.querySelectorAll('i'), element => [
+            element.textContent,
+            !!element.style.viewTransitionName,
+          ]),
+        );
+        return startViewTransition(options);
+      };
+      let setText;
+      function Changes() {
+        const [text, _setText] = React.useState('short');
+        setText = _setText;
+        return <p>{text}</p>;
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <div>
+            <ViewTransition>
+              <Changes />
+            </ViewTransition>
+            <section>
+              <ViewTransition>
+                <i>nested</i>
+              </ViewTransition>
+            </section>
+            <ViewTransition>
+              <i>sibling</i>
+            </ViewTransition>
+          </div>,
+        ),
+      );
+      await act(() => startTransition(() => setText('much longer')));
+      expect(container.querySelector('p').textContent).toBe('much longer');
+      expect(names).toEqual([
+        [
+          ['nested', true],
+          ['sibling', true],
+        ],
+      ]);
+    });
+
+    // @gate enableGestureTransition
+    it('clones siblings that did not change for a gesture', async () => {
+      Element.prototype.animate = () => ({
+        pause() {},
+        cancel() {},
+        finished: Promise.resolve(),
+      });
+      const clones = [];
+      document.startViewTransition = function ({update}) {
+        // The clone is on the screen for the snapshot.
+        clones.push(
+          Array.from(
+            document.querySelectorAll('main'),
+            element => element.textContent,
+          ),
+        );
+        update();
+        return {
+          ready: Promise.resolve(),
+          finished: Promise.resolve(),
+          skipTransition() {},
+        };
+      };
+      let setPage;
+      function Page() {
+        const [page, _setPage] = React.useOptimistic('A');
+        setPage = _setPage;
+        return <b>{page}</b>;
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <main>
+            <h1>Title</h1>
+            <ViewTransition>
+              <div>
+                <i>before</i>
+                <Page />
+                <i>after</i>
+              </div>
+            </ViewTransition>
+          </main>,
+        ),
+      );
+      expect(container.textContent).toBe('TitlebeforeAafter');
+      let cancel;
+      await act(() => {
+        cancel = React.unstable_startGestureTransition(
+          {currentTime: 0, animate: () => () => {}},
+          () => setPage('B'),
+        );
+      });
+      expect(clones[0]).toContain('TitlebeforeBafter');
+      await act(() => cancel());
+      expect(container.textContent).toBe('TitlebeforeAafter');
+    });
+
     describe('skipped transitions', () => {
       async function renderWithSkippedTransition(message) {
         const startViewTransitionSpy = jest.fn(({update}) => {

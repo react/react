@@ -19,3 +19,13 @@ export const StrictEffectsMode = /*              */ 0b0010000;
 // Keep track of if we're in a SuspenseyImages eligible subtree.
 // TODO: Remove this when enableSuspenseyImages ship where it's always on.
 export const SuspenseyImagesMode = /*            */ 0b0100000;
+
+// Unlike the ones above, these aren't passed on to the children.
+//
+// This fiber only has the children that have work. The others are in the
+// permanent fiber. See ReactFiberPermanentTree.
+export const PartialChildrenMode = /*            */ 0b1000000;
+// There's a ViewTransition somewhere below. It's not reset if that unmounts.
+export const HasViewTransitionMode = /*         */ 0b10000000;
+export const ModesOfOneFiber: TypeOfMode =
+  PartialChildrenMode | HasViewTransitionMode;

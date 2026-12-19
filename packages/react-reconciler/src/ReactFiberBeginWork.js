@@ -156,7 +156,7 @@ import {
   getBumpedLaneForHydration,
   pickArbitraryLane,
 } from './ReactFiberLane';
-import {StrictLegacyMode} from './ReactTypeOfMode';
+import {PartialChildrenMode, StrictLegacyMode} from './ReactTypeOfMode';
 import {
   shouldSetTextContent,
   isSuspenseInstancePending,
@@ -174,7 +174,8 @@ import type {ActivityInstance, SuspenseInstance} from './ReactFiberConfig';
 import {shouldError, shouldSuspend} from './ReactFiberReconciler';
 import {markDehydratedBoundary} from './ReactFiberPausedRender';
 import {
-  canHavePartialChildren,
+  canRenderPartialChildren,
+  markViewTransitionInParents,
   enablePermanentTree,
 } from './ReactFiberPermanentTree';
 import {
@@ -346,12 +347,12 @@ export function reconcileChildren(
 ) {
   if (enablePermanentTree) {
     // It may have begun before, and thrown.
-    workInProgress.isPartial = false;
+    workInProgress.mode &= ~PartialChildrenMode;
   }
   if (
     enablePermanentTree &&
     current !== null &&
-    canHavePartialChildren(workInProgress) &&
+    canRenderPartialChildren(current, renderLanes) &&
     !isInRevealedTree() &&
     reconcileChildrenInPlace(current, workInProgress, nextChildren, renderLanes)
   ) {
@@ -391,7 +392,7 @@ function forceUnmountCurrentAndReconcile(
   renderLanes: Lanes,
 ) {
   if (enablePermanentTree) {
-    workInProgress.isPartial = false;
+    workInProgress.mode &= ~PartialChildrenMode;
   }
   // This function is fork of reconcileChildren. It's used in cases where we
   // want to reconcile without matching against the existing set. This has the
@@ -3545,6 +3546,9 @@ function updateViewTransition(
       ref: null,
     };
     workInProgress.stateNode = instance;
+  }
+  if (current === null) {
+    markViewTransitionInParents(workInProgress);
   }
 
   const pendingProps: ViewTransitionProps = workInProgress.pendingProps;

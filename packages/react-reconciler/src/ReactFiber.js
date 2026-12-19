@@ -92,6 +92,8 @@ import {
   StrictLegacyMode,
   StrictEffectsMode,
   SuspenseyImagesMode,
+  ModesOfOneFiber,
+  PartialChildrenMode,
 } from './ReactTypeOfMode';
 import {
   REACT_FORWARD_REF_TYPE,
@@ -164,7 +166,7 @@ function FiberNode(
   this.memoizedState = null;
   this.dependencies = null;
 
-  this.mode = mode;
+  this.mode = enablePermanentTree ? mode & ~ModesOfOneFiber : mode;
 
   // Effects
   this.flags = NoFlags;
@@ -175,10 +177,6 @@ function FiberNode(
   this.childLanes = NoLanes;
 
   this.alternate = null;
-  if (enablePermanentTree) {
-    this.isPartial = false;
-  }
-
   if (enableResumingInterruptedRenders || enablePermanentTree) {
     this.renderId = currentRenderId;
   }
@@ -285,12 +283,9 @@ function createFiberImplObject(
     tag,
     key,
     pendingProps,
-    mode,
+    mode: enablePermanentTree ? mode & ~ModesOfOneFiber : mode,
   };
 
-  if (enablePermanentTree) {
-    fiber.isPartial = false;
-  }
   if (enableResumingInterruptedRenders || enablePermanentTree) {
     fiber.renderId = currentRenderId;
   }
@@ -407,7 +402,7 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
   markFiberOwner(current, workInProgress);
 
   if (enablePermanentTree) {
-    workInProgress.isPartial = false;
+    workInProgress.mode = current.mode;
   }
 
   // Reset all effects except static ones.
@@ -485,7 +480,7 @@ export function resetWorkInProgress(
   // that child fiber is setting, not the reconciliation.
   workInProgress.flags &= StaticMask | Placement;
   if (enablePermanentTree) {
-    workInProgress.isPartial = false;
+    workInProgress.mode &= ~PartialChildrenMode;
   }
 
   // The effects are no longer valid.
