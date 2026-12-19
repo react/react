@@ -31,8 +31,12 @@ import {
   Fragment,
 } from './ReactWorkTags';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
+import {getLiveFiber} from './ReactFiberVersions';
 
-export function getNearestMountedFiber(fiber: Fiber): null | Fiber {
+export function getNearestMountedFiber(
+  maybeOutdatedFiber: Fiber,
+): null | Fiber {
+  const fiber = getLiveFiber(maybeOutdatedFiber);
   let node = fiber;
   let nearestMounted: null | Fiber = fiber;
   // If there is no alternate, this might be a new tree that isn't inserted

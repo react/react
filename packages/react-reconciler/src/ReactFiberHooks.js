@@ -39,7 +39,6 @@ import {
   enableSchedulingProfiler,
   enableTransitionTracing,
   enableNoCloningMemoCache,
-  enableResumingInterruptedRenders,
   enableViewTransition,
   enableGestureTransition,
 } from 'shared/ReactFeatureFlags';
@@ -130,6 +129,7 @@ import {
   getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
+import {isSameNode} from './ReactFiberVersions';
 import {now} from './Scheduler';
 import {
   trackUsedThenable,
@@ -3940,16 +3940,10 @@ function dispatchOptimisticSetState<S, A>(
 }
 
 function isRenderPhaseUpdate(fiber: Fiber): boolean {
-  const alternate = fiber.alternate;
   return (
-    fiber === currentlyRenderingFiber ||
-    (alternate !== null &&
-      (alternate === currentlyRenderingFiber ||
-        // The component may be rendering with a temporary fiber.
-        // See ReactFiberPausedRender.
-        (enableResumingInterruptedRenders &&
-          alternate.alternate !== null &&
-          alternate.alternate === currentlyRenderingFiber)))
+    // $FlowFixMe[invalid-compare]
+    currentlyRenderingFiber !== null &&
+    isSameNode(fiber, currentlyRenderingFiber)
   );
 }
 

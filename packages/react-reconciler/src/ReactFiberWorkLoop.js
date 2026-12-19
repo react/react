@@ -417,13 +417,12 @@ import {
   ContinueWithChildren,
   RenderFromCurrent,
   didResumePausedRender,
-  discardPausedRender,
+  commitVersions,
+  discardPausedRenders,
   getResumedWorkStatus,
   pauseRender,
-  releasePausedRenderOnCommit,
-  resumeRenderOrStartBorrowing,
-  returnBorrowedFibers,
-  settleBorrowedFibers,
+  releasePausedRendersOnCommit,
+  startRender,
 } from './ReactFiberPausedRender';
 
 const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
@@ -1254,7 +1253,7 @@ export function performWorkOnRoot(
         }
         // A store was mutated in an interleaved event. Render again,
         // synchronously, to block further mutations.
-        discardPausedRender(root);
+        discardPausedRenders(root);
         exitStatus = renderRootSync(root, lanes, false);
         // We assume the tree is now consistent because we didn't yield to any
         // concurrent events.
@@ -1353,7 +1352,7 @@ function recoverFromConcurrentError(
   const errorsFromFirstAttempt = workInProgressRootConcurrentErrors;
 
   // The error may have been caused by a data race, so render everything again.
-  discardPausedRender(root);
+  discardPausedRenders(root);
 
   const wasRootDehydrated = supportsHydration && isRootDehydrated(root);
   if (wasRootDehydrated) {
@@ -2350,21 +2349,19 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   ) {
     pauseRender(
       workInProgressRoot,
+      workInProgressRoot.current.alternate as any,
       workInProgress,
+      workInProgressRootRenderLanes,
       workInProgressRootEntangledRenderLanes,
       workInProgressRootSkippedLanes,
     );
   }
   resetWorkInProgressStack();
-  returnBorrowedFibers(root);
-  const resumedRender = resumeRenderOrStartBorrowing(
-    root,
-    getEntangledLanes(root, lanes),
-  );
+  const resumedRender = startRender(root, getEntangledLanes(root, lanes));
   workInProgressRoot = root;
   const rootWorkInProgress: Fiber =
     resumedRender !== null
-      ? (root.current.alternate as any)
+      ? resumedRender.root
       : createWorkInProgress(root.current, null);
   workInProgress = rootWorkInProgress;
   workInProgressRootRenderLanes = lanes;
@@ -3890,7 +3887,7 @@ function completeRoot(
 
 function commitRoot(
   root: FiberRoot,
-  renderedWork: Fiber,
+  finishedWork: Fiber,
   lanes: Lanes,
   entangledLanes: Lanes,
   spawnedLane: Lane,
@@ -3900,8 +3897,7 @@ function commitRoot(
   suspendedCommitReason: SuspendedCommitReason, // Profiling-only
   completedRenderEndTime: number, // Profiling-only
 ) {
-  const finishedWork = settleBorrowedFibers(root, renderedWork);
-  pendingFinishedWork = finishedWork;
+  commitVersions(root, finishedWork);
 
   // Check which lanes no longer have any work scheduled on them, and mark
   // those as finished.
@@ -3936,7 +3932,7 @@ function commitRoot(
     updatedLanes,
     suspendedRetryLanes,
   );
-  releasePausedRenderOnCommit(root);
+  releasePausedRendersOnCommit(root);
 
   // Reset this before firing side effects so we can detect recursive updates.
   didIncludeCommitPhaseUpdate = false;

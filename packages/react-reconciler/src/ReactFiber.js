@@ -35,6 +35,7 @@ import {
   isHostSingletonType,
 } from './ReactFiberConfig';
 import {
+  enableResumingInterruptedRenders,
   enableProfilerTimer,
   enableScopeAPI,
   enableLegacyHidden,
@@ -44,7 +45,11 @@ import {
   enableSuspenseyImages,
   enableOptimisticKey,
 } from 'shared/ReactFeatureFlags';
-import {borrowFiber, shouldBorrowFiber} from './ReactFiberPausedRender';
+import {
+  currentRenderId,
+  getWritableAlternate,
+  markFiberOwner,
+} from './ReactFiberPausedRender';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
 import {
   ClassComponent,
@@ -170,6 +175,11 @@ function FiberNode(
 
   this.alternate = null;
 
+  if (enableResumingInterruptedRenders) {
+    this.renderId = currentRenderId;
+    this.versions = null;
+  }
+
   if (enableProfilerTimer) {
     // Note: The following is done to avoid a v8 performance cliff.
     //
@@ -272,6 +282,11 @@ function createFiberImplObject(
     mode,
   };
 
+  if (enableResumingInterruptedRenders) {
+    fiber.renderId = currentRenderId;
+    fiber.versions = null;
+  }
+
   if (enableProfilerTimer) {
     fiber.actualDuration = -0;
     fiber.actualStartTime = -1.1;
@@ -294,7 +309,7 @@ function createFiberImplObject(
   return fiber;
 }
 
-export const createFiber = enableObjectFiber
+const createFiber = enableObjectFiber
   ? createFiberImplObject
   : createFiberImplClass;
 
@@ -319,9 +334,7 @@ export function isFunctionClassComponent(
 
 // This is used to create an alternate fiber to do work on.
 export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
-  let workInProgress = shouldBorrowFiber(current)
-    ? borrowFiber(current, pendingProps)
-    : current.alternate;
+  let workInProgress = getWritableAlternate(current);
   if (workInProgress === null) {
     // We use a double buffering pooling technique because we know that we'll
     // only ever need at most two versions of a tree. We pool the "other" unused
@@ -354,7 +367,9 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
     // Needed because Blocks store data on type.
     workInProgress.type = current.type;
 
-    // We already have an alternate.
+    // We already have an alternate. It may have been used by a tree that was
+    // paused, and still point to what was current then.
+    workInProgress.alternate = current;
     // Reset the effect tag.
     workInProgress.flags = NoFlags;
 
@@ -377,6 +392,8 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
       workInProgress.actualStartTime = -1.1;
     }
   }
+
+  markFiberOwner(current, workInProgress);
 
   // Reset all effects except static ones.
   // Static effects are not specific to a render.

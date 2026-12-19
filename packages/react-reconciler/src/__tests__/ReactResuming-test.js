@@ -988,6 +988,117 @@ describe('ReactResuming', () => {
     });
   });
 
+  describe('several paused transitions', () => {
+    // Pages with their own state. Each logs when one of its rows renders.
+    async function setup(names) {
+      const set = {};
+      function Row({text}) {
+        return <Text text={text} />;
+      }
+      function Page({name}) {
+        const [page, setPage] = useState(0);
+        set[name] = setPage;
+        return [1, 2, 3].map(n => (
+          <Row key={n} text={`${name}${n}:${page} `} />
+        ));
+      }
+      const root = await renderNextToInput(
+        names.map(name => (
+          <div key={name}>
+            <Page name={name} />
+          </div>
+        )),
+      );
+      Scheduler.unstable_clearLog();
+      return {root, set};
+    }
+
+    // @gate enableResumingInterruptedRenders
+    it('continues each of them', async () => {
+      const {root, set} = await setup(['A', 'B', 'C']);
+      const rendered = [];
+      const collect = () => rendered.push(...Scheduler.unstable_clearLog());
+      startTransition(() => set.A(1));
+      await waitFor(['A1:1 ']);
+      rendered.push('A1:1 ');
+      // Interrupted by an urgent update, then by other transitions.
+      ReactNoop.flushSync(() => setInput('x'));
+      startTransition(() => set.B(1));
+      await null;
+      startTransition(() => set.C(1));
+      await waitFor(['A2:1 ']);
+      rendered.push('A2:1 ');
+      ReactNoop.flushSync(() => setInput('xy'));
+      await waitFor(['A3:1 ', 'B1:1 ']);
+      rendered.push('A3:1 ', 'B1:1 ');
+      ReactNoop.flushSync(() => setInput('xyz'));
+      await waitFor(['B2:1 ', 'B3:1 ', 'C1:1 ']);
+      rendered.push('B2:1 ', 'B3:1 ', 'C1:1 ');
+      ReactNoop.flushSync(() => setInput('done'));
+      await waitForAll(['C2:1 ', 'C3:1 ']);
+      collect();
+      expect(root.getChildrenAsJSX()).toEqual(
+        <>
+          [done]
+          <div>A1:1 A2:1 A3:1 </div>
+          <div>B1:1 B2:1 B3:1 </div>
+          <div>C1:1 C2:1 C3:1 </div>
+        </>,
+      );
+    });
+
+    // @gate enableResumingInterruptedRenders
+    it('keeps two unfinished transitions at the same time', async () => {
+      const {set} = await setup(['A', 'B']);
+      // Go through the lanes, so that the next transition is in the last one
+      // and the one after that starts over at the first, which goes first.
+      let setOther;
+      const other = ReactNoop.createRoot();
+      function Other() {
+        const [, _setOther] = useState(0);
+        setOther = _setOther;
+        return null;
+      }
+      await act(() => other.render(<Other />));
+      const transitionLanes = 10;
+      let paused = null;
+      for (let i = 0; i < transitionLanes && paused === null; i++) {
+        await act(() => startTransition(() => setOther(i)));
+        // Try A in this lane and B in the next.
+        startTransition(() => set.A(v => v + 1));
+        await waitFor([`A1:${i + 1} `]);
+        startTransition(() => set.B(v => v + 1));
+        await null;
+        const log = [];
+        while (log.length < 5) {
+          await waitFor([]);
+          Scheduler.unstable_flushNumberOfYields(1);
+          log.push(...Scheduler.unstable_clearLog());
+          if (log.length === 1 && log[0].startsWith('B')) {
+            // Now both are unfinished. Pause them both.
+            ReactNoop.flushSync(() => setInput('x'));
+            expect(Scheduler.unstable_clearLog()).toEqual([]);
+          }
+        }
+        if (log[0].startsWith('B')) {
+          paused = log;
+        } else {
+          await act(() => {});
+          Scheduler.unstable_clearLog();
+        }
+      }
+      // B went first. Neither of them rendered its first row again.
+      expect(paused).not.toBe(null);
+      expect(paused.map(text => text.slice(0, 2))).toEqual([
+        'B1',
+        'B2',
+        'B3',
+        'A2',
+        'A3',
+      ]);
+    });
+  });
+
   describe('cache and stores', () => {
     // @gate !disableClientCache
     it('uses the same cached values after a pause', async () => {

@@ -62,6 +62,8 @@ import {
 } from './ReactFiberDevToolsHook';
 import {startUpdateTimerByLane} from './ReactProfilerTimer';
 
+import {markClassInstanceUsed} from './ReactFiberPausedRender';
+
 const fakeInternalInstance = {};
 
 let didWarnAboutStateAssignmentForComponent;
@@ -1009,6 +1011,7 @@ function updateClassInstance(
   renderLanes: Lanes,
 ): boolean {
   const instance = workInProgress.stateNode;
+  markClassInstanceUsed(workInProgress);
 
   cloneUpdateQueue(current, workInProgress);
 

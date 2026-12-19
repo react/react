@@ -112,8 +112,7 @@ function FiberRootNode(
   }
 
   if (enableResumingInterruptedRenders) {
-    this.pausedRender = null;
-    this.borrowedFibers = null;
+    this.pausedRenders = null;
   }
 
   if (enableSuspenseThrottleConfig) {
