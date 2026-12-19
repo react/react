@@ -57,6 +57,10 @@ import {
   releaseSingletonInstance,
   isSingletonScope,
 } from './ReactFiberConfig';
+import {
+  enablePermanentTree,
+  hasPartialChildren,
+} from './ReactFiberPermanentTree';
 import {captureCommitPhaseError} from './ReactFiberWorkLoop';
 import {trackHostMutation} from './ReactFiberMutationTracking';
 
@@ -275,6 +279,17 @@ function getHostSibling(fiber: Fiber): ?Instance {
   let node: Fiber = fiber;
   siblings: while (true) {
     // If we didn't find anything, let's try the next sibling.
+    if (
+      enablePermanentTree &&
+      node.return !== null &&
+      hasPartialChildren(node.return) &&
+      node.alternate !== null
+    ) {
+      // Only the permanent fibers know all the siblings.
+      const parent: Fiber = node.return;
+      node = node.alternate;
+      node.return = parent;
+    }
     while (node.sibling === null) {
       if (node.return === null || isHostParent(node.return)) {
         // If we pop out of the root or hit the parent the fiber we are the

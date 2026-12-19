@@ -63,6 +63,11 @@ import {
   createFiberFromThrow,
 } from './ReactFiber';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
+import {
+  canHavePartialChildren,
+  enablePermanentTree,
+} from './ReactFiberPermanentTree';
+import {includesSomeLane} from './ReactFiberLane';
 import {getIsHydrating} from './ReactFiberHydrationContext';
 import {reuseChild} from './ReactFiberPausedRender';
 import {pushTreeFork} from './ReactFiberTreeContext';
@@ -2096,6 +2101,7 @@ export function resetChildReconcilerOnUnwind(): void {
 export function cloneChildFibers(
   current: Fiber | null,
   workInProgress: Fiber,
+  renderLanes: Lanes,
 ): void {
   if (current !== null && workInProgress.child !== current.child) {
     throw new Error('Resuming work not yet implemented.');
@@ -2103,6 +2109,34 @@ export function cloneChildFibers(
 
   if (workInProgress.child === null) {
     return;
+  }
+
+  if (
+    enablePermanentTree &&
+    current !== null &&
+    canHavePartialChildren(workInProgress)
+  ) {
+    // Only work on the children that have work.
+    let previous: Fiber | null = null;
+    let child: Fiber | null = workInProgress.child;
+    while (child !== null) {
+      if (includesSomeLane(child.lanes | child.childLanes, renderLanes)) {
+        const work = createWorkInProgress(child, child.pendingProps);
+        work.return = workInProgress;
+        work.sibling = null;
+        if (previous === null) {
+          workInProgress.child = work;
+        } else {
+          previous.sibling = work;
+        }
+        previous = work;
+      }
+      child = child.sibling;
+    }
+    if (previous !== null) {
+      workInProgress.isPartial = true;
+      return;
+    }
   }
 
   let currentChild = workInProgress.child;

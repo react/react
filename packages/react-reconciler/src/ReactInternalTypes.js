@@ -173,6 +173,7 @@ export type Fiber = {
   // eventually have a pair. There are cases when we can clean up pairs to save
   // memory if we need to.
   alternate: Fiber | null,
+  isPartial?: boolean,
 
   // enableResumingInterruptedRenders only. The render that this fiber was last
   // written by, and what's shared by all fibers of this node.

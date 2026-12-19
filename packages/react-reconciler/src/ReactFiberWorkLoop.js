@@ -416,6 +416,7 @@ import {
   stopCommittedGesture,
 } from './ReactFiberGestureScheduler';
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
+import {settlePermanentTree} from './ReactFiberPermanentTree';
 import {
   AlreadyComplete,
   ContinueWithChildren,
@@ -4667,6 +4668,9 @@ function flushSpawnedWork(): void {
   }
 
   // If layout work was scheduled, flush it now.
+  if (!rootDidHavePassiveEffects) {
+    settlePermanentTree(root);
+  }
   flushSyncWorkOnAllRoots();
 
   if (enableSchedulingProfiler) {
@@ -5056,6 +5060,8 @@ function flushPassiveEffectsImpl() {
     );
     finalizeRender(lanes, passiveEffectsEndTime);
   }
+
+  settlePermanentTree(root);
 
   flushSyncWorkOnAllRoots();
 

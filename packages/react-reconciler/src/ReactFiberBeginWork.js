@@ -3723,7 +3723,7 @@ function bailoutOnAlreadyFinishedWork(
 
   // This fiber doesn't have work, but its subtree does. Clone the child
   // fibers and continue.
-  cloneChildFibers(current, workInProgress);
+  cloneChildFibers(current, workInProgress, renderLanes);
   return workInProgress.child;
 }
 

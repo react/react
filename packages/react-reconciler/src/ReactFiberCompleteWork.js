@@ -172,12 +172,17 @@ import {
   NoLanes,
   includesSomeLane,
   mergeLanes,
+  removeLanes,
   claimNextRetryLane,
   includesOnlySuspenseyCommitEligibleLanes,
 } from './ReactFiberLane';
 import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
 import {transferActualDuration} from './ReactProfilerTimer';
+import {
+  enablePermanentTree,
+  hasPartialChildren,
+} from './ReactFiberPermanentTree';
 import {popTreeContext, pushTreeFork} from './ReactFiberTreeContext';
 import {popRootTransition, popTransition} from './ReactFiberTransition';
 import {
@@ -819,7 +824,32 @@ function isOnlyNewMounts(tail: Fiber): boolean {
   return true;
 }
 
+let renderLanesOfCompletedWork: Lanes = NoLanes;
+
 function bubbleProperties(completedWork: Fiber) {
+  if (enablePermanentTree && completedWork.alternate !== null) {
+    const current: Fiber = completedWork.alternate;
+    const isPartial = hasPartialChildren(completedWork);
+    if (isPartial || current.child === completedWork.child) {
+      // Start from what's known about all the children, and add the ones that
+      // were worked on.
+      let lanes = current.childLanes;
+      let flags = current.subtreeFlags & StaticMask;
+      if (isPartial) {
+        lanes = removeLanes(lanes, renderLanesOfCompletedWork);
+        let work = completedWork.child;
+        while (work !== null) {
+          lanes = mergeLanes(lanes, mergeLanes(work.lanes, work.childLanes));
+          flags |= work.subtreeFlags | work.flags;
+          work = work.sibling;
+        }
+      }
+      completedWork.subtreeFlags |= flags;
+      completedWork.childLanes = lanes;
+      return !isPartial;
+    }
+  }
+
   const didBailout =
     completedWork.alternate !== null &&
     completedWork.alternate.child === completedWork.child;
@@ -1113,6 +1143,7 @@ function completeWork(
   workInProgress: Fiber,
   renderLanes: Lanes,
 ): Fiber | null {
+  renderLanesOfCompletedWork = renderLanes;
   const newProps = workInProgress.pendingProps;
   // Note: This intentionally doesn't check if we're hydrating because comparing
   // to the current tree provider fiber is just as fast and less error-prone.
