@@ -36,6 +36,7 @@ import {
 } from './ReactFiberConfig';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {
+  enablePermanentTree,
   enableSchedulingProfiler,
   enableTransitionTracing,
   enableNoCloningMemoCache,
@@ -3801,6 +3802,12 @@ function dispatchSetStateInternal<S, A>(
             // if the component re-renders for a different reason and by that
             // time the reducer has changed.
             // TODO: Do we still need to entangle transitions in this case?
+            if (enablePermanentTree) {
+              // Nothing was in the queue, and this doesn't change the state. So
+              // it can be applied by whatever renders next, instead of being
+              // skipped if that's in another lane, and rendered again for it.
+              update.lane = NoLane;
+            }
             enqueueConcurrentHookUpdateAndEagerlyBailout(fiber, queue, update);
             return false;
           }
