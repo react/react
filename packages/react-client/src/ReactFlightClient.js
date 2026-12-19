@@ -2117,6 +2117,15 @@ function isElementFields(parentObject: Object): boolean {
   );
 }
 
+function releaseReference(
+  response: Response,
+  reference: InitializationReference,
+): void {
+  const handler = reference.handler;
+  handler.deps--;
+  initializeChunkIfUnblocked(response, handler);
+}
+
 function fulfillReference(
   response: Response,
   reference: InitializationReference,
@@ -2244,9 +2253,7 @@ function fulfillReference(
     rejectReference(response, reference.handler, error);
     return;
   }
-
-  handler.deps--;
-  initializeChunkIfUnblocked(response, handler);
+  releaseReference(response, reference);
 }
 
 function assignReferenceSlot(
