@@ -675,7 +675,11 @@ describe('ReactExpiration', () => {
 
       // The rest of the update finishes without yielding.
       await waitFor([], {
-        additionalLogsAfterAttemptingToYield: ['B', 'C'],
+        additionalLogsAfterAttemptingToYield: gate(
+          flags => flags.enableResumingInterruptedRenders,
+        )
+          ? []
+          : ['B', 'C'],
       });
     });
   });

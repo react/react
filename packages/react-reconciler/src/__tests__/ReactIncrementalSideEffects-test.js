@@ -697,7 +697,16 @@ describe('ReactIncrementalSideEffects', () => {
   it('can update a completed tree before it has a chance to commit', async () => {
     function Foo(props) {
       Scheduler.log('Foo ' + props.step);
-      return <span prop={props.step} />;
+      return (
+        <>
+          <span prop={props.step} />
+          <Rest />
+        </>
+      );
+    }
+    // So that there's something left to render after Foo.
+    function Rest() {
+      return null;
     }
     React.startTransition(() => {
       ReactNoop.render(<Foo step={1} />);
@@ -1065,7 +1074,11 @@ describe('ReactIncrementalSideEffects', () => {
 
     // However, once we render fully, we will have enough time to finish it all
     // at once.
-    await waitForAll(['Bar', 'Bar']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Bar']
+        : ['Bar', 'Bar'],
+    );
     expect(ReactNoop.getChildrenAsJSX()).toEqual(
       <div>
         <span prop={1} />

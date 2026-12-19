@@ -267,12 +267,16 @@ describe('Activity Suspense', () => {
     await act(async () => {
       await resolveText('Async');
     });
-    assertLog([
-      // pre-warming
-      'Open',
-      // end pre-warming
-      'Async',
-    ]);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Async']
+        : [
+            // pre-warming
+            'Open',
+            // end pre-warming
+            'Async',
+          ],
+    );
     expect(root).toMatchRenderedOutput(
       <>
         <span>Open</span>
@@ -1038,7 +1042,11 @@ describe('Activity Suspense', () => {
     // Finish both transitions. The tree is revealed with both updates.
     await act(async () => {
       await resolveText('Outer1');
-      await waitForPaint(['Outer1', 'Child[AB]']);
+      await waitForPaint(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['Outer1']
+          : ['Outer1', 'Child[AB]'],
+      );
       expect(root).toMatchRenderedOutput(
         <>
           Outer1

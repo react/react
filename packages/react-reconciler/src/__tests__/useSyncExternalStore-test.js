@@ -342,7 +342,11 @@ describe('useSyncExternalStore', () => {
 
       // Resolve the data and finish rendering.
       await act(() => resolve());
-      assertLog(['A: Updated', 'B: Updated']);
+      assertLog(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['A: Updated']
+          : ['A: Updated', 'B: Updated'],
+      );
       expect(root).toMatchRenderedOutput(
         <>
           <span>A: Updated</span>

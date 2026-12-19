@@ -184,7 +184,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     // Resolve the data
     await resolveText('A');
     // Renders successfully
-    await waitForAll(['Foo', 'Bar', 'A', 'B']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['A']
+        : ['Foo', 'Bar', 'A', 'B'],
+    );
     expect(ReactNoop).toMatchRenderedOutput(
       <>
         <span prop="A" />
@@ -279,7 +283,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
 
     // Wait for data to resolve
     await resolveText('B');
-    await waitForAll(['A', 'B', 'C', 'D']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['B']
+        : ['A', 'B', 'C', 'D'],
+    );
     // Renders successfully
     expect(ReactNoop).toMatchRenderedOutput(
       <>
@@ -509,7 +517,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     expect(ReactNoop).toMatchRenderedOutput(null);
 
     await resolveText('A');
-    await waitForAll(['A', 'B']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['A']
+        : ['A', 'B'],
+    );
     expect(ReactNoop).toMatchRenderedOutput(
       <>
         <span prop="A" />
@@ -2136,7 +2148,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       </>,
     );
     await resolveText('B');
-    await waitForAll(['Hi!', 'B']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['B']
+        : ['Hi!', 'B'],
+    );
     expect(ReactNoop).toMatchRenderedOutput(
       <>
         <span prop="Hi!" />
@@ -2197,7 +2213,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       </>,
     );
     await resolveText('B');
-    await waitForAll(['Hi!', 'B']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['B']
+        : ['Hi!', 'B'],
+    );
     expect(ReactNoop).toMatchRenderedOutput(
       <>
         <span prop="Hi!" />
@@ -3706,7 +3726,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
 
     await act(() => resolveText('O1'));
-    assertLog(['C0', 'O1']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['O1']
+        : ['C0', 'O1'],
+    );
     expect(root).toMatchRenderedOutput(
       <>
         <span prop="C0" />
@@ -3787,7 +3811,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     );
 
     await act(() => resolveText('O1'));
-    assertLog(['C0', 'O1']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['O1']
+        : ['C0', 'O1'],
+    );
     expect(root).toMatchRenderedOutput(
       <>
         <span prop="C0" />
@@ -4183,7 +4211,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
         setStep(1);
       });
     });
-    assertLog(['Render Child', 'Suspend! [Sibling 1]']);
+    assertLog(
+      gate(flags => flags.enablePermanentTree)
+        ? ['Suspend! [Sibling 1]']
+        : ['Render Child', 'Suspend! [Sibling 1]'],
+    );
 
     // The transition finishes without rendering Child again.
     await act(() => resolveText('Sibling 1'));

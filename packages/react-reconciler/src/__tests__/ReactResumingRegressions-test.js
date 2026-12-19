@@ -294,11 +294,23 @@ describe('ReactResumingRegressions', () => {
       Scheduler.log('A' + value);
       return <span prop={'a' + value} />;
     }
-    const items = {a: <A key="a" />, b: <span key="b" prop="b" />};
+    // So that there's something left to render after A.
+    function Rest() {
+      return null;
+    }
+    const items = {
+      a: <A key="a" />,
+      b: <span key="b" prop="b" />,
+    };
     function List() {
       const [order, _setOrder] = useState('ab');
       setOrder = _setOrder;
-      return Array.from(order, name => items[name]);
+      return (
+        <>
+          {Array.from(order, name => items[name])}
+          <Rest />
+        </>
+      );
     }
     const root = ReactNoop.createRoot();
     await act(() => root.render(<List />));

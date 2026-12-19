@@ -1012,18 +1012,25 @@ describe(`onRender`, () => {
       Scheduler.unstable_advanceTime(100); // 266 -> 366
 
       // Resume the original low priority update, with rebased state.
-      // This simulates a total of 14ms of actual render time,
-      // And does not include the original (interrupted) 10ms.
       // The tree contains 42ms of base render time at this point,
       // Reflecting the most recent (longer) render durations.
-      // TODO: This actual time should decrease by 10ms once the scheduler supports resuming.
-      await waitForAll(['FirstComponent:10', 'Yield:4']);
+      if (gate(flags => flags.enableResumingInterruptedRenders)) {
+        // The interrupted work is kept, so only the remaining 4ms are spent now.
+        // Like after yielding, the actual time includes all of the 14ms that
+        // went into this update, and it starts when that work began.
+        await waitForAll(['Yield:4']);
+      } else {
+        // This simulates a total of 14ms of actual render time,
+        // And does not include the original (interrupted) 10ms.
+        await waitForAll(['FirstComponent:10', 'Yield:4']);
+      }
+      const resumes = gate(flags => flags.enableResumingInterruptedRenders);
       expect(callback).toHaveBeenCalledTimes(1);
       call = callback.mock.calls[0];
       expect(call[2]).toBe(14); // actual time
       expect(call[3]).toBe(51); // base time
-      expect(call[4]).toBe(366); // start time
-      expect(call[5]).toBe(380); // commit time
+      expect(call[4]).toBe(resumes ? 119 : 366); // start time
+      expect(call[5]).toBe(resumes ? 370 : 380); // commit time
     });
 
     it('should accumulate actual time after an error handled by componentDidCatch()', async () => {

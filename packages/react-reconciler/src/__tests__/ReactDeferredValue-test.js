@@ -663,7 +663,11 @@ describe('ReactDeferredValue', () => {
       await act(() => {
         resolveText('Sibling: Final');
       });
-      assertLog(['Final', 'Sibling: Final']);
+      assertLog(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['Sibling: Final']
+          : ['Final', 'Sibling: Final'],
+      );
       expect(root).toMatchRenderedOutput('Final Sibling: Final');
     },
   );
@@ -1225,18 +1229,29 @@ describe('ReactDeferredValue', () => {
     resolveText('B:updated');
 
     await act(() => setValue('updated'));
-    assertLog([
-      // Sync render defers the value.
-      'A:initial',
-      'B: initial',
-      // Deferred render: A suspends, then Sibling resolves A mid-render.
-      'Suspend! [A:updated]',
-      'B: updated',
-      'Loading...',
-      // React retries and the deferred value catches up.
-      'A:updated',
-      'B: updated',
-    ]);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? [
+            'A:initial',
+            'B: initial',
+            'Suspend! [A:updated]',
+            'B: updated',
+            'Loading...',
+            'A:updated',
+          ]
+        : [
+            // Sync render defers the value.
+            'A:initial',
+            'B: initial',
+            // Deferred render: A suspends, then Sibling resolves A mid-render.
+            'Suspend! [A:updated]',
+            'B: updated',
+            'Loading...',
+            // React retries and the deferred value catches up.
+            'A:updated',
+            'B: updated',
+          ],
+    );
     expect(root).toMatchRenderedOutput('A:updatedupdated');
   });
 
