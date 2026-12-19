@@ -441,4 +441,95 @@ describe('ReactDOMServerIntegrationUserInteraction', () => {
       expect(changeCount).toBe(1);
     });
   });
+
+  describe('user interaction with foreign nodes inside hydrated boundaries', function () {
+    itClientRenders(
+      'dispatches events on foreign nodes inside a hydrated Suspense boundary',
+      async render => {
+        let clicks = 0;
+        const e = await render(
+          <button onClick={() => clicks++}>
+            <React.Suspense fallback="Loading">Submit</React.Suspense>
+          </button>,
+        );
+        const container = e.parentNode;
+        document.body.appendChild(container);
+
+        try {
+          // Simulate Google Translate wrapping the hydrated text in <font>.
+          const textNode = Array.from(e.childNodes).find(
+            node => node.nodeType === 3,
+          );
+          const font = document.createElement('font');
+          font.textContent = 'Soumettre';
+          e.replaceChild(font, textNode);
+
+          font.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+          expect(clicks).toBe(1);
+
+          font.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+          expect(clicks).toBe(2);
+        } finally {
+          document.body.removeChild(container);
+        }
+      },
+    );
+
+    itClientRenders(
+      'dispatches events on foreign nodes inside a hydrated Activity boundary',
+      async render => {
+        let clicks = 0;
+        const e = await render(
+          <button onClick={() => clicks++}>
+            <React.Activity mode="visible">Submit</React.Activity>
+          </button>,
+        );
+        const container = e.parentNode;
+        document.body.appendChild(container);
+
+        try {
+          const textNode = Array.from(e.childNodes).find(
+            node => node.nodeType === 3,
+          );
+          const font = document.createElement('font');
+          font.textContent = 'Soumettre';
+          e.replaceChild(font, textNode);
+
+          font.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+          expect(clicks).toBe(1);
+        } finally {
+          document.body.removeChild(container);
+        }
+      },
+    );
+
+    itClientRenders(
+      'dispatches events on nodes inserted inside a hydrated Suspense boundary',
+      async render => {
+        let clicks = 0;
+        const e = await render(
+          <div onClick={() => clicks++}>
+            <React.Suspense fallback="Loading">Initial</React.Suspense>
+          </div>,
+        );
+        const container = e.parentNode;
+        document.body.appendChild(container);
+
+        try {
+          // Simulate contentEditable inserting a node before the end comment.
+          const endComment = Array.from(e.childNodes).find(
+            node => node.nodeType === 8 && node.data === '/$',
+          );
+          const line = document.createElement('div');
+          line.textContent = 'Line 2';
+          e.insertBefore(line, endComment);
+
+          line.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+          expect(clicks).toBe(1);
+        } finally {
+          document.body.removeChild(container);
+        }
+      },
+    );
+  });
 });
