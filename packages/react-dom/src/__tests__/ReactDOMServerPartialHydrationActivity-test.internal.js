@@ -3286,4 +3286,95 @@ describe('ReactDOMServerPartialHydrationActivity', () => {
     ]);
     expect(container.querySelector('#sibling')).toBe(sibling);
   });
+
+  it('does not show fallbacks for revealed Suspense boundaries after a failed Activity claim recovers', async () => {
+    // Regression test for #38490. When hydration reaches an Activity
+    // boundary whose marker has not been parsed yet (the streaming race
+    // in #37321), the claim fails. The Activity pushed a suspense handler
+    // before the claim, and if that push is never popped, shellBoundary
+    // keeps pointing at the discarded fiber, so later transitions show
+    // fallbacks for Suspense boundaries that are already revealed.
+    function resolved(value) {
+      const promise = Promise.resolve(value);
+      promise.status = 'fulfilled';
+      promise.value = value;
+      return promise;
+    }
+
+    let setText;
+    function Text({initial}) {
+      const [text, set] = React.useState(initial);
+      setText = set;
+      return <p>{use(text)}</p>;
+    }
+
+    function App() {
+      return (
+        <Activity mode="visible">
+          <Suspense fallback={<p>Loading…</p>}>
+            <Text initial={resolved('Old content')} />
+          </Suspense>
+        </Activity>
+      );
+    }
+
+    function visible(container) {
+      return [...container.querySelectorAll('p')]
+        .filter(p => p.style.display !== 'none')
+        .map(p => p.textContent)
+        .join(' | ');
+    }
+
+    // Jest runs with fake timers in this repo, so a setTimeout-based
+    // sleep would never resolve inside act(). Advance the timers and
+    // flush instead.
+
+    // The full server HTML, and the partial HTML the parser has produced
+    // so far when hydration starts (only a <meta> — the Activity marker
+    // has not been parsed yet).
+    const fullHTML = ReactDOMServer.renderToString(<App />);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    container.innerHTML = '<meta name="streamed-so-far">';
+
+    const errors = [];
+    // Hydrate in a transition, as Next.js does it.
+    await act(async () => {
+      React.startTransition(() => {
+        ReactDOMClient.hydrateRoot(container, <App />, {
+          onRecoverableError: error => {
+            errors.push(String(error.message).slice(0, 60));
+          },
+        });
+      });
+    });
+    // The rest of the HTML arrives after hydration has started, the way
+    // the parser would deliver it, and the failed claim recovers.
+    container.insertAdjacentHTML('beforeend', fullHTML);
+    jest.advanceTimersByTime(5000);
+    await waitForAll([]);
+    expect(visible(container)).toContain('Old content');
+
+    // A later transition that suspends inside the already-revealed
+    // Suspense boundary should keep showing the old content, not the
+    // fallback.
+    let finish;
+    const pending = new Promise(resolve => (finish = resolve));
+    await act(async () => {
+      React.startTransition(() => setText(pending));
+    });
+    jest.advanceTimersByTime(100);
+    await waitForAll([]);
+    expect(visible(container)).toContain('Old content');
+    expect(visible(container)).not.toContain('Loading');
+
+    await act(async () => {
+      finish('New content');
+    });
+    jest.advanceTimersByTime(100);
+    await waitForAll([]);
+    expect(visible(container)).toContain('New content');
+
+    document.body.removeChild(container);
+  });
 });
