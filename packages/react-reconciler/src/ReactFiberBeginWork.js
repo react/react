@@ -171,6 +171,7 @@ import {
 } from './ReactFiberConfig';
 import type {ActivityInstance, SuspenseInstance} from './ReactFiberConfig';
 import {shouldError, shouldSuspend} from './ReactFiberReconciler';
+import {markDehydratedBoundary} from './ReactFiberPausedRender';
 import {
   pushHostContext,
   pushHostContainer,
@@ -1084,6 +1085,7 @@ function updateDehydratedActivityComponent(
   activityState: ActivityState,
   renderLanes: Lanes,
 ): null | Fiber {
+  markDehydratedBoundary(workInProgress);
   // We'll handle suspending since if something suspends we can just leave
   // it dehydrated. We push early and then pop if we enter non-dehydrated attempts.
   pushDehydratedActivitySuspenseHandler(workInProgress);
@@ -2859,6 +2861,7 @@ function updateDehydratedSuspenseComponent(
   suspenseState: SuspenseState,
   renderLanes: Lanes,
 ): null | Fiber {
+  markDehydratedBoundary(workInProgress);
   if (!didSuspend) {
     // This is the first render pass. Attempt to hydrate.
     pushPrimaryTreeSuspenseHandler(workInProgress);
@@ -3832,13 +3835,27 @@ export function pushResumedWork(
       resetHydrationState();
       break;
     }
+    case HostSingleton:
     case HostComponent:
       pushHostContext(workInProgress);
+      break;
+    case HostPortal:
+      pushHostContainer(workInProgress, workInProgress.stateNode.containerInfo);
       break;
     case ClassComponent:
       if (isLegacyContextProvider(workInProgress.type)) {
         pushLegacyContextProvider(workInProgress);
       }
+      break;
+    case SuspenseComponent:
+      pushPrimaryTreeSuspenseHandler(workInProgress);
+      break;
+    case OffscreenComponent:
+      if (workInProgress.alternate !== null) {
+        pushTransition(workInProgress, null);
+      }
+      reuseHiddenContextOnStack(workInProgress);
+      pushVisibleOffscreenSuspenseHandler(workInProgress);
       break;
     case ContextProvider:
       pushProvider(

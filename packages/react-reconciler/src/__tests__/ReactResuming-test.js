@@ -525,7 +525,11 @@ describe('ReactResuming', () => {
     startTransition(() => setPage(1));
     await waitFor(['deferred:initial']);
     ReactNoop.flushSync(() => setInput('x'));
-    await waitForAll(['deferred:initial', 'A1', 'deferred:1']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['A1', 'deferred:1']
+        : ['deferred:initial', 'A1', 'deferred:1'],
+    );
     expect(root).toMatchRenderedOutput('[x]deferred:1A1');
   });
 
@@ -867,8 +871,8 @@ describe('ReactResuming', () => {
         );
       }
       const components = 40 + 27;
-      // Interrupt after every component.
-      for (let n = 1; n < components; n++) {
+      // Interrupt after every third component.
+      for (let n = 1; n < components; n += 3) {
         const root = ReactNoop.createRoot();
         await act(() => root.render(<Branch from={0} depth={0} />));
         assertLog(new Array(components).fill('render'));

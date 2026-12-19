@@ -64,6 +64,7 @@ import {
 } from './ReactFiber';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {getIsHydrating} from './ReactFiberHydrationContext';
+import {reuseChild} from './ReactFiberPausedRender';
 import {pushTreeFork} from './ReactFiberTreeContext';
 import {
   SuspenseException,
@@ -487,7 +488,9 @@ function createChildReconciler(
   function useFiber(fiber: Fiber, pendingProps: mixed): Fiber {
     // We currently set sibling to null and index to 0 here because it is easy
     // to forget to do before returning it. E.g. for the single child case.
-    const clone = createWorkInProgress(fiber, pendingProps);
+    const clone =
+      reuseChild(fiber, pendingProps) ||
+      createWorkInProgress(fiber, pendingProps);
     clone.index = 0;
     clone.sibling = null;
     return clone;
@@ -2103,16 +2106,17 @@ export function cloneChildFibers(
   }
 
   let currentChild = workInProgress.child;
-  let newChild = createWorkInProgress(currentChild, currentChild.pendingProps);
+  let newChild =
+    reuseChild(currentChild, currentChild.pendingProps) ||
+    createWorkInProgress(currentChild, currentChild.pendingProps);
   workInProgress.child = newChild;
 
   newChild.return = workInProgress;
   while (currentChild.sibling !== null) {
     currentChild = currentChild.sibling;
-    newChild = newChild.sibling = createWorkInProgress(
-      currentChild,
-      currentChild.pendingProps,
-    );
+    newChild = newChild.sibling =
+      reuseChild(currentChild, currentChild.pendingProps) ||
+      createWorkInProgress(currentChild, currentChild.pendingProps);
     newChild.return = workInProgress;
   }
   newChild.sibling = null;

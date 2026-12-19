@@ -130,6 +130,7 @@ import {
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
 import {isSameNode} from './ReactFiberVersions';
+import {markDidReadStore} from './ReactFiberPausedRender';
 import {now} from './Scheduler';
 import {
   trackUsedThenable,
@@ -1943,6 +1944,7 @@ function pushStoreConsistencyCheck<T>(
   renderedSnapshot: T,
 ): void {
   fiber.flags |= StoreConsistency;
+  markDidReadStore();
   const check: StoreConsistencyCheck<T> = {
     getSnapshot,
     value: renderedSnapshot,
