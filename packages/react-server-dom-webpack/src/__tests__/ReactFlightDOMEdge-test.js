@@ -489,6 +489,78 @@ describe('ReactFlightDOMEdge', () => {
     expect(result.boundMethod()).toBe('hi, there');
   });
 
+  it.each(['fulfill', 'reject'])(
+    'a module can %s all the Promises of objects that depend on it',
+    async outcome => {
+      let resolveModule;
+      let rejectModule;
+      const {value: tail} = clientExports(
+        {value: 'done'},
+        'tail',
+        'tail.js',
+        new Promise((resolve, reject) => {
+          resolveModule = resolve;
+          rejectModule = reject;
+        }),
+      );
+      // Each object holds the previous one.
+      const size = 2500;
+      const resolvers = [];
+      const model = Array.from(
+        {length: size},
+        () => new Promise(resolve => resolvers.push(resolve)),
+      );
+      const stream = await serverAct(() =>
+        ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+      );
+      const received = await ReactServerDOMClient.createFromReadableStream(
+        stream,
+        {serverConsumerManifest: {moduleMap: null, moduleLoading: null}},
+      );
+      const fulfilled = [];
+      const rejected = [];
+      received.forEach(promise => {
+        promise.then(
+          value => fulfilled.push(value),
+          error => rejected.push(error),
+        );
+      });
+      let previous = tail;
+      for (let i = 0; i < size; i++) {
+        previous = {previous};
+        resolvers[i](previous);
+        // Let the writer flush in batches under Jest's loop budget. All
+        // decoded values still wait for the same module after each flush.
+        if (i % 250 === 249) {
+          await serverAct(() => {});
+        }
+      }
+      expect(fulfilled).toEqual([]);
+      expect(rejected).toEqual([]);
+
+      const failure = new Error('module failed');
+      await serverAct(() => {
+        if (outcome === 'fulfill') {
+          resolveModule();
+        } else {
+          rejectModule(failure);
+        }
+      });
+      expect(fulfilled.length).toBe(outcome === 'fulfill' ? size : 0);
+      expect(rejected.length).toBe(outcome === 'reject' ? size : 0);
+      if (outcome === 'fulfill') {
+        let last = fulfilled[size - 1];
+        for (let i = 0; i < size; i++) {
+          last = last.previous;
+        }
+        expect(last).toBe('done');
+      } else {
+        rejected.forEach(error => expect(error).toBe(failure));
+      }
+    },
+    15000,
+  );
+
   it('round trips deeply nested bound Server Functions', async () => {
     const {identity} = serverExports({identity: value => value});
     const size = 1800;
