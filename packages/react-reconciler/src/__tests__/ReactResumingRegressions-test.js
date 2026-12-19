@@ -133,4 +133,378 @@ describe('ReactResumingRegressions', () => {
     );
     expect(root).toMatchRenderedOutput('empty');
   });
+
+  it('continues with a sibling that got an update while the tree was paused', async () => {
+    const set = {};
+    function Item({name}) {
+      const [value, setValue] = useState(0);
+      set[name] = setValue;
+      Scheduler.log(name + value);
+      return <span prop={name + value} />;
+    }
+    function List() {
+      return (
+        <>
+          <Item name="a" />
+          <Item name="b" />
+          <Item name="c" />
+        </>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<List />));
+    assertLog(['a0', 'b0', 'c0']);
+
+    // The second part of an action renders together with the first.
+    let finishAction;
+    await act(() => {
+      startTransition(async () => {
+        set.b(1);
+        await new Promise(resolve => (finishAction = resolve));
+        startTransition(() => {
+          set.a(1);
+          set.c(1);
+        });
+      });
+    });
+    await act(() => finishAction());
+    // Without resuming, some of these render twice.
+    Scheduler.unstable_clearLog();
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="a1" />
+        <span prop="b1" />
+        <span prop="c1" />
+      </>,
+    );
+  });
+
+  it('commits text that was finished before the pause if a sibling is replaced', async () => {
+    let setCount;
+    let setOther;
+    function App() {
+      const [count, _setCount] = useState(0);
+      const [other, _setOther] = useState(0);
+      setCount = _setCount;
+      setOther = _setOther;
+      Scheduler.log('App' + count);
+      return (
+        <div prop={other}>
+          {'count: ' + count}
+          <span key={count} />
+          <Last />
+          <Last />
+        </div>
+      );
+    }
+    function Last() {
+      Scheduler.log('Last');
+      return null;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['App0', 'Last', 'Last']);
+
+    startTransition(() => setCount(1));
+    await waitFor(['App1', 'Last']);
+    ReactNoop.flushSync(() => setOther(1));
+    assertLog(['App0', 'Last', 'Last']);
+    await waitForAll(['App1', 'Last', 'Last']);
+    expect(root).toMatchRenderedOutput(
+      <div prop={1}>
+        count: 1<span />
+      </div>,
+    );
+  });
+
+  it('keeps an update to a child of which the parent rendered in between', async () => {
+    let setLog;
+    let setCount;
+    let setOther;
+    function Child() {
+      const [log, _setLog] = useState('');
+      setLog = _setLog;
+      Scheduler.log('Child:' + log);
+      return <span prop={log} />;
+    }
+    const child = <Child />;
+    function Parent() {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      Scheduler.log('Parent' + count);
+      return (
+        <>
+          <span prop={count} />
+          {child}
+        </>
+      );
+    }
+    function Other() {
+      const [other, _setOther] = useState(0);
+      setOther = _setOther;
+      return <span prop={other} />;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <>
+          <Parent />
+          <Other />
+        </>,
+      ),
+    );
+    assertLog(['Parent0', 'Child:']);
+
+    startTransition(() => {
+      setLog(s => s + 'A');
+      setCount(count => count + 10);
+    });
+    await waitFor(['Parent10', 'Child:A']);
+    ReactNoop.flushSync(() => setCount(count => count + 1));
+    ReactNoop.flushSync(() => setLog(s => s + 'B'));
+    assertLog(['Parent1', 'Child:B']);
+    // Continues, and is interrupted again before it gets to the child.
+    await waitFor(['Parent11']);
+    ReactNoop.flushSync(() => setOther(1));
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Child:AB']
+        : ['Parent11', 'Child:AB'],
+    );
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop={11} />
+        <span prop="AB" />
+        <span prop={1} />
+      </>,
+    );
+  });
+
+  it('knows where a child is that was kept after it moved', async () => {
+    let setOrder;
+    let setA;
+    function A() {
+      const [value, _setValue] = useState(0);
+      setA = _setValue;
+      Scheduler.log('A' + value);
+      return <span prop={'a' + value} />;
+    }
+    const items = {a: <A key="a" />, b: <span key="b" prop="b" />};
+    function List() {
+      const [order, _setOrder] = useState('ab');
+      setOrder = _setOrder;
+      return Array.from(order, name => items[name]);
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<List />));
+    assertLog(['A0']);
+
+    startTransition(() => setA(1));
+    await waitFor(['A1']);
+    ReactNoop.flushSync(() => setOrder('ba'));
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['A1'],
+    );
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="b" />
+        <span prop="a1" />
+      </>,
+    );
+    ReactNoop.flushSync(() => setOrder('ab'));
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="a1" />
+        <span prop="b" />
+      </>,
+    );
+  });
+
+  it('creates a host node again if a context below it changed before it mounted', async () => {
+    const Context = React.createContext(0);
+    let setPage;
+    let setValue;
+    function Reader() {
+      return <span prop={React.useContext(Context)} />;
+    }
+    function Page() {
+      const [page, _setPage] = useState(0);
+      setPage = _setPage;
+      return page === 0 ? null : (
+        <>
+          <div>
+            <Reader />
+          </div>
+          <Last />
+          <Last />
+        </>
+      );
+    }
+    function Last() {
+      Scheduler.log('Last');
+      return null;
+    }
+    const page = <Page />;
+    function App() {
+      const [value, _setValue] = useState(0);
+      setValue = _setValue;
+      return <Context value={value}>{page}</Context>;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+
+    startTransition(() => setPage(1));
+    await waitFor(['Last']);
+    ReactNoop.flushSync(() => setValue(1));
+    // This would report an error that was recovered from.
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Last']
+        : ['Last', 'Last'],
+    );
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span prop={1} />
+      </div>,
+    );
+  });
+
+  it('renders a kept component again if a provider above it gets a new value', async () => {
+    const Context = React.createContext('');
+    let setItem;
+    let setValue;
+    const Reader = React.memo(() => {
+      const value = React.useContext(Context);
+      Scheduler.log('Reader' + value);
+      return <span prop={value} />;
+    });
+    function Item() {
+      const [item, _setItem] = useState(0);
+      setItem = _setItem;
+      Scheduler.log('Item' + item);
+      return <span prop={item} />;
+    }
+    // One is a child of the provider, the other one is further down.
+    const readers = [
+      <Reader key="a" />,
+      <div key="b">
+        <Reader />
+      </div>,
+    ];
+    function App() {
+      const [value, _setValue] = useState(0);
+      setValue = _setValue;
+      Scheduler.log('App' + value);
+      return (
+        <Context value={value}>
+          {readers}
+          <Item />
+        </Context>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['App0', 'Reader0', 'Reader0', 'Item0']);
+
+    // Both parts of the action use the same lane, so the tree continues with a
+    // new value.
+    let continueAction;
+    await act(() => {
+      startTransition(async () => {
+        setItem(1);
+        await new Promise(resolve => (continueAction = resolve));
+        startTransition(() => setValue(1));
+      });
+    });
+    await act(() => continueAction());
+    Scheduler.unstable_clearLog();
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop={1} />
+        <div>
+          <span prop={1} />
+        </div>
+        <span prop={1} />
+      </>,
+    );
+  });
+
+  it('deletes the current version of a component after the deletion was paused', async () => {
+    let setSlow;
+    let setOther;
+    let setPage;
+    let item;
+    class Item extends React.Component {
+      state = {count: 0};
+      componentWillUnmount() {
+        Scheduler.log('unmount' + this.state.count);
+      }
+      render() {
+        item = this;
+        return <span prop={this.state.count} />;
+      }
+    }
+    function Slow() {
+      const [slow, _setSlow] = useState(0);
+      setSlow = _setSlow;
+      Scheduler.log('Slow' + slow);
+      return <Last />;
+    }
+    function Last() {
+      Scheduler.log('Last');
+      return null;
+    }
+    function Other() {
+      const [other, _setOther] = useState(0);
+      setOther = _setOther;
+      return other;
+    }
+    function Page() {
+      const [page, _setPage] = useState(0);
+      setPage = _setPage;
+      Scheduler.log('Page' + page);
+      return (
+        <div>
+          {page === 0 ? (
+            <div>
+              <Item />
+            </div>
+          ) : null}
+          <Last />
+          <Last />
+        </div>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <>
+          <Slow />
+          <Page />
+          <Other />
+        </>,
+      ),
+    );
+    assertLog(['Slow0', 'Last', 'Page0', 'Last', 'Last']);
+
+    // Commit once while something is paused, and once while nothing is.
+    startTransition(() => setSlow(1));
+    await waitFor(['Slow1']);
+    ReactNoop.flushSync(() => item.setState({count: 1}));
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Last']
+        : ['Slow1', 'Last'],
+    );
+    ReactNoop.flushSync(() => item.setState({count: 2}));
+
+    startTransition(() => setPage(1));
+    await waitFor(['Page1', 'Last']);
+    ReactNoop.flushSync(() => setOther(1));
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Last', 'unmount2']
+        : ['Page1', 'Last', 'Last', 'unmount2'],
+    );
+  });
 });

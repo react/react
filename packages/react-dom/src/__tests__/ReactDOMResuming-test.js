@@ -171,4 +171,51 @@ describe('ReactDOMResuming', () => {
     await act(() => button.click());
     expect(button.textContent).toBe('5:1');
   });
+
+  it('shows that a form is pending if its status mounts in a paused render', async () => {
+    const {useFormStatus} = require('react-dom');
+    let setShown;
+    let finishAction;
+    function Status() {
+      const {pending} = useFormStatus();
+      Scheduler.log(pending ? 'pending' : 'idle');
+      return <i>{pending ? 'pending' : 'idle'}</i>;
+    }
+    function Later() {
+      Scheduler.log('Later');
+      return null;
+    }
+    function Fields() {
+      const [shown, _setShown] = useState(false);
+      setShown = _setShown;
+      return React.useDeferredValue(shown) ? (
+        <>
+          <Status />
+          <Later />
+          <Later />
+        </>
+      ) : null;
+    }
+    const formRef = React.createRef();
+    const action = () => new Promise(resolve => (finishAction = resolve));
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <form ref={formRef} action={action}>
+          <Fields />
+        </form>,
+      ),
+    );
+
+    await act(async () => {
+      setShown(true);
+      await waitFor(['idle', 'Later']);
+      formRef.current.requestSubmit();
+    });
+    Scheduler.unstable_clearLog();
+    expect(container.textContent).toBe('pending');
+    await act(() => finishAction());
+    Scheduler.unstable_clearLog();
+    expect(container.textContent).toBe('idle');
+  });
 });
