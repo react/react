@@ -421,6 +421,7 @@ import {
 } from './ReactFiberGestureScheduler';
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
 import {settlePermanentTree} from './ReactFiberPermanentTree';
+import {markTreeUnsettled} from './ReactFiberPermanentFiber';
 import {
   AlreadyComplete,
   ContinueWithChildren,
@@ -4332,6 +4333,7 @@ function flushMutationEffects(): void {
   // componentWillUnmount, but before the layout phase, so that the finished
   // work is current during componentDidMount/Update.
   root.current = finishedWork;
+  markTreeUnsettled(finishedWork);
   pendingEffectsStatus = PENDING_LAYOUT_PHASE;
 
   // It's safe to process the queue of concurrent updates now. These are the

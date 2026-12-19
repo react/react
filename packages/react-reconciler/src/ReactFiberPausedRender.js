@@ -21,11 +21,12 @@ import is from 'shared/objectIs';
 import shallowEqual from 'shared/shallowEqual';
 
 import {HostTransitionContext} from './ReactFiberConfig';
-import {PermanentFiberId, getPermanentFiber} from './ReactFiberPermanentFiber';
+import {canRenderPartialChildren} from './ReactFiberPermanentTree';
 import {
-  canRenderPartialChildren,
+  PermanentFiberId,
+  getPermanentFiber,
   hasPartialChildren,
-} from './ReactFiberPermanentTree';
+} from './ReactFiberPermanentFiber';
 import {isInRevealedTree} from './ReactFiberHiddenContext';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {

@@ -17,6 +17,11 @@ import {
 } from 'shared/ReactFeatureFlags';
 
 import {
+  PermanentFiberId,
+  hasPartialChildren,
+  markTreeSettled,
+} from './ReactFiberPermanentFiber';
+import {
   supportsPersistence,
   updateFragmentInstanceFiber,
 } from './ReactFiberConfig';
@@ -36,24 +41,11 @@ import {
   Mode,
   SimpleMemoComponent,
 } from './ReactWorkTags';
-import {
-  HasViewTransitionMode,
-  NoMode,
-  PartialChildrenMode,
-} from './ReactTypeOfMode';
+import {HasViewTransitionMode, NoMode} from './ReactTypeOfMode';
 
 // EXPERIMENT. Every node has one permanent fiber. A render uses scratch fibers,
 // and once it has committed, and its effects have run, their content moves into
 // the permanent ones.
-
-// Whether the children of this work-in-progress fiber are only those that have
-// work. All the others are in the permanent fiber.
-export function hasPartialChildren(workInProgress: Fiber): boolean {
-  return (
-    enablePermanentTree &&
-    (workInProgress.mode & PartialChildrenMode) !== NoMode
-  );
-}
 
 export function canHavePartialChildren(fiber: Fiber): boolean {
   if (supportsPersistence) {
@@ -107,46 +99,6 @@ export function markViewTransitionInParents(viewTransition: Fiber): void {
     }
     parent = parent.return;
   }
-}
-
-// If a fiber was worked on in the render that's committing, returns the fiber
-// that has the result.
-function getFinishedFiber(fiber: Fiber | null, renderId: number): Fiber | null {
-  if (enablePermanentTree && fiber !== null && fiber.renderId !== renderId) {
-    const work = fiber.alternate;
-    if (work !== null && work.renderId === renderId) {
-      return work;
-    }
-  }
-  return fiber;
-}
-
-// To go through all the children of a node in a tree that's committing. If only
-// some of them were worked on, the others are found through the permanent fibers.
-export function getFirstChildInFinishedTree(
-  parent: Fiber,
-  renderId: number,
-): Fiber | null {
-  if (hasPartialChildren(parent)) {
-    const permanentParent: Fiber = parent.alternate as any;
-    return getFinishedFiber(permanentParent.child, renderId);
-  }
-  return parent.child;
-}
-
-export function getSiblingInFinishedTree(
-  fiber: Fiber,
-  parent: Fiber,
-  renderId: number,
-): Fiber | null {
-  if (hasPartialChildren(parent)) {
-    const permanent: Fiber =
-      fiber.alternate !== null && fiber.renderId === renderId
-        ? fiber.alternate
-        : fiber;
-    return getFinishedFiber(permanent.sibling, renderId);
-  }
-  return fiber.sibling;
 }
 
 // Moves everything but the pointers to other fibers.
@@ -239,9 +191,10 @@ export function settlePermanentTree(root: FiberRoot): void {
   if (!enablePermanentTree) {
     return;
   }
+  markTreeSettled();
   const work = root.current;
   const permanent = work.alternate;
-  if (permanent === null) {
+  if (permanent === null || work.renderId === PermanentFiberId) {
     return;
   }
   settle(work, permanent, 0);

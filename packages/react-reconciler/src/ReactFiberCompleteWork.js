@@ -180,10 +180,8 @@ import {
 import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
 import {transferActualDuration} from './ReactProfilerTimer';
-import {
-  canHavePartialChildren,
-  hasPartialChildren,
-} from './ReactFiberPermanentTree';
+import {canHavePartialChildren} from './ReactFiberPermanentTree';
+import {hasPartialChildren} from './ReactFiberPermanentFiber';
 import {popTreeContext, pushTreeFork} from './ReactFiberTreeContext';
 import {popRootTransition, popTransition} from './ReactFiberTransition';
 import {

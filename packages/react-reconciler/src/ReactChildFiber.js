@@ -66,10 +66,8 @@ import {
   createFiberFromThrow,
 } from './ReactFiber';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
-import {
-  canRenderPartialChildren,
-  hasPartialChildren,
-} from './ReactFiberPermanentTree';
+import {canRenderPartialChildren} from './ReactFiberPermanentTree';
+import {hasPartialChildren} from './ReactFiberPermanentFiber';
 import {PartialChildrenMode} from './ReactTypeOfMode';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {isInRevealedTree} from './ReactFiberHiddenContext';

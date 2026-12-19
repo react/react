@@ -61,7 +61,7 @@ import {
 import {
   getFirstChildInFinishedTree,
   getSiblingInFinishedTree,
-} from './ReactFiberPermanentTree';
+} from './ReactFiberPermanentFiber';
 import {captureCommitPhaseError} from './ReactFiberWorkLoop';
 import {trackHostMutation} from './ReactFiberMutationTracking';
 

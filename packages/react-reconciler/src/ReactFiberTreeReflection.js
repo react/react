@@ -31,7 +31,12 @@ import {
   Fragment,
 } from './ReactWorkTags';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
-import {getPermanentFiber} from './ReactFiberPermanentFiber';
+import {
+  getPermanentFiber,
+  isSameNode,
+  getCurrentFirstChild,
+  getCurrentSibling,
+} from './ReactFiberPermanentFiber';
 
 export function getNearestMountedFiber(fiberToFind: Fiber): null | Fiber {
   const fiber = getPermanentFiber(fiberToFind);
@@ -283,13 +288,13 @@ function findCurrentHostFiberImpl(node: Fiber): Fiber | null {
     return node;
   }
 
-  let child = node.child;
+  let child = getCurrentFirstChild(node);
   while (child !== null) {
     const match = findCurrentHostFiberImpl(child);
     if (match !== null) {
       return match;
     }
-    child = child.sibling;
+    child = getCurrentSibling(child);
   }
 
   return null;
@@ -314,7 +319,7 @@ function findCurrentHostFiberWithNoPortalsImpl(node: Fiber): Fiber | null {
     return node;
   }
 
-  let child = node.child;
+  let child = getCurrentFirstChild(node);
   while (child !== null) {
     if (child.tag !== HostPortal) {
       const match = findCurrentHostFiberWithNoPortalsImpl(child);
@@ -322,7 +327,7 @@ function findCurrentHostFiberWithNoPortalsImpl(node: Fiber): Fiber | null {
         return match;
       }
     }
-    child = child.sibling;
+    child = getCurrentSibling(child);
   }
 
   return null;
@@ -360,7 +365,7 @@ export function traverseFragmentInstancesAndTextInstances<A, B, C>(
   c: C,
 ): void {
   traverseVisibleInstancesAndTextInstances(
-    fragmentFiber.child,
+    getCurrentFirstChild(fragmentFiber),
     false,
     fn,
     a,
@@ -377,7 +382,7 @@ export function traverseFragmentInstancesAndTextInstancesDeeply<A, B, C>(
   c: C,
 ): void {
   traverseVisibleInstancesAndTextInstances(
-    fragmentFiber.child,
+    getCurrentFirstChild(fragmentFiber),
     true,
     fn,
     a,
@@ -411,7 +416,7 @@ function traverseVisibleInstancesAndTextInstances<A, B, C>(
         (searchWithinHosts ||
           (child.tag !== HostComponent && child.tag !== HostSingleton)) &&
         traverseVisibleInstancesAndTextInstances(
-          child.child,
+          getCurrentFirstChild(child),
           searchWithinHosts,
           fn,
           a,
@@ -422,7 +427,7 @@ function traverseVisibleInstancesAndTextInstances<A, B, C>(
         return true;
       }
     }
-    child = child.sibling;
+    child = getCurrentSibling(child);
   }
   return false;
 }
@@ -505,7 +510,7 @@ export function getFragmentInstanceOrTextInstanceSiblings(
   findFragmentInstanceOrTextInstanceSiblings(
     result,
     fiber,
-    parentHostFiber.child,
+    getCurrentFirstChild(parentHostFiber),
     {foundSelf: false},
   );
   return result;
@@ -522,11 +527,11 @@ function findFragmentInstanceOrTextInstanceSiblings(
   state: {foundSelf: boolean},
 ): boolean {
   while (child !== null) {
-    if (child === self) {
+    if (isSameNode(child, self)) {
       // Shared across recursive calls so ancestors can keep scanning for
       // following host siblings after a nested empty fragment.
       state.foundSelf = true;
-      child = child.sibling;
+      child = getCurrentSibling(child);
       continue;
     }
     if (
@@ -550,14 +555,14 @@ function findFragmentInstanceOrTextInstanceSiblings(
         findFragmentInstanceOrTextInstanceSiblings(
           result,
           self,
-          child.child,
+          getCurrentFirstChild(child),
           state,
         )
       ) {
         return true;
       }
     }
-    child = child.sibling;
+    child = getCurrentSibling(child);
   }
   return false;
 }
@@ -596,7 +601,7 @@ export function getNextSiblingInstanceOrTextInstanceFiber(
   fiber: Fiber,
 ): null | Fiber {
   traverseVisibleInstancesAndTextInstances(
-    fiber.sibling,
+    getCurrentSibling(fiber),
     false,
     findNextSibling,
   );
@@ -674,10 +679,10 @@ function isFiberPrecedingCheck(
   target: Fiber,
   boundary: Fiber,
 ): boolean {
-  if (child === boundary) {
+  if (isSameNode(child, boundary)) {
     return true;
   }
-  if (child === target) {
+  if (isSameNode(child, target)) {
     pushSearchTarget(child);
     return true;
   }
@@ -711,11 +716,11 @@ function isFiberFollowingCheck(
   target: Fiber,
   boundary: Fiber,
 ): boolean {
-  if (child === boundary) {
+  if (isSameNode(child, boundary)) {
     pushSearchBoundary(child);
     return false;
   }
-  if (child === target) {
+  if (isSameNode(child, target)) {
     // The target is only following if we already found the boundary.
     if (popSearchBoundary() !== null) {
       pushSearchTarget(child);

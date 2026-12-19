@@ -11,6 +11,8 @@ import type {Fiber} from './ReactInternalTypes';
 
 import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 
+import {NoMode, PartialChildrenMode} from './ReactTypeOfMode';
+
 // This doesn't import the rest of the reconciler, because some of what uses it
 // is loaded before that.
 
@@ -34,4 +36,89 @@ export function isSameNode(a: Fiber, b: Fiber): boolean {
   return (
     a === b || a.alternate === b || (enablePermanentTree && b.alternate === a)
   );
+}
+
+// Whether the children of this work-in-progress fiber are only those that have
+// work. All the others are in the permanent fiber.
+export function hasPartialChildren(workInProgress: Fiber): boolean {
+  return (
+    enablePermanentTree &&
+    (workInProgress.mode & PartialChildrenMode) !== NoMode
+  );
+}
+
+// If a fiber was worked on in the render that's committing, returns the fiber
+// that has the result.
+function getFinishedFiber(fiber: Fiber | null, renderId: number): Fiber | null {
+  if (enablePermanentTree && fiber !== null && fiber.renderId !== renderId) {
+    const work = fiber.alternate;
+    if (work !== null && work.renderId === renderId) {
+      return work;
+    }
+  }
+  return fiber;
+}
+
+// To go through all the children of a node in a tree that's committing. If only
+// some of them were worked on, the others are found through the permanent fibers.
+export function getFirstChildInFinishedTree(
+  parent: Fiber,
+  renderId: number,
+): Fiber | null {
+  if (hasPartialChildren(parent)) {
+    const permanentParent: Fiber = parent.alternate as any;
+    return getFinishedFiber(permanentParent.child, renderId);
+  }
+  return parent.child;
+}
+
+export function getSiblingInFinishedTree(
+  fiber: Fiber,
+  parent: Fiber,
+  renderId: number,
+): Fiber | null {
+  if (hasPartialChildren(parent)) {
+    const permanent: Fiber =
+      fiber.alternate !== null && fiber.renderId === renderId
+        ? fiber.alternate
+        : fiber;
+    return getFinishedFiber(permanent.sibling, renderId);
+  }
+  return fiber.sibling;
+}
+
+// The render that committed last, until its result has moved into the permanent
+// tree. Layout and passive effects run in between.
+let unsettledRenderId: number = PermanentFiberId;
+
+export function markTreeUnsettled(finishedWork: Fiber): void {
+  if (enablePermanentTree) {
+    unsettledRenderId = finishedWork.renderId;
+  }
+}
+
+export function markTreeSettled(): void {
+  unsettledRenderId = PermanentFiberId;
+}
+
+function getCurrentFiber(fiber: Fiber): Fiber {
+  return getFinishedFiber(getPermanentFiber(fiber), unsettledRenderId) as any;
+}
+
+// To go through what's on the screen from outside of a render or commit. These
+// work with any fiber of a node, and also while effects run.
+export function getCurrentFirstChild(fiber: Fiber): Fiber | null {
+  return getFirstChildInFinishedTree(getCurrentFiber(fiber), unsettledRenderId);
+}
+
+export function getCurrentSibling(fiber: Fiber): Fiber | null {
+  const current = getCurrentFiber(fiber);
+  const parent = current.return;
+  return parent === null
+    ? current.sibling
+    : getSiblingInFinishedTree(
+        current,
+        getCurrentFiber(parent),
+        unsettledRenderId,
+      );
 }
