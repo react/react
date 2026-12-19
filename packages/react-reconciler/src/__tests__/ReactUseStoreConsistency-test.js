@@ -799,6 +799,42 @@ it('coalesces repeated invalidations until both siblings finish', async () => {
 });
 
 // @gate enableStore
+it('makes progress when a store keeps changing before its first reader mounts', async () => {
+  const {waitForPaint} = require('internal-test-utils');
+  const visible = React.unstable_createStore(false);
+  const payload = React.unstable_createStore(0);
+
+  function App() {
+    if (!React.use(visible)) {
+      return null;
+    }
+    // Yield before the row has a chance to read the payload.
+    Scheduler.unstable_requestPaint();
+    return <Row />;
+  }
+
+  function Row() {
+    return React.use(payload);
+  }
+
+  await act(() => root.render(<App />));
+  let outputDuringStream;
+  await act(async () => {
+    // The first payload and the update that reveals the row share an event.
+    payload.set(1);
+    visible.set(true);
+    for (let i = 2; i <= 12; i++) {
+      await waitForPaint([]);
+      payload.set(i);
+    }
+    outputDuringStream = root.getChildrenAsJSX();
+  });
+
+  expect(root).toMatchRenderedOutput('12');
+  expect(outputDuringStream).not.toBeNull();
+});
+
+// @gate enableStore
 it('keeps subscribed and unread stores consistent when a queued action writes to both', async () => {
   const summary = React.unstable_createStore(0);
   const detail = React.unstable_createStore(0);

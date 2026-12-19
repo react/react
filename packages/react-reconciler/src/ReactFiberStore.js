@@ -208,14 +208,9 @@ if (enableStore) {
     const event = getEvent(lane);
     if (event.writes.size === 0) {
       holdLanes(lane);
-      ensureScheduleIsScheduled();
     }
+    ensureScheduleIsScheduled();
     if (!event.writes.has(store)) event.writes.set(store, before);
-    const rendering = getWorkInProgressRoot();
-    if (rendering !== null) {
-      const pending = getPendingWrite(roots.get(rendering), store);
-      if (pending !== undefined) interruptStoreRender(rendering, pending.lanes);
-    }
     const subscribers = subscriptions.get(store);
     if (subscribers !== undefined) {
       subscribers.forEach((sub, root) => scheduleReaders(root, sub, lane));
@@ -225,8 +220,20 @@ if (enableStore) {
 
 export function finishStoreEvent(): void {
   const event = currentEvent;
-  if (event === null || peekEntangledActionLane() !== NoLanes) return;
+  if (event === null) return;
   const {writes, lane, roots: participants} = event;
+  if (peekEntangledActionLane() !== NoLanes) {
+    // A render that started before the Action must also suspend on it.
+    const rendering = getWorkInProgressRoot();
+    if (rendering === null) return;
+    const state = roots.get(rendering);
+    if (state === undefined || state.pending.size === 0) return;
+    writes.forEach((before, store) => {
+      const pending = getPendingWrite(state, store);
+      if (pending !== undefined) interruptStoreRender(rendering, pending.lanes);
+    });
+    return;
+  }
   if (writes.size === 0) {
     currentEvent = null;
     return;
@@ -246,6 +253,13 @@ export function finishStoreEvent(): void {
       });
     }
   });
+  // Check before merging older lanes. The event could reuse a lane.
+  const root = getWorkInProgressRoot();
+  let scheduled = false;
+  if (root !== null && participants.size !== 0) {
+    const state = roots.get(root);
+    scheduled = state !== undefined && participants.has(state);
+  }
   // Discover all overlaps first. A write to an unread store can associate
   // every other write in the event with older work on one particular root.
   writes.forEach((before, store) => {
@@ -271,11 +285,18 @@ export function finishStoreEvent(): void {
     }
   });
   releaseLanes(lane);
-  const root = getWorkInProgressRoot();
   if (root !== null) {
     const state = roots.get(root);
     if (state !== undefined) {
-      interruptStoreRender(root, participants.get(state) || NoLanes);
+      const lanes = participants.get(state) || NoLanes;
+      // If the event only replaced unread values in the current lanes,
+      // let the first reader pick them up. Restarting could starve it.
+      if (
+        scheduled ||
+        (lanes & ~workInProgressRootEntangledRenderLanes) !== NoLanes
+      ) {
+        interruptStoreRender(root, lanes);
+      }
     }
   }
 }
