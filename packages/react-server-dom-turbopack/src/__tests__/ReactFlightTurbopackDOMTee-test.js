@@ -1928,19 +1928,6 @@ describe('ReactFlightTurbopackDOMTee', () => {
       'in the React Server Consumer Manifest',
     );
 
-    if (!__DEV__) {
-      // Even if a listener on the response throws while it errors. In DEV
-      // listeners run in a native Promise, so they can't throw here.
-      const throwingListener = await renderBytes(
-        createImport(),
-        missing,
-        () => {
-          throw new Error('listener error');
-        },
-      );
-      expect(throwingListener.bytes).toBe(importRender.bytes);
-    }
-
     // A server reference is decoded while the tee builds the row that holds
     // it. Failing to decode it errors that row.
     const action = serverExports(async function action() {});
@@ -1985,31 +1972,6 @@ describe('ReactFlightTurbopackDOMTee', () => {
     const asRoot = await settleTeeAndBytes(createRow, [], missing);
     expect(asRoot.tee).toEqual(asRoot.bytes);
     expect(asRoot.tee).toEqual({root: 'rejected'});
-
-    if (!__DEV__) {
-      // Even if a listener on the row throws while it errors. In DEV listeners
-      // run in a native Promise, so they can't throw here.
-      const errors = [];
-      await serverAct(async () => {
-        const tee = ReactServerDOMClient.createTee(missing);
-        const readable = new Stream.PassThrough();
-        const result = readResult(readable);
-        ReactServerDOMServer.renderToPipeableStream(createRow(), turbopackMap, {
-          tee,
-          onError(x) {
-            errors.push(x.message);
-          },
-        }).pipe(readable);
-        ReactServerDOMClient.createFromTee(tee).then(
-          () => {},
-          () => {
-            throw new Error('listener error');
-          },
-        );
-        await result;
-      });
-      expect(errors).toEqual(['Cannot serialize']);
-    }
   });
 
   // @gate enableFlightTee

@@ -3900,4 +3900,38 @@ describe('ReactFlightDOMBrowser', () => {
     );
     expect(xError).toBe(fooError);
   });
+
+  it('calls a callback once every row it can reach through its value is ready', async () => {
+    let resolveChunk;
+    const {logo} = clientExports(
+      {logo: 'logo'},
+      'logo',
+      '/logo.js',
+      new Promise(resolve => (resolveChunk = resolve)),
+    );
+    const user = {name: 'Ada'};
+    const team = {name: 'Flight', lead: user, logo};
+    user.team = team;
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {user: Promise.resolve(user), team: Promise.resolve(team)},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream);
+    const statuses = [];
+    await act(() => {
+      response.then(root => {
+        // The team is written inside the user's row, so the team's row is a
+        // reference into it.
+        root.user.then(() => statuses.push(root.team.status));
+        root.team.then(() => statuses.push(root.user.status));
+      });
+    });
+    expect(statuses).toEqual([]);
+
+    await act(() => resolveChunk());
+    expect(statuses).toEqual(['fulfilled', 'fulfilled']);
+  });
 });

@@ -3567,4 +3567,35 @@ describe('ReactFlightDOMEdge', () => {
       "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer.",
     );
   });
+
+  it('does not report an unhandled rejection when then has no reject callback', async () => {
+    let reject;
+    const model = {
+      promise: new Promise((_, r) => {
+        reject = r;
+      }),
+    };
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap, {
+        onError() {},
+      }),
+    );
+    const root = await ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    let called = false;
+    root.promise.then(() => {
+      called = true;
+    });
+    await serverAct(() => reject(new Error('failed')));
+    await flushImmediates();
+    expect(root.promise.status).toBe('rejected');
+    expect(called).toBe(false);
+  });
+
+  async function flushImmediates() {
+    for (let i = 0; i < 20; i++) await null;
+    await new Promise(resolve => setImmediate(resolve));
+    for (let i = 0; i < 20; i++) await null;
+  }
 });
