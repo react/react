@@ -195,6 +195,7 @@ export function commitShowHideSuspenseBoundary(node: Fiber, isHidden: boolean) {
         unhideDehydratedBoundary(node.stateNode);
       }
     }
+    trackHostMutation();
   } catch (error) {
     captureCommitPhaseError(node, node.return, error);
   }
@@ -221,6 +222,7 @@ export function commitShowHideHostInstance(node: Fiber, isHidden: boolean) {
         unhideInstance(node.stateNode, node.memoizedProps);
       }
     }
+    trackHostMutation();
   } catch (error) {
     captureCommitPhaseError(node, node.return, error);
   }

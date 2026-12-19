@@ -26,7 +26,11 @@ import type {
   TransitionAbort,
 } from './ReactFiberTracingMarkerComponent';
 import type {OffscreenInstance} from './ReactFiberOffscreenComponent';
-import {DEFAULT_SUSPENSE_THROTTLE_MS} from 'shared/ReactSuspenseThrottle';
+import type {SuspenseProps} from 'shared/ReactTypes';
+import {
+  DEFAULT_SUSPENSE_THROTTLE_MS,
+  getValidSuspenseThrottle,
+} from 'shared/ReactSuspenseThrottle';
 import type {
   Resource,
   ViewTransitionInstance,
@@ -105,6 +109,7 @@ import {
 
 import {
   resetAfterCommit,
+  prepareForCommit,
   scheduleTimeout,
   cancelTimeout,
   noTimeout,
@@ -200,6 +205,8 @@ import {
   markRootUpdated as _markRootUpdated,
   markRootPinged as _markRootPinged,
   markRootFinished,
+  holdLanes,
+  releaseLanes,
   addFiberToLanesMap,
   movePendingFibersToMemoized,
   addTransitionToLanesMap,
@@ -373,7 +380,6 @@ import {
   setIsStrictModeForDevtools,
 } from './ReactFiberDevToolsHook';
 import {onCommitRoot as onCommitRootTestSelector} from './ReactTestSelectors';
-import {releaseCache} from './ReactFiberCacheComponent';
 import {isConcurrentActEnvironment} from './ReactFiberAct';
 import {processTransitionCallbacks} from './ReactFiberTracingMarkerComponent';
 import {
@@ -395,6 +401,7 @@ import {
   ensureRootIsScheduled,
   flushSyncWorkOnAllRoots,
   requestTransitionLane,
+  peekTransitionLane,
 } from './ReactFiberRootScheduler';
 import {getMaskedContext, getUnmaskedContext} from './ReactFiberLegacyContext';
 import {logUncaughtError} from './ReactFiberErrorLogger';
@@ -521,6 +528,13 @@ let globalMostRecentFallbackTime: number = 0;
 let globalMostRecentTransitionTime: number = 0;
 
 const FALLBACK_THROTTLE_MS: number = DEFAULT_SUSPENSE_THROTTLE_MS;
+
+// Range of deadlines for boundaries revealing in this render.
+let workInProgressRootPrewarmTime = 0;
+let workInProgressRootHasSuspenseListRetry = false;
+let workInProgressRootFirstReveal = Infinity;
+let workInProgressRootLastReveal = -1;
+let workInProgressRootRevealThrottleCutoff = -1;
 
 // The absolute time for when we should start giving up on rendering
 // more and prefer CPU suspense heuristics instead.
@@ -728,11 +742,14 @@ let pendingEffectsStatus: 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 = 0;
 let pendingEffectsRoot: FiberRoot = null as any;
 let pendingFinishedWork: Fiber = null as any;
 let pendingEffectsLanes: Lanes = NoLanes;
-let pendingEffectsRemainingLanes: Lanes = NoLanes;
 let pendingEffectsRenderEndTime: number = -0; // Profiling-only
 let pendingPassiveTransitions: Array<Transition> | null = null;
 let pendingRecoverableErrors: null | Array<CapturedValue<mixed>> = null;
 let pendingViewTransition: null | RunningViewTransition = null;
+// Whether we already released the host environment (re-enabled the event
+// system) after the before-mutation phase, because the mutation phase is being
+// deferred by a View Transition.
+let pendingEffectsHostReleased: boolean = false;
 let pendingViewTransitionEvents: Array<
   (types: Array<string>) => void | (() => void),
 > | null = null;
@@ -870,6 +887,18 @@ export function requestUpdateLane(fiber: Fiber): Lane {
     clearUseWarnings();
   }
   return eventPriorityToLane(priority);
+}
+
+// The lane an update scheduled outside a render would get, without claiming it.
+export function peekLaneOutsideRender(): Lane {
+  const transition = requestCurrentTransition();
+  if (transition !== null) {
+    if (enableGestureTransition && transition.gesture) {
+      return GestureLane;
+    }
+    return peekTransitionLane();
+  }
+  return eventPriorityToLane(resolveUpdatePriority());
 }
 
 export function requestDeferredLane(): Lane {
@@ -1485,16 +1514,14 @@ function finishConcurrentRender(
   } else {
     if (
       includesOnlyRetries(lanes) &&
-      (alwaysThrottleRetries || exitStatus === RootSuspended)
+      (alwaysThrottleRetries ||
+        exitStatus === RootSuspended ||
+        (enableSuspenseThrottleConfig && workInProgressRootLastReveal >= 0))
     ) {
-      // This render only included retries, no updates. Throttle committing
-      // retries so that we don't show too many loading states too quickly.
-      const msUntilTimeout =
-        globalMostRecentFallbackTime +
-        (enableSuspenseThrottleConfig
-          ? root.suspenseThrottle
-          : FALLBACK_THROTTLE_MS) -
-        now();
+      const currentTime = enableSuspenseThrottleConfig ? now() : 0;
+      const msUntilTimeout = enableSuspenseThrottleConfig
+        ? getRetryTime() - currentTime
+        : globalMostRecentFallbackTime + FALLBACK_THROTTLE_MS - now();
 
       // Don't bother with a very short suspense time.
       if (msUntilTimeout > 10) {
@@ -1507,8 +1534,33 @@ function finishConcurrentRender(
           didAttemptEntireTree,
         );
 
-        const nextLanes = getNextLanes(root, NoLanes, true);
-        if (nextLanes !== NoLanes) {
+        // Splitting a "together" list can force every row back to its
+        // fallback after its data has resolved. Nothing will ping it again.
+        // Keep the finished tree and commit at the latest deadline instead.
+        const mixed =
+          enableSuspenseThrottleConfig &&
+          !workInProgressRootHasSuspenseListRetry &&
+          workInProgressRootLastReveal - workInProgressRootFirstReveal > 10;
+        const wait = mixed
+          ? workInProgressRootFirstReveal - currentTime
+          : msUntilTimeout;
+        if (enableProfilerTimer && enableComponentPerformanceTrack && mixed) {
+          // This tree won't commit. Record the render now, even if another
+          // update cancels the wait for the selective retry.
+          setCurrentTrackFromLanes(lanes);
+          logRenderPhase(
+            renderStartTime,
+            renderEndTime,
+            lanes,
+            workInProgressUpdateTask,
+          );
+          finalizeRender(lanes, renderEndTime);
+        }
+
+        if (
+          (!enableSuspenseThrottleConfig || wait > 10) &&
+          getNextLanes(root, NoLanes, true) !== NoLanes
+        ) {
           // There's additional work we can do on this root. We might as well
           // attempt to work on that while we're suspended.
           //
@@ -1517,6 +1569,25 @@ function finishConcurrentRender(
           // else will ping it. Ping it now so that it renders again after
           // the other work.
           markRootPinged(root, lanes);
+          return;
+        }
+
+        if (mixed) {
+          // Retry just the boundaries due in the first batch. Use the same
+          // cancellation and ping path as a throttled commit.
+          const first = workInProgressRootFirstReveal;
+          const retry = () => {
+            root.timeoutHandle = noTimeout;
+            root.pendingRevealThrottleCutoff = Math.max(first, now());
+            markRootPinged(root, lanes);
+            ensureRootIsScheduled(root);
+          };
+          if (wait > 10) {
+            root.suspendedCommitLanes = lanes;
+            root.timeoutHandle = scheduleTimeout(retry, wait);
+          } else {
+            retry();
+          }
           return;
         }
 
@@ -2251,6 +2322,16 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   workInProgressSuspendedReason = NotSuspended;
   workInProgressThrownValue = null;
   workInProgressRootDidSkipSuspendedSiblings = false;
+  if (enableSuspenseThrottleConfig) {
+    workInProgressRootPrewarmTime = 0;
+    workInProgressRootHasSuspenseListRetry = false;
+    workInProgressRootFirstReveal = Infinity;
+    workInProgressRootLastReveal = -1;
+    workInProgressRootRevealThrottleCutoff = includesOnlyRetries(lanes)
+      ? root.pendingRevealThrottleCutoff
+      : -1;
+    root.pendingRevealThrottleCutoff = -1;
+  }
   workInProgressRootIsPrerendering = checkIfRootIsPrerendering(root, lanes);
   workInProgressRootDidAttachPingListener = false;
   workInProgressRootExitStatus = RootInProgress;
@@ -2428,6 +2509,13 @@ export function shouldRemainOnPreviousScreen(): boolean {
   // takes into account both the priority of render and also whether showing a
   // fallback would produce a desirable user experience.
 
+  if (includesSomeLane(workInProgressRootRenderLanes, OffscreenLane)) {
+    // This is a prerender of a hidden tree. It is not shown, so there is
+    // nothing to wait for and no reason to show a fallback inside it. If the
+    // tree is revealed later, that commit checks again.
+    return true;
+  }
+
   const handler = getSuspenseHandler();
   if (handler === null) {
     // There's no Suspense boundary that can provide a fallback. We have no
@@ -2456,13 +2544,7 @@ export function shouldRemainOnPreviousScreen(): boolean {
     }
   }
 
-  if (
-    includesOnlyRetries(workInProgressRootRenderLanes) ||
-    // In this context, an OffscreenLane counts as a Retry
-    // TODO: It's become increasingly clear that Retries and Offscreen are
-    // deeply connected. They probably can be unified further.
-    includesSomeLane(workInProgressRootRenderLanes, OffscreenLane)
-  ) {
+  if (includesOnlyRetries(workInProgressRootRenderLanes)) {
     // During a retry, we can suspend rendering if the nearest Suspense boundary
     // is the boundary of the "shell", because we're guaranteed not to block
     // any new content from appearing.
@@ -3185,6 +3267,7 @@ function replayBeginWork(unitOfWork: Fiber): null | Fiber {
       );
       break;
     }
+    case HostSingleton:
     case HostComponent: {
       // Some host components are stateful (that's how we implement form
       // actions) but we don't bother to reuse the memoized state because it's
@@ -3193,9 +3276,12 @@ function replayBeginWork(unitOfWork: Fiber): null | Fiber {
       // promises that a host component might suspend on are definitely cached
       // because they are controlled by us. So don't bother.
       resetHooksOnUnwind(unitOfWork);
-      // We are about to retry this host component and need to ensure the hydration
-      // state is appropriate for hydrating this unit. Other fiber types hydrate differently
-      // and aren't reliant on the cursor positioning so this function is only for HostComponent
+      // We are about to retry this unit and need to ensure the hydration state
+      // is appropriate for hydrating it again. HostSingleton is included because
+      // claiming a scoped singleton (<head>) saves the outer hydration cursor,
+      // and re-claiming it on replay would overwrite that saved value.
+      // HostHoistable is not included because updateHostHoistable does not
+      // reconcile children, so it cannot suspend on a usable this way.
       popHydrationStateOnInterruptedWork(unitOfWork);
       // Fallthrough to the next branch.
     }
@@ -3736,8 +3822,6 @@ function commitRoot(
   // those as finished.
   let remainingLanes = mergeLanes(finishedWork.lanes, finishedWork.childLanes);
 
-  pendingEffectsRemainingLanes = remainingLanes;
-
   // Make sure to account for lanes that were updated by a concurrent event
   // during the render phase; don't mark them as finished.
   const concurrentlyUpdatedLanes = getConcurrentlyUpdatedLanesForRoot(root);
@@ -3755,6 +3839,9 @@ function commitRoot(
     remainingLanes &= ~GestureLane;
   }
 
+  // The root releases its finished lanes below. Hold them through layout,
+  // which a View Transition may defer until after the current task.
+  holdLanes(lanes);
   markRootFinished(
     root,
     lanes,
@@ -3813,9 +3900,6 @@ function commitRoot(
           pendingDelayedCommitReason = DELAYED_PASSIVE_COMMIT;
         }
         flushPassiveEffects();
-        // This render triggered passive effects: release the root cache pool
-        // *after* passive effects fire to avoid freeing a cache pool that may
-        // be referenced by a node in the tree (HostRoot, Cache boundary etc)
         return null;
       });
     }
@@ -3893,6 +3977,15 @@ function commitRoot(
 
   pendingEffectsStatus = PENDING_MUTATION_PHASE;
   if (enableViewTransition && shouldStartViewTransition) {
+    if (subtreeHasBeforeMutationEffects || rootHasBeforeMutationEffect) {
+      // The before-mutation phase disabled the event system. The mutation phase
+      // is deferred until the browser calls the View Transition's update
+      // callback, which can be a few frames away. Don't swallow user input
+      // (e.g. keystrokes in a controlled input) in the meantime. We'll prepare
+      // again right before mutating.
+      resetAfterCommit(root.containerInfo);
+      pendingEffectsHostReleased = true;
+    }
     if (enableProfilerTimer && enableComponentPerformanceTrack) {
       startAnimating(lanes);
     }
@@ -4015,6 +4108,8 @@ function flushMutationEffects(): void {
   const root = pendingEffectsRoot;
   const finishedWork = pendingFinishedWork;
   const lanes = pendingEffectsLanes;
+  const hostReleased = pendingEffectsHostReleased;
+  pendingEffectsHostReleased = false;
   const subtreeMutationHasEffects =
     (finishedWork.subtreeFlags & MutationMask) !== NoFlags;
   const rootMutationHasEffect = (finishedWork.flags & MutationMask) !== NoFlags;
@@ -4027,6 +4122,11 @@ function flushMutationEffects(): void {
     const prevExecutionContext = executionContext;
     executionContext |= CommitContext;
     try {
+      if (hostReleased) {
+        // Re-disable events and re-capture the selection since we released them
+        // while waiting for the View Transition to start.
+        prepareForCommit(root.containerInfo);
+      }
       // The next phase is the mutation phase, where we mutate the host tree.
       commitMutationEffects(root, finishedWork, lanes);
 
@@ -4159,6 +4259,8 @@ function flushLayoutEffects(): void {
     );
   }
 
+  releaseLanes(lanes);
+
   pendingEffectsStatus = PENDING_AFTER_MUTATION_PHASE;
 }
 
@@ -4222,9 +4324,6 @@ function flushSpawnedWork(): void {
     pendingEffectsStatus = NO_PENDING_EFFECTS;
     pendingEffectsRoot = null as any; // Clear for GC purposes.
     pendingFinishedWork = null as any; // Clear for GC purposes.
-    // There were no passive effects, so we can immediately release the cache
-    // pool for this render.
-    releaseRootPooledCache(root, root.pendingLanes);
     if (__DEV__) {
       nestedPassiveUpdateCount = 0;
       rootWithPassiveNestedUpdates = null;
@@ -4644,19 +4743,6 @@ function makeErrorInfo(componentStack: ?string) {
   return errorInfo;
 }
 
-function releaseRootPooledCache(root: FiberRoot, remainingLanes: Lanes) {
-  const pooledCacheLanes = (root.pooledCacheLanes &= remainingLanes);
-  if (pooledCacheLanes === NoLanes) {
-    // None of the remaining work relies on the cache pool. Clear it so
-    // subsequent requests get a new cache
-    const pooledCache = root.pooledCache;
-    if (pooledCache != null) {
-      root.pooledCache = null;
-      releaseCache(pooledCache);
-    }
-  }
-}
-
 let didWarnAboutInterruptedViewTransitions = false;
 
 export function flushPendingEffectsDelayed(): boolean {
@@ -4703,15 +4789,6 @@ function flushPassiveEffects(): boolean {
   // in the first place because we used to wrap it with
   // `Scheduler.runWithPriority`, which accepts a function. But now we track the
   // priority within React itself, so we can mutate the variable directly.
-  // Cache the root since pendingEffectsRoot is cleared in
-  // flushPassiveEffectsImpl
-  const root = pendingEffectsRoot;
-  // Cache and clear the remaining lanes flag; it must be reset since this
-  // method can be called from various places, not always from completeRoot
-  // where the remaining lanes are known
-  const remainingLanes = pendingEffectsRemainingLanes;
-  pendingEffectsRemainingLanes = NoLanes;
-
   const renderPriority = lanesToEventPriority(pendingEffectsLanes);
   const priority = lowerEventPriority(DefaultEventPriority, renderPriority);
   const prevTransition = ReactSharedInternals.T;
@@ -4724,11 +4801,6 @@ function flushPassiveEffects(): boolean {
   } finally {
     setCurrentUpdatePriority(previousPriority);
     ReactSharedInternals.T = prevTransition;
-
-    // Once passive effects have run for the tree - giving components a
-    // chance to retain cache instances they use - release the pooled
-    // cache at the root (if there is one)
-    releaseRootPooledCache(root, remainingLanes);
   }
 }
 
@@ -5094,10 +5166,9 @@ function pingSuspendedRoot(
       workInProgressRootExitStatus === RootSuspendedWithDelay ||
       (workInProgressRootExitStatus === RootSuspended &&
         includesOnlyRetries(workInProgressRootRenderLanes) &&
-        now() - globalMostRecentFallbackTime <
-          (enableSuspenseThrottleConfig
-            ? root.suspenseThrottle
-            : FALLBACK_THROTTLE_MS))
+        (enableSuspenseThrottleConfig
+          ? now() < getRetryTime()
+          : now() - globalMostRecentFallbackTime < FALLBACK_THROTTLE_MS))
     ) {
       // Force a restart from the root by unwinding the stack. Unless this is
       // being called from the render phase, because that would cause a crash.
@@ -5575,6 +5646,71 @@ function scheduleCallback(priorityLevel: any, callback) {
     // In production, always call Scheduler. This function will be stripped out.
     return Scheduler_scheduleCallback(priorityLevel, callback);
   }
+}
+
+function getRetryTime(): number {
+  return workInProgressRootLastReveal >= 0
+    ? workInProgressRootLastReveal
+    : workInProgressRootPrewarmTime;
+}
+
+export function markSuspenseListRetry(): void {
+  workInProgressRootHasSuspenseListRetry = true;
+  // This list may have joined a retry that was already split.
+  workInProgressRootRevealThrottleCutoff = -1;
+}
+
+export function markBoundaryFallback(instance: OffscreenInstance): void {
+  instance._mostRecentFallbackTime = now();
+}
+
+function getSuspenseRevealTime(boundary: Fiber): number {
+  // Both callers are updating a boundary that was showing a fallback.
+  const current: Fiber = boundary.alternate as any;
+  const primary = current.child;
+  const root: FiberRoot = workInProgressRoot as any;
+  const instance: ?OffscreenInstance =
+    primary === null ? null : primary.stateNode;
+  if (instance == null || instance._mostRecentFallbackTime === undefined) {
+    // No client fallback has been committed yet.
+    return 0;
+  }
+  const fallbackTime = instance._mostRecentFallbackTime;
+  const props: SuspenseProps = boundary.pendingProps;
+  const throttle =
+    getValidSuspenseThrottle(props.unstable_throttle) ?? root.suspenseThrottle;
+  return fallbackTime + throttle;
+}
+
+export function trackSuspenseBoundaryRetry(
+  boundary: Fiber,
+  stillSuspended: boolean,
+): void {
+  const time = getSuspenseRevealTime(boundary);
+  if (stillSuspended) {
+    // Prewarming can suspend again without revealing anything. Such a
+    // boundary must never hold back another boundary that's ready.
+    workInProgressRootPrewarmTime = Math.max(
+      workInProgressRootPrewarmTime,
+      time,
+    );
+  } else {
+    workInProgressRootFirstReveal = Math.min(
+      workInProgressRootFirstReveal,
+      time,
+    );
+    workInProgressRootLastReveal = Math.max(workInProgressRootLastReveal, time);
+  }
+}
+
+export function shouldThrottleSuspenseReveal(boundary: Fiber): boolean {
+  return (
+    workInProgressRootRevealThrottleCutoff !== -1 &&
+    !workInProgressRootIsPrerendering &&
+    !shouldForceFlushFallbacksInDEV() &&
+    getSuspenseRevealTime(boundary) >
+      workInProgressRootRevealThrottleCutoff + 10
+  );
 }
 
 function shouldForceFlushFallbacksInDEV() {

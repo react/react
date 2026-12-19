@@ -74,8 +74,6 @@ export const enableYieldingBeforePassive: boolean = false;
 // Experiment to intentionally yield less to block high framerate animations.
 export const enableThrottledScheduling: boolean = false;
 
-export const enableLegacyCache = __EXPERIMENTAL__;
-
 export const enableAsyncIterableChildren = __EXPERIMENTAL__;
 
 // Support thenables with status 'pending_weak' in Flight. A weak-pending
@@ -118,8 +116,9 @@ export const enableHydrationChangeEvent = __EXPERIMENTAL__;
 
 export const enableDefaultTransitionIndicator = __EXPERIMENTAL__;
 
-// Allows configuring the Suspense fallback throttle with the
-// `unstable_suspenseThrottle` root and server rendering option.
+// Allows configuring the Suspense fallback throttle with a root option
+// (`unstable_suspenseThrottle`) and per boundary with `<Suspense
+// unstable_throttle={ms}>`.
 export const enableSuspenseThrottleConfig = __EXPERIMENTAL__;
 
 export const enableOptimisticKey = __EXPERIMENTAL__;
@@ -200,7 +199,7 @@ export const disableLegacyContextForFunctionComponents: boolean = true;
 export const enableMoveBefore: boolean = false;
 
 // Disabled caching behavior of `react/cache` in client runtimes.
-export const disableClientCache: boolean = true;
+export const disableClientCache: boolean = !__EXPERIMENTAL__;
 
 // Warn on any usage of ReactTestRenderer
 export const enableReactTestRendererWarning: boolean = true;

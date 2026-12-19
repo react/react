@@ -130,10 +130,14 @@ function render(
     // TODO: these defaults are for backwards compatibility.
     // Once RN implements these options internally,
     // we can remove the defaults and ReactFiberErrorDialog.
+    let identifierPrefix = '';
     let onUncaughtError = nativeOnUncaughtError;
     let onCaughtError = nativeOnCaughtError;
     let onRecoverableError = defaultOnRecoverableError;
 
+    if (options && options.identifierPrefix !== undefined) {
+      identifierPrefix = options.identifierPrefix;
+    }
     if (options && options.onUncaughtError !== undefined) {
       onUncaughtError = options.onUncaughtError;
     }
@@ -165,7 +169,7 @@ function render(
       null,
       false,
       null,
-      '',
+      identifierPrefix,
       onUncaughtError,
       onCaughtError,
       onRecoverableError,
