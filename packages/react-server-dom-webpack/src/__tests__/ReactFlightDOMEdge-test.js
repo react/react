@@ -686,6 +686,57 @@ describe('ReactFlightDOMEdge', () => {
     expect(reasons[1].errors).toEqual([{slow: 'loaded'}]);
   });
 
+  it('waits for a bound argument that loads after one the root also holds', async () => {
+    let resolveModule;
+    const {read} = serverExports(
+      {
+        read(first, second) {
+          return [first, second];
+        },
+      },
+      new Promise(resolve => (resolveModule = resolve)),
+    );
+    let resolveFirst;
+    const {value: first} = clientExports(
+      {value: 'first'},
+      'first',
+      '/first.js',
+      new Promise(resolve => (resolveFirst = resolve)),
+    );
+    let resolveSecond;
+    const {value: second} = clientExports(
+      {value: 'second'},
+      'second',
+      '/second.js',
+      new Promise(resolve => (resolveSecond = resolve)),
+    );
+    // Loading the shared first argument must not expose a function whose
+    // second argument is still unavailable.
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {read: read.bind(null, first, second), first},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: webpackServerMap,
+        moduleLoading: null,
+      },
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => observed.push(value.read()));
+      resolveModule();
+    });
+    await serverAct(() => resolveFirst());
+    expect(observed).toEqual([]);
+
+    await serverAct(() => resolveSecond());
+    expect(observed).toEqual([['first', 'second']]);
+  });
+
   it('should load a server reference on a consuming server and pass it back', async () => {
     function greet(name) {
       return 'hi, ' + name;
@@ -3833,6 +3884,190 @@ describe('ReactFlightDOMEdge', () => {
     await new Promise(resolve => setImmediate(resolve));
     for (let i = 0; i < 20; i++) await null;
   }
+
+  it('completes a cycle blocked on a slow client module after the stream closes', async () => {
+    let resolveModule;
+    const blockOnModule = new Promise(resolve => {
+      resolveModule = resolve;
+    });
+    const ClientComponent = clientExports(
+      function ClientComponent() {},
+      'client-chunk',
+      'client.js',
+      blockOnModule,
+    );
+    const model = {};
+    model.self = model;
+    model.C = ClientComponent;
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        moduleLoading: null,
+      },
+    });
+    let settled = false;
+    let value;
+    root.then(v => {
+      settled = true;
+      value = v;
+    });
+    // The stream closes while the client module is still loading, so the cycle
+    // stays blocked until the module loads.
+    await flushImmediates();
+    expect(settled).toBe(false);
+    resolveModule();
+    await flushImmediates();
+    expect(settled).toBe(true);
+    expect(value.self).toBe(value);
+    expect(typeof value.C).toBe('function');
+  });
+
+  function unwrapLazy(value) {
+    while (
+      value != null &&
+      value.$$typeof === Symbol.for('react.lazy') &&
+      value._payload.status === 'fulfilled'
+    ) {
+      value = value._payload.value;
+    }
+    return value;
+  }
+
+  // An element whose props are still blocked is delivered as the lazy node the
+  // reader inserts in its place. For this shared blocked element, its own
+  // position and a reference reaching it through a path decode to the same
+  // lazy, whether the module that blocked it loads before or after the rest of
+  // the stream: reaching it by a path does not change it into an element.
+  async function decodeSharedBlockedElement(loadBeforeClose) {
+    let resolveModule;
+    const blockOnModule = new Promise(resolve => {
+      resolveModule = resolve;
+    });
+    const ClientComponent = clientExports(
+      function ClientComponent() {},
+      'client-chunk',
+      'client.js',
+      blockOnModule,
+    );
+    const shared = {flag: true, ClientComponent};
+    const child = ReactServer.createElement('span', {shared});
+    const model = ReactServer.createElement(
+      'div',
+      {shared, ClientComponent},
+      child,
+      child,
+      ReactServer.createElement(ClientComponent, {shared, child}),
+    );
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const root = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    let value;
+    root.then(v => {
+      value = v;
+    });
+    if (loadBeforeClose) {
+      resolveModule();
+    }
+    await flushImmediates();
+    if (!loadBeforeClose) {
+      resolveModule();
+      await flushImmediates();
+    }
+    const div = unwrapLazy(value);
+    const children = div.props.children;
+    const clientElement = unwrapLazy(children[2]);
+    return {
+      original: children[0],
+      duplicatedInSameRow: children[1],
+      referencedByPath: clientElement.props.child,
+    };
+  }
+
+  it('decodes a blocked element to one lazy shared by every occurrence', async () => {
+    const cases = [
+      await decodeSharedBlockedElement(true),
+      await decodeSharedBlockedElement(false),
+    ];
+    const whenLoadedEarly = cases[0];
+    const whenLoadedLate = cases[1];
+    for (let i = 0; i < cases.length; i++) {
+      const {original, duplicatedInSameRow, referencedByPath} = cases[i];
+      // The same lazy node stands in for the element everywhere it occurs.
+      expect(original.$$typeof).toBe(Symbol.for('react.lazy'));
+      expect(duplicatedInSameRow).toBe(original);
+      expect(referencedByPath).toBe(original);
+      expect(React.isValidElement(referencedByPath)).toBe(false);
+    }
+    // Whether the module loaded before or after the stream closed makes no
+    // difference to the decoded shape.
+    expect(whenLoadedLate.referencedByPath.$$typeof).toBe(
+      whenLoadedEarly.referencedByPath.$$typeof,
+    );
+  });
+
+  it('decodes an unblocked element to the same element at every occurrence', async () => {
+    const child = ReactServer.createElement('span', {title: 'x'});
+    const model = {first: child, second: child};
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const root = await ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {moduleMap: null, moduleLoading: null},
+    });
+    expect(React.isValidElement(root.first)).toBe(true);
+    expect(root.second).toBe(root.first);
+  });
+
+  it('initializes elements whose props refer to each other together', async () => {
+    const a = {};
+    const o = {};
+    // `back` refers into the props of the div, and `o2` into the props of the
+    // span.
+    const model = ReactServer.createElement('div', {
+      a,
+      child: ReactServer.createElement('span', {o, back: a}),
+      o2: o,
+    });
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap),
+    );
+    const bytes = new Uint8Array(await new Response(stream).arrayBuffer());
+    let controller;
+    const root = ReactServerDOMClient.createFromReadableStream(
+      new ReadableStream({
+        start(c) {
+          controller = c;
+        },
+      }),
+      {serverConsumerManifest: {moduleMap: null, moduleLoading: null}},
+    );
+    const LAZY = Symbol.for('react.lazy');
+    function whenReady(node, callback) {
+      if (node.$$typeof === LAZY) {
+        node._payload.then(callback);
+      } else {
+        callback(node);
+      }
+    }
+    let childIsReady = 'not read';
+    root.then(node => {
+      whenReady(node, div => {
+        const span = div.props.child;
+        childIsReady =
+          span.$$typeof !== LAZY || span._payload.status === 'fulfilled';
+      });
+    });
+    controller.enqueue(bytes);
+    controller.close();
+    await flushImmediates();
+    expect(childIsReady).toBe(true);
+  });
 
   it('rejects a model when a bound argument of a Server Function could not be serialized', async () => {
     const {read} = serverExports({
