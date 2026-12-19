@@ -324,14 +324,41 @@ function validateNoRefAccessInRenderImpl(
   }
 
   const interpolatedAsJsx = new Set<IdentifierId>();
+  const localAliases = new Map<IdentifierId, IdentifierId | null>();
   for (const block of fn.body.blocks.values()) {
     for (const instr of block.instructions) {
-      const {value} = instr;
+      const {lvalue, value} = instr;
       if (value.kind === 'JsxExpression' || value.kind === 'JsxFragment') {
         if (value.children != null) {
           for (const child of value.children) {
             interpolatedAsJsx.add(child.identifier.id);
           }
+        }
+      } else if (fn.fnType === 'Component') {
+        if (value.kind === 'LoadLocal') {
+          localAliases.set(lvalue.identifier.id, value.place.identifier.id);
+        } else if (value.kind === 'StoreLocal') {
+          const targetId = value.lvalue.place.identifier.id;
+          const sourceId = value.value.identifier.id;
+          localAliases.set(
+            targetId,
+            localAliases.has(targetId) ? null : sourceId,
+          );
+          localAliases.set(lvalue.identifier.id, sourceId);
+        }
+      }
+    }
+  }
+  if (fn.fnType === 'Component') {
+    for (const block of fn.body.blocks.values()) {
+      if (block.terminal.kind === 'return') {
+        let cur: IdentifierId | null | undefined =
+          block.terminal.value.identifier.id;
+        const visited = new Set<IdentifierId>();
+        while (cur != null && !visited.has(cur)) {
+          visited.add(cur);
+          interpolatedAsJsx.add(cur);
+          cur = localAliases.get(cur);
         }
       }
     }
