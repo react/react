@@ -2390,6 +2390,7 @@ function waitForReference<T>(
   }
 
   const reference = createInitializationReference(
+    addDependency(),
     parentObject,
     key,
     map,
@@ -2402,13 +2403,7 @@ function waitForReference<T>(
   return null as any;
 }
 
-function createInitializationReference<T>(
-  parentObject: Object,
-  key: string,
-  map: (response: Response, model: any, parentObject: Object, key: string) => T,
-  path: Array<string>,
-  isAwaitingDebugInfo: boolean, // DEV-only
-): InitializationReference {
+function addDependency(): InitializationHandler {
   let handler: InitializationHandler;
   if (initializingHandler) {
     handler = initializingHandler;
@@ -2416,7 +2411,17 @@ function createInitializationReference<T>(
   } else {
     handler = initializingHandler = createInitializationHandler(null, 1);
   }
+  return handler;
+}
 
+function createInitializationReference<T>(
+  handler: InitializationHandler,
+  parentObject: Object,
+  key: string,
+  map: (response: Response, model: any, parentObject: Object, key: string) => T,
+  path: Array<string>,
+  isAwaitingDebugInfo: boolean, // DEV-only
+): InitializationReference {
   const reference: InitializationReference = {
     handler,
     parentObject,
