@@ -99,9 +99,9 @@ export function hasSameAttributes(prevProps: any, nextProps: any): boolean {
   return count === 0;
 }
 
-export const Unchanged = 0;
-export const UpdatedDirectly = 1;
-export const NeedsFiber = 2;
+const Unchanged = 0;
+const UpdatedDirectly = 1;
+const NeedsFiber = 2;
 // It will need one the next time as well.
 const AlwaysNeedsFiber = 3;
 
@@ -121,21 +121,21 @@ export function rendersNothing(children: mixed): boolean {
   );
 }
 
-// What changed so far. A list that isn't used is only cleared, so this doesn't
-// allocate for what turns out to need a fiber.
-let updates: DirectUpdates = [];
-
-// Compares an element with its permanent fiber. The caller has made sure that it
-// has the same type, key and ref.
-function updateElement(fiber: Fiber, nextProps: any): DirectUpdateStatus {
+// Compares an element with its permanent fiber, and adds what changed to the list.
+// The caller has made sure that it has the same type, key and ref.
+function updateElement(
+  fiber: Fiber,
+  nextProps: any,
+  updates: DirectUpdates,
+): DirectUpdateStatus {
   const prevProps: any = fiber.memoizedProps;
   if (prevProps === nextProps) {
     return Unchanged;
   }
   if ((fiber.mode & NeedsFiberMode) !== NoMode) {
-    return NeedsFiber;
+    return AlwaysNeedsFiber;
   }
-  const status = updateChangedElement(fiber, prevProps, nextProps);
+  const status = updateChangedElement(fiber, prevProps, nextProps, updates);
   if (status === AlwaysNeedsFiber) {
     fiber.mode |= NeedsFiberMode;
   }
@@ -146,6 +146,7 @@ function updateChangedElement(
   fiber: Fiber,
   prevProps: any,
   nextProps: any,
+  updates: DirectUpdates,
 ): DirectUpdateStatus {
   switch (fiber.type) {
     // These have more to do than to update their attributes.
@@ -178,7 +179,7 @@ function updateChangedElement(
     // It's a property of the element. In other renderers, it's a child.
     didChildrenChange = prevChildren !== nextChildren;
   } else if (prevChildren !== nextChildren) {
-    const status = updateChildren(fiber, nextChildren);
+    const status = updateChildren(fiber, nextChildren, updates);
     if (status > UpdatedDirectly) {
       return status;
     }
@@ -196,7 +197,11 @@ function updateChangedElement(
   return Unchanged;
 }
 
-function updateChildren(parent: Fiber, nextChildren: any): DirectUpdateStatus {
+function updateChildren(
+  parent: Fiber,
+  nextChildren: any,
+  updates: DirectUpdates,
+): DirectUpdateStatus {
   const isList = isArray(nextChildren);
   const count = isList ? nextChildren.length : 1;
   let status: DirectUpdateStatus = Unchanged;
@@ -238,12 +243,9 @@ function updateChildren(parent: Fiber, nextChildren: any): DirectUpdateStatus {
       if (child.ref !== (nextRef !== undefined ? nextRef : null)) {
         return AlwaysNeedsFiber;
       }
-      childStatus = updateElement(child, nextChild.props);
+      childStatus = updateElement(child, nextChild.props, updates);
       if (childStatus > UpdatedDirectly) {
-        return childStatus === NeedsFiber &&
-          (child.mode & NeedsFiberMode) !== NoMode
-          ? AlwaysNeedsFiber
-          : childStatus;
+        return childStatus;
       }
     } else {
       return AlwaysNeedsFiber;
@@ -256,42 +258,42 @@ function updateChildren(parent: Fiber, nextChildren: any): DirectUpdateStatus {
   return child === null ? status : NeedsFiber;
 }
 
+// A list that isn't used is only cleared, so that this doesn't allocate for what
+// turns out to need a fiber.
+let unusedList: DirectUpdates = [];
+
 // If a child is an element or text that can be updated without a fiber, adds that
-// to the list of the parent. The caller has made sure that it has the same type,
-// key and ref.
+// to the list of the parent. Returns false if it needs one. The caller has made
+// sure that it has the same type, key and ref.
 export function updateDirectly(
   workInProgress: Fiber,
   child: Fiber,
   nextProps: any,
-): 0 | 1 | 2 {
+): boolean {
   const isFirst = !hasDirectUpdates(workInProgress);
-  if (!isFirst) {
-    updates = getDirectUpdates(workInProgress);
-  } else if (updates.length !== 0) {
+  const updates = isFirst ? unusedList : getDirectUpdates(workInProgress);
+  if (isFirst && updates.length !== 0) {
     // Something threw.
-    updates = [];
+    updates.length = 0;
   }
   const length = updates.length;
-  let status: DirectUpdateStatus;
+  let status: DirectUpdateStatus = NeedsFiber;
   if (child.tag === HostText) {
     status = UpdatedDirectly;
     updates.push(child, nextProps);
-  } else {
-    status = child.tag === HostComponent ? updateElement(child, nextProps) : 2;
+  } else if (child.tag === HostComponent) {
+    status = updateElement(child, nextProps, updates);
   }
   if (status > UpdatedDirectly) {
     updates.length = length;
+    return false;
   }
-  if (isFirst) {
-    if (status === UpdatedDirectly) {
-      setDirectUpdates(workInProgress, updates);
-      workInProgress.flags |= HostUpdate;
-      updates = [];
-    }
-  } else {
-    updates = [];
+  if (isFirst && status === UpdatedDirectly) {
+    setDirectUpdates(workInProgress, updates);
+    workInProgress.flags |= HostUpdate;
+    unusedList = [];
   }
-  return status === AlwaysNeedsFiber ? NeedsFiber : status;
+  return true;
 }
 
 export function clearDirectUpdates(workInProgress: Fiber): void {

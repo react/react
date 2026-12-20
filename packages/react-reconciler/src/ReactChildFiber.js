@@ -81,7 +81,6 @@ import {
   isText,
   rendersNothing,
   updateDirectly,
-  NeedsFiber,
 } from './ReactFiberDirectUpdates';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import is from 'shared/objectIs';
@@ -2514,7 +2513,7 @@ export function reconcileChildrenInPlace(
       (!__DEV__ || nextChild._debugInfo == null) &&
       // A component somewhere below may have work, even if its element is the same.
       !includesSomeLane(child.lanes | child.childLanes, lanes) &&
-      updateDirectly(workInProgress, child, nextProps) !== NeedsFiber
+      updateDirectly(workInProgress, child, nextProps)
     ) {
       disconnectUnusedWork(child, workInProgress);
     } else {
