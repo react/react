@@ -729,6 +729,76 @@ describe('ReactResuming', () => {
     });
   });
 
+  // Otherwise they're gone after a fallback, because they can only be read once.
+  [1, 2, 3, 4].forEach(position => {
+    // @gate enableResumingInterruptedRenders
+    it(`keeps children from an iterator (interrupted after ${position})`, async () => {
+      // It warns about these.
+      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const Theme = React.createContext('light');
+      let setTheme;
+      function ThemeProvider({children}) {
+        const [theme, _setTheme] = useState('light');
+        setTheme = _setTheme;
+        return <Theme value={theme}>{children}</Theme>;
+      }
+      let resolve;
+      const data = new Promise(_resolve => (resolve = _resolve));
+      function Data() {
+        return use(data) + useContext(Theme);
+      }
+      let setPage;
+      function Page() {
+        const [page, _setPage] = useState(0);
+        setPage = _setPage;
+        if (page === 0) {
+          return null;
+        }
+        const rows = new Map(
+          ['a', 'b', 'c'].map(name => [
+            name,
+            <b key={name}>
+              <Text text={name} />
+            </b>,
+          ]),
+        );
+        return (
+          <Suspense fallback="loading">
+            <Text text="before" />
+            <ul title={useContext(Theme)}>{rows.values()}</ul>
+            <Data />
+          </Suspense>
+        );
+      }
+      const root = await renderNextToInput(
+        <ThemeProvider>
+          <Page />
+        </ThemeProvider>,
+      );
+      startTransition(() => setPage(1));
+      Scheduler.unstable_flushNumberOfYields(position);
+      ReactNoop.flushSync(() => setInput('x'));
+      ReactNoop.flushSync(() => setTheme('dark'));
+      Scheduler.unstable_clearLog();
+      await act(() => {});
+      Scheduler.unstable_clearLog();
+      await act(() => resolve('data '));
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput(
+        <>
+          {'[x]'}
+          before
+          <ul>
+            <b>a</b>
+            <b>b</b>
+            <b>c</b>
+          </ul>
+          data dark
+        </>,
+      );
+    });
+  });
+
   it('spawns the deferred render again', async () => {
     let setPage;
     function Deferred({page}) {
