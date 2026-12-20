@@ -259,6 +259,7 @@ import {
   commitHostRemoveChild,
   commitHostSingletonAcquisition,
   commitHostSingletonRelease,
+  resetInsertionPoints,
 } from './ReactFiberCommitHostEffects';
 import {
   commitFragmentInstanceDeletionEffects,
@@ -2041,6 +2042,7 @@ export function commitMutationEffects(
   resetComponentEffectTimers();
 
   commitMutationEffectsOnFiber(finishedWork, root, committedLanes);
+  resetInsertionPoints();
 
   inProgressLanes = null;
   inProgressRoot = null;

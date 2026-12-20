@@ -402,27 +402,32 @@ function getHostSibling(fiber: Fiber): ?Instance {
 }
 
 // If several children in a row are inserted, all of them go before the same node.
-// Each one would have to look past the rest of them to find it.
-let nextInsertion: Fiber | null = null;
-let nextInsertionPoint: ?Instance = null;
+// Each one would have to look past the rest of them to find it. So this has the
+// next child to insert, followed by that node. There's one for each level, because
+// what's in a child is inserted before the child itself.
+const nextInsertions: Array<any> = [];
 
 function getInsertionPoint(finishedWork: Fiber): ?Instance {
   if (!enablePermanentTree) {
     return getHostSibling(finishedWork);
   }
-  const before =
-    finishedWork === nextInsertion
-      ? nextInsertionPoint
-      : getHostSibling(finishedWork);
+  let before;
+  if (nextInsertions[nextInsertions.length - 2] === finishedWork) {
+    before = nextInsertions.pop();
+    nextInsertions.pop();
+  } else {
+    before = getHostSibling(finishedWork);
+  }
   const sibling = finishedWork.sibling;
   if (sibling !== null && (sibling.flags & Placement) !== NoFlags) {
-    nextInsertion = sibling;
-    nextInsertionPoint = before;
-  } else {
-    nextInsertion = null;
-    nextInsertionPoint = null;
+    nextInsertions.push(sibling, before);
   }
   return before;
+}
+
+// Called when everything is inserted. Some may be left if an effect threw.
+export function resetInsertionPoints(): void {
+  nextInsertions.length = 0;
 }
 
 function insertOrAppendPlacementNodeIntoContainer(
