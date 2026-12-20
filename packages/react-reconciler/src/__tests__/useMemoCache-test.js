@@ -636,62 +636,53 @@ describe('useMemoCache()', () => {
     );
   });
 
-  it('reuses computations from an interrupted attempt to mount', async () => {
-    function Data({chunkA, chunkB}) {
-      const $ = useMemoCache(2);
-      const a = React.use(chunkA);
-      let processed;
-      if ($[0] !== a) {
-        Scheduler.log(`Some expensive processing... [${a}]`);
-        processed = a;
-        $[0] = a;
-        $[1] = processed;
+  it('does not keep callbacks from an interrupted attempt to mount', async () => {
+    let resolve;
+    const data = new Promise(_resolve => {
+      resolve = _resolve;
+    });
+    let increment;
+    function Counter() {
+      const $ = useMemoCache(1);
+      const [count, setCount] = useState(0);
+      let callback;
+      // The compiler knows that setCount never changes, so it doesn't compare it.
+      if ($[0] === MemoCacheSentinel) {
+        callback = () => setCount(c => c + 1);
+        $[0] = callback;
       } else {
-        processed = $[1];
+        callback = $[0];
       }
-      const b = React.use(chunkB);
-      return processed + b;
+      increment = callback;
+      const text = React.use(data);
+      return text + count;
     }
-    let setPage;
     let setInput;
-    const chunks = {};
-    const createChunk = name => {
-      let resolve;
-      const chunk = new Promise(_resolve => {
-        resolve = _resolve;
-      });
-      chunks[name] = resolve;
-      return chunk;
-    };
-    const chunkA = createChunk('A');
-    const chunkB = createChunk('B');
-    const Input = () => {
+    let setPage;
+    function Input() {
       const [input, _setInput] = useState('');
       setInput = _setInput;
       return input;
-    };
+    }
     function App() {
       const [page, _setPage] = useState(0);
       setPage = _setPage;
       return (
         <>
           <Input />
-          {page === 0 ? 'Home' : <Data chunkA={chunkA} chunkB={chunkB} />}
+          {page === 0 ? 'Home' : <Counter />}
         </>
       );
     }
     const root = ReactNoop.createRoot();
     await act(() => root.render(<App />));
     await act(() => React.startTransition(() => setPage(1)));
-    await act(() => chunks.A('A1'));
-    assertLog(['Some expensive processing... [A1]']);
+    // This interrupts the transition, so the state of the counter is created again.
     await act(() => setInput('hi! '));
-    const isResuming = gate(flags => flags.enableResumingInterruptedRenders);
-    assertLog(isResuming ? [] : ['Some expensive processing... [A1]']);
-    expect(root).toMatchRenderedOutput('hi! Home');
-    await act(() => chunks.B('B1'));
-    assertLog(isResuming ? [] : ['Some expensive processing... [A1]']);
-    expect(root).toMatchRenderedOutput('hi! A1B1');
+    await act(() => resolve('Count: '));
+    expect(root).toMatchRenderedOutput('hi! Count: 0');
+    await act(() => increment());
+    expect(root).toMatchRenderedOutput('hi! Count: 1');
   });
 
   it('(repro) infinite renders when used with setState during render', async () => {

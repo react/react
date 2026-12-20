@@ -1232,8 +1232,11 @@ export function keepMemoCache(workInProgress: Fiber): void {
   if (
     updateQueue !== null &&
     updateQueue.memoCache != null &&
+    // If it was mounting, it gets new state and refs. What's memoized can still
+    // use the old ones, because the compiler doesn't compare those.
+    current !== null &&
     // Otherwise it's from the current fiber, because it hasn't rendered yet.
-    (current === null || current.updateQueue !== updateQueue)
+    current.updateQueue !== updateQueue
   ) {
     resumedRender.memoCaches.set(workInProgress, updateQueue.memoCache.data);
   }
