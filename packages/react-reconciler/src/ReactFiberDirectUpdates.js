@@ -15,7 +15,7 @@ import isArray from 'shared/isArray';
 import is from 'shared/objectIs';
 import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 
-import {maySuspendCommit} from './ReactFiberConfig';
+import {maySuspendCommit, shouldSetTextContent} from './ReactFiberConfig';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {HostUpdate, NoFlags} from './ReactFiberFlags';
 import {NeedsFiberMode, NoMode} from './ReactTypeOfMode';
@@ -38,7 +38,7 @@ import {
 type DirectUpdates = Array<any>;
 
 // Host components have no update queue, and function components no instance.
-function getDirectUpdates(workInProgress: Fiber): DirectUpdates {
+function getDirectUpdates(workInProgress: Fiber): DirectUpdates | null {
   return workInProgress.tag === HostComponent
     ? (workInProgress.updateQueue as any)
     : workInProgress.stateNode;
@@ -163,10 +163,15 @@ function updateChangedElement(
   const prevChildren = prevProps.children;
   const nextChildren = nextProps.children;
   let didChildrenChange = false;
-  if (isText(prevChildren) || isText(nextChildren)) {
-    if (!isText(prevChildren) || !isText(nextChildren)) {
-      return NeedsFiber;
-    }
+  if (isText(prevChildren) !== isText(nextChildren)) {
+    return NeedsFiber;
+  }
+  if (
+    isText(nextChildren) &&
+    fiber.child === null &&
+    shouldSetTextContent(fiber.type, nextProps)
+  ) {
+    // It's a property of the element. In other renderers, it's a child.
     didChildrenChange = prevChildren !== nextChildren;
   } else if (prevChildren !== nextChildren) {
     const status = updateChildren(fiber, nextChildren);
@@ -302,14 +307,4 @@ export function forEachDirectUpdate(
       callback(list[i], list[i + 1]);
     }
   }
-}
-
-function settleDirectUpdate(fiber: Fiber, nextProps: any): void {
-  fiber.pendingProps = nextProps;
-  fiber.memoizedProps = nextProps;
-}
-
-export function settleDirectUpdates(finishedWork: Fiber): void {
-  forEachDirectUpdate(finishedWork, settleDirectUpdate);
-  clearDirectUpdates(finishedWork);
 }

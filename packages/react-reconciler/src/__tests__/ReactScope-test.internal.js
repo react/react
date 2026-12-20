@@ -42,6 +42,34 @@ describe('ReactScope', () => {
     });
 
     // @gate enableScopeAPI
+    it('uses the props of the commit that an effect belongs to', async () => {
+      const TestScope = React.unstable_Scope;
+      const scopeRef = React.createRef();
+      const found = [];
+      function find(name) {
+        const nodes = scopeRef.current.DO_NOT_USE_queryAllNodes(
+          (type, props) => props.title === 'new',
+        );
+        found.push(name + ':' + (nodes === null ? 0 : nodes.length));
+      }
+      function Test({title}) {
+        React.useLayoutEffect(() => find('layout'));
+        React.useEffect(() => find('passive'));
+        return (
+          <TestScope ref={scopeRef}>
+            <div>
+              <b title={title} />
+            </div>
+          </TestScope>
+        );
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<Test title="old" />));
+      await act(() => root.render(<Test title="new" />));
+      expect(found).toEqual(['layout:0', 'passive:0', 'layout:1', 'passive:1']);
+    });
+
+    // @gate enableScopeAPI
     it('DO_NOT_USE_queryAllNodes() works as intended', async () => {
       const testScopeQuery = (type, props) => true;
       const TestScope = React.unstable_Scope;

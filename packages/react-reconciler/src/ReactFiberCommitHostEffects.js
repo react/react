@@ -153,6 +153,9 @@ function commitDirectUpdate(leaf: Fiber, nextProps: any): void {
   } else {
     commitHostUpdate(leaf, nextProps, leaf.memoizedProps);
   }
+  // There's no other fiber for this commit, and effects can look at the props.
+  leaf.pendingProps = nextProps;
+  leaf.memoizedProps = nextProps;
 }
 
 export function commitDirectUpdates(finishedWork: Fiber): void {

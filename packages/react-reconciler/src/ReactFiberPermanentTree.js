@@ -17,7 +17,7 @@ import {
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 
-import {settleDirectUpdates} from './ReactFiberDirectUpdates';
+import {clearDirectUpdates} from './ReactFiberDirectUpdates';
 import {
   PermanentFiberId,
   hasPartialChildren,
@@ -45,6 +45,7 @@ import {
   SimpleMemoComponent,
 } from './ReactWorkTags';
 import {HasViewTransitionMode, NoMode} from './ReactTypeOfMode';
+import {hasContextChanged as hasLegacyContextChanged} from './ReactFiberLegacyContext';
 
 // Every node has one permanent fiber. A render creates temporary work fibers, and
 // once it has committed, and its effects have run, their content moves into the
@@ -77,8 +78,13 @@ export function canRenderPartialChildren(
   current: Fiber,
   renderLanes: Lanes,
 ): boolean {
-  if (!canHavePartialChildren(current) || isGestureRender(renderLanes)) {
+  if (
+    !canHavePartialChildren(current) ||
     // A gesture clones everything that's on the screen.
+    isGestureRender(renderLanes) ||
+    // Everything below renders again.
+    hasLegacyContextChanged()
+  ) {
     return false;
   }
   return !(
@@ -155,7 +161,7 @@ const MAX_DEPTH = 500;
 function settle(work: Fiber, permanent: Fiber, depth: number): void {
   const firstChild = work.child;
   const isShared = firstChild === permanent.child;
-  settleDirectUpdates(work);
+  clearDirectUpdates(work);
   moveContent(work, permanent);
   if (permanent.tag === Fragment && permanent.stateNode !== null) {
     updateFragmentInstanceFiber(permanent, permanent.stateNode);

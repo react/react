@@ -199,4 +199,28 @@ describe('ReactTestRendererAsync', () => {
     expect(first.children).toEqual(['A']);
     expect(second.children).toEqual(['B', 'C']);
   });
+
+  it('updates text that is the only child of an element', async () => {
+    // In this renderer, it isn't a property of the element.
+    let setCount;
+    function App() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return (
+        <div>
+          <b>{'count ' + count}</b>
+          <i>{count}</i>
+        </div>
+      );
+    }
+    const root = ReactTestRenderer.create(<App />, {
+      unstable_isConcurrent: true,
+    });
+    await waitForAll([]);
+    setCount(1);
+    await waitForAll([]);
+    const [b, i] = root.toJSON().children;
+    expect(b.children).toEqual(['count 1']);
+    expect(i.children).toEqual(['1']);
+  });
 });
