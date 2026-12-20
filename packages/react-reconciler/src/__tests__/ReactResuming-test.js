@@ -729,6 +729,53 @@ describe('ReactResuming', () => {
     });
   });
 
+  // @gate enableSuspenseList
+  it('does not show finished rows of a SuspenseList before one that suspends now', async () => {
+    const Context = React.createContext(false);
+    const promise = new Promise(() => {});
+    let setIsWaiting;
+    function Provider({children}) {
+      const [isWaiting, _setIsWaiting] = useState(false);
+      setIsWaiting = _setIsWaiting;
+      return <Context value={isWaiting}>{children}</Context>;
+    }
+    function First() {
+      Scheduler.log('a');
+      return useContext(Context) ? use(promise) : 'a';
+    }
+    let setPage;
+    function Page() {
+      const [page, _setPage] = useState(0);
+      setPage = _setPage;
+      return page === 0 ? null : (
+        <React.unstable_SuspenseList revealOrder="forwards" tail="visible">
+          <Suspense fallback="(a)">
+            <First />
+          </Suspense>
+          <Suspense fallback="(b)">
+            <Text text="b" />
+          </Suspense>
+          <Suspense fallback="(c)">
+            <Text text="c" />
+          </Suspense>
+        </React.unstable_SuspenseList>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <Provider>
+          <Page />
+        </Provider>,
+      ),
+    );
+    startTransition(() => setPage(1));
+    await waitFor(['a', 'b', 'c']);
+    ReactNoop.flushSync(() => setIsWaiting(true));
+    await waitForAll(['a']);
+    expect(root).toMatchRenderedOutput('(a)(b)(c)');
+  });
+
   // Otherwise they're gone after a fallback, because they can only be read once.
   [1, 2, 3, 4].forEach(position => {
     it(`keeps children from an iterator (interrupted after ${position})`, async () => {

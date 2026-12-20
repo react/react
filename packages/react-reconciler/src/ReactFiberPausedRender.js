@@ -38,6 +38,11 @@ import {
 } from './ReactFiberPermanentFiber';
 import {forEachDirectUpdate, hasDirectUpdates} from './ReactFiberDirectUpdates';
 import {isInRevealedTree} from './ReactFiberHiddenContext';
+import {
+  ForceSuspenseFallback,
+  hasSuspenseListContext,
+  suspenseStackCursor,
+} from './ReactFiberSuspenseContext';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {
   DidCapture,
@@ -1291,7 +1296,12 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
   const lastRendered = renderedAt.get(workInProgress);
   const since = lastRendered !== undefined ? lastRendered : startedAt;
 
-  if (isNotStarted || (changes !== undefined && changes.self > since)) {
+  if (
+    isNotStarted ||
+    (changes !== undefined && changes.self > since) ||
+    // A row before this one suspends now, so this one has to show its fallback.
+    hasSuspenseListContext(suspenseStackCursor.current, ForceSuspenseFallback)
+  ) {
     if (!isNotStarted) {
       collectChildrenToReuse(workInProgress);
     }

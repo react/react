@@ -55,10 +55,11 @@ describe('ReactResumingSuspenseListFuzz', () => {
     const count = 2 + random(5);
     const pages = [1, 2].map(page => ({
       order: orders[random(4)],
-      tail: ['visible', 'collapsed', 'hidden'][random(3)],
+      tail: ['visible', 'visible', 'collapsed', 'hidden'][random(4)],
       rows: Array.from({length: count}, (_, i) => ({
         id: page + '-' + i,
         waits: random(2) === 0,
+        waitsLater: random(2) === 0,
         before: random(2) === 0,
         isMemo: random(2) === 0,
       })),
@@ -73,7 +74,14 @@ describe('ReactResumingSuspenseListFuzz', () => {
       }, [id, what]);
       return null;
     };
-    const Data = ({id}) => <i>{read(id)}</i>;
+    // An urgent update to this can make rows suspend that had finished.
+    const Version = React.createContext(0);
+    const Data = ({row}) => {
+      const version = React.useContext(Version);
+      return row.waits || (row.waitsLater && version > 0) ? (
+        <i>{read(row.id + '/' + version)}</i>
+      ) : null;
+    };
     const Content = ({row, n}) => {
       const [state] = React.useState(row.id);
       Scheduler.log(row.id);
@@ -89,9 +97,9 @@ describe('ReactResumingSuspenseListFuzz', () => {
       const Type = row.isMemo ? MemoContent : Content;
       return (
         <React.Suspense fallback={<Shows id={row.id} what="fallback" />}>
-          {row.waits && row.before ? <Data id={row.id} /> : null}
+          {row.before ? <Data row={row} /> : null}
           <Type row={row} n={row.isMemo ? 0 : n} />
-          {row.waits && !row.before ? <Data id={row.id} /> : null}
+          {!row.before ? <Data row={row} /> : null}
         </React.Suspense>
       );
     };
@@ -103,6 +111,11 @@ describe('ReactResumingSuspenseListFuzz', () => {
       setInput = _setInput;
       return <u>{value}</u>;
     };
+    // So that a render can also stop after the list decided what it shows.
+    const AfterList = () => {
+      Scheduler.log('after');
+      return null;
+    };
     const Pages = () => {
       const [page, _setPage] = React.useState(0);
       const [n, _setN] = React.useState(0);
@@ -113,23 +126,34 @@ describe('ReactResumingSuspenseListFuzz', () => {
       }
       const {order, tail, rows} = pages[page - 1];
       return (
-        <SuspenseList
-          key={page}
-          revealOrder={order}
-          tail={
-            order === 'forwards' || order === 'backwards' ? tail : undefined
-          }>
-          {rows.map(row => (
-            <Row key={row.id} row={row} n={n} />
-          ))}
-        </SuspenseList>
+        <>
+          <SuspenseList
+            key={page}
+            revealOrder={order}
+            tail={
+              order === 'forwards' || order === 'backwards' ? tail : undefined
+            }>
+            {rows.map(row => (
+              <Row key={row.id} row={row} n={n} />
+            ))}
+          </SuspenseList>
+          <AfterList />
+          <AfterList />
+          <AfterList />
+        </>
       );
     };
+    let setVersion;
+    const VersionProvider = ({children}) => {
+      const [version, _setVersion] = React.useState(0);
+      setVersion = _setVersion;
+      return <Version value={version}>{children}</Version>;
+    };
     const App = () => (
-      <>
+      <VersionProvider>
         <Input />
         <Pages />
-      </>
+      </VersionProvider>
     );
 
     const check = where => {
@@ -160,8 +184,9 @@ describe('ReactResumingSuspenseListFuzz', () => {
     let page = 0;
     let n = 0;
     let input = 0;
+    let version = 0;
     for (let step = 0; step < 14; step++) {
-      switch (random(5)) {
+      switch (random(7)) {
         case 0:
           page = 1 + random(2);
           React.startTransition(() => setPage(page));
@@ -179,11 +204,21 @@ describe('ReactResumingSuspenseListFuzz', () => {
             await null;
           }
           break;
+        case 3:
+        case 4:
+          // Rows that are on the screen already don't wait for each other.
+          if (shown.size === 0) {
+            version++;
+            ReactNoop.flushSync(() => setVersion(version));
+          }
+          break;
         default:
           input++;
           ReactNoop.flushSync(() => setInput(input));
       }
       check('step ' + step);
+      // React schedules renders in a microtask.
+      await null;
       if (random(3) === 0) {
         Scheduler.unstable_flushAllWithoutAsserting();
         jest.advanceTimersByTime(500);
@@ -219,6 +254,7 @@ describe('ReactResumingSuspenseListFuzz', () => {
       setPage(page);
       setN(n);
       setInput(input);
+      setVersion(version);
     });
     Scheduler.unstable_clearLog();
     expect({seed, output: actual}).toEqual({
