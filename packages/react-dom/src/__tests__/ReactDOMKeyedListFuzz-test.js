@@ -373,6 +373,25 @@ describe('ReactDOMKeyedListFuzz', () => {
     }
   });
 
+  // @gate enablePermanentTree
+  it('keeps the focus in a shadow root', async () => {
+    const host = document.createElement('div');
+    container.appendChild(host);
+    const shadow = host.attachShadow({mode: 'open'});
+    const root = ReactDOMClient.createRoot(shadow);
+    const App = ({items}) => items.map(id => <input key={id} id={id} />);
+    await act(() => root.render(<App items={['a', 'b', 'c']} />));
+    const input = shadow.getElementById('a');
+    input.focus();
+    await act(() => root.render(<App items={['b', 'c', 'a']} />));
+    expect(Array.from(shadow.children, child => child.id)).toEqual([
+      'b',
+      'c',
+      'a',
+    ]);
+    expect(shadow.activeElement).toBe(input);
+  });
+
   it('keeps what something else added when all children are removed', async () => {
     const App = ({items}) => (
       <ul>
