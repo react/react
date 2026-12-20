@@ -22,7 +22,6 @@ export const {
   enableConditionalUseWarning,
   enableNoCloningMemoCache,
   enablePermanentTree,
-  enableResumingInterruptedRenders,
   enableObjectFiber,
   enableRetryLaneExpiration,
   enableTransitionTracing,
@@ -62,6 +61,11 @@ export const enablePerformanceIssueReporting: boolean = false;
 // Logs additional User Timing API marks for use with an experimental profiling tool.
 export const enableSchedulingProfiler: boolean =
   __PROFILE__ && dynamicFeatureFlags.enableSchedulingProfiler;
+
+// It doesn't work without the other one.
+export const enableResumingInterruptedRenders: boolean =
+  dynamicFeatureFlags.enablePermanentTree &&
+  dynamicFeatureFlags.enableResumingInterruptedRenders;
 
 export const disableLegacyContext = __EXPERIMENTAL__;
 
