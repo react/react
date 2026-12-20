@@ -688,11 +688,6 @@ function markOutdatedReadsInTree(
   changedContexts: Set<ReactContext<any>>,
   includeShared: boolean,
 ): void {
-  if (includeShared) {
-    // To find what's in this tree for nodes that only have some children.
-    connectToPermanent(tree);
-    connectChildrenToPermanent(tree);
-  }
   const nodes = [tree];
   while (nodes.length > 0) {
     const node: Fiber = nodes.pop() as any;
@@ -804,7 +799,6 @@ function collectChildrenToReuse(
         renderedAt.set(child, lastRendered);
       }
       if (child.alternate !== null) {
-        connectToPermanent(child);
         childrenToReuse.set(child.alternate as any, child);
       }
       if (child.tag === OffscreenComponent) {
@@ -976,27 +970,22 @@ function replaceCreatedChild(created: Fiber, mounted: Fiber): void {
   }
 }
 
-// Another render may have worked on the node since.
-function connectToPermanent(workInProgress: Fiber): void {
-  const permanent = workInProgress.alternate;
-  if (permanent !== null) {
-    permanent.alternate = workInProgress;
-  }
-}
-
-// Other renders may have worked on the nodes in it. An update that's made from
-// now on has to reach these fibers.
-function connectChildrenToPermanent(workInProgress: Fiber): void {
-  const parents = [workInProgress];
-  while (parents.length > 0) {
-    let child = (parents.pop() as any as Fiber).child;
-    // If it shares its children with the permanent fiber, there's nothing to do.
-    while (child !== null && child.renderId === workInProgress.renderId) {
-      connectToPermanent(child);
-      if (child.child !== null) {
-        parents.push(child);
+// Other renders may have worked on some of these nodes since. Updates have to
+// reach the fibers in this tree again. Renders start at the root, so if they
+// didn't get to a node, they didn't get to anything in it either.
+function connectToPermanent(tree: Fiber): void {
+  const nodes = [tree];
+  while (nodes.length > 0) {
+    const node: Fiber = nodes.pop() as any;
+    const permanent = node.alternate;
+    if (permanent !== null && permanent.alternate !== node) {
+      permanent.alternate = node;
+      let child = node.child;
+      // The others are permanent fibers.
+      while (child !== null && child.renderId === node.renderId) {
+        nodes.push(child);
+        child = child.sibling;
       }
-      child = child.sibling;
     }
   }
 }
@@ -1040,7 +1029,6 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     return RenderNormally;
   }
   const {incomplete, notStarted, renderedAt, startedAt} = resumed;
-  connectToPermanent(workInProgress);
   if (childrenToReuse.size !== 0 && workInProgress.alternate !== null) {
     childrenToReuse.delete(workInProgress.alternate);
   }
@@ -1062,7 +1050,6 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     return RenderFromCurrent;
   }
   if (!isIncomplete && (changes === undefined || changes.below <= since)) {
-    connectChildrenToPermanent(workInProgress);
     return AlreadyComplete;
   }
   let child = workInProgress.child;
