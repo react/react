@@ -16,6 +16,7 @@ let React;
 let ReactNoop;
 let Scheduler;
 let act;
+let assertConsoleErrorDev;
 let assertLog;
 let waitFor;
 let waitForAll;
@@ -36,6 +37,7 @@ describe('ReactResumingRegressions', () => {
 
     const InternalTestUtils = require('internal-test-utils');
     act = InternalTestUtils.act;
+    assertConsoleErrorDev = InternalTestUtils.assertConsoleErrorDev;
     assertLog = InternalTestUtils.assertLog;
     waitFor = InternalTestUtils.waitFor;
     waitForAll = InternalTestUtils.waitForAll;
@@ -659,5 +661,192 @@ describe('ReactResumingRegressions', () => {
         </div>,
       );
     });
+  });
+
+  it('reveals all rows of a list after its finished retry was paused', async () => {
+    const SuspenseList = React.unstable_SuspenseList || React.SuspenseList;
+    const data = {};
+    ['A', 'B'].forEach(name => {
+      data[name] = {};
+      data[name].promise = new Promise(resolve => {
+        data[name].resolve = resolve;
+      });
+    });
+    function Text({name}) {
+      React.use(data[name].promise);
+      return name;
+    }
+    let setInput;
+    function Input() {
+      const [input, _setInput] = useState('');
+      setInput = _setInput;
+      return `[${input}]`;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <>
+          <Input />
+          <SuspenseList revealOrder="together">
+            <React.Suspense fallback="a">
+              <Text name="A" />
+            </React.Suspense>
+            <React.Suspense fallback="b">
+              <Text name="B" />
+            </React.Suspense>
+          </SuspenseList>
+        </>,
+      ),
+    );
+    expect(root).toMatchRenderedOutput('[]ab');
+    // This renders A, but B still has to load. So both keep their fallback.
+    data.A.resolve();
+    await waitForAll([]);
+    ReactNoop.flushSync(() => setInput('x'));
+    expect(root).toMatchRenderedOutput('[x]ab');
+    await waitForAll([]);
+    await act(() => data.B.resolve());
+    expect(root).toMatchRenderedOutput('[x]AB');
+  });
+
+  // @gate __DEV__
+  it('runs the effects of a new component twice in StrictMode after a pause', async () => {
+    // Scheduler.log doesn't work while React runs them again.
+    const effects = [];
+    let setShow;
+    let setInput;
+    let resolve;
+    const promise = new Promise(r => {
+      resolve = r;
+    });
+    function Page() {
+      React.use(promise);
+      useEffect(() => {
+        effects.push('mount');
+        return () => effects.push('unmount');
+      }, []);
+      return 'Page';
+    }
+    function App() {
+      const [show, _setShow] = useState(false);
+      setShow = _setShow;
+      return show ? <Page /> : 'Home';
+    }
+    function Input() {
+      const [input, _setInput] = useState('');
+      setInput = _setInput;
+      return `[${input}]`;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <React.StrictMode>
+          <Input />
+          <App />
+        </React.StrictMode>,
+      ),
+    );
+    await act(() => startTransition(() => setShow(true)));
+    await act(() => setInput('x'));
+    expect(root).toMatchRenderedOutput('[x]Home');
+    await act(() => resolve());
+    expect(effects).toEqual(['mount', 'unmount', 'mount']);
+    expect(root).toMatchRenderedOutput('[x]Page');
+  });
+
+  it('attaches the right ref if an urgent update changed which one', async () => {
+    const refA = React.createRef();
+    const refB = React.createRef();
+    const Row = React.memo(
+      function Row({text, ref}) {
+        Scheduler.log(text);
+        return <span ref={ref}>{text}</span>;
+      },
+      (prev, next) => prev.text === next.text,
+    );
+    let setApp;
+    function App() {
+      const [app, _setApp] = useState({page: 0, isFocused: false});
+      setApp = _setApp;
+      return (
+        <>
+          <Row
+            text={'A' + app.page}
+            ref={app.page === 1 && app.isFocused ? refB : refA}
+          />
+          <Row text={'B' + app.page} />
+        </>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['A0', 'B0']);
+    startTransition(() => setApp(app => ({...app, page: 1})));
+    await waitFor(['A1']);
+    ReactNoop.flushSync(() => setApp(app => ({...app, isFocused: true})));
+    await waitForAll(['A1', 'B1']);
+    expect(refA.current).toBe(null);
+    expect(refB.current).not.toBe(null);
+  });
+
+  // @gate !disableLegacyContext
+  it('renders again if a legacy context changed', async () => {
+    let setTheme;
+    class Provider extends React.Component {
+      state = {theme: 'light'};
+      static childContextTypes = {theme() {}};
+      getChildContext() {
+        return {theme: this.state.theme};
+      }
+      render() {
+        setTheme = theme => this.setState({theme});
+        return this.props.children;
+      }
+    }
+    class Themed extends React.Component {
+      static contextTypes = {theme() {}};
+      render() {
+        Scheduler.log(this.context.theme);
+        return this.context.theme;
+      }
+    }
+    function Text({text}) {
+      Scheduler.log(text);
+      return text;
+    }
+    let setShow;
+    function Page() {
+      const [show, _setShow] = useState(false);
+      setShow = _setShow;
+      return show ? (
+        <>
+          <Themed />
+          <Text text="A" />
+        </>
+      ) : null;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <Provider>
+          <Page />
+        </Provider>,
+      ),
+    );
+    assertConsoleErrorDev([
+      'Provider uses the legacy childContextTypes API which will soon be removed. ' +
+        'Use React.createContext() instead. (https://react.dev/link/legacy-context)' +
+        '\n    in Provider (at **)',
+    ]);
+    startTransition(() => setShow(true));
+    await waitFor(['light']);
+    assertConsoleErrorDev([
+      'Themed uses the legacy contextTypes API which will soon be removed. ' +
+        'Use React.createContext() with static contextType instead. (https://react.dev/link/legacy-context)' +
+        '\n    in Page (at **)',
+    ]);
+    ReactNoop.flushSync(() => setTheme('dark'));
+    await waitForAll(['dark', 'A']);
+    expect(root).toMatchRenderedOutput('darkA');
   });
 });

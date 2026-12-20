@@ -192,10 +192,6 @@ describe('ReactDOMResuming', () => {
         </button>
       );
     });
-    const Choice = React.memo(function Choice({value}) {
-      Scheduler.log(value);
-      return <option value={value}>{value}</option>;
-    });
     function Page() {
       return (
         <main>
@@ -203,10 +199,6 @@ describe('ReactDOMResuming', () => {
             <Row text="A" />
             <Row text="B" />
           </section>
-          <select defaultValue="two">
-            <Choice value="one" />
-            <Choice value="two" />
-          </select>
           <section>
             <Row text="C" />
             <Row text="D" />
@@ -230,30 +222,67 @@ describe('ReactDOMResuming', () => {
     created.length = 0;
 
     const kept = gate(flags => flags.enableResumingInterruptedRenders);
-    const all = ['A', 'B', 'one', 'two', 'C', 'D'];
+    const all = ['A', 'B', 'C', 'D'];
     await act(async () => {
       startTransition(() => setApp(app => ({...app, page: 1})));
-      await waitFor(['A', 'B', 'one', 'two', 'C']);
+      await waitFor(['A', 'B', 'C']);
       ReactDOM.flushSync(() => setApp(app => ({...app, input: 'x'})));
       expect(container.innerHTML).toBe('<p>x</p>');
       // Continue for a bit, so that it's interrupted a second time.
-      await waitFor(kept ? ['D'] : all.slice(0, 5));
+      await waitFor(kept ? ['D'] : all.slice(0, 3));
       ReactDOM.flushSync(() => setApp(app => ({...app, input: 'xy'})));
       expect(container.innerHTML).toBe('<p>xy</p>');
       await waitForAll(kept ? [] : all);
     });
     spy.mockRestore();
     expect(created.filter(type => type === 'button').length).toBe(kept ? 4 : 8);
-    expect(container.querySelector('select').value).toBe('two');
     const buttons = container.querySelectorAll('button');
     expect(buttons.length).toBe(4);
     for (let i = 0; i < buttons.length; i++) {
       await act(() => buttons[i].click());
       assertLog([['A', 'B', 'C', 'D'][i]]);
     }
-    expect(container.textContent).toBe('xyA:1B:1onetwoC:1D:1');
+    expect(container.textContent).toBe('xyA:1B:1C:1D:1');
     await act(() => setApp(app => ({...app, page: 0})));
     expect(container.innerHTML).toBe('<p>xy</p>');
+  });
+
+  it('selects the right option if the default changed during a pause', async () => {
+    const Choice = React.memo(function Choice({value}) {
+      return <option value={value}>{value}</option>;
+    });
+    function Text({text}) {
+      Scheduler.log(text);
+      return text;
+    }
+    let setApp;
+    function App() {
+      const [app, _setApp] = useState({preset: 'two', page: 0});
+      setApp = _setApp;
+      return (
+        app.page === 1 && (
+          <>
+            <select defaultValue={app.preset}>
+              <Choice value="one" />
+              <Choice value="two" />
+            </select>
+            <Text text="A" />
+            <Text text="B" />
+          </>
+        )
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    await act(async () => {
+      startTransition(() => setApp(app => ({...app, page: 1})));
+      await waitFor(['A']);
+      ReactDOM.flushSync(() => setApp(app => ({...app, preset: 'one'})));
+      await waitForAll(['A', 'B']);
+    });
+    const [one, two] = container.querySelectorAll('option');
+    expect(container.querySelector('select').value).toBe('one');
+    expect([one.defaultSelected, two.defaultSelected]).toEqual([true, false]);
   });
 
   it('shows that a form is pending if its status mounts in a paused render', async () => {

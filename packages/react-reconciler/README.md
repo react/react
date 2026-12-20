@@ -202,9 +202,9 @@ Optional. You can proxy this to `queueMicrotask` or its equivalent in your envir
 
 This is a property (not a function) that should be set to `true` if your renderer is the main one on the page. For example, if you're writing a renderer for the Terminal, it makes sense to set it to `true`, but if your renderer is used *on top of* React DOM or some other existing renderer, set it to `false`.
 
-#### `canMoveInitialChildren`
+#### `canMoveInitialChildren(type)`
 
-This is a property (not a function). If an update interrupts a render, React keeps what has finished and continues later. When it has to create a new parent for nodes that it keeps, it calls `appendInitialChild` for the new one, without removing them from the old one. Neither parent has been committed. Set this to `true` if your renderer supports that. In the DOM, `appendChild` moves the node. If you leave it out, React creates those nodes again.
+This method is optional. If an update interrupts a render, React keeps what has finished and continues later. When it has to create a new parent for nodes that it keeps, it calls `appendInitialChild` for the new one, without removing them from the old one. Neither parent has been committed. Return `true` if your renderer supports that for a parent of this type. In the DOM, `appendChild` moves the node. If you leave it out or return `false`, React creates those nodes again.
 
 #### `getCurrentEventPriority`
 

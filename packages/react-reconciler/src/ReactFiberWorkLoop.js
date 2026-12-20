@@ -63,6 +63,7 @@ import {
   enableYieldingBeforePassive,
   enableThrottledScheduling,
   enableViewTransition,
+  enableOptimisticKey,
   enableResumingInterruptedRenders,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
@@ -2149,8 +2150,11 @@ function markRenderFinished(root: FiberRoot, lanes: Lanes): void {
 
 // Called to render from scratch, because something may have changed that React
 // isn't told about.
-function discardUncommittedRenders(root: FiberRoot): void {
+export function discardUncommittedRenders(root: FiberRoot): void {
   if (enableResumingInterruptedRenders) {
+    if (workInProgressRoot === root) {
+      getAttempt().mustStartOver = true;
+    }
     root.finishedRender = null;
     discardPausedRenders(root);
   }
@@ -3595,8 +3599,13 @@ function panicOnRootError(root: FiberRoot, error: mixed) {
 }
 
 function beginAgain(unitOfWork: Fiber): void {
-  const instance = unitOfWork.stateNode;
+  const {flags, key, stateNode: instance} = unitOfWork;
   resetWorkInProgress(unitOfWork, entangledRenderLanes);
+  // The parent set these, and may not render again.
+  unitOfWork.flags |= flags & PlacementDEV;
+  if (enableOptimisticKey) {
+    unitOfWork.key = key;
+  }
   if (unitOfWork.alternate === null) {
     switch (unitOfWork.tag) {
       case HostPortal:

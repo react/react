@@ -265,7 +265,9 @@ export function shouldAttemptEagerTransition(): boolean {
 
 export const isPrimaryRenderer = false;
 export const warnsIfNotActing = true;
-export const canMoveInitialChildren = false;
+export function canMoveInitialChildren(type: string): boolean {
+  return false;
+}
 
 export const scheduleTimeout = setTimeout;
 export const cancelTimeout = clearTimeout;

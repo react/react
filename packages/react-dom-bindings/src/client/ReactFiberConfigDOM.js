@@ -821,7 +821,10 @@ export function resolveEventTimeStamp(): number {
 
 export const isPrimaryRenderer = true;
 export const warnsIfNotActing = true;
-export const canMoveInitialChildren = true;
+export function canMoveInitialChildren(type: string): boolean {
+  // This has already set which of its options are selected.
+  return type !== 'select';
+}
 // This initialization code may run even on server environments
 // if a component just imports ReactDOM (e.g. for findDOMNode).
 // Some environments might not have setTimeout or clearTimeout.

@@ -24,6 +24,7 @@ import {
   canMoveInitialChildren,
   HostTransitionContext,
 } from './ReactFiberConfig';
+import {isContextProvider as isLegacyContextProvider} from './ReactFiberLegacyContext';
 import {canRenderPartialChildren} from './ReactFiberPermanentTree';
 import {
   PermanentFiberId,
@@ -127,8 +128,8 @@ export type PausedRender = {
   // read. Those can have changed without a change to the nodes that read them.
   changedContexts: Set<ReactContext<any>>,
   didReadStore: boolean,
-  // Whether something threw an error. That has to be tried again from the start.
-  didError: boolean,
+  // Whether something threw an error, or something changed that isn't tracked.
+  mustStartOver: boolean,
 };
 
 type SuspenseBoundaryCheckpoint = {
@@ -212,7 +213,7 @@ export function getAttempt(): PausedRender {
       boundariesToRestart: new Set(),
       changedContexts: new Set(),
       didReadStore: false,
-      didError: false,
+      mustStartOver: false,
     };
   }
   return attempt;
@@ -336,7 +337,11 @@ export function trackChangesOfCommit(
       continue;
     }
     if (didChange(permanent, finished)) {
-      if (finished.tag === HostRoot) {
+      if (
+        finished.tag === HostRoot ||
+        (finished.tag === ClassComponent &&
+          isLegacyContextProvider(finished.type))
+      ) {
         // Everything in the paused trees may depend on this.
         discardPausedRenders(root);
         return;
@@ -389,7 +394,7 @@ export function markThrew(workInProgress: Fiber, didSuspend: boolean): void {
     const currentAttempt = getAttempt();
     currentAttempt.notStarted.add(workInProgress);
     if (!didSuspend) {
-      currentAttempt.didError = true;
+      currentAttempt.mustStartOver = true;
     }
   }
 }
@@ -499,7 +504,7 @@ export function pauseRender(
     lanes === NoLanes ||
     includesBlockingLane(entangledLanes) ||
     isGestureRender(lanes) ||
-    paused.didError
+    paused.mustStartOver
   ) {
     return;
   }
@@ -626,6 +631,7 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
     return;
   }
   if (currentRoot === root) {
+    currentRoot = null;
     resumedRender = null;
     isContinuingRender = false;
     attempt = null;
@@ -754,7 +760,10 @@ function collectChildrenToReuse(
     child === null ||
     child.renderId !== workInProgress.renderId ||
     // They're already in an instance that is going to be replaced.
-    (hasUnmountedInstance(workInProgress) && !canMoveInitialChildren)
+    (hasUnmountedInstance(workInProgress) &&
+      !canMoveInitialChildren(workInProgress.type)) ||
+    // It decides which of its rows show their fallback.
+    workInProgress.tag === SuspenseListComponent
   ) {
     return;
   }
@@ -784,11 +793,7 @@ function collectChildrenToReuse(
         if (canContinueInside(child)) {
           collectChildrenToReuse(child, child.alternate || parent);
         }
-      } else if (
-        child.alternate === null &&
-        // This one takes its children apart.
-        workInProgress.tag !== SuspenseListComponent
-      ) {
+      } else if (child.alternate === null) {
         let mounts = mountsToReuse.get(parent);
         if (mounts === undefined) {
           mounts = new Map();
@@ -801,8 +806,8 @@ function collectChildrenToReuse(
   }
 }
 
-function rendersTheSame(current: Fiber, child: Fiber, nextProps: any): boolean {
-  if (current.ref !== child.ref) {
+function rendersTheSame(child: Fiber, nextProps: any, nextRef: any): boolean {
+  if (child.ref !== nextRef) {
     return false;
   }
   const prevProps: any = child.memoizedProps;
@@ -833,7 +838,11 @@ export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
   if (child === undefined) {
     return null;
   }
-  if (!rendersTheSame(current, child, nextProps)) {
+  // The ref of an element is one of its props. Only fragments get their children
+  // instead.
+  const nextRef =
+    child.tag === Fragment ? current.ref : (nextProps && nextProps.ref) || null;
+  if (!rendersTheSame(child, nextProps, nextRef)) {
     childrenToReuse.delete(current);
     reuseOnlyChildren(currentRoot, child, nextProps, current);
     return null;
@@ -899,7 +908,7 @@ export function reuseMountedChildren(
       isSameKindOfMount(created, mounted)
     ) {
       mounts.delete(keyOrIndex);
-      if (rendersTheSame(created, mounted, created.pendingProps)) {
+      if (rendersTheSame(mounted, created.pendingProps, created.ref)) {
         child = mounted;
         replaceCreatedChild(created, child);
         if (previous === null) {

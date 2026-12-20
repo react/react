@@ -611,7 +611,9 @@ function createReactNoop(
 
     isPrimaryRenderer: true,
     warnsIfNotActing: true,
-    canMoveInitialChildren: true,
+    canMoveInitialChildren(type: string): boolean {
+      return true;
+    },
 
     getInstanceFromNode() {
       throw new Error('Not yet implemented.');
