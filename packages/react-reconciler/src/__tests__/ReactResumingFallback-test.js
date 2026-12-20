@@ -238,6 +238,43 @@ describe('ReactResumingFallback', () => {
       }
     });
 
+    it('never shows an outdated store value in what was kept', async () => {
+      let value = 'old';
+      function Reader() {
+        const current = React.useSyncExternalStore(
+          () => () => {},
+          () => value,
+        );
+        React.useLayoutEffect(() => {
+          Scheduler.log('show ' + current);
+        });
+        return <b>{current}</b>;
+      }
+      const root = ReactNoop.createRoot();
+      // React doesn't check stores before the commit if a render is urgent.
+      await act(() =>
+        ReactNoop.flushSync(() =>
+          root.render(
+            <React.Suspense fallback="loading">
+              <Reader />
+              <Data name="data" />
+            </React.Suspense>,
+          ),
+        ),
+      );
+      expect(root).toMatchRenderedOutput('loading');
+      // Nothing is subscribed yet, so React isn't told.
+      value = 'new';
+      await act(() => resolvers.data());
+      assertLog(['show new']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <b>new</b>
+          <i>data</i>
+        </>,
+      );
+    });
+
     it('waits for one thing after another', async () => {
       const root = ReactNoop.createRoot();
       const names = ['one', 'two', 'three'];

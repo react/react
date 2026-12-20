@@ -1817,7 +1817,11 @@ function mountSyncExternalStore<T>(
     }
 
     const rootRenderLanes = getWorkInProgressRootRenderLanes();
-    if (!includesBlockingLane(rootRenderLanes)) {
+    if (
+      !includesBlockingLane(rootRenderLanes) ||
+      // If something suspends, this can be kept behind the fallback for later.
+      enableResumingInterruptedRenders
+    ) {
       pushStoreConsistencyCheck(fiber, getSnapshot, nextSnapshot);
     }
   }
