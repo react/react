@@ -11,14 +11,16 @@ use react_compiler_ast::declarations::{
     ImportDeclaration, ImportKind, ImportSpecifier, ImportSpecifierData, ModuleExportName,
 };
 use react_compiler_ast::expressions::{CallExpression, Expression, Identifier};
+use react_compiler_ast::jsx::JSXIdentifier;
 use react_compiler_ast::literals::StringLiteral;
 use react_compiler_ast::patterns::{
     ObjectPattern, ObjectPatternProp, ObjectPatternProperty, PatternLike,
 };
-use react_compiler_ast::scope::ScopeInfo;
+use react_compiler_ast::scope::{ScopeId, ScopeInfo};
 use react_compiler_ast::statements::{
     Statement, VariableDeclaration, VariableDeclarationKind, VariableDeclarator,
 };
+use react_compiler_ast::visitor::{AstWalker, Visitor};
 use react_compiler_ast::{Program, SourceType};
 use react_compiler_diagnostics::{
     CompilerError, CompilerErrorDetail, ErrorCategory, Position, SourceLocation,
@@ -36,6 +38,28 @@ pub struct NonLocalImportSpecifier {
     pub name: String,
     pub module: String,
     pub imported: String,
+}
+
+struct ReferenceCollector<'a> {
+    context: &'a mut ProgramContext,
+}
+
+impl ReferenceCollector<'_> {
+    fn add(&mut self, name: &str) {
+        if !self.context.has_reference(name) {
+            self.context.add_new_reference(name.to_string());
+        }
+    }
+}
+
+impl<'ast> Visitor<'ast> for ReferenceCollector<'_> {
+    fn enter_identifier(&mut self, node: &'ast Identifier, _scope_stack: &[ScopeId]) {
+        self.add(&node.name);
+    }
+
+    fn enter_jsx_identifier(&mut self, node: &'ast JSXIdentifier, _scope_stack: &[ScopeId]) {
+        self.add(&node.name);
+    }
 }
 
 /// Context for the program being compiled.
@@ -144,6 +168,17 @@ impl ProgramContext {
         for binding in &scope.bindings {
             self.known_referenced_names.insert(binding.name.clone());
         }
+    }
+
+    /// Register the names the program refers to, so that UID generation also avoids
+    /// globals, which have no binding in `ScopeInfo`. Like the `hasGlobal` and
+    /// `hasReference` checks in ProgramContext.hasReference in Imports.ts, except that
+    /// `AstWalker` doesn't visit class bodies or types, so names used only there are missed.
+    ///
+    /// Call this before compiling: the memo cache name is chosen for the first function
+    /// and must not collide with a name that only a later one uses.
+    pub fn add_program_references(&mut self, program: &Program, scope: &ScopeInfo) {
+        AstWalker::new(scope).walk_program(&mut ReferenceCollector { context: self }, program);
     }
 
     /// Check if a name conflicts with known references.
