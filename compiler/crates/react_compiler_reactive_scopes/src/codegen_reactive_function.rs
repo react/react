@@ -244,7 +244,7 @@ pub fn codegen_function(
         let mut preface: Vec<Statement> = Vec::new();
         let cache_name = cx.synthesize_name("$");
 
-        // const $ = useMemoCache(N)
+        // const $ = _c(N)
         preface.push(Statement::VariableDeclaration(VariableDeclaration {
             base: BaseNode::typed("VariableDeclaration"),
             declarations: vec![VariableDeclarator {
@@ -253,7 +253,9 @@ pub fn codegen_function(
                 init: Some(Box::new(Expression::CallExpression(
                     ast_expr::CallExpression {
                         base: BaseNode::typed("CallExpression"),
-                        callee: Box::new(Expression::Identifier(make_identifier("useMemoCache"))),
+                        callee: Box::new(Expression::Identifier(make_identifier(
+                            &cx.env.memo_cache_name,
+                        ))),
                         arguments: vec![Expression::NumericLiteral(NumericLiteral {
                             base: BaseNode::typed("NumericLiteral"),
                             value: cache_count as f64,
@@ -270,7 +272,7 @@ pub fn codegen_function(
             declare: None,
         }));
 
-        // Fast Refresh: emit cache invalidation check after useMemoCache
+        // Fast Refresh: emit cache invalidation check after the memo cache call
         if let Some((cache_index, ref hash)) = fast_refresh_state {
             let index_var = cx.synthesize_name("$i");
             // if ($[cacheIndex] !== "hash") { for (let $i = 0; $i < N; $i += 1) { $[$i] = Symbol.for("react.memo_cache_sentinel"); } $[cacheIndex] = "hash"; }

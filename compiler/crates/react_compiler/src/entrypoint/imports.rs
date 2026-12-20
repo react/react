@@ -74,6 +74,7 @@ pub struct ProgramContext {
     // Internal state
     already_compiled: FxHashSet<u32>,
     known_referenced_names: FxHashSet<String>,
+    memo_cache_name: Option<String>,
     imports: FxHashMap<String, FxHashMap<String, NonLocalImportSpecifier>>,
 }
 
@@ -106,6 +107,7 @@ impl ProgramContext {
             debug_enabled,
             already_compiled: FxHashSet::default(),
             known_referenced_names: FxHashSet::default(),
+            memo_cache_name: None,
             imports: FxHashMap::default(),
         }
     }
@@ -186,10 +188,30 @@ impl ProgramContext {
         }
     }
 
-    /// Add the memo cache import (the `c` function from the compiler runtime).
-    pub fn add_memo_cache_import(&mut self) -> NonLocalImportSpecifier {
-        let module = self.react_runtime_module.clone();
-        self.add_import_specifier(&module, "c", Some("_c"))
+    /// Local name of the memo cache import (the `c` function from the compiler runtime).
+    ///
+    /// Codegen needs the name before we know whether any function uses the cache, so
+    /// this only reserves it. `add_memo_cache_import` adds the import.
+    pub fn memo_cache_name(&mut self) -> String {
+        if let Some(name) = &self.memo_cache_name {
+            return name.clone();
+        }
+        let name = self.new_uid("_c");
+        self.memo_cache_name = Some(name.clone());
+        name
+    }
+
+    /// Add the memo cache import under the name returned by `memo_cache_name`.
+    pub fn add_memo_cache_import(&mut self) {
+        let binding = NonLocalImportSpecifier {
+            name: self.memo_cache_name(),
+            module: self.react_runtime_module.clone(),
+            imported: "c".to_string(),
+        };
+        self.imports
+            .entry(binding.module.clone())
+            .or_default()
+            .insert(binding.imported.clone(), binding);
     }
 
     /// Add an import specifier, reusing an existing one if it was already added.

@@ -65,11 +65,12 @@ pub struct Environment {
     // Source file name (for instrumentation)
     pub filename: Option<String>,
 
-    // Pre-resolved import local names for instrumentation/hook guards.
+    // Pre-resolved import local names for instrumentation/hook guards/memo cache.
     // Set by the program-level code before compilation.
     pub instrument_fn_name: Option<String>,
     pub instrument_gating_name: Option<String>,
     pub hook_guard_name: Option<String>,
+    pub memo_cache_name: String,
 
     // Renames: tracks variable renames from lowering (original_name → new_name)
     // keyed by binding declaration position, for applying back to the Babel AST.
@@ -188,6 +189,7 @@ impl Environment {
             instrument_fn_name: None,
             instrument_gating_name: None,
             hook_guard_name: None,
+            memo_cache_name: "_c".to_string(),
             renames: Vec::new(),
             reference_node_ids: FxHashSet::default(),
             hoisted_identifiers: FxHashSet::default(),
@@ -235,6 +237,7 @@ impl Environment {
             instrument_fn_name: self.instrument_fn_name.clone(),
             instrument_gating_name: self.instrument_gating_name.clone(),
             hook_guard_name: self.hook_guard_name.clone(),
+            memo_cache_name: self.memo_cache_name.clone(),
             renames: Vec::new(),
             reference_node_ids: FxHashSet::default(),
             hoisted_identifiers: FxHashSet::default(),

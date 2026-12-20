@@ -7,22 +7,6 @@ Current test status: Pass 1717/1717, Code 1716/1717, Snap 1717/1718.
 
 ---
 
-## Critical Gaps (incorrect compilation possible)
-
-### 3. Hardcoded `useMemoCache` identifier name
-- **TS**: `ReactiveScopes/CodegenReactiveFunction.ts:166-178`
-  ```typescript
-  const useMemoCacheIdentifier = fn.env.programContext.addMemoCacheImport().name;
-  ```
-- **Rust**: `react_compiler_reactive_scopes/src/codegen_reactive_function.rs:179`
-  ```rust
-  callee: Box::new(Expression::Identifier(make_identifier("useMemoCache"))),
-  ```
-- The TS dynamically resolves the `useMemoCache` import to `_c` (from `react/compiler-runtime` import specifier `c`). The Rust hardcodes `"useMemoCache"`. The BabelPlugin.ts wrapper handles the rename to `_c` during AST application, so this works in practice, but it means the codegen output has an incorrect intermediate identifier.
-
-
----
-
 ## Moderate Gaps (feature gaps or edge cases)
 
 ### 6. Missing `optimizeForSSR` pass

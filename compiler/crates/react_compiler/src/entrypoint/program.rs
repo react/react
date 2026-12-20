@@ -2713,15 +2713,8 @@ fn apply_compiled_functions(
         }
     }
 
-    // Register the memo cache import and rename useMemoCache references.
     if needs_memo_import {
-        let import_spec = context.add_memo_cache_import();
-        let local_name = import_spec.name;
-        let mut visitor = RenameIdentifierVisitor {
-            old_name: "useMemoCache",
-            new_name: &local_name,
-        };
-        walk_program_mut(&mut visitor, program);
+        context.add_memo_cache_import();
     }
 
     // Instrumentation and hook guard imports are pre-registered in compile_program
@@ -3720,21 +3713,6 @@ impl MutVisitor for ReplaceFnVisitor {
             }
             _ => VisitResult::Continue,
         }
-    }
-}
-
-/// Visitor that renames all occurrences of an identifier in expression position.
-struct RenameIdentifierVisitor<'a> {
-    old_name: &'a str,
-    new_name: &'a str,
-}
-
-impl MutVisitor for RenameIdentifierVisitor<'_> {
-    fn visit_identifier(&mut self, node: &mut Identifier) -> VisitResult {
-        if node.name == self.old_name {
-            node.name = self.new_name.to_string();
-        }
-        VisitResult::Continue
     }
 }
 
