@@ -584,7 +584,13 @@ describe('useMemoCache()', () => {
     await act(() => setInput('hi!'));
 
     // Once the input has updated, we go back to rendering the transition.
-    if (gate(flags => flags.enableNoCloningMemoCache)) {
+    if (
+      gate(
+        flags =>
+          flags.enableNoCloningMemoCache ||
+          flags.enableResumingInterruptedRenders,
+      )
+    ) {
       // We did not have process the first chunk again. We reused the
       // computation from the earlier attempt.
       assertLog(['Suspend! [chunkB]']);
@@ -603,7 +609,13 @@ describe('useMemoCache()', () => {
 
     // Finish loading the data.
     await act(() => updatedChunkB.resolve('B2'));
-    if (gate(flags => flags.enableNoCloningMemoCache)) {
+    if (
+      gate(
+        flags =>
+          flags.enableNoCloningMemoCache ||
+          flags.enableResumingInterruptedRenders,
+      )
+    ) {
       // We did not have process the first chunk again. We reused the
       // computation from the earlier attempt.
       assertLog([]);
@@ -612,7 +624,8 @@ describe('useMemoCache()', () => {
       // must process the first chunk again.
       //
       // That's three total times we've processed the first chunk, compared to
-      // just once when enableNoCloningMemoCache is on.
+      // just once when enableNoCloningMemoCache is on, or if the interrupted
+      // render continues.
       assertLog(['Some expensive processing... [A2]']);
     }
     expect(root).toMatchRenderedOutput(
@@ -621,6 +634,64 @@ describe('useMemoCache()', () => {
         <div>Data: A2B2</div>
       </>,
     );
+  });
+
+  it('reuses computations from an interrupted attempt to mount', async () => {
+    function Data({chunkA, chunkB}) {
+      const $ = useMemoCache(2);
+      const a = React.use(chunkA);
+      let processed;
+      if ($[0] !== a) {
+        Scheduler.log(`Some expensive processing... [${a}]`);
+        processed = a;
+        $[0] = a;
+        $[1] = processed;
+      } else {
+        processed = $[1];
+      }
+      const b = React.use(chunkB);
+      return processed + b;
+    }
+    let setPage;
+    let setInput;
+    const chunks = {};
+    const createChunk = name => {
+      let resolve;
+      const chunk = new Promise(_resolve => {
+        resolve = _resolve;
+      });
+      chunks[name] = resolve;
+      return chunk;
+    };
+    const chunkA = createChunk('A');
+    const chunkB = createChunk('B');
+    const Input = () => {
+      const [input, _setInput] = useState('');
+      setInput = _setInput;
+      return input;
+    };
+    function App() {
+      const [page, _setPage] = useState(0);
+      setPage = _setPage;
+      return (
+        <>
+          <Input />
+          {page === 0 ? 'Home' : <Data chunkA={chunkA} chunkB={chunkB} />}
+        </>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    await act(() => React.startTransition(() => setPage(1)));
+    await act(() => chunks.A('A1'));
+    assertLog(['Some expensive processing... [A1]']);
+    await act(() => setInput('hi! '));
+    const isResuming = gate(flags => flags.enableResumingInterruptedRenders);
+    assertLog(isResuming ? [] : ['Some expensive processing... [A1]']);
+    expect(root).toMatchRenderedOutput('hi! Home');
+    await act(() => chunks.B('B1'));
+    assertLog(isResuming ? [] : ['Some expensive processing... [A1]']);
+    expect(root).toMatchRenderedOutput('hi! A1B1');
   });
 
   it('(repro) infinite renders when used with setState during render', async () => {

@@ -443,6 +443,7 @@ import {
   pauseRender,
   releasePausedRendersOnCommit,
   startRender,
+  keepMemoCache,
 } from './ReactFiberPausedRender';
 
 const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
@@ -3614,6 +3615,7 @@ function panicOnRootError(root: FiberRoot, error: mixed) {
 
 function beginAgain(unitOfWork: Fiber): void {
   const {flags, key, stateNode: instance} = unitOfWork;
+  keepMemoCache(unitOfWork);
   resetWorkInProgress(unitOfWork, entangledRenderLanes);
   // The parent set these, and may not render again.
   unitOfWork.flags |= flags & PlacementDEV;

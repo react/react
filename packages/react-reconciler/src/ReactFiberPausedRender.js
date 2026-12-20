@@ -134,6 +134,8 @@ export type PausedRender = {
   // read. Those can have changed without a change to the nodes that read them.
   changedContexts: Set<ReactContext<any>>,
   didReadStore: boolean,
+  // What the React Compiler had memoized in components that have to begin again.
+  memoCaches: Map<Fiber, Array<Array<any>>>,
   // Whether something threw an error, or something changed that isn't tracked.
   mustStartOver: boolean,
 };
@@ -219,6 +221,7 @@ export function getAttempt(): PausedRender {
       boundariesToRestart: new Set(),
       changedContexts: new Set(),
       didReadStore: false,
+      memoCaches: new Map(),
       mustStartOver: false,
     };
   }
@@ -1075,6 +1078,38 @@ function markRenderedNow(
       resumed.renderedAt.set(workInProgress, lastChange);
     }
   }
+}
+
+// Called before a component begins again. What it memoized is still right for the
+// same inputs, and it checks those.
+export function keepMemoCache(workInProgress: Fiber): void {
+  if (
+    resumedRender === null ||
+    (workInProgress.tag !== FunctionComponent &&
+      workInProgress.tag !== ForwardRef &&
+      workInProgress.tag !== SimpleMemoComponent)
+  ) {
+    return;
+  }
+  const updateQueue: FunctionComponentUpdateQueue | null =
+    workInProgress.updateQueue as any;
+  const current = workInProgress.alternate;
+  if (
+    updateQueue !== null &&
+    updateQueue.memoCache != null &&
+    // Otherwise it's from the current fiber, because it hasn't rendered yet.
+    (current === null || current.updateQueue !== updateQueue)
+  ) {
+    resumedRender.memoCaches.set(workInProgress, updateQueue.memoCache.data);
+  }
+}
+
+export function getKeptMemoCache(
+  workInProgress: Fiber,
+): Array<Array<any>> | void {
+  return resumedRender !== null
+    ? resumedRender.memoCaches.get(workInProgress)
+    : undefined;
 }
 
 // Called for each unit of work.

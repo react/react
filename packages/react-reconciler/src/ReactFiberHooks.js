@@ -42,6 +42,7 @@ import {
   enableNoCloningMemoCache,
   enableViewTransition,
   enableGestureTransition,
+  enableResumingInterruptedRenders,
 } from 'shared/ReactFeatureFlags';
 import {
   REACT_CONTEXT_TYPE,
@@ -131,7 +132,7 @@ import {
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
 import {getPermanentFiber, isSameNode} from './ReactFiberPermanentFiber';
-import {markDidReadStore} from './ReactFiberPausedRender';
+import {markDidReadStore, getKeptMemoCache} from './ReactFiberPausedRender';
 import {now} from './Scheduler';
 import {
   trackUsedThenable,
@@ -1210,6 +1211,13 @@ function useMemoCache(size: number): Array<mixed> {
     currentlyRenderingFiber.updateQueue as any;
   if (updateQueue !== null) {
     memoCache = updateQueue.memoCache;
+  }
+  // Or what it had memoized before this render was interrupted.
+  if (enableResumingInterruptedRenders && memoCache == null) {
+    const data = getKeptMemoCache(currentlyRenderingFiber);
+    if (data !== undefined) {
+      memoCache = {data, index: 0 as number};
+    }
   }
   // Otherwise clone from the current fiber
   if (memoCache == null) {
