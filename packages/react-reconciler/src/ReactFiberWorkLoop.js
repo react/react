@@ -1258,7 +1258,7 @@ export function performWorkOnRoot(
       // TODO: It's possible that even a concurrent render may never have yielded
       // to the main thread, if it was fast enough, or if it expired. We could
       // skip the consistency check in that case, too.
-      const finishedWork: Fiber = root.current.alternate as any;
+      let finishedWork: Fiber = root.current.alternate as any;
       if (
         renderWasConcurrent &&
         !isRenderConsistentWithExternalStores(finishedWork)
@@ -1319,7 +1319,9 @@ export function performWorkOnRoot(
             // at all.
             continue;
           } else {
-            // The root errored yet again. Proceed to commit the tree.
+            // The root errored yet again. Proceed to commit the tree. With one
+            // permanent tree, each attempt has its own fibers.
+            finishedWork = root.current.alternate as any;
             if (enableProfilerTimer && enableComponentPerformanceTrack) {
               renderEndTime = now();
             }

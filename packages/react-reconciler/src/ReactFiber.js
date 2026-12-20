@@ -36,7 +36,6 @@ import {
 } from './ReactFiberConfig';
 import {
   enablePermanentTree,
-  enableResumingInterruptedRenders,
   enableProfilerTimer,
   enableScopeAPI,
   enableLegacyHidden,
@@ -46,11 +45,7 @@ import {
   enableSuspenseyImages,
   enableOptimisticKey,
 } from 'shared/ReactFeatureFlags';
-import {
-  currentRenderId,
-  getUnusedAlternate,
-  markFiberOwner,
-} from './ReactFiberPausedRender';
+import {currentRenderId, markFiberOwner} from './ReactFiberPausedRender';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
 import {
   ClassComponent,
@@ -452,10 +447,11 @@ function createWorkFiber(current: Fiber, pendingProps: any): Fiber {
 
 // This is used to create an alternate fiber to do work on.
 export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
-  let workInProgress = getUnusedAlternate(current);
-  if (enablePermanentTree && !enableObjectFiber && workInProgress === null) {
+  if (enablePermanentTree && !enableObjectFiber) {
     return createWorkFiber(current, pendingProps);
   }
+  // Another render may still have the alternate if there's only one tree.
+  let workInProgress = enablePermanentTree ? null : current.alternate;
   if (workInProgress === null) {
     // We use a double buffering pooling technique because we know that we'll
     // only ever need at most two versions of a tree. We pool the "other" unused
@@ -489,11 +485,6 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
     workInProgress.type = current.type;
 
     // We already have an alternate.
-    if (enableResumingInterruptedRenders) {
-      // It may have been used by a tree that was paused, and still point to what
-      // was current then.
-      workInProgress.alternate = current;
-    }
     // Reset the effect tag.
     workInProgress.flags = NoFlags;
 

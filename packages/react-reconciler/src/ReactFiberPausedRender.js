@@ -242,27 +242,6 @@ function getNodeChanges(root: FiberRoot, permanent: Fiber): NodeChanges {
   return changes;
 }
 
-// Returns a fiber that the render in progress can use for its work on this node,
-// if there is one.
-export function getUnusedAlternate(current: Fiber): Fiber | null {
-  const alternate = current.alternate;
-  if (
-    enableResumingInterruptedRenders &&
-    alternate !== null &&
-    currentRoot !== null
-  ) {
-    const pausedRenders = currentRoot.pausedRenders;
-    if (pausedRenders !== null) {
-      for (let i = 0; i < pausedRenders.length; i++) {
-        if (pausedRenders[i].id === alternate.renderId) {
-          return null;
-        }
-      }
-    }
-  }
-  return alternate;
-}
-
 export function markFiberOwner(current: Fiber, workInProgress: Fiber): void {
   if (enablePermanentTree) {
     current.renderId = PermanentFiberId;
