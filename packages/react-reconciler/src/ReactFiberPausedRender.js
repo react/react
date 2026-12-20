@@ -753,6 +753,19 @@ function getKeyOrIndex(child: Fiber): string | number {
   return typeof child.key === 'string' ? child.key : child.index;
 }
 
+function wasHiddenSince(root: FiberRoot, fiber: Fiber, since: number): boolean {
+  const current = fiber.alternate;
+  if (
+    current === null ||
+    current.memoizedState === null ||
+    root.changedNodes === null
+  ) {
+    return false;
+  }
+  const changes = root.changedNodes.get(getPermanentFiber(fiber));
+  return changes !== undefined && changes.self > since;
+}
+
 // Called before a kept node begins again. If it's going to be another fiber,
 // that's the parent.
 function collectChildrenToReuse(
@@ -804,8 +817,12 @@ function collectChildrenToReuse(
       }
       if (child.tag === OffscreenComponent) {
         // It belongs to a boundary, which always creates it again. If that was
-        // about to replace its fallback, what's in it is kept too.
-        if (child.memoizedState === null) {
+        // about to replace its fallback, what's in it is kept too. But if it was
+        // hidden since, there's more to do to show it again.
+        if (
+          child.memoizedState === null &&
+          !wasHiddenSince(root, child, lastRendered)
+        ) {
           collectChildrenToReuse(child, child.alternate || parent);
         }
       } else if (child.alternate === null) {

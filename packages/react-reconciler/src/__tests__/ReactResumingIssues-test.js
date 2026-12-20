@@ -21,6 +21,7 @@ let startTransition;
 let useState;
 let useMemo;
 let useRef;
+let useLayoutEffect;
 let use;
 let lazy;
 let Suspense;
@@ -31,7 +32,16 @@ describe('ReactResumingIssues', () => {
     React = require('react');
     ReactNoop = require('react-noop-renderer');
     Scheduler = require('scheduler');
-    ({startTransition, useState, useMemo, useRef, use, lazy, Suspense} = React);
+    ({
+      startTransition,
+      useState,
+      useMemo,
+      useRef,
+      useLayoutEffect,
+      use,
+      lazy,
+      Suspense,
+    } = React);
     ({act} = require('internal-test-utils'));
   });
 
@@ -280,6 +290,72 @@ describe('ReactResumingIssues', () => {
         expect(all).toEqual(['Row A', 'Row B', 'Row C']);
       });
     });
+  });
+
+  it('content that was hidden during an interruption runs its layout effects again', async () => {
+    let resolve;
+    const promises = [null, new Promise(r => (resolve = r))];
+    let setPage;
+    let setData;
+    let mounted = 0;
+    const Counted = React.memo(function Counted() {
+      useLayoutEffect(() => {
+        mounted++;
+        return () => {
+          mounted--;
+        };
+      }, []);
+      return 'Counted ';
+    });
+    function Row({n}) {
+      Scheduler.log('Row ' + n);
+      return n + ' ';
+    }
+    function Data() {
+      const [index, _setData] = useState(0);
+      setData = _setData;
+      return promises[index] === null ? 'old' : use(promises[index]);
+    }
+    const data = <Data />;
+    function App() {
+      const [page, _setPage] = useState(1);
+      setPage = _setPage;
+      return (
+        <Suspense fallback="loading">
+          <div>
+            <Counted />
+            <Row n={page} />
+          </div>
+          <Row n={page} />
+          <Row n={page} />
+          {data}
+        </Suspense>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    log();
+    expect(mounted).toBe(1);
+
+    startTransition(() => setPage(2));
+    await null;
+    Scheduler.unstable_flushNumberOfYields(2);
+    expect(log()).toEqual(['Row 2', 'Row 2']);
+    // It suspends, so everything next to it is hidden.
+    ReactNoop.flushSync(() => setData(1));
+    expect(mounted).toBe(0);
+
+    await act(() => resolve('new'));
+    log();
+    expect(root).toMatchRenderedOutput(
+      <>
+        <div>Counted 2 </div>
+        {'2 '}
+        {'2 '}
+        new
+      </>,
+    );
+    expect(mounted).toBe(1);
   });
 
   // @gate enableResumingInterruptedRenders
