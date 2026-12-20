@@ -565,10 +565,11 @@ export function pauseRender(
   deletions.clear();
   incomplete.add(rootWorkInProgress);
 
-  if (root.pausedRenders === null) {
+  const pausedRenders = root.pausedRenders;
+  if (pausedRenders === null) {
     root.pausedRenders = [paused];
-  } else if (root.pausedRenders.indexOf(paused) === -1) {
-    root.pausedRenders.push(paused);
+  } else if (pausedRenders.indexOf(paused) === -1) {
+    pausedRenders.push(paused);
   }
 }
 
