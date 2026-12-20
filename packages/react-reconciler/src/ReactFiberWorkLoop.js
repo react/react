@@ -3337,18 +3337,18 @@ function performUnitOfWork(unitOfWork: Fiber): void {
     }
   }
 
-  if (
-    enablePermanentTree &&
-    next !== null &&
-    current !== null &&
-    next === current.child
-  ) {
-    // It shares its children with the current fiber, so none have work.
-    next = null;
-  }
+  continueWith(unitOfWork, next);
+}
 
+// Called after a unit of work began. `next` is its first child.
+function continueWith(unitOfWork: Fiber, next: Fiber | null): void {
   unitOfWork.memoizedProps = unitOfWork.pendingProps;
-  if (next === null) {
+  const current = unitOfWork.alternate;
+  if (
+    next === null ||
+    // It shares its children with the current fiber, so none have work.
+    (enablePermanentTree && current !== null && next === current.child)
+  ) {
     // If this doesn't spawn new work, complete the current work.
     completeUnitOfWork(unitOfWork);
   } else {
@@ -3366,13 +3366,7 @@ function replaySuspendedUnitOfWork(unitOfWork: Fiber): void {
     next = replayBeginWork(unitOfWork);
   }
 
-  unitOfWork.memoizedProps = unitOfWork.pendingProps;
-  if (next === null) {
-    // If this doesn't spawn new work, complete the current work.
-    completeUnitOfWork(unitOfWork);
-  } else {
-    workInProgress = next;
-  }
+  continueWith(unitOfWork, next);
 }
 
 function replayBeginWork(unitOfWork: Fiber): null | Fiber {

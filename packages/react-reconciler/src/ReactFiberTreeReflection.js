@@ -30,8 +30,10 @@ import {
   OffscreenComponent,
   Fragment,
 } from './ReactWorkTags';
+import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
 import {
+  getCurrentFiber,
   getPermanentFiber,
   isSameNode,
   getCurrentFirstChild,
@@ -124,7 +126,15 @@ function assertIsMounted(fiber: Fiber) {
 export function findCurrentFiberUsingSlowPath(
   fiberToFind: Fiber,
 ): Fiber | null {
-  const fiber = getPermanentFiber(fiberToFind);
+  if (enablePermanentTree) {
+    const permanent = getPermanentFiber(fiberToFind);
+    const nearestMounted = getNearestMountedFiber(permanent);
+    if (nearestMounted === null) {
+      throw new Error('Unable to find node on an unmounted component.');
+    }
+    return nearestMounted === permanent ? getCurrentFiber(permanent) : null;
+  }
+  const fiber = fiberToFind;
   const alternate = fiber.alternate;
   if (!alternate) {
     // If there is no alternate, then we only need to check if it is mounted.
@@ -782,7 +792,10 @@ export function getLowestCommonAncestor(
   // Walk in lockstep until we find a match.
   let depth = depthA;
   while (depth--) {
-    if (nodeA === nodeB || (nodeB !== null && isSameNode(nodeA, nodeB))) {
+    if (
+      nodeA === nodeB ||
+      (nodeA !== null && nodeB !== null && isSameNode(nodeA, nodeB))
+    ) {
       return nodeA;
     }
     nodeA = getParent(nodeA);

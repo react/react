@@ -124,7 +124,8 @@ function isInCommittedTree(work: Fiber): boolean {
   return true;
 }
 
-function getCurrentFiber(fiber: Fiber): Fiber {
+// Returns the fiber with what's on the screen, for any fiber of a node.
+export function getCurrentFiber(fiber: Fiber): Fiber {
   if (!enablePermanentTree) {
     return fiber;
   }

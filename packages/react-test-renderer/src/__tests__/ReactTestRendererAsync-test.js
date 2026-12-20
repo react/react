@@ -223,4 +223,51 @@ describe('ReactTestRendererAsync', () => {
     expect(b.children).toEqual(['count 1']);
     expect(i.children).toEqual(['1']);
   });
+
+  it('finds everything on the screen while effects run', async () => {
+    let root = null;
+    let setCount;
+    const seen = [];
+    const texts = tree =>
+      typeof tree === 'string'
+        ? [tree]
+        : (Array.isArray(tree) ? tree : [tree.rendered]).flatMap(texts);
+    function Counter() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      React.useLayoutEffect(() => {
+        if (root !== null) {
+          seen.push({
+            elements: root.root.findAllByType('i').map(i => i.children),
+            tree: texts(root.toTree()),
+          });
+        }
+      });
+      return <i>{'count ' + count}</i>;
+    }
+    function App() {
+      return (
+        <div>
+          <i>before</i>
+          <Counter />
+          <i>after</i>
+        </div>
+      );
+    }
+    root = ReactTestRenderer.create(<App />, {unstable_isConcurrent: true});
+    await waitForAll([]);
+    const before = root.root.findAllByType('i');
+    seen.length = 0;
+    setCount(1);
+    await waitForAll([]);
+    expect(seen).toEqual([
+      {
+        elements: [['before'], ['count 1'], ['after']],
+        tree: ['before', 'count 1', 'after'],
+      },
+    ]);
+    const after = root.root.findAllByType('i');
+    expect(after.length).toBe(3);
+    after.forEach((instance, i) => expect(instance).toBe(before[i]));
+  });
 });

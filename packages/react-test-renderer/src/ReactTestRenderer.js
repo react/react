@@ -30,6 +30,11 @@ import {
 } from 'react-reconciler/src/ReactFiberReconciler';
 import {findCurrentFiberUsingSlowPath} from 'react-reconciler/src/ReactFiberTreeReflection';
 import {
+  getCurrentFirstChild,
+  getCurrentSibling,
+  getPermanentFiber,
+} from 'react-reconciler/src/ReactFiberPermanentFiber';
+import {
   Fragment,
   FunctionComponent,
   ClassComponent,
@@ -56,7 +61,10 @@ import {checkPropStringCoercion} from 'shared/CheckStringCoercion';
 
 import {getPublicInstance} from './ReactFiberConfigTestHost';
 import {ConcurrentRoot, LegacyRoot} from 'react-reconciler/src/ReactRootTags';
-import {enableReactTestRendererWarning} from 'shared/ReactFeatureFlags';
+import {
+  enablePermanentTree,
+  enableReactTestRendererWarning,
+} from 'shared/ReactFeatureFlags';
 
 import noop from 'shared/noop';
 import type {WorkTag} from 'react-reconciler/src/ReactWorkTags';
@@ -159,7 +167,7 @@ function nodeAndSiblingsArray(nodeWithSibling) {
   let node = nodeWithSibling;
   while (node != null) {
     array.push(node);
-    node = node.sibling;
+    node = getCurrentSibling(node);
   }
   return array;
 }
@@ -194,16 +202,16 @@ function toTree(node: null | Fiber): $FlowFixMe {
   }
   switch (node.tag) {
     case HostRoot:
-      return childrenToTree(node.child);
+      return childrenToTree(getCurrentFirstChild(node));
     case HostPortal:
-      return childrenToTree(node.child);
+      return childrenToTree(getCurrentFirstChild(node));
     case ClassComponent:
       return {
         nodeType: 'component',
         type: node.type,
         props: {...node.memoizedProps},
         instance: node.stateNode,
-        rendered: childrenToTree(node.child),
+        rendered: childrenToTree(getCurrentFirstChild(node)),
       };
     case FunctionComponent:
     case SimpleMemoComponent:
@@ -212,7 +220,7 @@ function toTree(node: null | Fiber): $FlowFixMe {
         type: node.type,
         props: {...node.memoizedProps},
         instance: null,
-        rendered: childrenToTree(node.child),
+        rendered: childrenToTree(getCurrentFirstChild(node)),
       };
     case HostHoistable:
     case HostSingleton:
@@ -222,7 +230,9 @@ function toTree(node: null | Fiber): $FlowFixMe {
         type: node.type,
         props: {...node.memoizedProps},
         instance: null, // TODO: use createNodeMock here somehow?
-        rendered: flatten(nodeAndSiblingsArray(node.child).map(toTree)),
+        rendered: flatten(
+          nodeAndSiblingsArray(getCurrentFirstChild(node)).map(toTree),
+        ),
       };
     }
     case HostText:
@@ -236,7 +246,7 @@ function toTree(node: null | Fiber): $FlowFixMe {
     case MemoComponent:
     case IncompleteClassComponent:
     case ScopeComponent:
-      return childrenToTree(node.child);
+      return childrenToTree(getCurrentFirstChild(node));
     default:
       throw new Error(
         `toTree() does not yet know how to handle nodes with tag=${node.tag}`,
@@ -255,17 +265,21 @@ const validWrapperTypes: Set<WorkTag> = new Set([
   HostRoot,
 ]);
 
-function getChildren(parent: Fiber) {
-  const children = [];
-  const startingNode = parent;
-  let node: Fiber = startingNode;
-  if (node.child === null) {
-    return children;
-  }
-  node.child.return = node;
-  node = node.child;
-  outer: while (true) {
-    let descend = false;
+function getChildren(parent: Fiber): Array<ReactTestInstance | string> {
+  const children: Array<ReactTestInstance | string> = [];
+  collectChildren(parent, children);
+  return children;
+}
+
+function collectChildren(
+  parent: Fiber,
+  children: Array<ReactTestInstance | string>,
+): void {
+  let node = getCurrentFirstChild(parent);
+  while (node !== null) {
+    if (!enablePermanentTree) {
+      node.return = parent;
+    }
     if (validWrapperTypes.has(node.tag)) {
       children.push(wrapFiber(node));
     } else if (node.tag === HostText) {
@@ -274,23 +288,10 @@ function getChildren(parent: Fiber) {
       }
       children.push('' + node.memoizedProps);
     } else {
-      descend = true;
+      collectChildren(node, children);
     }
-    if (descend && node.child !== null) {
-      node.child.return = node;
-      node = node.child;
-      continue;
-    }
-    while (node.sibling === null) {
-      if (node.return === startingNode) {
-        break outer;
-      }
-      node = node.return as any;
-    }
-    (node.sibling as any).return = node.return;
-    node = node.sibling as any;
+    node = getCurrentSibling(node);
   }
-  return children;
 }
 
 class ReactTestInstance {
@@ -626,7 +627,8 @@ function create(
 }
 
 const fiberToWrapper = new WeakMap<Fiber, ReactTestInstance>();
-function wrapFiber(fiber: Fiber): ReactTestInstance {
+function wrapFiber(anyFiber: Fiber): ReactTestInstance {
+  const fiber = getPermanentFiber(anyFiber);
   let wrapper = fiberToWrapper.get(fiber);
   if (wrapper === undefined && fiber.alternate !== null) {
     wrapper = fiberToWrapper.get(fiber.alternate);

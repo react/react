@@ -2013,8 +2013,10 @@ describe('ReactDOMViewTransition', () => {
       expect(names[1]).toEqual(names[0]);
     });
 
-    // @gate enableViewTransition
     it('does not warn about a name that is only used once', async () => {
+      if (!gate(flags => flags.enableViewTransition)) {
+        return;
+      }
       function Child() {
         React.useLayoutEffect(() => {});
         return <p />;

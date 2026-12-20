@@ -284,4 +284,99 @@ describe('ReactDOMSettledTree', () => {
     await act(() => resolve('data'));
     expect(p.style.display).toBe('');
   });
+
+  it('keeps what is on the screen when a component continues with its data', async () => {
+    let setPromise;
+    let setCount;
+    function Data({promise, children}) {
+      return (
+        <div>
+          <p>{React.use(promise)}</p>
+          {children}
+        </div>
+      );
+    }
+    function Counter() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return <i>{count}</i>;
+    }
+    const children = <b>same</b>;
+    function App({initial}) {
+      const [promise, _setPromise] = React.useState(initial);
+      setPromise = _setPromise;
+      return (
+        <main>
+          <Data promise={promise}>{children}</Data>
+          <Counter />
+        </main>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    const initial = Promise.resolve('A');
+    await act(() => root.render(<App initial={initial} />));
+    await act(() => setCount(1));
+    const p = container.querySelector('p');
+    await act(() => {
+      React.startTransition(() => setPromise(Promise.resolve('B')));
+    });
+    expect(container.innerHTML).toBe(
+      '<main><div><p>B</p><b>same</b></div><i>1</i></main>',
+    );
+    expect(container.querySelector('p')).toBe(p);
+    await act(() => setCount(2));
+    expect(container.innerHTML).toBe(
+      '<main><div><p>B</p><b>same</b></div><i>2</i></main>',
+    );
+  });
+
+  it('finds a node that an interrupted render worked on', async () => {
+    const {findDOMNode} =
+      ReactDOM.__DOM_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+    let setSearch;
+    let list;
+    class List extends React.Component {
+      state = {page: 0};
+      render() {
+        list = this;
+        return (
+          <ul>
+            <Slow page={this.state.page} />
+            <Slow page={this.state.page} />
+          </ul>
+        );
+      }
+    }
+    function Slow({page}) {
+      Scheduler.log('Slow');
+      return <li>{page}</li>;
+    }
+    function Search() {
+      const [search, _setSearch] = React.useState('');
+      setSearch = _setSearch;
+      return <i>{search}</i>;
+    }
+    function App() {
+      return (
+        <div>
+          <Search />
+          <List />
+        </div>
+      );
+    }
+    const {waitFor} = require('internal-test-utils');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    Scheduler.unstable_clearLog();
+    React.startTransition(() => list.setState({page: 1}));
+    await waitFor(['Slow']);
+    ReactDOM.flushSync(() => setSearch('x'));
+    expect(findDOMNode(list)).toBe(container.querySelector('ul'));
+    Scheduler.unstable_clearLog();
+    await act(() => {});
+    Scheduler.unstable_clearLog();
+    expect(container.innerHTML).toBe(
+      '<div><i>x</i><ul><li>1</li><li>1</li></ul></div>',
+    );
+  });
 });
