@@ -140,14 +140,18 @@ describe('ReactSuspensePlaceholder', () => {
       'Suspend! [B]',
       'Loading...',
       // pre-warming
-      'A',
+      ...(gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['A']),
       'Suspend! [B]',
       'C',
     ]);
     expect(ReactNoop).toMatchRenderedOutput('Loading...');
 
     await act(() => jest.advanceTimersByTime(1000));
-    assertLog(['Promise resolved [B]', 'A', 'B', 'C']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Promise resolved [B]', 'B']
+        : ['Promise resolved [B]', 'A', 'B', 'C'],
+    );
 
     expect(ReactNoop).toMatchRenderedOutput(
       <>
@@ -213,7 +217,7 @@ describe('ReactSuspensePlaceholder', () => {
       'Suspend! [B]',
       'Loading...',
       // pre-warming
-      'A',
+      ...(gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['A']),
       'Suspend! [B]',
       'C',
     ]);
@@ -221,7 +225,11 @@ describe('ReactSuspensePlaceholder', () => {
     expect(ReactNoop).not.toMatchRenderedOutput('ABC');
 
     await act(() => jest.advanceTimersByTime(1000));
-    assertLog(['Promise resolved [B]', 'A', 'B', 'C']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Promise resolved [B]', 'B']
+        : ['Promise resolved [B]', 'A', 'B', 'C'],
+    );
     expect(ReactNoop).toMatchRenderedOutput('ABC');
 
     // Update
@@ -272,7 +280,7 @@ describe('ReactSuspensePlaceholder', () => {
       'Suspend! [b]',
       'Loading...',
       // pre-warming
-      'a',
+      ...(gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['a']),
       'Suspend! [b]',
       'c',
     ]);
@@ -280,7 +288,11 @@ describe('ReactSuspensePlaceholder', () => {
     expect(ReactNoop).toMatchRenderedOutput(<uppercase>LOADING...</uppercase>);
 
     await act(() => jest.advanceTimersByTime(1000));
-    assertLog(['Promise resolved [b]', 'a', 'b', 'c']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Promise resolved [b]', 'b']
+        : ['Promise resolved [b]', 'a', 'b', 'c'],
+    );
     expect(ReactNoop).toMatchRenderedOutput(<uppercase>ABC</uppercase>);
 
     // Update
@@ -350,7 +362,9 @@ describe('ReactSuspensePlaceholder', () => {
           'Suspend! [Loaded]',
           'Fallback',
           // pre-warming
-          'Suspending',
+          ...(gate(flags => flags.enableResumingInterruptedRenders)
+            ? []
+            : ['Suspending']),
           'Suspend! [Loaded]',
           'Text',
         ]);
@@ -369,19 +383,22 @@ describe('ReactSuspensePlaceholder', () => {
 
         // Resolve the pending promise.
         await act(() => jest.advanceTimersByTime(1000));
-        assertLog([
-          'Promise resolved [Loaded]',
-          'Suspending',
-          'Loaded',
-          'Text',
-        ]);
+        const isResuming = gate(
+          flags => flags.enableResumingInterruptedRenders,
+        );
+        assertLog(
+          isResuming
+            ? ['Promise resolved [Loaded]', 'Loaded']
+            : ['Promise resolved [Loaded]', 'Suspending', 'Loaded', 'Text'],
+        );
         expect(ReactNoop).toMatchRenderedOutput('LoadedText');
 
         expect(onRender).toHaveBeenCalledTimes(3);
 
         // When the suspending data is resolved and our final UI is rendered,
         // both times should include the 8ms re-rendering Suspending and AsyncText.
-        expect(onRender.mock.calls[2][2]).toBe(8);
+        // If what's next to it was kept, only the 1ms of AsyncText is new.
+        expect(onRender.mock.calls[2][2]).toBe(isResuming ? 1 : 8);
         expect(onRender.mock.calls[2][3]).toBe(8);
       });
     });

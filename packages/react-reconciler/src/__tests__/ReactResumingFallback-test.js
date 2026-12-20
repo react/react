@@ -1,0 +1,244 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * @emails react-core
+ * @jest-environment node
+ */
+
+'use strict';
+
+let React;
+let ReactNoop;
+let Scheduler;
+let act;
+let assertLog;
+
+describe('ReactResumingFallback', () => {
+  beforeEach(() => {
+    jest.resetModules();
+    React = require('react');
+    ReactNoop = require('react-noop-renderer');
+    Scheduler = require('scheduler');
+    ({act, assertLog} = require('internal-test-utils'));
+  });
+
+  it('keeps what mounted next to something that suspended', async () => {
+    const isResuming = gate(flags => flags.enableResumingInterruptedRenders);
+    let resolve;
+    const data = new Promise(_resolve => (resolve = _resolve));
+    let created = 0;
+    const ids = [];
+    function Sibling({name}) {
+      const [id] = React.useState(() => ++created);
+      Scheduler.log('Sibling ' + name);
+      React.useEffect(() => {
+        Scheduler.log('mount ' + name);
+      }, [name]);
+      ids.push(id);
+      return <b>{name}</b>;
+    }
+    function Data() {
+      return <i>{React.use(data)}</i>;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <React.Suspense fallback="loading">
+          <Sibling name="before" />
+          <section>
+            <Sibling name="inside" />
+            <Data />
+          </section>
+          <Sibling name="after" />
+        </React.Suspense>,
+      ),
+    );
+    Scheduler.unstable_clearLog();
+    expect(root).toMatchRenderedOutput('loading');
+    await act(() => resolve('data'));
+    assertLog(
+      isResuming
+        ? ['mount before', 'mount inside', 'mount after']
+        : [
+            'Sibling before',
+            'Sibling inside',
+            'Sibling after',
+            'mount before',
+            'mount inside',
+            'mount after',
+          ],
+    );
+    expect(root).toMatchRenderedOutput(
+      <>
+        <b>before</b>
+        <section>
+          <b>inside</b>
+          <i>data</i>
+        </section>
+        <b>after</b>
+      </>,
+    );
+    // Without this, their state is created again, and what was in it is lost.
+    expect(created).toBe(isResuming ? 3 : ids.length);
+  });
+
+  describe('while a boundary waits', () => {
+    let resolvers;
+    let created;
+    const promises = new Map();
+    beforeEach(() => {
+      resolvers = {};
+      created = 0;
+      promises.clear();
+    });
+
+    function read(name) {
+      if (!promises.has(name)) {
+        promises.set(
+          name,
+          new Promise(resolve => {
+            resolvers[name] = () => resolve(name);
+          }),
+        );
+      }
+      return React.use(promises.get(name));
+    }
+    function Data({name}) {
+      return <i>{read(name)}</i>;
+    }
+    // Shows how many of them were created.
+    function Stateful({label}) {
+      const [id] = React.useState(() => ++created);
+      return <b>{label + id}</b>;
+    }
+    const isResuming = () =>
+      gate(flags => flags.enableResumingInterruptedRenders);
+
+    it('renders what reads a context again if that changed', async () => {
+      const Theme = React.createContext('light');
+      const Themed = React.memo(function Themed() {
+        return <b>{React.useContext(Theme)}</b>;
+      });
+      const boundary = (
+        <React.Suspense fallback="loading">
+          <section>
+            <Themed />
+          </section>
+          <Stateful label="state" />
+          <Data name="data" />
+        </React.Suspense>
+      );
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<Theme value="light">{boundary}</Theme>));
+      expect(root).toMatchRenderedOutput('loading');
+      await act(() => root.render(<Theme value="dark">{boundary}</Theme>));
+      await act(() => resolvers.data());
+      expect(root).toMatchRenderedOutput(
+        <>
+          <section>
+            <b>dark</b>
+          </section>
+          <b>{'state' + created}</b>
+          <i>data</i>
+        </>,
+      );
+    });
+
+    it('uses the newest props', async () => {
+      const App = ({label}) => (
+        <React.Suspense fallback="loading">
+          <Stateful label={label} />
+          <section>
+            <Stateful label="same" />
+          </section>
+          <Data name="data" />
+        </React.Suspense>
+      );
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App label="first" />));
+      await act(() => root.render(<App label="second" />));
+      expect(root).toMatchRenderedOutput('loading');
+      await act(() => resolvers.data());
+      const [first, section] = root.getChildrenAsJSX().props.children;
+      expect(first.props.children).toMatch(/^second/);
+      expect(section.props.children.props.children).toMatch(/^same/);
+    });
+
+    it('keeps state in nested boundaries', async () => {
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <React.Suspense fallback="outer">
+            <Stateful label="a" />
+            <React.Suspense fallback="inner">
+              <Stateful label="b" />
+              <Data name="second" />
+            </React.Suspense>
+            <Data name="first" />
+          </React.Suspense>,
+        ),
+      );
+      expect(root).toMatchRenderedOutput('outer');
+      await act(() => resolvers.first());
+      await act(() => resolvers.second());
+      if (isResuming()) {
+        expect(created).toBe(2);
+      }
+      expect(root.getChildrenAsJSX().props.children.length).toBe(4);
+    });
+
+    it('waits for one thing after another', async () => {
+      const root = ReactNoop.createRoot();
+      const names = ['one', 'two', 'three'];
+      await act(() =>
+        root.render(
+          <React.Suspense fallback="loading">
+            {names.map(name => (
+              <section key={name}>
+                <Stateful label={name} />
+                <Data name={name} />
+              </section>
+            ))}
+          </React.Suspense>,
+        ),
+      );
+      for (let i = 0; i < names.length; i++) {
+        expect(root).toMatchRenderedOutput('loading');
+        // They may only be requested once the one before is there.
+        await act(() => resolvers[names[i]]());
+      }
+      if (isResuming()) {
+        expect(created).toBe(3);
+      }
+      expect(root.getChildrenAsJSX().props.children.length).toBe(3);
+    });
+
+    it('unmounts what was kept if the boundary goes away', async () => {
+      const root = ReactNoop.createRoot();
+      const log = [];
+      function Effect() {
+        React.useEffect(() => {
+          log.push('mount');
+          return () => log.push('unmount');
+        }, []);
+        return null;
+      }
+      const boundary = (
+        <React.Suspense fallback="loading">
+          <Effect />
+          <Data name="data" />
+        </React.Suspense>
+      );
+      await act(() => root.render(boundary));
+      await act(() => root.render(null));
+      await act(() => resolvers.data());
+      expect(log).toEqual([]);
+      await act(() => root.render(boundary));
+      expect(root).toMatchRenderedOutput(<i>data</i>);
+      expect(log).toEqual(['mount']);
+    });
+  });
+});

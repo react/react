@@ -718,7 +718,11 @@ describe('ReactSuspense', () => {
     jest.advanceTimersByTime(6000);
 
     await act(() => resolveText('Child 2'));
-    assertLog(['Child 1', 'Child 2']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Child 2']
+        : ['Child 1', 'Child 2'],
+    );
     expect(container.textContent).toEqual(['Child 1', 'Child 2'].join(''));
   });
 

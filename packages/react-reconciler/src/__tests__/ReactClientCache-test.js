@@ -364,7 +364,7 @@ describe('ReactClientCache', () => {
     expect(root).toMatchRenderedOutput('cX1');
   });
 
-  // @gate !disableClientCache
+  // @gate !disableClientCache || enableResumingInterruptedRenders
   it("releases a Suspense boundary's held cache once its content commits", async () => {
     const gate = createGate();
     function App({version}) {
@@ -596,7 +596,7 @@ describe('ReactClientCache', () => {
     expect(root).toMatchRenderedOutput('A1');
   });
 
-  // @gate !disableClientCache
+  // @gate !disableClientCache || enableResumingInterruptedRenders
   it("uses each Suspense boundary's own held cache when multiple boundaries retry in one render", async () => {
     const gate = createGate();
     // Reuse the first boundary element so the second commit bails out of it.

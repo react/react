@@ -182,7 +182,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         'Text:Outside create passive',
         'App create passive',
         // pre-warming
-        'Text:Inside:Before render',
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['Text:Inside:Before render']),
         'Suspend:Async',
         'ClassText:Inside:After render',
       ]);
@@ -198,9 +200,13 @@ describe('ReactSuspenseEffectsSemantics', () => {
         await resolveText('Async');
       });
       assertLog([
-        'Text:Inside:Before render',
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['Text:Inside:Before render']),
         'AsyncText:Async render',
-        'ClassText:Inside:After render',
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['ClassText:Inside:After render']),
         'Text:Fallback destroy insertion',
         'Text:Fallback destroy layout',
         'Text:Inside:Before create insertion',
@@ -1472,7 +1478,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         // pre-warming
         'Text:Inside render',
         'Suspend:OutsideAsync',
-        'Text:Fallback:Inside render',
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['Text:Fallback:Inside render']),
         'Suspend:FallbackAsync',
       ]);
       expect(ReactNoop).toMatchRenderedOutput(
@@ -1489,7 +1497,9 @@ describe('ReactSuspenseEffectsSemantics', () => {
         await resolveText('FallbackAsync');
       });
       assertLog([
-        'Text:Fallback:Inside render',
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['Text:Fallback:Inside render']),
         'AsyncText:FallbackAsync render',
         'Text:Fallback:Fallback destroy insertion',
         'Text:Fallback:Fallback destroy layout',

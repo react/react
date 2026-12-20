@@ -610,7 +610,9 @@ describe('ReactSuspenseyCommitPhase', () => {
       'render effect',
       'Image requested [A]',
       'Loading...',
-      'render effect',
+      ...(gate(flags => flags.enableResumingInterruptedRenders)
+        ? []
+        : ['render effect']),
     ]);
     expect(root).toMatchRenderedOutput('Loading...');
 

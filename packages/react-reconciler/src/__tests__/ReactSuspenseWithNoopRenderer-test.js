@@ -124,7 +124,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
         </>,
       );
       // Next, we'll flush the complete content.
-      await waitForAll(['Bar', 'A', 'B']);
+      await waitForAll(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['A', 'B']
+          : ['Bar', 'A', 'B'],
+      );
     });
 
     expect(ReactNoop).toMatchRenderedOutput(
@@ -2113,7 +2117,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       'Suspend! [A]',
       'Loading...',
       // pre-warming
-      'Hi!',
+      ...(gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['Hi!']),
       'Suspend! [A]',
     ]);
     await act(() => resolveText('A'));
@@ -3400,7 +3404,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       </>,
     );
 
-    await waitFor(['Async', 'A', 'B']);
+    await waitFor(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Async']
+        : ['Async', 'A', 'B'],
+    );
     ReactNoop.expire(100000);
     await advanceTimers(100000);
     setText('2');

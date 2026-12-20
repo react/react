@@ -14,6 +14,7 @@ import type {Lane, Lanes} from './ReactFiberLane';
 
 import {
   enablePermanentTree,
+  enableProfilerTimer,
   enableResumingInterruptedRenders,
 } from 'shared/ReactFeatureFlags';
 
@@ -21,6 +22,7 @@ import is from 'shared/objectIs';
 import shallowEqual from 'shared/shallowEqual';
 
 import {
+  isPrimaryRenderer,
   canMoveInitialChildren,
   HostTransitionContext,
 } from './ReactFiberConfig';
@@ -134,6 +136,8 @@ export type PausedRender = {
   // read. Those can have changed without a change to the nodes that read them.
   changedContexts: Set<ReactContext<any>>,
   didReadStore: boolean,
+  // What was mounting in boundaries that show their fallback instead.
+  behindFallback: Map<Fiber, Fiber>,
   // What the React Compiler had memoized in components that have to begin again.
   memoCaches: Map<Fiber, Array<Array<any>>>,
   // Whether something threw an error, or something changed that isn't tracked.
@@ -152,6 +156,8 @@ let lastRenderId: number = 0;
 // The render in progress.
 export let currentRenderId: number = 0;
 let currentRoot: FiberRoot | null = null;
+// useDeferredValue returns something else in a deferred render.
+let isCurrentRenderDeferred: boolean = false;
 let resumedRender: PausedRender | null = null;
 // The same as whether that's set. It's checked for each unit of work.
 export let isContinuingRender: boolean = false;
@@ -221,6 +227,7 @@ export function getAttempt(): PausedRender {
       boundariesToRestart: new Set(),
       changedContexts: new Set(),
       didReadStore: false,
+      behindFallback: new Map(),
       memoCaches: new Map(),
       mustStartOver: false,
     };
@@ -447,8 +454,19 @@ export function markCaptured(boundary: Fiber): void {
   if (!enableResumingInterruptedRenders) {
     return;
   }
-  const {boundaries, boundariesToRestart} = getAttempt();
+  const {boundaries, boundariesToRestart, behindFallback} = getAttempt();
   const primaryChild = boundary.child;
+  if (
+    boundary.tag === SuspenseComponent &&
+    boundary.memoizedState === null &&
+    primaryChild !== null &&
+    primaryChild.tag === OffscreenComponent &&
+    primaryChild.child !== null &&
+    primaryChild.child.alternate === null &&
+    (primaryChild.alternate === null || primaryChild.alternate.child === null)
+  ) {
+    behindFallback.set(boundary, primaryChild.child);
+  }
   if (
     boundary.tag === SuspenseComponent &&
     primaryChild !== null &&
@@ -593,6 +611,7 @@ export function startRender(
     return null;
   }
   currentRoot = root;
+  isCurrentRenderDeferred = isDeferredRender(lanes, entangledLanes);
   resumedRender = null;
   isContinuingRender = false;
   attempt = null;
@@ -611,9 +630,8 @@ export function startRender(
     if (!includesSomeLane(paused.entangledLanes, entangledLanes)) {
       remaining.push(paused);
     } else if (
-      // useDeferredValue returns something else in a deferred render.
       isDeferredRender(paused.lanes, paused.entangledLanes) ===
-        isDeferredRender(lanes, entangledLanes) &&
+        isCurrentRenderDeferred &&
       (resumed === null || resumed.entangledLanes !== entangledLanes)
     ) {
       resumed = paused;
@@ -652,6 +670,9 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
     return;
   }
   if (currentRoot === root) {
+    if (attempt !== null && !attempt.mustStartOver) {
+      keepBehindFallbacks(attempt);
+    }
     currentRoot = null;
     resumedRender = null;
     isContinuingRender = false;
@@ -905,6 +926,110 @@ function reuseOnlyChildren(
   collectChildrenToReuse(child, parent);
 }
 
+// If something suspends while it mounts, a boundary shows its fallback. When the
+// data is there, what's next to it doesn't have to mount again.
+type KeptBehindFallback = {
+  isDeferred: boolean,
+  firstChild: Fiber,
+  incomplete: Set<Fiber>,
+  notStarted: Set<Fiber>,
+};
+
+// By the permanent fiber of the boundary.
+const keptBehindFallback: WeakMap<Fiber, KeptBehindFallback> = new WeakMap();
+
+function keepBehindFallbacks(committed: PausedRender): void {
+  const {behindFallback, incomplete, notStarted} = committed;
+  behindFallback.forEach((firstChild, boundary) => {
+    if (boundary.memoizedState !== null) {
+      keptBehindFallback.set(getPermanentFiber(boundary), {
+        isDeferred: isCurrentRenderDeferred,
+        firstChild,
+        incomplete,
+        notStarted,
+      });
+    }
+  });
+}
+
+function hasDifferentContext(fiber: Fiber): boolean {
+  let dependency =
+    fiber.dependencies !== null ? fiber.dependencies.firstContext : null;
+  while (dependency !== null) {
+    const context: ReactContext<any> = dependency.context as any;
+    if (
+      !is(
+        dependency.memoizedValue,
+        isPrimaryRenderer ? context._currentValue : context._currentValue2,
+      )
+    ) {
+      return true;
+    }
+    dependency = dependency.next;
+  }
+  return false;
+}
+
+// Called when a boundary renders its children again after it showed its fallback.
+// From here on, this render continues with what was kept.
+function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
+  const kept = keptBehindFallback.get(boundary);
+  if (kept === undefined) {
+    return;
+  }
+  keptBehindFallback.delete(boundary);
+  if (kept.isDeferred !== isCurrentRenderDeferred) {
+    return;
+  }
+  const current = getAttempt();
+  const {incomplete, notStarted} = current;
+  const mounts: Map<string | number, Fiber> = new Map();
+  const nodes: Array<Fiber> = [];
+  let child: Fiber | null = kept.firstChild;
+  while (child !== null) {
+    if (!kept.notStarted.has(child)) {
+      mounts.set(getKeyOrIndex(child), child);
+      nodes.push(child);
+    }
+    child = child.sibling;
+  }
+  if (mounts.size === 0) {
+    return;
+  }
+  while (nodes.length > 0) {
+    const node: Fiber = nodes.pop() as any;
+    node.renderId = currentRenderId;
+    if (enableProfilerTimer) {
+      // This was reported when the fallback committed.
+      node.actualDuration = -0;
+      node.actualStartTime = -1.1;
+    }
+    if (kept.incomplete.has(node)) {
+      incomplete.add(node);
+    }
+    if (
+      kept.notStarted.has(node) ||
+      hasDifferentContext(node) ||
+      ((node.flags & StoreConsistency) !== NoFlags && readsChangedStore(node))
+    ) {
+      notStarted.add(node);
+      let above = node.return;
+      while (above !== null && above !== boundary && above !== parent) {
+        incomplete.add(above);
+        above = above.return;
+      }
+    }
+    let next = node.child;
+    while (next !== null) {
+      nodes.push(next);
+      next = next.sibling;
+    }
+  }
+  mountsToReuse.set(parent, mounts);
+  resumedRender = current;
+  isContinuingRender = true;
+}
+
 // Called when a node has new children. Replaces the ones that were just created
 // with those that had already been mounting. Returns the first one.
 export function reuseMountedChildren(
@@ -912,11 +1037,20 @@ export function reuseMountedChildren(
   firstChild: Fiber | null,
 ): Fiber | null {
   const root = currentRoot;
+  if (!enableResumingInterruptedRenders || root === null) {
+    return firstChild;
+  }
   if (
-    !enableResumingInterruptedRenders ||
-    root === null ||
-    mountsToReuse.size === 0
+    returnFiber.tag === OffscreenComponent &&
+    returnFiber.return !== null &&
+    returnFiber.return.tag === SuspenseComponent
   ) {
+    continueBehindFallback(
+      getPermanentFiber(returnFiber.return),
+      returnFiber.alternate || returnFiber.return,
+    );
+  }
+  if (mountsToReuse.size === 0) {
     return firstChild;
   }
   const parent =

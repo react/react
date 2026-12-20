@@ -691,11 +691,14 @@ describe('ReactInteractionTracing', () => {
         'Page Two',
         'Suspend [Show Text One]',
         'Show Text One Loading...',
-        'Suspend [Show Text Two]',
-        'Show Text Two Loading...',
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['Suspend [Show Text Two]', 'Show Text Two Loading...']),
         // pre-warming
         'Suspend [Show Text One]',
-        'Suspend [Show Text Two]',
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['Suspend [Show Text Two]']),
         // end pre-warming
         'onTransitionProgress(page transition, 1000, 3000, [show text one, show text two])',
       ]);
@@ -1074,11 +1077,9 @@ describe('ReactInteractionTracing', () => {
 
       await waitForAll([
         'Page Two',
-        'Suspend [Marker Text]',
-        'Loading...',
-        // pre-warming
-        'Suspend [Marker Text]',
-        // end pre-warming
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['Suspend [Marker Text]', 'Loading...', 'Suspend [Marker Text]']),
         'onMarkerProgress(page transition, async marker, 1000, 3000, [marker suspense])',
         'onMarkerComplete(page transition, sync marker, 1000, 3000)',
       ]);

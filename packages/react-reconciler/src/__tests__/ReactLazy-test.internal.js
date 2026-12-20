@@ -1366,7 +1366,11 @@ describe('ReactLazy', () => {
     assertLog(['Foo']);
 
     await act(() => resolveFakeImport(ForwardRefBar));
-    assertLog(['Foo', 'forwardRef', 'Bar']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['forwardRef', 'Bar']
+        : ['Foo', 'forwardRef', 'Bar'],
+    );
     expect(root).toMatchRenderedOutput('FooBar');
     expect(ref.current).not.toBe(null);
   });
@@ -1526,7 +1530,12 @@ describe('ReactLazy', () => {
     assertLog(['A']);
 
     await act(() => resolveFakeImport(ChildB));
-    assertLog(['A', 'B', 'Did mount: A', 'Did mount: B']);
+    assertLog([
+      ...(gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['A']),
+      'B',
+      'Did mount: A',
+      'Did mount: B',
+    ]);
     expect(root).toMatchRenderedOutput('AB');
 
     // Swap the position of A and B
