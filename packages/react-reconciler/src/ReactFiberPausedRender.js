@@ -1041,26 +1041,21 @@ export function reuseMountedChildren(
   if (!enableResumingInterruptedRenders || root === null) {
     return firstChild;
   }
-  if (
-    returnFiber.tag === OffscreenComponent &&
-    returnFiber.return !== null &&
-    returnFiber.return.tag === SuspenseComponent
-  ) {
-    continueBehindFallback(
-      getPermanentFiber(returnFiber.return),
-      returnFiber.alternate || returnFiber.return,
-    );
+  const isOffscreen = returnFiber.tag === OffscreenComponent;
+  const boundary = isOffscreen ? returnFiber.return : null;
+  // An Offscreen that's new is recreated each time, so it goes by its parent.
+  const workParent =
+    boundary !== null && returnFiber.alternate === null
+      ? boundary
+      : returnFiber;
+  const parent = workParent.alternate || workParent;
+  if (boundary !== null && boundary.tag === SuspenseComponent) {
+    continueBehindFallback(getPermanentFiber(boundary), parent);
   }
   if (mountsToReuse.size === 0) {
     return firstChild;
   }
-  const parent =
-    returnFiber.tag === OffscreenComponent &&
-    returnFiber.alternate === null &&
-    returnFiber.return !== null
-      ? returnFiber.return
-      : returnFiber;
-  const mounts = mountsToReuse.get(parent.alternate || parent);
+  const mounts = mountsToReuse.get(parent);
   if (mounts === undefined) {
     return firstChild;
   }
