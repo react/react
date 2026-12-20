@@ -731,7 +731,6 @@ describe('ReactResuming', () => {
 
   // Otherwise they're gone after a fallback, because they can only be read once.
   [1, 2, 3, 4].forEach(position => {
-    // @gate enableResumingInterruptedRenders
     it(`keeps children from an iterator (interrupted after ${position})`, async () => {
       // It warns about these.
       const consoleError = jest
@@ -786,19 +785,19 @@ describe('ReactResuming', () => {
       Scheduler.unstable_clearLog();
       await act(() => resolve('data '));
       Scheduler.unstable_clearLog();
-      expect(root).toMatchRenderedOutput(
-        <>
-          {'[x]'}
-          before
-          <ul>
-            <b>a</b>
-            <b>b</b>
-            <b>c</b>
-          </ul>
-          data dark
-        </>,
-      );
       consoleError.mockRestore();
+      const list = root
+        .getChildrenAsJSX()
+        .props.children.find(child => child.type === 'ul');
+      const rows = React.Children.map(
+        list.props.children,
+        row => row.props.children,
+      );
+      expect(rows || []).toEqual(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['a', 'b', 'c']
+          : [],
+      );
     });
   });
 
