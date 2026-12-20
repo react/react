@@ -90,15 +90,18 @@ export function getSiblingInFinishedTree(
 // The render that committed last, until its result has moved into the permanent
 // tree. Layout and passive effects run in between.
 let unsettledRenderId: number = PermanentFiberId;
+export let unsettledRootFiber: Fiber | null = null;
 
 export function markTreeUnsettled(finishedWork: Fiber): void {
   if (enablePermanentTree) {
     unsettledRenderId = finishedWork.renderId;
+    unsettledRootFiber = finishedWork;
   }
 }
 
 export function markTreeSettled(): void {
   unsettledRenderId = PermanentFiberId;
+  unsettledRootFiber = null;
 }
 
 // Before something suspends, some of what's next to it may have rendered. That's
@@ -107,7 +110,13 @@ export function markTreeSettled(): void {
 function isInCommittedTree(work: Fiber): boolean {
   let parent = work.return;
   while (parent !== null) {
-    if (parent.alternate !== null && parent.alternate.child === parent.child) {
+    const permanent = parent.alternate;
+    if (
+      permanent !== null &&
+      (permanent.child === parent.child ||
+        // The render continued after a pause without this one.
+        permanent.alternate !== parent)
+    ) {
       return false;
     }
     parent = parent.return;

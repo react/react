@@ -313,7 +313,7 @@ type BaseFiberRootProperties = {
   // Got to the end, but didn't commit yet.
   finishedRender: null | PausableRender,
   // What changed since, by permanent fiber.
-  changedNodes: null | Map<Fiber, NodeChanges>,
+  changedNodes: null | WeakMap<Fiber, NodeChanges>,
 };
 
 // The following attributes are only used by DevTools and are only present in DEV builds.

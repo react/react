@@ -2185,6 +2185,7 @@ function pauseUncommittedRenders(root: FiberRoot): void {
 }
 
 function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
+  settlePermanentTree();
   if (enableProfilerTimer && enableComponentPerformanceTrack) {
     // The order of tracks within a group are determined by the earliest start time.
     // Are tracks should show up in priority order and we should ideally always show
@@ -3286,7 +3287,8 @@ function performUnitOfWork(unitOfWork: Fiber): void {
         addChildrenWithWork(unitOfWork, entangledRenderLanes);
         if (
           unitOfWork.child !== null &&
-          unitOfWork.child.return === unitOfWork
+          // Otherwise it shares its children with the permanent fiber.
+          unitOfWork.child.renderId === unitOfWork.renderId
         ) {
           workInProgress = unitOfWork.child;
         } else {
@@ -4704,8 +4706,8 @@ function flushSpawnedWork(): void {
   }
 
   // If layout work was scheduled, flush it now.
-  if (!rootDidHavePassiveEffects) {
-    settlePermanentTree(root);
+  if (!rootDidHavePassiveEffects && root.current === finishedWork) {
+    settlePermanentTree();
   }
   flushSyncWorkOnAllRoots();
 
@@ -5097,7 +5099,7 @@ function flushPassiveEffectsImpl() {
     finalizeRender(lanes, passiveEffectsEndTime);
   }
 
-  settlePermanentTree(root);
+  settlePermanentTree();
 
   flushSyncWorkOnAllRoots();
 

@@ -240,9 +240,15 @@ function propagateContextChanges<T>(
   forcePropagateEntireTree: boolean,
 ): void {
   let fiber = workInProgress.child;
+  // If the children are still the permanent ones, so is their parent.
+  const current = workInProgress.alternate;
+  const parent =
+    enablePermanentTree && current !== null && current.child === fiber
+      ? current
+      : workInProgress;
   if (fiber !== null) {
     // Set the return pointer of the child to the work-in-progress fiber.
-    fiber.return = workInProgress;
+    fiber.return = parent;
   }
   while (fiber !== null) {
     let nextFiber;
@@ -279,7 +285,7 @@ function propagateContextChanges<T>(
             scheduleContextWorkOnParentPath(
               consumer.return,
               renderLanes,
-              workInProgress,
+              parent,
             );
 
             if (!forcePropagateEntireTree) {
@@ -318,11 +324,7 @@ function propagateContextChanges<T>(
       // because we want to schedule this fiber as having work
       // on its children. We'll use the childLanes on
       // this fiber to indicate that a context has changed.
-      scheduleContextWorkOnParentPath(
-        parentSuspense,
-        renderLanes,
-        workInProgress,
-      );
+      scheduleContextWorkOnParentPath(parentSuspense, renderLanes, parent);
       nextFiber = null;
     } else if (
       fiber.tag === SuspenseComponent &&
@@ -341,11 +343,7 @@ function propagateContextChanges<T>(
       if (alternate !== null) {
         alternate.lanes = mergeLanes(alternate.lanes, renderLanes);
       }
-      scheduleContextWorkOnParentPath(
-        fiber.return,
-        renderLanes,
-        workInProgress,
-      );
+      scheduleContextWorkOnParentPath(fiber.return, renderLanes, parent);
       // If the primary children were already mounted when they suspended,
       // their fibers are still in the tree, hidden, and they are not
       // re-mounted when the boundary re-renders. Traverse down into them,
@@ -363,7 +361,7 @@ function propagateContextChanges<T>(
       // No child. Traverse to next sibling.
       nextFiber = fiber;
       while (nextFiber !== null) {
-        if (nextFiber === workInProgress) {
+        if (nextFiber === parent) {
           // We're back to the root of this subtree. Exit.
           nextFiber = null;
           break;

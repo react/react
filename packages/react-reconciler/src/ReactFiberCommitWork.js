@@ -57,7 +57,13 @@ import {
   enableComponentPerformanceTrack,
   enableViewTransition,
   enableDefaultTransitionIndicator,
+  enablePermanentTree,
 } from 'shared/ReactFeatureFlags';
+import {
+  getFirstChildInFinishedTree,
+  getPermanentFiber,
+  getSiblingInFinishedTree,
+} from './ReactFiberPermanentFiber';
 import {
   FunctionComponent,
   ForwardRef,
@@ -1177,10 +1183,11 @@ function hideOrUnhideAllChildren(parentFiber: Fiber, isHidden: boolean) {
   }
   // Finds the nearest host component children and updates their visibility
   // to either hidden or visible.
-  let child = parentFiber.child;
+  const renderId = parentFiber.renderId;
+  let child = getFirstChildInFinishedTree(parentFiber, renderId);
   while (child !== null) {
     hideOrUnhideAllChildrenOnFiber(child, isHidden);
-    child = child.sibling;
+    child = getSiblingInFinishedTree(child, parentFiber, renderId);
   }
 }
 
@@ -1271,10 +1278,11 @@ function hideOrUnhideNearestPortals(parentFiber: Fiber, isHidden: boolean) {
     return;
   }
   if (parentFiber.subtreeFlags & PortalStatic) {
-    let child = parentFiber.child;
+    const renderId = parentFiber.renderId;
+    let child = getFirstChildInFinishedTree(parentFiber, renderId);
     while (child !== null) {
       hideOrUnhideNearestPortalsOnFiber(child, isHidden);
-      child = child.sibling;
+      child = getSiblingInFinishedTree(child, parentFiber, renderId);
     }
   }
 }
@@ -1350,7 +1358,10 @@ function detachFiberAfterEffects(fiber: Fiber) {
   const alternate = fiber.alternate;
   if (alternate !== null) {
     fiber.alternate = null;
-    detachFiberAfterEffects(alternate);
+    if (!enablePermanentTree) {
+      detachFiberAfterEffects(alternate);
+    }
+    // Otherwise it's from one render. If that's paused, it still needs it.
   }
 
   // Clear cyclical Fiber fields. This level alone is designed to roughly
@@ -1989,7 +2000,11 @@ function attachSuspenseRetryListeners(
         }
       }
 
-      const retry = resolveRetryWakeable.bind(null, finishedWork, wakeable);
+      const retry = resolveRetryWakeable.bind(
+        null,
+        getPermanentFiber(finishedWork),
+        wakeable,
+      );
       attachContextPreservingListener(wakeable, retry);
     }
   });

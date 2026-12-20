@@ -11,6 +11,10 @@ import type {Fiber} from 'react-reconciler/src/ReactInternalTypes';
 import type {Instance} from './ReactFiberConfig';
 
 import {
+  getCurrentFirstChild,
+  getCurrentSibling,
+} from './ReactFiberPermanentFiber';
+import {
   HostComponent,
   HostHoistable,
   HostSingleton,
@@ -257,10 +261,10 @@ function findPaths(root: Fiber, selectors: Array<Selector>): Array<Fiber> {
     if (selectorIndex === selectors.length) {
       matchingFibers.push(fiber);
     } else {
-      let child = fiber.child;
+      let child = getCurrentFirstChild(fiber);
       while (child !== null) {
         stack.push(child, selectorIndex);
-        child = child.sibling;
+        child = getCurrentSibling(child);
       }
     }
   }
@@ -295,10 +299,10 @@ function hasMatchingPaths(root: Fiber, selectors: Array<Selector>): boolean {
     if (selectorIndex === selectors.length) {
       return true;
     } else {
-      let child = fiber.child;
+      let child = getCurrentFirstChild(fiber);
       while (child !== null) {
         stack.push(child, selectorIndex);
-        child = child.sibling;
+        child = getCurrentSibling(child);
       }
     }
   }
@@ -334,10 +338,10 @@ export function findAllNodes(
       }
       instanceRoots.push(node.stateNode);
     } else {
-      let child = node.child;
+      let child = getCurrentFirstChild(node);
       while (child !== null) {
         stack.push(child);
-        child = child.sibling;
+        child = getCurrentSibling(child);
       }
     }
   }
@@ -384,10 +388,10 @@ export function getFindAllNodesFailureDescription(
     }
 
     if (selectorIndex < selectors.length) {
-      let child = fiber.child;
+      let child = getCurrentFirstChild(fiber);
       while (child !== null) {
         stack.push(child, selectorIndex);
-        child = child.sibling;
+        child = getCurrentSibling(child);
       }
     }
   }
@@ -535,10 +539,10 @@ export function focusWithin(
         return true;
       }
     }
-    let child = fiber.child;
+    let child = getCurrentFirstChild(fiber);
     while (child !== null) {
       stack.push(child);
-      child = child.sibling;
+      child = getCurrentSibling(child);
     }
   }
 

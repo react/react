@@ -1963,6 +1963,82 @@ describe('ReactDOMViewTransition', () => {
       ]);
     });
 
+    // @gate enableViewTransition
+    it('gives each element of a component its own name', async () => {
+      const names = [];
+      const collect = () =>
+        names.push(
+          Array.from(
+            container.querySelectorAll('h1, p'),
+            element => element.style.viewTransitionName,
+          ).filter(name => name !== '' && name !== 'none'),
+        );
+      const startViewTransition = document.startViewTransition;
+      document.startViewTransition = function (options) {
+        collect();
+        const transition = startViewTransition(options);
+        collect();
+        return transition;
+      };
+      let setText;
+      function Header() {
+        return <h1>Title</h1>;
+      }
+      function Body() {
+        const [text, _setText] = React.useState('short');
+        setText = _setText;
+        return <p>{text}</p>;
+      }
+      function Card() {
+        return (
+          <>
+            <Header />
+            <Body />
+          </>
+        );
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <ViewTransition name="card">
+            <Card />
+          </ViewTransition>,
+        ),
+      );
+      await act(() => startTransition(() => setText('much longer')));
+      expect(names.length).toBe(2);
+      expect(names[0]).toEqual(['card', 'card_1']);
+      // The same one can't be there twice.
+      expect(new Set(names[1]).size).toBe(names[1].length);
+      expect(names[1]).toEqual(names[0]);
+    });
+
+    // @gate enableViewTransition
+    it('does not warn about a name that is only used once', async () => {
+      function Child() {
+        React.useLayoutEffect(() => {});
+        return <p />;
+      }
+      function App({mode, name}) {
+        return (
+          <React.Activity mode={mode}>
+            <ViewTransition name={name}>
+              <Child />
+            </ViewTransition>
+          </React.Activity>
+        );
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App mode="visible" name="hero" />));
+      await act(() => root.render(<App mode="hidden" name="hero" />));
+      await act(() => root.render(<App mode="visible" name="hero" />));
+      await act(() => root.render(<App mode="visible" name="hero" />));
+      await act(() => root.render(<App mode="visible" name="other" />));
+      await act(() => root.render(<App mode="visible" name="other" />));
+      // act fails if something was logged.
+      expect(container.querySelectorAll('p').length).toBe(1);
+    });
+
     // @gate enableGestureTransition
     it('clones siblings that did not change for a gesture', async () => {
       Element.prototype.animate = () => ({

@@ -313,4 +313,41 @@ describe('ReactPartialChildren', () => {
       </div>,
     );
   });
+
+  // @gate enableProfilerTimer
+  it('does not count the time of a render that was abandoned', async () => {
+    const times = [];
+    function Slow({name, time}) {
+      const [value, setValue] = useState(0);
+      set[name] = setValue;
+      Scheduler.unstable_advanceTime(value === 0 ? 1 : time);
+      Scheduler.log(name + value);
+      return value;
+    }
+    const root = await render(
+      <React.Profiler
+        id="test"
+        onRender={(id, phase, actualDuration) => times.push(actualDuration)}>
+        <div>
+          <Slow name="a" time={100} />
+          <Slow name="b" time={5} />
+          <Slow name="c" time={1} />
+        </div>
+      </React.Profiler>,
+    );
+    assertLog(['a0', 'b0', 'c0']);
+    times.length = 0;
+    const {waitFor} = require('internal-test-utils');
+    React.startTransition(() => {
+      set.a(1);
+      set.c(1);
+    });
+    await waitFor(['a1']);
+    ReactNoop.flushSync(() => set.b(1));
+    expect(times).toEqual([5]);
+    Scheduler.unstable_clearLog();
+    await act(() => {});
+    Scheduler.unstable_clearLog();
+    expect(root).toMatchRenderedOutput(<div>111</div>);
+  });
 });

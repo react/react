@@ -12,7 +12,10 @@ import {
   getOwnerStackByFiberInDev,
   getSourceLocationByFiber,
 } from 'react-devtools-shared/src/backend/fiber/DevToolsFiberComponentStack';
-import {getPermanentFiber} from 'react-devtools-shared/src/backend/fiber/shared/DevToolsFiberCommittedTree';
+import {
+  createCommittedTree,
+  getPermanentFiber,
+} from 'react-devtools-shared/src/backend/fiber/shared/DevToolsFiberCommittedTree';
 import {getDispatcherRef} from 'react-devtools-shared/src/backend/shared/DevToolsReactDispatcher';
 import {inspectHooksOfFiberWithoutDefaultDispatcher} from 'react-debug-tools';
 
@@ -293,6 +296,9 @@ export function createTreeTools(
   // always maps to the same uid, even after React re-renders (which
   // swap fiber objects via double-buffering / alternates).
   const fiberToUid: WeakMap<Fiber, string> = new WeakMap();
+  // A root may not have run its passive effects yet. Until then, its tree doesn't
+  // have the children that didn't change.
+  const {markCommitted, getFirstChild, getSibling} = createCommittedTree();
   let nextId: number = 0;
 
   function getUid(anyFiber: Fiber): string {
@@ -315,10 +321,10 @@ export function createTreeTools(
   // Collect direct children of a fiber via the child/sibling linked list.
   function collectChildren(fiber: Fiber): Array<Fiber> {
     const result: Array<Fiber> = [];
-    let child = fiber.child;
+    let child = getFirstChild(fiber);
     while (child !== null) {
       result.push(child);
-      child = child.sibling;
+      child = getSibling(child);
     }
     return result;
   }
@@ -383,6 +389,7 @@ export function createTreeTools(
       }
       // eslint-disable-next-line no-for-of-loops/no-for-of-loops
       for (const root of roots) {
+        markCommitted(root.current);
         const fiber = findByUid(root.current, uid);
         if (fiber != null) return {fiber, internals, error: null};
       }
@@ -429,24 +436,17 @@ export function createTreeTools(
     root: Fiber,
     hostInstance: mixed,
   ): Fiber | null {
-    let current: Fiber | null = root;
-    while (current !== null) {
-      if (getHostInstanceForFiber(internals, current) === hostInstance) {
-        return current;
+    const pending = [root];
+    while (pending.length > 0) {
+      const fiber: Fiber = pending.pop() as any;
+      if (getHostInstanceForFiber(internals, fiber) === hostInstance) {
+        return fiber;
       }
-
-      if (current.child !== null) {
-        current = current.child;
-        continue;
+      const children = collectChildren(fiber);
+      // The first one goes on top.
+      for (let i = children.length - 1; i >= 0; i--) {
+        pending.push(children[i]);
       }
-
-      while (current !== null && current !== root && current.sibling === null) {
-        current = current.return;
-      }
-      if (current === null || current === root) {
-        return null;
-      }
-      current = current.sibling;
     }
     return null;
   }
@@ -536,6 +536,7 @@ export function createTreeTools(
         return {error: 'Missing internals for renderer ' + rendererID};
       }
       roots.forEach(root => {
+        markCommitted(root.current);
         collectNodes(internals, root.current, depth, 0, nodes);
       });
     }
@@ -593,6 +594,7 @@ export function createTreeTools(
       // eslint-disable-next-line no-for-of-loops/no-for-of-loops
       for (const root of roots) {
         sawRoot = true;
+        markCommitted(root.current);
         const hostFiber = findByHostInstance(
           internals,
           root.current,
@@ -623,10 +625,9 @@ export function createTreeTools(
     ) {
       matches.push(fiber);
     }
-    let child = fiber.child;
-    while (child !== null) {
-      collectMatches(internals, child, query, matches);
-      child = child.sibling;
+    const children = collectChildren(fiber);
+    for (let i = 0; i < children.length; i++) {
+      collectMatches(internals, children[i], query, matches);
     }
   }
 
@@ -669,6 +670,7 @@ export function createTreeTools(
         }
         roots.forEach(root => {
           const fibers: Array<Fiber> = [];
+          markCommitted(root.current);
           collectMatches(internals, root.current, query, fibers);
           for (let i = 0; i < fibers.length; i++) {
             allMatches.push({fiber: fibers[i], internals});

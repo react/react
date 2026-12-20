@@ -347,9 +347,8 @@ export function doesFiberContain(
   childFiber: Fiber,
 ): boolean {
   let node: null | Fiber = childFiber;
-  const parentFiberAlternate = parentFiber.alternate;
   while (node !== null) {
-    if (node === parentFiber || node === parentFiberAlternate) {
+    if (isSameNode(node, parentFiber)) {
       return true;
     }
     node = node.return;
@@ -783,7 +782,7 @@ export function getLowestCommonAncestor(
   // Walk in lockstep until we find a match.
   let depth = depthA;
   while (depth--) {
-    if (nodeA === nodeB || (nodeB !== null && nodeA === nodeB.alternate)) {
+    if (nodeA === nodeB || (nodeB !== null && isSameNode(nodeA, nodeB))) {
       return nodeA;
     }
     nodeA = getParent(nodeA);

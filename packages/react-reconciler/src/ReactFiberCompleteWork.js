@@ -835,7 +835,13 @@ function bubbleDurationsOfPartialChildren(
   let child = current.child;
   while (child !== null) {
     const work = child.alternate;
-    if (isPartial && work !== null && work.return === completedWork) {
+    if (
+      isPartial &&
+      work !== null &&
+      work.return === completedWork &&
+      // It could also be from a render that was abandoned.
+      work.renderId === completedWork.renderId
+    ) {
       actualDuration += work.actualDuration as any;
       treeBaseDuration += work.treeBaseDuration as any;
     } else {
@@ -1008,10 +1014,13 @@ function bubbleProperties(completedWork: Fiber) {
         subtreeFlags |= child.subtreeFlags & StaticMask;
         subtreeFlags |= child.flags & StaticMask;
 
-        // Update the return pointer so the tree is consistent. This is a code
-        // smell because it assumes the commit phase is never concurrent with
-        // the render phase. Will address during refactor to alternate model.
-        child.return = completedWork;
+        if (!enablePermanentTree) {
+          // Update the return pointer so the tree is consistent. This is a code
+          // smell because it assumes the commit phase is never concurrent with
+          // the render phase. Will address during refactor to alternate model.
+          // With permanent fibers, these children already have the right one.
+          child.return = completedWork;
+        }
 
         child = child.sibling;
       }

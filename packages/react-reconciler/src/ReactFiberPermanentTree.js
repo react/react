@@ -19,9 +19,9 @@ import {
 
 import {clearDirectUpdates} from './ReactFiberDirectUpdates';
 import {
-  PermanentFiberId,
   hasPartialChildren,
   markTreeSettled,
+  unsettledRootFiber,
 } from './ReactFiberPermanentFiber';
 import {
   supportsPersistence,
@@ -38,11 +38,15 @@ import {
   Fragment,
   FunctionComponent,
   HostComponent,
+  HostHoistable,
+  HostPortal,
   HostRoot,
+  HostSingleton,
   HostText,
   MemoComponent,
   Mode,
   SimpleMemoComponent,
+  ViewTransitionComponent,
 } from './ReactWorkTags';
 import {HasViewTransitionMode, NoMode} from './ReactTypeOfMode';
 import {
@@ -94,10 +98,30 @@ export function canRenderPartialChildren(
   }
   return !(
     enableViewTransition &&
+    includesOnlyViewTransitionEligibleLanes(renderLanes) &&
     // What didn't change can still move, and view transitions animate that.
-    (current.mode & HasViewTransitionMode) !== NoMode &&
-    includesOnlyViewTransitionEligibleLanes(renderLanes)
+    ((current.mode & HasViewTransitionMode) !== NoMode ||
+      isDirectlyInViewTransition(current))
   );
+}
+
+// A view transition names all the elements that it finds first.
+function isDirectlyInViewTransition(fiber: Fiber): boolean {
+  let node: Fiber | null = fiber;
+  while (node !== null) {
+    switch (node.tag) {
+      case ViewTransitionComponent:
+        return true;
+      case HostRoot:
+      case HostPortal:
+      case HostComponent:
+      case HostHoistable:
+      case HostSingleton:
+        return false;
+    }
+    node = node.return;
+  }
+  return false;
 }
 
 // Called when a ViewTransition mounts.
@@ -237,14 +261,17 @@ function settleChildren(
   }
 }
 
-export function settlePermanentTree(root: FiberRoot): void {
-  if (!enablePermanentTree) {
+// Called when the effects of a commit are done, and before anything renders. If a
+// callback like onRecoverableError renders right away, that has to start from
+// the permanent tree as well.
+export function settlePermanentTree(): void {
+  const work = unsettledRootFiber;
+  if (!enablePermanentTree || work === null) {
     return;
   }
   markTreeSettled();
-  const work = root.current;
   const permanent = work.alternate;
-  if (permanent === null || work.renderId === PermanentFiberId) {
+  if (permanent === null) {
     return;
   }
   settle(work, permanent, 0);
@@ -253,5 +280,6 @@ export function settlePermanentTree(root: FiberRoot): void {
     const deep: Fiber = deepWork.pop() as any;
     settleChildren(deep, deep.child, deepPermanent, 0);
   }
+  const root: FiberRoot = permanent.stateNode;
   root.current = permanent;
 }

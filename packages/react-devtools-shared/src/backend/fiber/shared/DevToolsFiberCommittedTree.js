@@ -40,7 +40,13 @@ export function getPermanentFiber(fiber: Fiber): Fiber {
 function isInCommittedTree(work: Fiber): boolean {
   let parent = work.return;
   while (parent !== null) {
-    if (parent.alternate !== null && parent.alternate.child === parent.child) {
+    const permanent = parent.alternate;
+    if (
+      permanent !== null &&
+      (permanent.child === parent.child ||
+        // The render continued after a pause without this one.
+        permanent.alternate !== parent)
+    ) {
       return false;
     }
     parent = parent.return;

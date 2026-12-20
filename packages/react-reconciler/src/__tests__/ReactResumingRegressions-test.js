@@ -850,4 +850,383 @@ describe('ReactResumingRegressions', () => {
     await waitForAll(['dark', 'A']);
     expect(root).toMatchRenderedOutput('darkA');
   });
+
+  describe('with several paused renders or updates in between', () => {
+    function createApp() {
+      const app = {log: [], suspended: new Map()};
+      app.Slow = function Slow({on, name, logs}) {
+        if (logs) {
+          Scheduler.log('Slow');
+        }
+        if (on && app.suspended.has(name)) {
+          React.use(app.suspended.get(name).promise);
+        }
+        return null;
+      };
+      app.suspend = name => {
+        const record = {};
+        record.promise = new Promise(resolve => {
+          record.resolve = resolve;
+        });
+        app.suspended.set(name, record);
+        return record;
+      };
+      return app;
+    }
+
+    it('keeps the state of what is on the screen if only a context changed above', async () => {
+      const Theme = React.createContext('');
+      const {Slow} = createApp();
+      let setTheme;
+      let setPage;
+      let setX;
+      function M() {
+        return <b>M</b>;
+      }
+      function X() {
+        const [x, _setX] = useState('initial');
+        setX = _setX;
+        return <i>{x}</i>;
+      }
+      function App({children}) {
+        const [theme, _setTheme] = useState('light');
+        const [page, _setPage] = useState(0);
+        setTheme = _setTheme;
+        setPage = _setPage;
+        return (
+          <Theme value={theme}>
+            <React.Suspense fallback={null}>{children}</React.Suspense>
+            <Slow logs={true} />
+            {page}
+          </Theme>
+        );
+      }
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <App>
+            <div>
+              <M />
+              <X />
+            </div>
+          </App>,
+        ),
+      );
+      Scheduler.unstable_clearLog();
+      startTransition(() => {
+        setTheme('dark');
+        setPage(1);
+      });
+      await waitFor(['Slow']);
+      ReactNoop.flushSync(() => {
+        setTheme('light');
+        setX('updated');
+      });
+      Scheduler.unstable_clearLog();
+      await act(() => {});
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput(
+        <>
+          <div>
+            <b>M</b>
+            <i>updated</i>
+          </div>
+          1
+        </>,
+      );
+    });
+
+    it('updates a consumer that had no work when the render was paused', async () => {
+      const Context = React.createContext(false);
+      const {Slow} = createApp();
+      let setAdmin;
+      let setEdit;
+      let setItem;
+      function Item() {
+        const [item, _setItem] = useState(0);
+        setItem = _setItem;
+        return item;
+      }
+      function Reader() {
+        return String(React.useContext(Context));
+      }
+      function App({children}) {
+        const [admin, _setAdmin] = useState(false);
+        const [edit, _setEdit] = useState(false);
+        setAdmin = _setAdmin;
+        setEdit = _setEdit;
+        return (
+          <Context value={admin && edit}>
+            {children}
+            <Slow logs={true} />
+            <Slow logs={true} />
+          </Context>
+        );
+      }
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <App>
+            <div>
+              <Item />
+              <Reader />
+            </div>
+          </App>,
+        ),
+      );
+      Scheduler.unstable_clearLog();
+      startTransition(() => {
+        setEdit(true);
+        setItem(1);
+      });
+      await waitFor(['Slow']);
+      ReactNoop.flushSync(() => setAdmin(true));
+      Scheduler.unstable_clearLog();
+      await act(() => {});
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput(<div>1true</div>);
+    });
+
+    it('renders an update that was made after its component was kept', async () => {
+      const app = createApp();
+      const {Slow} = app;
+      let setA;
+      let setB;
+      let setD;
+      function D() {
+        const [d, _setD] = useState(0);
+        setD = _setD;
+        return <b>{d}</b>;
+      }
+      const d = <D />;
+      const X = React.memo(function X({a, b}) {
+        return (
+          <div>
+            {d}
+            {a && <i />}
+            {b && <u />}
+          </div>
+        );
+      });
+      function App() {
+        const [a, _setA] = useState(false);
+        const [b, _setB] = useState(false);
+        setA = _setA;
+        setB = _setB;
+        return (
+          <>
+            <X a={a} b={b} />
+            <React.Suspense fallback="Loading">
+              <Slow on={a} name="a" />
+            </React.Suspense>
+            <React.Suspense fallback="Loading">
+              <Slow on={b} name="b" />
+            </React.Suspense>
+            <Slow logs={true} />
+            <Slow logs={true} />
+          </>
+        );
+      }
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+      Scheduler.unstable_clearLog();
+      const a = app.suspend('a');
+      app.suspend('b');
+      await act(() => startTransition(() => setA(true)));
+      Scheduler.unstable_clearLog();
+      await act(() => startTransition(() => setB(true)));
+      Scheduler.unstable_clearLog();
+      a.resolve();
+      await a.promise;
+      await waitFor(['Slow']);
+      startTransition(() => setD(1));
+      await act(() => {});
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput(
+        <div>
+          <b>1</b>
+          <i />
+        </div>,
+      );
+    });
+
+    it('does not bring back an element that a paused render deleted', async () => {
+      const app = createApp();
+      const {Slow} = app;
+      let setReversed;
+      let setOn;
+      let setOther;
+      let setLast;
+      function Below() {
+        const [other, _setOther] = useState(0);
+        setOther = _setOther;
+        return <u>{other}</u>;
+      }
+      function X() {
+        const [on, _setOn] = useState(false);
+        setOn = _setOn;
+        return (
+          <>
+            {on ? <i /> : <b />}
+            <Below />
+          </>
+        );
+      }
+      const Item = React.memo(({name}) =>
+        name === 'a' ? (
+          <>
+            <X />
+            <s />
+          </>
+        ) : (
+          <p />
+        ),
+      );
+      function App() {
+        const [reversed, _setReversed] = useState(false);
+        const [last, _setLast] = useState(false);
+        setReversed = _setReversed;
+        setLast = _setLast;
+        const names = reversed ? ['b', 'a'] : ['a', 'b'];
+        return (
+          <>
+            <div>
+              {names.map(name => (
+                <Item key={name} name={name} />
+              ))}
+            </div>
+            <React.Suspense fallback="Loading">
+              <Slow on={reversed} name="first" />
+            </React.Suspense>
+            <React.Suspense fallback="Loading">
+              <Slow on={last} name="last" />
+            </React.Suspense>
+          </>
+        );
+      }
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+      const first = app.suspend('first');
+      app.suspend('last');
+      await act(async () => {
+        startTransition(() => {
+          setReversed(true);
+          setOn(true);
+        });
+        await null;
+        startTransition(() => {
+          setOther(1);
+          setLast(true);
+        });
+      });
+      await act(() => first.resolve());
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput(
+        <div>
+          <p />
+          <i />
+          <u>0</u>
+          <s />
+        </div>,
+      );
+    });
+
+    it('mounts a component again that was deleted while a render was paused', async () => {
+      const {Slow} = createApp();
+      let setShow;
+      let setTab;
+      const compared = [];
+      const Item = React.memo(
+        function Item({id}) {
+          return <b>{id}</b>;
+        },
+        (prev, next) => {
+          compared.push(prev);
+          return prev.id === next.id;
+        },
+      );
+      function App() {
+        const [show, _setShow] = useState(true);
+        const [tab, _setTab] = useState('a');
+        setShow = _setShow;
+        setTab = _setTab;
+        return (
+          <div>
+            {show || tab === 'b' ? <Item key="item" id={1} /> : null}
+            <Slow logs={true} />
+            <Slow logs={true} />
+          </div>
+        );
+      }
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+      Scheduler.unstable_clearLog();
+      startTransition(() => setTab('b'));
+      await waitFor(['Slow']);
+      await act(() => ReactNoop.flushSync(() => setShow(false)));
+      Scheduler.unstable_clearLog();
+      expect(compared).not.toContain(null);
+      expect(root).toMatchRenderedOutput(
+        <div>
+          <b>1</b>
+        </div>,
+      );
+    });
+
+    it('compares an element with the props that it really has', async () => {
+      const app = createApp();
+      const {Slow} = app;
+      let setOn;
+      let setComp;
+      let setOther;
+      function Comp() {
+        const [comp, _setComp] = useState(0);
+        setComp = _setComp;
+        return comp;
+      }
+      function Other() {
+        const [, _setOther] = useState(0);
+        setOther = _setOther;
+        return null;
+      }
+      const child = (
+        <section>
+          <Comp />
+        </section>
+      );
+      function P({on}) {
+        return <div prop={on ? 'on' : 'off'}>{child}</div>;
+      }
+      function App() {
+        const [on, _setOn] = useState(false);
+        setOn = _setOn;
+        return (
+          <>
+            <P on={on} />
+            <React.Suspense fallback="Loading">
+              <Slow on={on} name="on" />
+            </React.Suspense>
+            <Other />
+          </>
+        );
+      }
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+      const on = app.suspend('on');
+      await act(() => startTransition(() => setOn(true)));
+      // There are 10 lanes for transitions. The last one uses the same again.
+      for (let i = 1; i < 10; i++) {
+        await act(() => startTransition(() => setOther(i)));
+      }
+      await act(() => startTransition(() => setComp(1)));
+      await act(() => on.resolve());
+      await act(() => setOn(false));
+      Scheduler.unstable_clearLog();
+      expect(root).toMatchRenderedOutput(
+        <div prop="off">
+          <section>1</section>
+        </div>,
+      );
+    });
+  });
 });

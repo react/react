@@ -1825,7 +1825,10 @@ function mountSyncExternalStore<T>(
   hook.queue = inst;
 
   // Schedule an effect to subscribe to the store.
-  mountEffect(subscribeToStore.bind(null, fiber, inst, subscribe), [subscribe]);
+  mountEffect(
+    subscribeToStore.bind(null, getPermanentFiber(fiber), inst, subscribe),
+    [subscribe],
+  );
 
   // Schedule an effect to update the mutable instance fields. We will update
   // this whenever subscribe, getSnapshot, or value changes. Because there's no
@@ -1836,7 +1839,13 @@ function mountSyncExternalStore<T>(
   pushSimpleEffect(
     HookHasEffect | HookPassive,
     createEffectInstance(),
-    updateStoreInstance.bind(null, fiber, inst, nextSnapshot, getSnapshot),
+    updateStoreInstance.bind(
+      null,
+      getPermanentFiber(fiber),
+      inst,
+      nextSnapshot,
+      getSnapshot,
+    ),
     null,
   );
 
@@ -1886,9 +1895,10 @@ function updateSyncExternalStore<T>(
   }
   const inst = hook.queue;
 
-  updateEffect(subscribeToStore.bind(null, fiber, inst, subscribe), [
-    subscribe,
-  ]);
+  updateEffect(
+    subscribeToStore.bind(null, getPermanentFiber(fiber), inst, subscribe),
+    [subscribe],
+  );
 
   // Whenever getSnapshot or subscribe changes, we need to check in the
   // commit phase if there was an interleaved mutation. In concurrent mode
@@ -1913,7 +1923,13 @@ function updateSyncExternalStore<T>(
   pushSimpleEffect(
     storeChanged ? HookHasEffect | HookPassive : HookPassive,
     createEffectInstance(),
-    updateStoreInstance.bind(null, fiber, inst, nextSnapshot, getSnapshot),
+    updateStoreInstance.bind(
+      null,
+      getPermanentFiber(fiber),
+      inst,
+      nextSnapshot,
+      getSnapshot,
+    ),
     null,
   );
 
