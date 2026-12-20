@@ -72,6 +72,7 @@ describe('validateDOMNesting', () => {
   it('allows valid nestings', () => {
     expectWarnings(['table', 'tbody', 'tr', 'td', 'b']);
     expectWarnings(['body', 'datalist', 'option']);
+    expectWarnings(['body', 'select', 'button']);
     expectWarnings(['div', 'a', 'object', 'a']);
     expectWarnings(['div', 'p', 'button', 'p']);
     expectWarnings(['p', 'svg', 'foreignObject', 'p']);
