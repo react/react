@@ -2644,10 +2644,21 @@ function diffHydratedGenericElement(
       case 'checked': // TODO: Only ignore them on controlled tags.
       case 'selected':
       case 'defaultValue':
-      case 'defaultChecked':
       case 'innerHTML':
       case 'ref':
         // Noop
+        continue;
+      case 'defaultChecked':
+        if (tag === 'input' && props.checked == null) {
+          hydrateBooleanAttribute(
+            domElement,
+            propKey,
+            'checked',
+            value,
+            extraAttributes,
+            serverDifferences,
+          );
+        }
         continue;
       case 'dangerouslySetInnerHTML':
         const serverHTML = domElement.innerHTML;

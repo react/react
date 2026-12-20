@@ -1472,6 +1472,50 @@ describe('ReactDOMInput', () => {
     assertInputTrackingIsCurrent(container);
   });
 
+  it('warns when different radio buttons are checked by default during hydration', async () => {
+    function Group({first}) {
+      return (
+        <>
+          <input type="radio" name="group" defaultChecked={first} />
+          <input type="radio" name="group" defaultChecked={!first} />
+        </>
+      );
+    }
+    const div = document.createElement('div');
+    div.innerHTML = ReactDOMServer.renderToString(<Group first={true} />);
+    await act(async () => {
+      ReactDOMClient.hydrateRoot(div, <Group first={false} />);
+    });
+    assertConsoleErrorDev([
+      "A tree hydrated but some attributes of the server rendered HTML didn't match the client properties. " +
+        "This won't be patched up. This can happen if a SSR-ed Client Component used:\n" +
+        '\n' +
+        "- A server/client branch `if (typeof window !== 'undefined')`.\n" +
+        "- Variable input such as `Date.now()` or `Math.random()` which changes each time it's called.\n" +
+        "- Date formatting in a user's locale which doesn't match the server.\n" +
+        '- External changing data without sending a snapshot of it along with the HTML.\n' +
+        '- Invalid HTML tag nesting.\n\nIt can also happen if the client has a browser extension ' +
+        'installed which messes with the HTML before React loaded.\n' +
+        '\n' +
+        'https://react.dev/link/hydration-mismatch\n' +
+        '\n' +
+        '  <Group first={false}>\n' +
+        '    <input\n' +
+        '      type="radio"\n' +
+        '      name="group"\n' +
+        '+     defaultChecked={false}\n' +
+        '-     defaultChecked=""\n' +
+        '    >\n' +
+        '    <input\n' +
+        '      type="radio"\n' +
+        '      name="group"\n' +
+        '+     defaultChecked={true}\n' +
+        '-     defaultChecked={null}\n' +
+        '    >\n' +
+        '\n    in input (at **)\n    in Group (at **)',
+    ]);
+  });
+
   it('should hydrate controlled radio buttons', async () => {
     function App() {
       const [current, setCurrent] = React.useState('a');
