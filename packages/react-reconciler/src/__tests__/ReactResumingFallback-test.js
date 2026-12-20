@@ -190,6 +190,48 @@ describe('ReactResumingFallback', () => {
       expect(root.getChildrenAsJSX().props.children.length).toBe(4);
     });
 
+    it('does not wait for data in a nested boundary that is there already', async () => {
+      let resolve;
+      const data = new Promise(_resolve => (resolve = _resolve));
+      function Inner() {
+        return (
+          <React.Suspense fallback="loading inner">
+            <Stateful label="inner" />
+            <i>{data}</i>
+          </React.Suspense>
+        );
+      }
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <React.Suspense fallback="loading">
+            <i>{data}</i>
+            <Inner />
+          </React.Suspense>,
+        ),
+      );
+      expect(root).toMatchRenderedOutput('loading');
+      await act(() => {
+        resolve('data');
+        const then = data.then;
+        data.then = function () {
+          Scheduler.log('wait');
+          return then.apply(this, arguments);
+        };
+      });
+      assertLog([]);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <i>data</i>
+          <b>{'inner' + created}</b>
+          <i>data</i>
+        </>,
+      );
+      if (isResuming()) {
+        expect(created).toBe(1);
+      }
+    });
+
     it('waits for one thing after another', async () => {
       const root = ReactNoop.createRoot();
       const names = ['one', 'two', 'three'];

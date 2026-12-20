@@ -1009,7 +1009,14 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
     if (kept.incomplete.has(node)) {
       incomplete.add(node);
     }
+    const isSuspended =
+      node.tag === SuspenseComponent && node.memoizedState !== null;
+    if (isSuspended) {
+      // It begins again, and may not have to wait for these anymore.
+      node.updateQueue = null;
+    }
     if (
+      isSuspended ||
       kept.notStarted.has(node) ||
       hasDifferentContext(node) ||
       ((node.flags & StoreConsistency) !== NoFlags && readsChangedStore(node))
