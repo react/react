@@ -704,6 +704,15 @@ if (__DEV__) {
     return currentHook;
   };
 
+  const setHookState = (hook: any, newState: any) => {
+    hook.memoizedState = newState;
+    hook.baseState = newState;
+    if (hook.queue !== null && 'lastRenderedState' in hook.queue) {
+      // The next update may calculate its state from this.
+      hook.queue.lastRenderedState = newState;
+    }
+  };
+
   // Support DevTools editable values for useState and useReducer.
   overrideHookState = (
     fiber: Fiber,
@@ -714,8 +723,7 @@ if (__DEV__) {
     const hook = findHook(fiber, id);
     if (hook !== null) {
       const newState = copyWithSet(hook.memoizedState, path, value);
-      hook.memoizedState = newState;
-      hook.baseState = newState;
+      setHookState(hook, newState);
 
       // We aren't actually adding an update to the queue,
       // because there is no update we can add for useReducer hooks that won't trigger an error.
@@ -738,8 +746,7 @@ if (__DEV__) {
     const hook = findHook(fiber, id);
     if (hook !== null) {
       const newState = copyWithDelete(hook.memoizedState, path);
-      hook.memoizedState = newState;
-      hook.baseState = newState;
+      setHookState(hook, newState);
 
       // We aren't actually adding an update to the queue,
       // because there is no update we can add for useReducer hooks that won't trigger an error.
@@ -763,8 +770,7 @@ if (__DEV__) {
     const hook = findHook(fiber, id);
     if (hook !== null) {
       const newState = copyWithRename(hook.memoizedState, oldPath, newPath);
-      hook.memoizedState = newState;
-      hook.baseState = newState;
+      setHookState(hook, newState);
 
       // We aren't actually adding an update to the queue,
       // because there is no update we can add for useReducer hooks that won't trigger an error.

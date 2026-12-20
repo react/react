@@ -5272,8 +5272,8 @@ export function attach(
         child = getSibling(child);
       }
       // The first one goes on top.
-      while (children.length > 0) {
-        pending.push(children.pop());
+      for (let i = children.length - 1; i >= 0; i--) {
+        pending.push(children[i]);
       }
     }
   }
@@ -5581,7 +5581,7 @@ export function attach(
         // needs a duck type check anyway.
         parentInstance.data === (owner as any).alternate ||
         (parentInstance.kind !== VIRTUAL_INSTANCE &&
-          getPermanentFiber(parentInstance.data) ===
+          getPermanentFiber(parentInstance.data as any) ===
             getPermanentFiber(owner as any))
       ) {
         if (parentInstance.kind === FILTERED_FIBER_INSTANCE) {
