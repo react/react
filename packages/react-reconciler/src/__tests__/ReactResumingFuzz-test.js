@@ -1483,7 +1483,12 @@ async function runCase(environment, testCase, stats) {
               ? instance.ref.current
               : app.refs.get(data.id) || null;
           const host = hidden ? null : hosts.get(data.id);
-          if (actual !== host) {
+          // Persistent renderers create a node again when it changes. It keeps
+          // its id, and a ref can still have an earlier one.
+          const isSame =
+            actual === host ||
+            (actual !== null && host != null && actual.id === host.id);
+          if (!isSame) {
             app.fail(
               'ref',
               `${data.id} is ` +

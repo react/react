@@ -741,6 +741,8 @@ describe('ReactResuming', () => {
     function Throws() {
       if (shouldThrow) {
         Scheduler.log('throw');
+        // It's different the next time.
+        shouldThrow = false;
         throw new Error('data race');
       }
       return <Text text="ok" />;
@@ -762,11 +764,8 @@ describe('ReactResuming', () => {
     await act(() => root.render(<Page />));
 
     startTransition(() => setPage(1));
-    await waitFor(['shouldThrow:true']);
-    await waitFor(['throw']);
     // The component that already rendered has to see the new value, too.
-    shouldThrow = false;
-    await waitForAll(['shouldThrow:false', 'ok']);
+    await waitForAll(['shouldThrow:true', 'throw', 'shouldThrow:false', 'ok']);
     assertConsoleErrorDev([
       'Error: There was an error during concurrent rendering but React was able to recover by instead synchronously rendering the entire root.' +
         '\n    in <stack>',
