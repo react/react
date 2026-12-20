@@ -147,6 +147,58 @@ describe('ReactResuming', () => {
     expect(root).toMatchRenderedOutput('b12new');
   });
 
+  it('commits a class component with its own state after it was hidden', async () => {
+    const {IdleEventPriority} = require('react-reconciler/constants');
+    let resolve;
+    const promises = [null, new Promise(r => (resolve = r))];
+    let counter;
+    const seen = [];
+    class Counter extends React.Component {
+      state = {count: 0};
+      componentDidUpdate() {
+        seen.push(this.state.count);
+      }
+      componentWillUnmount() {}
+      render() {
+        counter = this;
+        return <Text text={'Count' + this.state.count} />;
+      }
+    }
+    let setData;
+    function Data({children}) {
+      const [index, _setData] = useState(0);
+      setData = _setData;
+      if (index === 1) {
+        use(promises[1]);
+      }
+      return children;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <Suspense fallback="loading">
+          <Data>
+            <Counter />
+            <Text text="A" />
+            <Text text="B" />
+          </Data>
+        </Suspense>,
+      ),
+    );
+    Scheduler.unstable_clearLog();
+
+    ReactNoop.unstable_runWithPriority(IdleEventPriority, () => {
+      counter.setState({count: 1});
+    });
+    await waitFor(['Count1']);
+    // This hides it, which sets the state of the instance to what's on the screen.
+    ReactNoop.flushSync(() => setData(1));
+    await act(() => resolve());
+    Scheduler.unstable_clearLog();
+    expect(root).toMatchRenderedOutput('Count1AB');
+    expect(seen).toEqual([1]);
+  });
+
   // @gate enableResumingInterruptedRenders
   it('does not render finished components again after an interruption', async () => {
     let setPage;

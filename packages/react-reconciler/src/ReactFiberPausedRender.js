@@ -292,15 +292,18 @@ export function markUpdatedWhilePaused(root: FiberRoot, fiber: Fiber): void {
   }
 }
 
-// Called when a render works on a class component. Its instance is shared by
-// all fibers of the node.
-export function markClassInstanceUsed(workInProgress: Fiber): void {
+// Called when a render works on a class component, or a commit hides it. Both set
+// the props and state of its instance, which is shared by all fibers of the node.
+export function markClassInstanceUsed(
+  fiber: Fiber,
+  root: FiberRoot | null = currentRoot,
+): void {
   if (
     enableResumingInterruptedRenders &&
-    currentRoot !== null &&
-    currentRoot.pausedRenders !== null
+    root !== null &&
+    root.pausedRenders !== null
   ) {
-    markChanged(currentRoot, workInProgress);
+    markChanged(root, fiber);
   }
 }
 

@@ -64,6 +64,7 @@ import {
   getPermanentFiber,
   getSiblingInFinishedTree,
 } from './ReactFiberPermanentFiber';
+import {markClassInstanceUsed} from './ReactFiberPausedRender';
 import {
   FunctionComponent,
   ForwardRef,
@@ -3109,6 +3110,7 @@ function disappearLayoutEffects(
 
       const instance = finishedWork.stateNode;
       if (typeof instance.componentWillUnmount === 'function') {
+        markClassInstanceUsed(finishedWork, inProgressRoot);
         safelyCallComponentWillUnmount(
           finishedWork,
           finishedWork.return,
