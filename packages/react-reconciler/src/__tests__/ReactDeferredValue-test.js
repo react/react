@@ -1400,4 +1400,61 @@ describe('ReactDeferredValue', () => {
     assertLog(['Final']);
     expect(root).toMatchRenderedOutput('Final');
   });
+
+  it("doesn't keep rendering while an update and its deferred render wait for data", async () => {
+    const data = new Map();
+    function load(text) {
+      if (!data.has(text)) {
+        let resolve;
+        const promise = new Promise(r => (resolve = r));
+        data.set(text, {promise, resolve: () => resolve(text)});
+      }
+      return data.get(text);
+    }
+
+    const setText = {};
+    function AsyncState({name}) {
+      const [text, set] = useState(name + '1');
+      setText[name] = set;
+      return React.use(load(text).promise);
+    }
+
+    let setValue;
+    function App() {
+      const [value, set] = useState(1);
+      setValue = set;
+      return (
+        <>
+          {'Deferred: ' + useDeferredValue(value)}
+          <AsyncState name="A" />
+          <AsyncState name="B" />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    load('A1').resolve();
+    load('B1').resolve();
+    await act(() => startTransition(() => root.render(<App />)));
+    expect(root).toMatchRenderedOutput('Deferred: 1A1B1');
+
+    ReactNoop.flushSync(() => {
+      setValue(2);
+      setText.A('A2');
+      setText.B('B2');
+    });
+    startTransition(() => setText.A('A3'));
+
+    // There's no boundary, so nothing can commit until data arrives. Until
+    // then, there's nothing to do once everything was attempted.
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('Deferred: 1A1B1');
+
+    await act(() => {
+      load('A2').resolve();
+      load('A3').resolve();
+      load('B2').resolve();
+    });
+    expect(root).toMatchRenderedOutput('Deferred: 2A3B2');
+  });
 });

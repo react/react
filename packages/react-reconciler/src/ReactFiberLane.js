@@ -290,7 +290,12 @@ export function getNextLanes(
         if (!rootHasPendingCommit) {
           const lanesToPrewarm = nonIdlePendingLanes & ~warmLanes;
           if (lanesToPrewarm !== NoLanes) {
-            nextLanes = getHighestPriorityLanes(lanesToPrewarm);
+            // Finish the current prewarm before starting another one. Otherwise,
+            // an update and the deferred render that it spawns keep interrupting
+            // each other, and neither gets warm.
+            nextLanes = includesSomeLane(lanesToPrewarm, wipLanes)
+              ? wipLanes
+              : getHighestPriorityLanes(lanesToPrewarm);
           }
         }
       }
