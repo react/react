@@ -1276,8 +1276,8 @@ export function performWorkOnRoot(
           finalizeRender(lanes, renderEndTime);
         }
         // A store was mutated in an interleaved event. Render again,
-        // synchronously, to block further mutations.
-        discardUncommittedRenders(root);
+        // synchronously, to block further mutations. This only renders the
+        // components that read an outdated value, if it can continue.
         exitStatus = renderRootSync(root, lanes, false);
         // We assume the tree is now consistent because we didn't yield to any
         // concurrent events.

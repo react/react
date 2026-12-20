@@ -961,6 +961,7 @@ function hasDifferentContext(fiber: Fiber): boolean {
     if (
       !is(
         dependency.memoizedValue,
+        // $FlowFixMe[constant-condition]
         isPrimaryRenderer ? context._currentValue : context._currentValue2,
       )
     ) {

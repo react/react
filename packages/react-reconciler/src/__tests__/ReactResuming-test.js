@@ -664,6 +664,40 @@ describe('ReactResuming', () => {
     expect(root).toMatchRenderedOutput('[x]A1v2:1B1');
   });
 
+  // @gate enableResumingInterruptedRenders
+  it('only renders what read a store if it changed before the commit', async () => {
+    let value = 'A';
+    const store = {
+      subscribe: () => () => {},
+      getSnapshot: () => value,
+    };
+    function StoreText() {
+      const current = useSyncExternalStore(store.subscribe, store.getSnapshot);
+      return <Text text={'Store ' + current} />;
+    }
+    function App() {
+      return (
+        <>
+          <Text text="Before" />
+          <StoreText />
+          <Text text="Between" />
+          <StoreText />
+          <Text text="After" />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(async () => {
+      startTransition(() => root.render(<App />));
+      await waitFor(['Before', 'Store A', 'Between']);
+      // Nothing is subscribed yet, so React only finds this out at the end.
+      value = 'B';
+    });
+    assertLog(['Store B', 'After', 'Store B']);
+    expect(root).toMatchRenderedOutput('BeforeStore BBetweenStore BAfter');
+  });
+
   it('spawns the deferred render again', async () => {
     let setPage;
     function Deferred({page}) {

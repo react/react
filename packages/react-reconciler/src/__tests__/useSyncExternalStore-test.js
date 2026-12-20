@@ -199,11 +199,13 @@ describe('useSyncExternalStore', () => {
           'C1',
 
           // Before committing the layout effects, React detects that the store
-          // has been mutated. So it throws out the entire completed tree and
-          // re-renders the new values.
+          // has been mutated. So it re-renders the new values. C already has
+          // one, so it doesn't have to if the render continues.
           'A1',
           'B1',
-          'C1',
+          ...(gate(flags => flags.enableResumingInterruptedRenders)
+            ? []
+            : ['C1']),
           // The layout effects reads consistent children.
           'Children observed during layout: A1B1C1',
         ]);
@@ -233,7 +235,9 @@ describe('useSyncExternalStore', () => {
           // re-renders the new values.
           'A1',
           'B1',
-          'C1',
+          ...(gate(flags => flags.enableResumingInterruptedRenders)
+            ? []
+            : ['C1']),
           // The layout effects reads consistent children.
           'Children observed during layout: A1B1C1',
         ]);
@@ -334,7 +338,9 @@ describe('useSyncExternalStore', () => {
         // this test, this causes A to suspend.
         'Suspend A',
         // pre-warming
-        'B: Updated',
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['B: Updated']),
       ]);
       // Nothing has committed, because A suspended and no fallback
       // was provided.
