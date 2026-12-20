@@ -824,8 +824,9 @@ function collectChildrenToReuse(
     // They're already in an instance that is going to be replaced.
     (hasUnmountedInstance(workInProgress) &&
       !canMoveInitialChildren(workInProgress.type)) ||
-    // It decides which of its rows show their fallback.
-    workInProgress.tag === SuspenseListComponent
+    // It decided which of its rows show their fallback.
+    (workInProgress.tag === SuspenseListComponent &&
+      (workInProgress.flags & DidCapture) !== NoFlags)
   ) {
     return;
   }

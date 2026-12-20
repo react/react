@@ -698,6 +698,37 @@ describe('ReactResuming', () => {
     expect(root).toMatchRenderedOutput('BeforeStore BBetweenStore BAfter');
   });
 
+  ['forwards', 'together', 'independent'].forEach(revealOrder => {
+    // @gate enableSuspenseList && enableResumingInterruptedRenders
+    it(`keeps finished rows of a SuspenseList (${revealOrder})`, async () => {
+      let setPage;
+      function Page() {
+        const [page, _setPage] = useState(0);
+        setPage = _setPage;
+        return page === 0 ? null : (
+          <React.unstable_SuspenseList
+            revealOrder={revealOrder}
+            tail={revealOrder === 'forwards' ? 'visible' : undefined}>
+            {['a', 'b', 'c', 'd', 'e'].map(name => (
+              <Suspense key={name} fallback="loading">
+                <Text text={name} />
+              </Suspense>
+            ))}
+          </React.unstable_SuspenseList>
+        );
+      }
+      const root = await renderNextToInput(<Page />);
+      startTransition(() => setPage(1));
+      await waitFor(['a', 'b', 'c']);
+      ReactNoop.flushSync(() => setInput('x'));
+      await act(() => {});
+      const rendered = Scheduler.unstable_clearLog();
+      expect(rendered).not.toContain('a');
+      expect(rendered).not.toContain('b');
+      expect(root).toMatchRenderedOutput('[x]abcde');
+    });
+  });
+
   it('spawns the deferred render again', async () => {
     let setPage;
     function Deferred({page}) {
