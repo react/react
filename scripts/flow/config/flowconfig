@@ -22,7 +22,6 @@
 ./scripts/flow/environment.js
 ./scripts/flow/react-devtools.js
 ./scripts/flow/react-native-host-hooks.js
-./scripts/flow/xplat.js
 
 [lints]
 untyped-type-import=error
@@ -33,6 +32,11 @@ unsafe-object-assign=off
 [options]
 munge_underscores=false
 react.custom_jsx_typing=true
+
+# Use the test implementations to type flags supplied by the host.
+module.name_mapper='^ReactFeatureFlagsDynamic$' -> 'shared/forks/ReactFeatureFlagsDynamic.default'
+module.name_mapper='^ReactFeatureFlags$' -> 'shared/forks/ReactFeatureFlags.www-dynamic'
+module.name_mapper='^ReactNativeInternalFeatureFlags$' -> 'shared/forks/ReactFeatureFlags.native-fb-dynamic'
 
 # Substituted by createFlowConfig.js:
 %REACT_RENDERER_FLOW_OPTIONS%

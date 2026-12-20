@@ -31,6 +31,7 @@ import {
   defaultOnCaughtError,
   defaultOnRecoverableError,
 } from 'react-reconciler/src/ReactFiberReconciler';
+import {setRootSuspenseThrottle} from 'react-reconciler/src/ReactFiberRoot';
 
 import {createPortal as createPortalImpl} from 'react-reconciler/src/ReactPortal';
 import {setBatchingImplementation} from './ReactGenericBatching';
@@ -53,7 +54,10 @@ import {
   createPublicRootInstance,
   type PublicRootInstance,
 } from 'react-native/react-private-interface';
-import {enableDefaultTransitionIndicator} from 'shared/ReactFeatureFlags';
+import {
+  enableDefaultTransitionIndicator,
+  enableSuspenseThrottleConfig,
+} from 'shared/ReactFeatureFlags';
 
 if (typeof ReactFiberErrorDialog.showErrorDialog !== 'function') {
   throw new Error(
@@ -126,10 +130,14 @@ function render(
     // TODO: these defaults are for backwards compatibility.
     // Once RN implements these options internally,
     // we can remove the defaults and ReactFiberErrorDialog.
+    let identifierPrefix = '';
     let onUncaughtError = nativeOnUncaughtError;
     let onCaughtError = nativeOnCaughtError;
     let onRecoverableError = defaultOnRecoverableError;
 
+    if (options && options.identifierPrefix !== undefined) {
+      identifierPrefix = options.identifierPrefix;
+    }
     if (options && options.onUncaughtError !== undefined) {
       onUncaughtError = options.onUncaughtError;
     }
@@ -161,13 +169,16 @@ function render(
       null,
       false,
       null,
-      '',
+      identifierPrefix,
       onUncaughtError,
       onCaughtError,
       onRecoverableError,
       onDefaultTransitionIndicator,
       null,
     );
+    if (enableSuspenseThrottleConfig && options) {
+      setRootSuspenseThrottle(root, options.unstable_suspenseThrottle);
+    }
 
     roots.set(containerTag, root);
   }

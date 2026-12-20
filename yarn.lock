@@ -8684,6 +8684,27 @@ flow-bin@^0.317.0:
   resolved "https://registry.yarnpkg.com/flow-bin/-/flow-bin-0.317.0.tgz#91f640a26a61c984cf8197d083d0bbfd144fb3be"
   integrity sha512-3BoVN4+oqRPKNnJ6LTOLMRmJGrB0iW1fkVJ1Pu6E3lMH0F2JwN53I83IqLdrvg+5cpgQkeATmZRL/zHvSNAMiA==
 
+flow-eslint@^0.346.0:
+  version "0.346.0"
+  resolved "https://registry.yarnpkg.com/flow-eslint/-/flow-eslint-0.346.0.tgz#9982c1c7021b9b92f3b779ff7de58cff1de3c352"
+  integrity sha512-aN+32v1U9cogMZMiMRvMEAUzTb6YVhNU4/QXPf4nJ4SIbQF7lxXQXksd8R9K/hhfyI82ScMrl50jvp/UQ7vhPQ==
+  dependencies:
+    esrecurse "^4.3.0"
+    flow-estree "0.346.0"
+    flow-parser "0.346.0"
+
+flow-estree@0.346.0:
+  version "0.346.0"
+  resolved "https://registry.yarnpkg.com/flow-estree/-/flow-estree-0.346.0.tgz#5c3c3f67cb5e6163fe8a48d91104cb9fd814d433"
+  integrity sha512-N8JA91oKiEYz73t+kHtDHMYvHjHJXQDrl6PEItAmc1ejujzEGiWSV8KE4QDFt/HVp6aehCdngR7Ctmx5OhKp6g==
+
+flow-parser@0.346.0, flow-parser@^0.346.0:
+  version "0.346.0"
+  resolved "https://registry.yarnpkg.com/flow-parser/-/flow-parser-0.346.0.tgz#ea306b0351384afddaf5995b5b5c3207cd46922c"
+  integrity sha512-rKC1hda4ovqMg0Fcw8eEd3W69eZVnZdOMeJooJekxgiC8Bf7S99nkESzaLXjLk8sjDnIRWTdVqZ0dGVnlC9+UA==
+  dependencies:
+    flow-estree "0.346.0"
+
 flow-remove-types@^2.317.0:
   version "2.317.0"
   resolved "https://registry.yarnpkg.com/flow-remove-types/-/flow-remove-types-2.317.0.tgz#5ad5e628ed59770f54888995eb7b7d866bf32550"
@@ -9294,11 +9315,6 @@ hermes-eslint@^0.36.1:
     hermes-estree "0.36.1"
     hermes-parser "0.36.1"
 
-hermes-estree@0.25.1:
-  version "0.25.1"
-  resolved "https://registry.yarnpkg.com/hermes-estree/-/hermes-estree-0.25.1.tgz#6aeec17d1983b4eabf69721f3aa3eb705b17f480"
-  integrity sha512-0wUoCcLp+5Ev5pDW2OriHC2MJCbwLwuRx+gAqMTOkGKJJiBCLjtrvy4PWUGn6MIVefecRpzoOZ/UV6iGdOr+Cw==
-
 hermes-estree@0.36.1:
   version "0.36.1"
   resolved "https://registry.yarnpkg.com/hermes-estree/-/hermes-estree-0.36.1.tgz#71368d9e78238728e11ef1f458a8921d0564a572"
@@ -9310,13 +9326,6 @@ hermes-parser@0.36.1, hermes-parser@^0.36.1:
   integrity sha512-GApNk4zLHi2UWoWZZkx7LNCOSzLSc5lB55pZ/PhK7ycFeg7u5LcF88p/WbpIi1XUDtE0MpHE3uRR3u3KB7TjSQ==
   dependencies:
     hermes-estree "0.36.1"
-
-hermes-parser@^0.25.1:
-  version "0.25.1"
-  resolved "https://registry.yarnpkg.com/hermes-parser/-/hermes-parser-0.25.1.tgz#5be0e487b2090886c62bd8a11724cd766d5f54d1"
-  integrity sha512-6pEjquH3rqaI6cYAXYPcz9MS4rY6R4ngRgrgfDshRptUZIc3lw0MCIJIGDj9++mfySOuPTHB4nrSW99BCvOPIA==
-  dependencies:
-    hermes-estree "0.25.1"
 
 homedir-polyfill@^1.0.1:
   version "1.0.3"

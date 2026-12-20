@@ -31,6 +31,25 @@ const TARGET_VANITY_METRIC = 2300;
 
 export function revealCompletedBoundaries(batch) {
   window['$RT'] = performance.now();
+  revealBatch(batch);
+}
+
+export function revealThrottledBoundaries(batch) {
+  // $RT remains the shell paint time. Nested fallbacks first become
+  // visible when their containing segment is inserted, including when
+  // a View Transition delays that insertion. Store the timestamp on the
+  // template so its lifetime is bounded by the DOM node's lifetime.
+  const time = performance.now();
+  for (let i = 1; i < batch.length; i += 2) {
+    const nested = batch[i].querySelectorAll('template[id]');
+    for (let j = 0; j < nested.length; j++) {
+      nested[j]['_reactFallbackTime'] = time;
+    }
+  }
+  revealBatch(batch);
+}
+
+function revealBatch(batch) {
   for (let i = 0; i < batch.length; i += 2) {
     const suspenseIdNode = batch[i];
     const contentNode = batch[i + 1];
@@ -458,6 +477,97 @@ export function completeBoundary(suspenseBoundaryID, contentID) {
       setTimeout(window['$RV'].bind(null, window['$RB']), msUntilTimeout);
     }
   }
+}
+
+// Keep the queue separate from the pairs handed to $RV. View Transitions
+// can retain a batch until the browser runs the update callback.
+export function createThrottledCompleteBoundary() {
+  let pending = [];
+  let timer;
+  let scheduled = Infinity;
+
+  function deadline(entry) {
+    const start = entry[0]['_reactFallbackTime'] ?? window['$RT'];
+    return Math.min(start + entry[2], entry[3]);
+  }
+
+  function schedule(time) {
+    if (time < scheduled) {
+      clearTimeout(timer);
+      scheduled = time;
+      timer = setTimeout(flush, time - performance.now());
+    }
+  }
+
+  function flush() {
+    const ready = [];
+    const waiting = [];
+    const cutoff = Math.max(scheduled, performance.now()) + 10;
+    for (let i = 0; i < pending.length; i++) {
+      const entry = pending[i];
+      if (scheduled === -1 || deadline(entry) <= cutoff) {
+        ready.push(entry[0], entry[1]);
+      } else {
+        waiting.push(entry);
+      }
+    }
+    pending = waiting;
+    scheduled = Infinity;
+    if (ready.length) {
+      window['$RV'](ready);
+    }
+    // Nested fallbacks in this batch may just have become visible.
+    let next = Infinity;
+    for (let i = 0; i < waiting.length; i++) {
+      next = Math.min(next, deadline(waiting[i]));
+    }
+    schedule(next);
+  }
+
+  return function (id, contentID, throttle) {
+    // $RR forwards the segment argument unchanged after the styles load.
+    if (typeof contentID !== 'string') {
+      throttle = contentID[1];
+      contentID = contentID[0];
+    }
+    const content = document.getElementById(contentID);
+    if (!content) {
+      return;
+    }
+    const node = document.getElementById(id);
+    if (!node) {
+      content.parentNode.removeChild(content);
+      return;
+    }
+    node.previousSibling.data = SUSPENSE_QUEUED_START_DATA;
+    if (throttle === undefined) {
+      throttle =
+        typeof window['$RG'] === 'number'
+          ? window['$RG']
+          : FALLBACK_THROTTLE_MS;
+    }
+    // Keep the LCP cap even if the timer fires just after the target.
+    const cap =
+      performance.now() < TARGET_VANITY_METRIC
+        ? TARGET_VANITY_METRIC
+        : Infinity;
+    const entry = [node, content, throttle, cap];
+    pending.push(entry);
+    if (typeof window['$RT'] !== 'number') {
+      if (scheduled !== -1) {
+        scheduled = -1;
+        requestAnimationFrame(flush);
+      }
+    } else {
+      schedule(deadline(entry));
+    }
+  };
+}
+
+export function createThrottledBoundaryWithStyles(completeWithStyles) {
+  return function (id, contentID, styles, throttle) {
+    completeWithStyles(id, [contentID, throttle], styles);
+  };
 }
 
 export function completeBoundaryWithStyles(

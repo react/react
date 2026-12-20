@@ -2,13 +2,19 @@
 
 // Instruction set for the Fizz external runtime
 
+// This entry is bundled by Rollup. Inline instruction entry points must
+// stay independent of React feature flags.
+import {enableSuspenseThrottleConfig} from 'shared/ReactFeatureFlags';
 import {
   clientRenderBoundary,
   completeBoundary,
+  createThrottledBoundaryWithStyles,
+  revealCompletedBoundaries,
+  createThrottledCompleteBoundary,
   completeBoundaryWithStyles,
   completeSegment,
   listenToFormSubmissionsForReplaying,
-  revealCompletedBoundaries,
+  revealThrottledBoundaries,
   revealCompletedBoundariesWithViewTransitions,
 } from './ReactDOMFizzInstructionSetShared';
 
@@ -19,10 +25,16 @@ window['$RB'] = [];
 window['$RX'] = clientRenderBoundary;
 window['$RV'] = revealCompletedBoundariesWithViewTransitions.bind(
   null,
-  revealCompletedBoundaries,
+  enableSuspenseThrottleConfig
+    ? revealThrottledBoundaries
+    : revealCompletedBoundaries,
 );
-window['$RC'] = completeBoundary;
-window['$RR'] = completeBoundaryWithStyles;
+window['$RC'] = enableSuspenseThrottleConfig
+  ? createThrottledCompleteBoundary()
+  : completeBoundary;
+window['$RR'] = enableSuspenseThrottleConfig
+  ? createThrottledBoundaryWithStyles(completeBoundaryWithStyles)
+  : completeBoundaryWithStyles;
 window['$RS'] = completeSegment;
 
 listenToFormSubmissionsForReplaying();

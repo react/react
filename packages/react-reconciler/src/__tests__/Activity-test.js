@@ -1728,4 +1728,102 @@ describe('Activity', () => {
       </>,
     );
   });
+
+  it('keeps the children of a component that deleted a child before the tree was hidden', async () => {
+    let setShowExtra;
+    let setLast;
+    function List() {
+      const [showExtra, _setShowExtra] = useState(true);
+      setShowExtra = _setShowExtra;
+      const [last, _setLast] = useState('B');
+      setLast = _setLast;
+      return (
+        <>
+          {showExtra ? <Text text="Extra" /> : null}
+          <Text text="A" />
+          <Text text={last} />
+        </>
+      );
+    }
+
+    let setCount;
+    function Wrapper({children}) {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      Scheduler.log('Wrapper ' + count);
+      return children;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <Activity mode={mode}>
+          <Wrapper>
+            <List />
+          </Wrapper>
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Wrapper 0', 'Extra', 'A', 'B']);
+
+    // List deletes a child.
+    await act(() => {
+      setShowExtra(false);
+    });
+    assertLog(['A', 'B']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A" />
+        <span prop="B" />
+      </>,
+    );
+
+    await act(async () => {
+      // A transition renders Wrapper. List has no work of its own, so its
+      // work-in-progress fiber has the same children as the current one.
+      startTransition(() => {
+        setCount(1);
+      });
+      await waitFor(['Wrapper 1']);
+
+      // Before the transition finishes, hide the tree. The transition's
+      // render is thrown away.
+      ReactNoop.flushSync(() => {
+        setMode('hidden');
+      });
+      assertLog([]);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span hidden={true} prop="A" />
+          <span hidden={true} prop="B" />
+        </>,
+      );
+    });
+    // The transition is rendered again. The hidden tree is deferred, and then
+    // prerendered.
+    assertLog(['Wrapper 1', 'A', 'B']);
+
+    // Update the last child while the tree is hidden, and reveal the tree.
+    await act(() => {
+      setLast('C');
+    });
+    assertLog(['A', 'C']);
+    await act(() => {
+      setMode('visible');
+    });
+    assertLog(['Wrapper 1', 'A', 'C']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A" />
+        <span prop="C" />
+      </>,
+    );
+  });
 });

@@ -14,16 +14,18 @@ use rustc_hash::FxHashMap;
 use react_compiler_diagnostics::{
     CompilerDiagnostic, CompilerDiagnosticDetail, CompilerError, ErrorCategory, SourceLocation,
 };
-use react_compiler_hir::{HirFunction, IdentifierId, InstructionValue, JsxTag};
+use react_compiler_hir::visitors::has_non_void_return;
+use react_compiler_hir::{FunctionId, HirFunction, IdentifierId, InstructionValue, JsxTag};
 
 /// Validates that components used in JSX are not dynamically created during render.
 ///
 /// Returns a CompilerError containing all diagnostics found (may be empty).
 /// Called via `env.logErrors()` pattern in Pipeline.ts.
-pub fn validate_static_components(func: &HirFunction) -> CompilerError {
+pub fn validate_static_components(func: &HirFunction, functions: &[HirFunction]) -> CompilerError {
     let mut error = CompilerError::new();
     let mut known_dynamic_components: FxHashMap<IdentifierId, Option<SourceLocation>> =
         FxHashMap::default();
+    let mut function_expressions: FxHashMap<IdentifierId, FunctionId> = FxHashMap::default();
 
     for (_block_id, block) in &func.body.blocks {
         // Process phis: propagate dynamic component knowledge through phi nodes
@@ -43,10 +45,29 @@ pub fn validate_static_components(func: &HirFunction) -> CompilerError {
             let value = &instr.value;
 
             match value {
-                InstructionValue::FunctionExpression { loc, .. }
-                | InstructionValue::NewExpression { loc, .. }
-                | InstructionValue::MethodCall { loc, .. }
-                | InstructionValue::CallExpression { loc, .. } => {
+                InstructionValue::FunctionExpression {
+                    lowered_func, loc, ..
+                } => {
+                    function_expressions.insert(lvalue_id, lowered_func.func);
+                    known_dynamic_components.insert(lvalue_id, *loc);
+                }
+                InstructionValue::CallExpression { callee, loc, .. } => {
+                    // An IIFE with no non-void return only throws or returns `undefined`, and
+                    // neither is a component, e.g. `value ?? (() => { throw new Error(); })()`.
+                    let returns_no_component = function_expressions
+                        .get(&callee.identifier)
+                        .is_some_and(|id| {
+                            let callee_func = &functions[id.0 as usize];
+                            !callee_func.is_async
+                                && !callee_func.generator
+                                && !has_non_void_return(callee_func)
+                        });
+                    if !returns_no_component {
+                        known_dynamic_components.insert(lvalue_id, *loc);
+                    }
+                }
+                InstructionValue::NewExpression { loc, .. }
+                | InstructionValue::MethodCall { loc, .. } => {
                     known_dynamic_components.insert(lvalue_id, *loc);
                 }
                 InstructionValue::LoadLocal { place, .. } => {
