@@ -26,6 +26,9 @@ import {
   HostText,
   HostPortal,
   DehydratedFragment,
+  Fragment,
+  FunctionComponent,
+  SimpleMemoComponent,
 } from './ReactWorkTags';
 import {ContentReset, Placement} from './ReactFiberFlags';
 import {
@@ -268,10 +271,6 @@ function isHostParent(fiber: Fiber): boolean {
 }
 
 function getHostSibling(fiber: Fiber): ?Instance {
-  // We're going to search forward into the tree until we find a sibling host
-  // node. Unfortunately, if multiple insertions are done in a row we have to
-  // search past them. This leads to exponential search for the next sibling.
-  // TODO: Find a more efficient way to do this.
   let node: Fiber = fiber;
   siblings: while (true) {
     // If we didn't find anything, let's try the next sibling.
@@ -437,7 +436,13 @@ function insertOrAppendPlacementNode(
   }
 }
 
-function commitPlacement(finishedWork: Fiber): void {
+export type PlacementRun = {
+  parent: Fiber,
+  next: Fiber | null,
+  before: ?Instance,
+};
+
+function commitPlacement(finishedWork: Fiber, run: PlacementRun | null): void {
   // Recursively insert all host nodes into the parent.
   let hostParentFiber;
   let parentFiber = finishedWork.return;
@@ -493,7 +498,34 @@ function commitPlacement(finishedWork: Fiber): void {
         hostParentFiber.flags &= ~ContentReset;
       }
 
-      const before = getHostSibling(finishedWork);
+      let before;
+      if (
+        run !== null &&
+        finishedWork.return === run.parent &&
+        (hostParentFiber === run.parent ||
+          (run.parent.tag === Fragment &&
+            hostParentFiber === run.parent.return))
+      ) {
+        // The previous search already skipped this placement. Even a null
+        // result (append) is reusable, but only by the exact next sibling.
+        before =
+          run.next === finishedWork ? run.before : getHostSibling(finishedWork);
+        const next = finishedWork.sibling;
+        run.next =
+          next !== null &&
+          next.return === run.parent &&
+          next.flags & Placement &&
+          (next.tag === HostComponent ||
+            next.tag === HostText ||
+            next.tag === FunctionComponent ||
+            next.tag === SimpleMemoComponent ||
+            next.tag === Fragment)
+            ? next
+            : null;
+        run.before = before;
+      } else {
+        before = getHostSibling(finishedWork);
+      }
       // We only have the top Fiber that was inserted but we need to recurse down its
       // children to find all the terminal nodes.
       insertOrAppendPlacementNode(
@@ -560,12 +592,15 @@ function commitImmutablePlacementNodeToFragmentInstances(
   }
 }
 
-export function commitHostPlacement(finishedWork: Fiber) {
+export function commitHostPlacement(
+  finishedWork: Fiber,
+  run: PlacementRun | null,
+) {
   try {
     if (__DEV__) {
-      runWithFiberInDEV(finishedWork, commitPlacement, finishedWork);
+      runWithFiberInDEV(finishedWork, commitPlacement, finishedWork, run);
     } else {
-      commitPlacement(finishedWork);
+      commitPlacement(finishedWork, run);
     }
   } catch (error) {
     captureCommitPhaseError(finishedWork, finishedWork.return, error);

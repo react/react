@@ -7,6 +7,7 @@
  * @flow
  */
 
+import type {PlacementRun} from './ReactFiberCommitHostEffects';
 import type {
   Instance,
   TextInstance,
@@ -2023,7 +2024,7 @@ export function commitMutationEffects(
 
   resetComponentEffectTimers();
 
-  commitMutationEffectsOnFiber(finishedWork, root, committedLanes);
+  commitMutationEffectsOnFiber(finishedWork, root, committedLanes, null);
 
   inProgressLanes = null;
   inProgressRoot = null;
@@ -2045,9 +2046,28 @@ function recursivelyTraverseMutationEffects(
   }
 
   if (parentFiber.subtreeFlags & (MutationMask | Cloned)) {
+    // Nested placements have their own insertion points. Allocate a run only
+    // when at least two adjacent siblings need placement.
+    let run: PlacementRun | null = null;
     let child = parentFiber.child;
     while (child !== null) {
-      commitMutationEffectsOnFiber(child, root, lanes);
+      if (
+        supportsMutation &&
+        run === null &&
+        child.flags & Placement &&
+        child.sibling !== null &&
+        child.sibling.flags & Placement &&
+        (parentFiber.tag === HostComponent ||
+          (parentFiber.tag === Fragment &&
+            parentFiber.stateNode === null &&
+            parentFiber.ref === null &&
+            !(parentFiber.flags & Placement) &&
+            parentFiber.return !== null &&
+            parentFiber.return.tag === HostComponent))
+      ) {
+        run = {parent: parentFiber, next: null, before: null};
+      }
+      commitMutationEffectsOnFiber(child, root, lanes, run);
       child = child.sibling;
     }
   }
@@ -2059,6 +2079,7 @@ function commitMutationEffectsOnFiber(
   finishedWork: Fiber,
   root: FiberRoot,
   lanes: Lanes,
+  run: PlacementRun | null,
 ) {
   const prevEffectStart = pushComponentEffectStart();
   const prevEffectDuration = pushComponentEffectDuration();
@@ -2091,7 +2112,7 @@ function commitMutationEffectsOnFiber(
         }
       }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       if (flags & Update) {
         commitHookEffectListUnmount(
@@ -2111,7 +2132,7 @@ function commitMutationEffectsOnFiber(
     }
     case ClassComponent: {
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       if (flags & Ref) {
         if (!offscreenSubtreeWasHidden && current !== null) {
@@ -2134,7 +2155,7 @@ function commitMutationEffectsOnFiber(
         // null while we are processing mutation effects
         const hoistableRoot: HoistableRoot = currentHoistableRoot as any;
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-        commitReconciliationEffects(finishedWork, lanes);
+        commitReconciliationEffects(finishedWork, lanes, run);
 
         if (flags & Ref) {
           if (!offscreenSubtreeWasHidden && current !== null) {
@@ -2237,7 +2258,7 @@ function commitMutationEffectsOnFiber(
     case HostSingleton: {
       if (supportsSingletons) {
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-        commitReconciliationEffects(finishedWork, lanes);
+        commitReconciliationEffects(finishedWork, lanes, run);
         if (flags & Ref) {
           if (!offscreenSubtreeWasHidden && current !== null) {
             safelyDetachRef(current, current.return);
@@ -2261,7 +2282,7 @@ function commitMutationEffectsOnFiber(
 
       offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden;
 
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       if (flags & Ref) {
         if (!offscreenSubtreeWasHidden && current !== null) {
@@ -2323,7 +2344,7 @@ function commitMutationEffectsOnFiber(
     }
     case HostText: {
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       if (flags & Update) {
         if (supportsMutation) {
@@ -2359,10 +2380,10 @@ function commitMutationEffectsOnFiber(
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
         currentHoistableRoot = previousHoistableRoot;
 
-        commitReconciliationEffects(finishedWork, lanes);
+        commitReconciliationEffects(finishedWork, lanes, run);
       } else {
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-        commitReconciliationEffects(finishedWork, lanes);
+        commitReconciliationEffects(finishedWork, lanes, run);
       }
 
       if (flags & Update) {
@@ -2430,11 +2451,11 @@ function commitMutationEffectsOnFiber(
           finishedWork.stateNode.containerInfo,
         );
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-        commitReconciliationEffects(finishedWork, lanes);
+        commitReconciliationEffects(finishedWork, lanes, run);
         currentHoistableRoot = previousHoistableRoot;
       } else {
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-        commitReconciliationEffects(finishedWork, lanes);
+        commitReconciliationEffects(finishedWork, lanes, run);
       }
       if (viewTransitionMutationContext && inUpdateViewTransition) {
         // A Portal doesn't necessarily exist within the context of this subtree.
@@ -2461,7 +2482,7 @@ function commitMutationEffectsOnFiber(
       const prevProfilerEffectDuration = pushNestedEffectDurations();
 
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       if (enableProfilerTimer && enableProfilerCommitHooks) {
         const profilerInstance = finishedWork.stateNode;
@@ -2475,7 +2496,7 @@ function commitMutationEffectsOnFiber(
     }
     case ActivityComponent: {
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
       if (flags & Update) {
         const retryQueue: RetryQueue | null = finishedWork.updateQueue as any;
         if (retryQueue !== null) {
@@ -2487,7 +2508,7 @@ function commitMutationEffectsOnFiber(
     }
     case SuspenseComponent: {
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       // TODO: We should mark a flag on the Suspense fiber itself, rather than
       // relying on the Offscreen fiber having a flag also being marked. The
@@ -2585,7 +2606,7 @@ function commitMutationEffectsOnFiber(
         );
       }
 
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       if (flags & Visibility) {
         const offscreenInstance: OffscreenInstance = finishedWork.stateNode;
@@ -2676,7 +2697,7 @@ function commitMutationEffectsOnFiber(
     }
     case SuspenseListComponent: {
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       if (flags & Update) {
         const retryQueue: Set<Wakeable> | null =
@@ -2706,7 +2727,7 @@ function commitMutationEffectsOnFiber(
           isViewTransitionEligible &&
           getViewTransitionClassName(props.default, props.update) !== 'none';
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-        commitReconciliationEffects(finishedWork, lanes);
+        commitReconciliationEffects(finishedWork, lanes, run);
         if (isViewTransitionEligible) {
           if (current === null) {
             // This is a new mount. We should have handled this as part of the
@@ -2728,7 +2749,7 @@ function commitMutationEffectsOnFiber(
     case ScopeComponent: {
       if (enableScopeAPI) {
         recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-        commitReconciliationEffects(finishedWork, lanes);
+        commitReconciliationEffects(finishedWork, lanes, run);
 
         // TODO: This is a temporary solution that allowed us to transition away
         // from React Flare on www.
@@ -2759,7 +2780,7 @@ function commitMutationEffectsOnFiber(
     // Fallthrough
     default: {
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitReconciliationEffects(finishedWork, lanes);
+      commitReconciliationEffects(finishedWork, lanes, run);
 
       break;
     }
@@ -2812,13 +2833,14 @@ function commitMutationEffectsOnFiber(
 function commitReconciliationEffects(
   finishedWork: Fiber,
   committedLanes: Lanes,
+  run: PlacementRun | null,
 ) {
   // Placement effects (insertions, reorders) can be scheduled on any fiber
   // type. They needs to happen after the children effects have fired, but
   // before the effects on this fiber have fired.
   const flags = finishedWork.flags;
   if (flags & Placement) {
-    commitHostPlacement(finishedWork);
+    commitHostPlacement(finishedWork, run);
     // Clear the "placement" from effect tag so that we know that this is
     // inserted, before any life-cycles like componentDidMount gets called.
     // TODO: findDOMNode doesn't rely on this any more but isMounted does
