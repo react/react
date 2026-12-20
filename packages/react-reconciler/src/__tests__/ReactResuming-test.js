@@ -734,7 +734,9 @@ describe('ReactResuming', () => {
     // @gate enableResumingInterruptedRenders
     it(`keeps children from an iterator (interrupted after ${position})`, async () => {
       // It warns about these.
-      jest.spyOn(console, 'error').mockImplementation(() => {});
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
       const Theme = React.createContext('light');
       let setTheme;
       function ThemeProvider({children}) {
@@ -796,6 +798,7 @@ describe('ReactResuming', () => {
           data dark
         </>,
       );
+      consoleError.mockRestore();
     });
   });
 
