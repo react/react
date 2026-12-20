@@ -361,13 +361,9 @@ function generateCase(seed) {
   const ids = [];
   const roots = generateRoots(rand, options, ids);
   const script = [];
-  // With a deferred value, boundaries that are throttled can keep canceling each
-  // other forever. React does that with or without this feature.
-  const canRetryTogether =
-    options.suspense && !JSON.stringify(roots).includes('"deferred"');
   const rounds = 1 + rand.range(3);
   for (let i = 0; i < rounds; i++) {
-    if (canRetryTogether && chance(rand, 30)) {
+    if (options.suspense && chance(rand, 30)) {
       script.push(...generateSuspendedRetry(rand, ids));
     } else if (chance(rand, 50)) {
       script.push(...generateTransitions(rand, ids, 2 + ids.length));
@@ -1318,9 +1314,6 @@ async function runCase(environment, testCase, stats) {
   async function settle() {
     for (let i = 0; i < 1000; i++) {
       await flushMicrotasks();
-      // Two boundaries that are ready but throttled keep canceling each other
-      // until the throttle is over, so this needs time to pass.
-      Scheduler.unstable_advanceTime(20);
       if (Scheduler.unstable_hasPendingWork()) {
         await work(Infinity);
       } else if (jest.getTimerCount() > 0) {

@@ -549,4 +549,56 @@ describe('ReactSiblingPrerendering', () => {
     assertLog(['A', 'B', 'Async', 'C', 'D']);
     expect(root).toMatchRenderedOutput('ABAsyncCD');
   });
+
+  it("don't keep prerendering boundaries that suspended in different commits", async () => {
+    const setText = {};
+    function AsyncState({name}) {
+      const [text, set] = React.useState(name + '1');
+      setText[name] = set;
+      return <AsyncText text={text} />;
+    }
+
+    resolveText('A1');
+    resolveText('B1');
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <>
+          <Suspense fallback="Loading A...">
+            <AsyncState name="A" />
+          </Suspense>
+          <Suspense fallback="Loading B...">
+            <AsyncState name="B" />
+          </Suspense>
+        </>,
+      ),
+    );
+    assertLog(['A1', 'B1']);
+    expect(root).toMatchRenderedOutput('A1B1');
+
+    // B suspends before React starts to prerender A.
+    ReactNoop.flushSync(() => setText.A('A2'));
+    ReactNoop.flushSync(() => setText.B('B2'));
+    assertLog(['Suspend! [A2]', 'Suspend! [B2]']);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...');
+
+    // The fallbacks have been visible for long enough, so that retries commit
+    // right away.
+    Scheduler.unstable_advanceTime(1000);
+
+    await waitForAll([
+      // The commit of B unblocked A.
+      'Suspend! [A2]',
+      // Both are prerendered, and then there's nothing to do until data arrives.
+      'Suspend! [A2]',
+      'Suspend! [B2]',
+    ]);
+
+    await act(() => {
+      resolveText('A2');
+      resolveText('B2');
+    });
+    assertLog(['A2', 'B2']);
+    expect(root).toMatchRenderedOutput('A2B2');
+  });
 });

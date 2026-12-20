@@ -1071,6 +1071,11 @@ export function markRootFinished(
   holdRootLanes(root, remainingLanes);
   root.pendingLanes = remainingLanes;
 
+  // Retrying a boundary doesn't unblock the ones that still wait for data.
+  const waitingRetryLanes = includesOnlyRetries(finishedLanes)
+    ? root.suspendedLanes & ~root.pingedLanes & remainingLanes & RetryLanes
+    : NoLanes;
+
   // Let's try everything again
   root.suspendedLanes = NoLanes;
   root.pingedLanes = NoLanes;
@@ -1164,7 +1169,10 @@ export function markRootFinished(
       // Remove any retry lane that was already pending before our just-finished
       // attempt, and also wasn't included in that attempt.
       ~(previouslyPendingLanes & ~finishedLanes);
-    root.suspendedLanes |= freshlySpawnedRetryLanes;
+    // The other boundaries have to stay suspended, too. Otherwise their next
+    // attempt also spawns a retry, whose commit unblocks this one, and so on
+    // until the data arrives.
+    root.suspendedLanes |= freshlySpawnedRetryLanes | waitingRetryLanes;
   }
 }
 
