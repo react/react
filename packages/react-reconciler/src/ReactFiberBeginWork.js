@@ -244,7 +244,6 @@ import {
   claimNextHydratableSuspenseInstance,
   warnIfHydrating,
   queueHydrationError,
-  upgradeHydrationErrorsToRecoverable,
 } from './ReactFiberHydrationContext';
 import {
   constructClassInstance,
@@ -2242,7 +2241,6 @@ const SUSPENDED_MARKER: SuspenseState = {
   retryLane: NoLane,
   hydrationErrors: null,
   laneStorage: null,
-  keptServerFallback: false,
 };
 
 function mountSuspenseOffscreenState(renderLanes: Lanes): OffscreenState {
@@ -2893,10 +2891,7 @@ function updateDehydratedSuspenseComponent(
 
       // This is unreachable in renderers that do not support hydration.
       // $FlowFixMe[invalid-compare]
-      if (
-        digest !== REACT_RECOVERABLE_DIGEST &&
-        !suspenseState.keptServerFallback
-      ) {
+      if (digest !== REACT_RECOVERABLE_DIGEST) {
         let error: Error;
         if (__DEV__ && message) {
           // eslint-disable-next-line react-internal/prod-error-codes
@@ -2916,13 +2911,6 @@ function updateDehydratedSuspenseComponent(
           componentStack === undefined ? null : componentStack,
         );
         queueHydrationError(capturedValue);
-      }
-      if (!didReceiveUpdate) {
-        lazilyPropagateParentContextChanges(
-          current,
-          workInProgress,
-          renderLanes,
-        );
       }
       return retrySuspenseComponentWithoutHydrating(
         current,
