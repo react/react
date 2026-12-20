@@ -193,9 +193,15 @@ describe('ReactResumingFallback', () => {
     it('does not wait for data in a nested boundary that is there already', async () => {
       let resolve;
       const data = new Promise(_resolve => (resolve = _resolve));
+      function Fallback() {
+        React.useLayoutEffect(() => {
+          Scheduler.log('show inner fallback');
+        }, []);
+        return 'loading inner';
+      }
       function Inner() {
         return (
-          <React.Suspense fallback="loading inner">
+          <React.Suspense fallback={<Fallback />}>
             <Stateful label="inner" />
             <i>{data}</i>
           </React.Suspense>

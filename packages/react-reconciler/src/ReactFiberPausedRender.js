@@ -7,10 +7,11 @@
  * @flow
  */
 
-import type {ReactContext} from 'shared/ReactTypes';
+import type {ReactContext, Thenable} from 'shared/ReactTypes';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
 import type {Lane, Lanes} from './ReactFiberLane';
+import type {RetryQueue} from './ReactFiberSuspenseComponent';
 
 import {
   enablePermanentTree,
@@ -972,6 +973,25 @@ function hasDifferentContext(fiber: Fiber): boolean {
   return false;
 }
 
+function isShowingFallback(fiber: Fiber): boolean {
+  return fiber.tag === SuspenseComponent && fiber.memoizedState !== null;
+}
+
+// Whether nothing that a boundary waits for has arrived since it suspended.
+function isWaiting(boundary: Fiber): boolean {
+  const retryQueue: RetryQueue | null = boundary.updateQueue as any;
+  if (retryQueue === null) {
+    return false;
+  }
+  let result = true;
+  retryQueue.forEach(wakeable => {
+    if ((wakeable as any as Thenable<mixed>).status !== 'pending') {
+      result = false;
+    }
+  });
+  return result;
+}
+
 // Called when a boundary renders its children again after it showed its fallback.
 // From here on, this render continues with what was kept.
 function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
@@ -1009,14 +1029,12 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
     if (kept.incomplete.has(node)) {
       incomplete.add(node);
     }
-    const isSuspended =
-      node.tag === SuspenseComponent && node.memoizedState !== null;
-    if (isSuspended) {
-      // It begins again, and may not have to wait for these anymore.
+    const hasNewData = isShowingFallback(node) && !isWaiting(node);
+    if (hasNewData) {
       node.updateQueue = null;
     }
     if (
-      isSuspended ||
+      hasNewData ||
       kept.notStarted.has(node) ||
       hasDifferentContext(node) ||
       ((node.flags & StoreConsistency) !== NoFlags && readsChangedStore(node))
