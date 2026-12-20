@@ -221,6 +221,7 @@ import {
   checkIfContextChanged,
   readContext,
   prepareToReadContext,
+  scheduleContextWorkOnFiber,
   scheduleContextWorkOnParentPath,
 } from './ReactFiberNewContext';
 import {
@@ -3135,19 +3136,6 @@ function updateDehydratedSuspenseComponent(
   }
 }
 
-function scheduleSuspenseWorkOnFiber(
-  fiber: Fiber,
-  renderLanes: Lanes,
-  propagationRoot: Fiber,
-) {
-  fiber.lanes = mergeLanes(fiber.lanes, renderLanes);
-  const alternate = fiber.alternate;
-  if (alternate !== null) {
-    alternate.lanes = mergeLanes(alternate.lanes, renderLanes);
-  }
-  scheduleContextWorkOnParentPath(fiber.return, renderLanes, propagationRoot);
-}
-
 function propagateSuspenseContextChange(
   workInProgress: Fiber,
   firstChild: null | Fiber,
@@ -3161,7 +3149,7 @@ function propagateSuspenseContextChange(
     if (node.tag === SuspenseComponent) {
       const state: SuspenseState | null = node.memoizedState;
       if (state !== null) {
-        scheduleSuspenseWorkOnFiber(node, renderLanes, workInProgress);
+        scheduleContextWorkOnFiber(node, renderLanes, workInProgress);
       }
     } else if (node.tag === SuspenseListComponent) {
       // If the tail is hidden there might not be an Suspense boundaries
@@ -3169,7 +3157,7 @@ function propagateSuspenseContextChange(
       // list itself.
       // We don't have to traverse to the children of the list since
       // the list will propagate the change when it rerenders.
-      scheduleSuspenseWorkOnFiber(node, renderLanes, workInProgress);
+      scheduleContextWorkOnFiber(node, renderLanes, workInProgress);
     } else if (node.child !== null) {
       const child = node.child;
       const parent = getParentOfChildren(node);

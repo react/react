@@ -841,6 +841,23 @@ export function mergeLanes(a: Lanes | Lane, b: Lanes | Lane): Lanes {
   return a | b;
 }
 
+// A node can have a second fiber, which needs to know about the same work.
+export function addLanesToNode(fiber: Fiber, lanes: Lanes): void {
+  fiber.lanes |= lanes;
+  const alternate = fiber.alternate;
+  if (alternate !== null) {
+    alternate.lanes |= lanes;
+  }
+}
+
+export function addChildLanesToNode(fiber: Fiber, lanes: Lanes): void {
+  fiber.childLanes |= lanes;
+  const alternate = fiber.alternate;
+  if (alternate !== null) {
+    alternate.childLanes |= lanes;
+  }
+}
+
 export function removeLanes(set: Lanes, subset: Lanes | Lane): Lanes {
   return set & ~subset;
 }

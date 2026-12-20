@@ -24,7 +24,14 @@ import {
   throwIfInfiniteUpdateLoopDetected,
   getWorkInProgressRoot,
 } from './ReactFiberWorkLoop';
-import {NoLane, NoLanes, mergeLanes, markHiddenUpdate} from './ReactFiberLane';
+import {
+  NoLane,
+  NoLanes,
+  mergeLanes,
+  markHiddenUpdate,
+  addLanesToNode,
+  addChildLanesToNode,
+} from './ReactFiberLane';
 import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
 import {HostRoot, OffscreenComponent} from './ReactWorkTags';
 import {OffscreenVisible} from './ReactFiberOffscreenComponent';
@@ -131,11 +138,7 @@ function enqueueUpdate(
   // The fiber's `lane` field is used in some places to check if any work is
   // scheduled, to perform an eager bailout, so we need to update it immediately.
   // TODO: We should probably move this to the "shared" queue instead.
-  fiber.lanes = mergeLanes(fiber.lanes, lane);
-  const alternate = fiber.alternate;
-  if (alternate !== null) {
-    alternate.lanes = mergeLanes(alternate.lanes, lane);
-  }
+  addLanesToNode(fiber, lane);
 }
 
 function enqueueUpdateAndGetRoot(
@@ -252,11 +255,7 @@ function markUpdateLaneFromFiberToRoot(
 ): null | FiberRoot {
   const sourceFiber = getPermanentFiber(updatedFiber);
   // Update the source fiber's lanes
-  sourceFiber.lanes = mergeLanes(sourceFiber.lanes, lane);
-  let alternate = sourceFiber.alternate;
-  if (alternate !== null) {
-    alternate.lanes = mergeLanes(alternate.lanes, lane);
-  }
+  addLanesToNode(sourceFiber, lane);
   // Walk the parent path to the root and update the child lanes.
   let isHidden = false;
   let parentOrPausedParent = sourceFiber.return;
@@ -264,11 +263,7 @@ function markUpdateLaneFromFiberToRoot(
   while (parentOrPausedParent !== null) {
     const parent = getPermanentFiber(parentOrPausedParent);
     markChildWithWork(parent, node);
-    parent.childLanes = mergeLanes(parent.childLanes, lane);
-    alternate = parent.alternate;
-    if (alternate !== null) {
-      alternate.childLanes = mergeLanes(alternate.childLanes, lane);
-    }
+    addChildLanesToNode(parent, lane);
 
     if (parent.tag === OffscreenComponent) {
       // Check if this offscreen boundary is currently hidden.
