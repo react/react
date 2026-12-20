@@ -36,6 +36,7 @@ import {
 } from './ReactFiberConfig';
 import {
   enablePermanentTree,
+  enableResumingInterruptedRenders,
   enableProfilerTimer,
   enableScopeAPI,
   enableLegacyHidden,
@@ -484,9 +485,12 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
     // Needed because Blocks store data on type.
     workInProgress.type = current.type;
 
-    // We already have an alternate. It may have been used by a tree that was
-    // paused, and still point to what was current then.
-    workInProgress.alternate = current;
+    // We already have an alternate.
+    if (enableResumingInterruptedRenders) {
+      // It may have been used by a tree that was paused, and still point to what
+      // was current then.
+      workInProgress.alternate = current;
+    }
     // Reset the effect tag.
     workInProgress.flags = NoFlags;
 

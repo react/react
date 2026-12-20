@@ -2423,7 +2423,10 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
 
   pauseUncommittedRenders(root);
   resetWorkInProgressStack();
-  const resumedRender = startRender(root, getEntangledLanes(root, lanes));
+  const resumedRender = startRender(
+    root,
+    enableResumingInterruptedRenders ? getEntangledLanes(root, lanes) : NoLanes,
+  );
   workInProgressRoot = root;
   const rootWorkInProgress: Fiber =
     resumedRender !== null

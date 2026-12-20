@@ -116,6 +116,9 @@ function isInCommittedTree(work: Fiber): boolean {
 }
 
 function getCurrentFiber(fiber: Fiber): Fiber {
+  if (!enablePermanentTree) {
+    return fiber;
+  }
   const permanent = getPermanentFiber(fiber);
   const finished: Fiber = getFinishedFiber(permanent, unsettledRenderId) as any;
   return finished === permanent || isInCommittedTree(finished)
@@ -130,6 +133,9 @@ export function getCurrentFirstChild(fiber: Fiber): Fiber | null {
 }
 
 export function getCurrentSibling(fiber: Fiber): Fiber | null {
+  if (!enablePermanentTree) {
+    return fiber.sibling;
+  }
   const current = getCurrentFiber(fiber);
   const parent = current.return;
   return parent === null
