@@ -81,7 +81,7 @@ import is from 'shared/objectIs';
 import hasOwnProperty from 'shared/hasOwnProperty';
 import {includesSomeLane} from './ReactFiberLane';
 import {getIsHydrating} from './ReactFiberHydrationContext';
-import {reuseChild} from './ReactFiberPausedRender';
+import {reuseChild, reuseMountedChildren} from './ReactFiberPausedRender';
 import {pushTreeFork} from './ReactFiberTreeContext';
 import {
   SuspenseException,
@@ -2055,7 +2055,7 @@ function createChildReconciler(
       thenableState = null;
       // Don't bother to reset `thenableIndexCounter` to 0 because it always gets
       // set at the beginning.
-      return firstChildFiber;
+      return reuseMountedChildren(returnFiber, firstChildFiber);
     } catch (x) {
       if (x === SuspenseException || x === SuspenseActionException) {
         // Suspense exceptions need to read the current suspended state before

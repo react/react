@@ -10,6 +10,7 @@
 'use strict';
 
 let React;
+let ReactDOM;
 let ReactDOMClient;
 let ReactDOMServer;
 let Scheduler;
@@ -29,6 +30,7 @@ describe('ReactDOMResuming', () => {
   beforeEach(() => {
     jest.resetModules();
     React = require('react');
+    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     ReactDOMServer = require('react-dom/server');
     Scheduler = require('scheduler');
@@ -170,6 +172,88 @@ describe('ReactDOMResuming', () => {
     expect(button.textContent).toBe('4:1');
     await act(() => button.click());
     expect(button.textContent).toBe('5:1');
+  });
+
+  it('keeps finished parts of a page if typing renders what is above it', async () => {
+    const created = [];
+    const createElement = document.createElement;
+    const spy = jest
+      .spyOn(document, 'createElement')
+      .mockImplementation(function (type) {
+        created.push(type);
+        return createElement.apply(document, arguments);
+      });
+    const Row = React.memo(function Row({text}) {
+      const [clicks, setClicks] = useState(0);
+      Scheduler.log(text);
+      return (
+        <button onClick={() => setClicks(clicks + 1)}>
+          {text}:{clicks}
+        </button>
+      );
+    });
+    const Choice = React.memo(function Choice({value}) {
+      Scheduler.log(value);
+      return <option value={value}>{value}</option>;
+    });
+    function Page() {
+      return (
+        <main>
+          <section>
+            <Row text="A" />
+            <Row text="B" />
+          </section>
+          <select defaultValue="two">
+            <Choice value="one" />
+            <Choice value="two" />
+          </select>
+          <section>
+            <Row text="C" />
+            <Row text="D" />
+          </section>
+        </main>
+      );
+    }
+    let setApp;
+    function App() {
+      const [app, _setApp] = useState({input: '', page: 0});
+      setApp = _setApp;
+      return (
+        <>
+          <p>{app.input}</p>
+          {app.page === 1 && <Page />}
+        </>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    created.length = 0;
+
+    const kept = gate(flags => flags.enableResumingInterruptedRenders);
+    const all = ['A', 'B', 'one', 'two', 'C', 'D'];
+    await act(async () => {
+      startTransition(() => setApp(app => ({...app, page: 1})));
+      await waitFor(['A', 'B', 'one', 'two', 'C']);
+      ReactDOM.flushSync(() => setApp(app => ({...app, input: 'x'})));
+      expect(container.innerHTML).toBe('<p>x</p>');
+      // Continue for a bit, so that it's interrupted a second time.
+      await waitFor(kept ? ['D'] : all.slice(0, 5));
+      ReactDOM.flushSync(() => setApp(app => ({...app, input: 'xy'})));
+      expect(container.innerHTML).toBe('<p>xy</p>');
+      await waitForAll(kept ? [] : all);
+    });
+    spy.mockRestore();
+    expect(created.filter(type => type === 'button').length).toBe(kept ? 4 : 8);
+    expect(container.querySelector('select').value).toBe('two');
+    const buttons = container.querySelectorAll('button');
+    expect(buttons.length).toBe(4);
+    for (let i = 0; i < buttons.length; i++) {
+      await act(() => buttons[i].click());
+      assertLog([['A', 'B', 'C', 'D'][i]]);
+    }
+    expect(container.textContent).toBe('xyA:1B:1onetwoC:1D:1');
+    await act(() => setApp(app => ({...app, page: 0})));
+    expect(container.innerHTML).toBe('<p>xy</p>');
   });
 
   it('shows that a form is pending if its status mounts in a paused render', async () => {

@@ -472,6 +472,7 @@ export const isPrimaryRenderer = false;
 
 // The Fabric renderer shouldn't trigger missing act() warnings
 export const warnsIfNotActing = false;
+export const canMoveInitialChildren = false;
 
 export const scheduleTimeout = setTimeout;
 export const cancelTimeout = clearTimeout;

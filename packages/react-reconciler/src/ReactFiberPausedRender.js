@@ -20,7 +20,10 @@ import {
 import is from 'shared/objectIs';
 import shallowEqual from 'shared/shallowEqual';
 
-import {HostTransitionContext} from './ReactFiberConfig';
+import {
+  canMoveInitialChildren,
+  HostTransitionContext,
+} from './ReactFiberConfig';
 import {canRenderPartialChildren} from './ReactFiberPermanentTree';
 import {
   PermanentFiberId,
@@ -33,6 +36,7 @@ import {hasChangedProvider} from './ReactFiberNewContext';
 import {
   DidCapture,
   DidPropagateContext,
+  Forked,
   Incomplete,
   NoFlags,
   PerformedWork,
@@ -50,6 +54,7 @@ import {
   isGestureRender,
   isSubsetOfLanes,
 } from './ReactFiberLane';
+import {HasViewTransitionMode} from './ReactTypeOfMode';
 import {
   ActivityComponent,
   ClassComponent,
@@ -68,6 +73,7 @@ import {
   Profiler,
   SimpleMemoComponent,
   SuspenseComponent,
+  SuspenseListComponent,
 } from './ReactWorkTags';
 
 // When an update interrupts a render, the unfinished tree is kept, and the
@@ -80,9 +86,10 @@ import {
 //    permanent fibers, so nothing else points to the ones of a render.
 //
 // 2. What in a paused tree is still valid? Every change gets a number. The root
-//    remembers the last change to each node, and to anything below it. What a paused tree rendered before a change is outdated, and what's above
-//    it has to be gone through to get there. Everything else is kept without
-//    looking at it.
+//    remembers the last change to each node, and to anything below it. What a
+//    paused tree rendered before a change is outdated, and what's above it has
+//    to be gone through to get there. Everything else is kept without looking
+//    at it.
 //
 // Both are only tracked while something is paused.
 
@@ -147,6 +154,9 @@ const keptFibers: Set<Fiber> = new Set();
 // What's below nodes that had to begin again, by the current fiber. If it's
 // rendered with the same props, it can be kept.
 const childrenToReuse: Map<Fiber, Fiber> = new Map();
+// The same for those that were mounting. They have no current fiber, so they're
+// found by their parent, and their key or index in it.
+const mountsToReuse: Map<Fiber, Map<string | number, Fiber>> = new Map();
 
 // Whether the children of a node can continue without the node beginning again.
 // pushResumedWork has to push the same as beginWork did.
@@ -573,6 +583,7 @@ export function startRender(
   attempt = null;
   keptFibers.clear();
   childrenToReuse.clear();
+  mountsToReuse.clear();
 
   const pausedRenders = root.pausedRenders;
   if (pausedRenders === null) {
@@ -619,6 +630,8 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
     isContinuingRender = false;
     attempt = null;
     keptFibers.clear();
+    childrenToReuse.clear();
+    mountsToReuse.clear();
   }
   const pausedRenders = root.pausedRenders;
   if (pausedRenders !== null) {
@@ -723,13 +736,26 @@ function readsChangedStore(fiber: Fiber): boolean {
   return false;
 }
 
-// Called before a kept node begins again.
-function collectChildrenToReuse(workInProgress: Fiber): void {
+function getKeyOrIndex(child: Fiber): string | number {
+  return typeof child.key === 'string' ? child.key : child.index;
+}
+
+// Called before a kept node begins again. If it's going to be another fiber,
+// that's the parent.
+function collectChildrenToReuse(
+  workInProgress: Fiber,
+  parent: Fiber = workInProgress.alternate || workInProgress,
+): void {
   if (resumedRender === null || currentRoot === null) {
     return;
   }
   let child = workInProgress.child;
-  if (child === null || child.renderId !== workInProgress.renderId) {
+  if (
+    child === null ||
+    child.renderId !== workInProgress.renderId ||
+    // They're already in an instance that is going to be replaced.
+    (hasUnmountedInstance(workInProgress) && !canMoveInitialChildren)
+  ) {
     return;
   }
   if (isTransitionAwareForm(workInProgress)) {
@@ -744,12 +770,31 @@ function collectChildrenToReuse(workInProgress: Fiber): void {
   const {notStarted, renderedAt, startedAt} = resumedRender;
   const lastRendered = renderedAt.get(workInProgress) || startedAt;
   while (child !== null) {
-    if (child.alternate !== null && !notStarted.has(child)) {
-      connectToPermanent(child);
-      childrenToReuse.set(child.alternate as any, child);
+    if (!notStarted.has(child)) {
       // The node is about to get a newer number, which isn't true for these.
       if (!renderedAt.has(child)) {
         renderedAt.set(child, lastRendered);
+      }
+      if (child.alternate !== null) {
+        connectToPermanent(child);
+        childrenToReuse.set(child.alternate as any, child);
+      }
+      if (child.tag === OffscreenComponent) {
+        // It belongs to a boundary, which always creates it again.
+        if (canContinueInside(child)) {
+          collectChildrenToReuse(child, child.alternate || parent);
+        }
+      } else if (
+        child.alternate === null &&
+        // This one takes its children apart.
+        workInProgress.tag !== SuspenseListComponent
+      ) {
+        let mounts = mountsToReuse.get(parent);
+        if (mounts === undefined) {
+          mounts = new Map();
+          mountsToReuse.set(parent, mounts);
+        }
+        mounts.set(getKeyOrIndex(child), child);
       }
     }
     child = child.sibling;
@@ -790,15 +835,7 @@ export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
   }
   if (!rendersTheSame(current, child, nextProps)) {
     childrenToReuse.delete(current);
-    if (
-      child.tag === ContextProvider &&
-      !is(child.memoizedProps.value, nextProps.value)
-    ) {
-      // What's below it read the value from before.
-      markOutdatedReadsInTree(currentRoot, child, new Set([child.type]), true);
-    }
-    // What's below it may still be.
-    collectChildrenToReuse(child);
+    reuseOnlyChildren(currentRoot, child, nextProps, current);
     return null;
   }
   child.pendingProps = child.memoizedProps;
@@ -807,6 +844,106 @@ export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
   child.flags &= ~(Placement | PlacementDEV);
   keptFibers.add(child);
   return child;
+}
+
+// It doesn't render the same, but what's below it still may.
+function reuseOnlyChildren(
+  root: FiberRoot,
+  child: Fiber,
+  nextProps: any,
+  parent: Fiber,
+): void {
+  if (
+    child.tag === ContextProvider &&
+    !is(child.memoizedProps.value, nextProps.value)
+  ) {
+    // What's below it read the value from before.
+    markOutdatedReadsInTree(root, child, new Set([child.type]), true);
+  }
+  collectChildrenToReuse(child, parent);
+}
+
+// Called when a node has new children. Replaces the ones that were just created
+// with those that had already been mounting. Returns the first one.
+export function reuseMountedChildren(
+  returnFiber: Fiber,
+  firstChild: Fiber | null,
+): Fiber | null {
+  if (
+    !enableResumingInterruptedRenders ||
+    currentRoot === null ||
+    mountsToReuse.size === 0
+  ) {
+    return firstChild;
+  }
+  const parent =
+    returnFiber.tag === OffscreenComponent &&
+    returnFiber.alternate === null &&
+    returnFiber.return !== null
+      ? returnFiber.return
+      : returnFiber;
+  const mounts = mountsToReuse.get(parent.alternate || parent);
+  if (mounts === undefined) {
+    return firstChild;
+  }
+  let first = firstChild;
+  let previous: Fiber | null = null;
+  let created = firstChild;
+  while (created !== null) {
+    let child: Fiber = created;
+    const keyOrIndex = getKeyOrIndex(created);
+    const mounted = mounts.get(keyOrIndex);
+    if (
+      created.alternate === null &&
+      mounted !== undefined &&
+      isSameKindOfMount(created, mounted)
+    ) {
+      mounts.delete(keyOrIndex);
+      if (rendersTheSame(created, mounted, created.pendingProps)) {
+        child = mounted;
+        replaceCreatedChild(created, child);
+        if (previous === null) {
+          first = child;
+        } else {
+          previous.sibling = child;
+        }
+        keptFibers.add(child);
+      } else {
+        created.mode |= mounted.mode & HasViewTransitionMode;
+        reuseOnlyChildren(currentRoot, mounted, created.pendingProps, created);
+      }
+    }
+    previous = child;
+    created = created.sibling;
+  }
+  return first;
+}
+
+function isSameKindOfMount(created: Fiber, mounted: Fiber): boolean {
+  return (
+    created.elementType === mounted.elementType &&
+    // A type can have another tag once it has rendered. Without one, that's
+    // what it is.
+    (created.elementType !== null || created.tag === mounted.tag) &&
+    (created.tag !== HostPortal ||
+      created.stateNode.containerInfo === mounted.stateNode.containerInfo)
+  );
+}
+
+function replaceCreatedChild(created: Fiber, mounted: Fiber): void {
+  const flagsFromParent = Placement | PlacementDEV | Forked;
+  mounted.pendingProps = mounted.memoizedProps;
+  mounted.return = created.return;
+  mounted.sibling = created.sibling;
+  mounted.index = created.index;
+  mounted.flags =
+    (mounted.flags & ~flagsFromParent) | (created.flags & flagsFromParent);
+  if (__DEV__) {
+    mounted._debugOwner = created._debugOwner;
+    mounted._debugStack = created._debugStack;
+    mounted._debugTask = created._debugTask;
+    mounted._debugInfo = created._debugInfo;
+  }
 }
 
 // Another render may have worked on the node since.
@@ -891,6 +1028,7 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     ((isShared || hasPartialChildren(workInProgress)) &&
       !canAddChildrenWithWork(workInProgress, resumedRender.entangledLanes))
   ) {
+    collectChildrenToReuse(workInProgress);
     renderedAt.set(workInProgress, lastChange);
     return RenderFromCurrent;
   }

@@ -463,6 +463,166 @@ describe('ReactResuming', () => {
     expect(root).toMatchRenderedOutput('[x]A1B1C1');
   });
 
+  describe('when a parent of a page that is opening renders again', () => {
+    // The app has urgent state above the page that a transition opens.
+    let setApp;
+    function createApp(Page) {
+      return function App() {
+        const [app, _setApp] = useState({input: '', page: 0});
+        setApp = _setApp;
+        return (
+          <>
+            {`[${app.input}]`}
+            {app.page === 0 ? 'Home' : <Page />}
+          </>
+        );
+      };
+    }
+
+    async function interruptAfter(Page, finished, remaining) {
+      const App = createApp(Page);
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App />));
+      startTransition(() => setApp(app => ({...app, page: 1})));
+      await waitFor(finished);
+      ReactNoop.flushSync(() => setApp(app => ({...app, input: 'x'})));
+      expect(root).toMatchRenderedOutput('[x]Home');
+      await waitForAll(remaining);
+      return root;
+    }
+
+    const names = ['A', 'B', 'C'];
+    const mounts = {
+      'keeps memoized components': Row => () =>
+        names.map(name => <Row key={name} text={name} />),
+      'keeps them without keys': Row => () => (
+        <>
+          <Row text="A" />
+          <Row text="B" />
+          <Row text="C" />
+        </>
+      ),
+      'keeps them next to other children': Row => () => [
+        'Header ',
+        names.map(name => <Row key={name} text={name} />),
+      ],
+      'keeps them in Suspense': Row => () => (
+        <Suspense fallback="Loading">
+          {names.map(name => (
+            <Row key={name} text={name} />
+          ))}
+        </Suspense>
+      ),
+      'keeps them in Activity': Row => () => (
+        <Activity>
+          {names.map(name => (
+            <Row key={name} text={name} />
+          ))}
+        </Activity>
+      ),
+    };
+    for (const description in mounts) {
+      // @gate enableResumingInterruptedRenders
+      it(`${description}`, async () => {
+        const Row = memo(function Row({text}) {
+          const [state] = useState(() => {
+            Scheduler.log('init ' + text);
+            return text;
+          });
+          return <Text text={state} />;
+        });
+        const root = await interruptAfter(
+          mounts[description](Row),
+          ['init A', 'A', 'init B', 'B'],
+          ['init C', 'C'],
+        );
+        expect(root).toMatchRenderedOutput(
+          description === 'keeps them next to other children'
+            ? '[x]Header ABC'
+            : '[x]ABC',
+        );
+      });
+    }
+
+    // @gate enableResumingInterruptedRenders
+    it('only renders what is different', async () => {
+      const Row = memo(Text);
+      let setPrefix;
+      const Prefix = React.createContext('');
+      function Rows() {
+        const prefix = useContext(Prefix);
+        return names.map(name => (
+          <Row key={name} text={name === 'B' ? prefix + name : name} />
+        ));
+      }
+      function Provider({children}) {
+        const [prefix, _setPrefix] = useState('');
+        setPrefix = _setPrefix;
+        return <Prefix value={prefix}>{children}</Prefix>;
+      }
+      const App = createApp(Rows);
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <Provider>
+            <App />
+          </Provider>,
+        ),
+      );
+      startTransition(() => setApp(app => ({...app, page: 1})));
+      await waitFor(['A', 'B']);
+      ReactNoop.flushSync(() => setPrefix('new '));
+      expect(root).toMatchRenderedOutput('[]Home');
+      await waitForAll(['new B', 'C']);
+      expect(root).toMatchRenderedOutput('[]Anew BC');
+    });
+
+    // @gate enableResumingInterruptedRenders
+    it('keeps what is in elements that had finished', async () => {
+      const Row = memo(Text);
+      const Rows = () => (
+        <>
+          <div>
+            <Row text="A" />
+            <span>
+              <Row text="B" />
+            </span>
+          </div>
+          <Row text="C" />
+          <Row text="D" />
+        </>
+      );
+      const root = await interruptAfter(Rows, ['A', 'B', 'C'], ['D']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          [x]
+          <div>
+            A<span>B</span>
+          </div>
+          {'C'}
+          {'D'}
+        </>,
+      );
+    });
+
+    // @gate enableResumingInterruptedRenders
+    it('keeps elements that are the same as before', async () => {
+      const content = (
+        <div>
+          <Text text="A" />
+          <Text text="B" />
+          <Text text="C" />
+        </div>
+      );
+      const root = await interruptAfter(() => content, ['A', 'B'], ['C']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          [x]<div>ABC</div>
+        </>,
+      );
+    });
+  });
+
   it('renders again if an external store has changed', async () => {
     let value = 'v1';
     const listeners = new Set();
