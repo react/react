@@ -96,6 +96,37 @@ describe('react-devtools-facade', () => {
     expect(tree.find(n => n.name === 'App')).toBeDefined();
   });
 
+  it('findComponents returns what is on the screen of every root while effects run', () => {
+    const tools = createTools(facade);
+    const seen = [];
+    let isReady = false;
+    function Page({isNew}) {
+      React.useLayoutEffect(() => {
+        if (isReady) {
+          const [first, second] = tools.findComponents('Page').results;
+          seen.push(
+            [first, second].map(
+              page => tools.getComponentByUid(page.firstChild).name,
+            ),
+          );
+        }
+      });
+      return isNew ? <i /> : <b />;
+    }
+    const first = ReactDOMClient.createRoot(container);
+    const second = ReactDOMClient.createRoot(document.createElement('div'));
+    act(() => first.render(<Page />));
+    act(() => second.render(<Page />));
+
+    isReady = true;
+    act(() => first.render(<Page isNew={true} />));
+    act(() => second.render(<Page isNew={true} />));
+    expect(seen).toEqual([
+      ['i', 'b'],
+      ['i', 'i'],
+    ]);
+  });
+
   it('an attached facade tracks later commits and profiles them', () => {
     function Counter({count}) {
       return <div>{'n:' + count}</div>;

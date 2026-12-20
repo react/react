@@ -612,26 +612,32 @@ export function createTreeTools(
     return {error: 'Host instance is not managed by React'};
   }
 
+  type FiberMatch = {
+    fiber: Fiber,
+    internals: RendererInternals,
+    firstChild: Fiber | null,
+  };
+
   function collectMatches(
     internals: RendererInternals,
     fiber: Fiber,
     query: string,
-    matches: Array<Fiber>,
+    matches: Array<FiberMatch>,
   ): void {
+    const children = collectChildren(fiber);
     const displayName = internals.getDisplayNameForFiber(fiber);
     if (
       displayName != null &&
       displayName.toLowerCase().indexOf(query) !== -1
     ) {
-      matches.push(fiber);
+      // The next root may be from another render, so this can't be read later.
+      const firstChild = children.length > 0 ? children[0] : null;
+      matches.push({fiber, internals, firstChild});
     }
-    const children = collectChildren(fiber);
     for (let i = 0; i < children.length; i++) {
       collectMatches(internals, children[i], query, matches);
     }
   }
-
-  type FiberMatch = {fiber: Fiber, internals: RendererInternals};
 
   /**
    * Searches for components by name (case-insensitive substring match).
@@ -656,11 +662,7 @@ export function createTreeTools(
       if (found.error != null) {
         return {error: found.error};
       }
-      const fibers: Array<Fiber> = [];
-      collectMatches(found.internals, found.fiber, query, fibers);
-      for (let i = 0; i < fibers.length; i++) {
-        allMatches.push({fiber: fibers[i], internals: found.internals});
-      }
+      collectMatches(found.internals, found.fiber, query, allMatches);
     } else {
       // eslint-disable-next-line no-for-of-loops/no-for-of-loops
       for (const [rendererID, roots] of fiberRoots) {
@@ -669,12 +671,8 @@ export function createTreeTools(
           return {error: 'Missing internals for renderer ' + rendererID};
         }
         roots.forEach(root => {
-          const fibers: Array<Fiber> = [];
           markCommitted(root.current);
-          collectMatches(internals, root.current, query, fibers);
-          for (let i = 0; i < fibers.length; i++) {
-            allMatches.push({fiber: fibers[i], internals});
-          }
+          collectMatches(internals, root.current, query, allMatches);
         });
       }
     }
@@ -687,14 +685,13 @@ export function createTreeTools(
 
     const rows: Array<TreeNode> = [];
     for (let i = 0; i < pageMatches.length; i++) {
-      const {fiber, internals} = pageMatches[i];
-      const children = collectChildren(fiber);
+      const {fiber, internals, firstChild} = pageMatches[i];
       rows.push({
         uid: getUid(fiber),
         type: getTypeTagForFiber(internals, fiber),
         name: getDisplayName(internals, fiber),
         key: fiber.key != null ? String(fiber.key) : null,
-        firstChild: children.length > 0 ? getUid(children[0]) : null,
+        firstChild: firstChild !== null ? getUid(firstChild) : null,
         nextSibling: null,
       });
     }
