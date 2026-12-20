@@ -1031,7 +1031,12 @@ describe('Activity Suspense', () => {
         setMode('visible');
       });
     });
-    assertLog(['Suspend! [Outer1]', 'Child[AB]']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? // It continues with both, so what suspended is tried once more.
+          ['Suspend! [Outer1]', 'Suspend! [Outer1]', 'Child[AB]']
+        : ['Suspend! [Outer1]', 'Child[AB]'],
+    );
     expect(root).toMatchRenderedOutput(
       <>
         Outer0
@@ -1159,13 +1164,19 @@ describe('Activity Suspense', () => {
         setInner(2);
       });
 
+      const isResuming = gate(flags => flags.enableResumingInterruptedRenders);
+      // If the second event replaces the first one, both commit together.
+      const step = isResuming ? 2 : 1;
+
       // Finish rendering and commit the in-progress render.
-      await waitForPaint(['Sibling: 1']);
+      await waitForPaint(
+        isResuming ? ['Outer: 2', 'Sibling: 2'] : ['Sibling: 1'],
+      );
       expect(root).toMatchRenderedOutput(
         <>
           <span hidden={true}>Inner: 0</span>
-          <span>Outer: 1</span>
-          <span>Sibling: 1</span>
+          <span>{'Outer: ' + step}</span>
+          <span>{'Sibling: ' + step}</span>
         </>,
       );
 
@@ -1178,18 +1189,22 @@ describe('Activity Suspense', () => {
         // is processed, even though they share the same lane. If the second
         // update were erroneously processed, then Inner would be inconsistent
         // with Outer.
-        'Inner: 1',
-        'Outer: 1',
-        'Sibling: 1',
+        'Inner: ' + step,
+        'Outer: ' + step,
+        'Sibling: ' + step,
         'Inner and outer are consistent',
       ]);
     });
-    assertLog([
-      'Inner: 2',
-      'Outer: 2',
-      'Sibling: 2',
-      'Inner and outer are consistent',
-    ]);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? []
+        : [
+            'Inner: 2',
+            'Outer: 2',
+            'Sibling: 2',
+            'Inner and outer are consistent',
+          ],
+    );
     expect(root).toMatchRenderedOutput(
       <>
         <span>Inner: 2</span>
@@ -1875,12 +1890,16 @@ describe('Activity Suspense', () => {
         setOuter(2);
       });
 
+      const isResuming = gate(flags => flags.enableResumingInterruptedRenders);
+      // If the last update replaces the one before, they commit together.
+      const step = isResuming ? 2 : 1;
+
       // Both transitions commit. The lane of the second one is still pending.
-      await waitForPaint(['Sibling1']);
+      await waitForPaint(isResuming ? ['Outer2', 'Sibling2'] : ['Sibling1']);
       expect(root).toMatchRenderedOutput(
         <>
-          <span>Outer1</span>
-          <span>Sibling1</span>
+          <span>{'Outer' + step}</span>
+          <span>{'Sibling' + step}</span>
           <span hidden={true}>Child[]</span>
         </>,
       );
@@ -1890,16 +1909,20 @@ describe('Activity Suspense', () => {
       ReactNoop.flushSync(() => {
         setMode('visible');
       });
-      assertLog(['Outer1', 'Sibling1', 'Child[AB]']);
+      assertLog(['Outer' + step, 'Sibling' + step, 'Child[AB]']);
       expect(root).toMatchRenderedOutput(
         <>
-          <span>Outer1</span>
-          <span>Sibling1</span>
+          <span>{'Outer' + step}</span>
+          <span>{'Sibling' + step}</span>
           <span>Child[AB]</span>
         </>,
       );
     });
-    assertLog(['Outer2', 'Sibling2']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? []
+        : ['Outer2', 'Sibling2'],
+    );
     expect(root).toMatchRenderedOutput(
       <>
         <span>Outer2</span>

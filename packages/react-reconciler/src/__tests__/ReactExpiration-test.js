@@ -315,7 +315,12 @@ describe('ReactExpiration', () => {
     React.startTransition(() => {
       subscribers.forEach(s => s.setState({text: '2'}));
     });
-    await waitFor(['1 [C] [render]', '1 [D] [render]']);
+    await waitFor(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? // The second update replaces the first one, so that doesn't finish.
+          ['2 [A] [render]', '2 [B] [render]', '2 [C] [render]']
+        : ['1 [C] [render]', '1 [D] [render]'],
+    );
   });
 
   it('stops yielding if CPU-bound update takes too long to finish', async () => {

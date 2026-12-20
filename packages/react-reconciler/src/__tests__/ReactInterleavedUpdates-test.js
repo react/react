@@ -77,12 +77,19 @@ describe('ReactInterleavedUpdates', () => {
         updateChildren(2);
       });
 
-      // We should continue rendering without including the interleaved updates.
-      await waitForPaint([1, 1]);
-      expect(root).toMatchRenderedOutput('111');
+      if (gate(flags => flags.enableResumingInterruptedRenders)) {
+        // They replace the ones that are rendering, so it continues with both.
+        await waitForPaint([2, 2, 2]);
+      } else {
+        // We should continue rendering without including the interleaved updates.
+        await waitForPaint([1, 1]);
+        expect(root).toMatchRenderedOutput('111');
+      }
     });
     // The interleaved updates flush in a separate render.
-    assertLog([2, 2, 2]);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders) ? [] : [2, 2, 2],
+    );
     expect(root).toMatchRenderedOutput('222');
   });
 
@@ -120,7 +127,12 @@ describe('ReactInterleavedUpdates', () => {
       });
 
       // Finish rendering the first update.
-      await waitForPaint(['C1']);
+      await waitForPaint(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? // The interleaved update replaces it.
+            ['A2', 'B2', 'C2']
+          : ['C1'],
+      );
 
       // Schedule another update. (In the regression case, this was treated
       // as a normal, non-interleaved update and it was inserted into the queue

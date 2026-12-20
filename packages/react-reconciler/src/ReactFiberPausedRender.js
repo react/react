@@ -50,12 +50,16 @@ import {
   StoreConsistency,
 } from './ReactFiberFlags';
 import {
+  DeferredLane,
   NoLane,
   NoLanes,
   includesBlockingLane,
+  includesDeferredWork,
   includesSomeLane,
+  isDeferredRender,
   isGestureRender,
   isSubsetOfLanes,
+  removeLanes,
 } from './ReactFiberLane';
 import {HasViewTransitionMode} from './ReactTypeOfMode';
 import {
@@ -575,9 +579,29 @@ export function discardPausedRenders(root: FiberRoot): void {
   }
 }
 
+// Called when a paused render continues with other lanes. What it finished is the
+// same with those, unless a node has an update that's only in one of them.
+function markDifferentUpdates(root: FiberRoot, lanes: Lanes): void {
+  const nodes = [root.current];
+  while (nodes.length > 0) {
+    const node: Fiber = nodes.pop() as any;
+    if (includesSomeLane(node.lanes, lanes)) {
+      markChanged(root, node);
+    }
+    if (includesSomeLane(node.childLanes, lanes)) {
+      let child = node.child;
+      while (child !== null) {
+        nodes.push(child);
+        child = child.sibling;
+      }
+    }
+  }
+}
+
 // Called when a render starts. If it continues a paused one, returns that.
 export function startRender(
   root: FiberRoot,
+  lanes: Lanes,
   entangledLanes: Lanes,
 ): PausedRender | null {
   if (enablePermanentTree) {
@@ -602,10 +626,15 @@ export function startRender(
   let resumed: PausedRender | null = null;
   for (let i = 0; i < pausedRenders.length; i++) {
     const paused = pausedRenders[i];
-    if (paused.entangledLanes === entangledLanes) {
-      resumed = paused;
-    } else if (!includesSomeLane(paused.entangledLanes, entangledLanes)) {
+    if (!includesSomeLane(paused.entangledLanes, entangledLanes)) {
       remaining.push(paused);
+    } else if (
+      // useDeferredValue returns something else in a deferred render.
+      isDeferredRender(paused.lanes, paused.entangledLanes) ===
+        isDeferredRender(lanes, entangledLanes) &&
+      (resumed === null || resumed.entangledLanes !== entangledLanes)
+    ) {
+      resumed = paused;
     }
   }
   root.pausedRenders = remaining.length > 0 ? remaining : null;
@@ -617,6 +646,10 @@ export function startRender(
     keptFibers.add(resumed.root);
     connectToPermanent(resumed.root);
     markOutdatedReads(root, resumed);
+    if (resumed.entangledLanes !== entangledLanes) {
+      markDifferentUpdates(root, resumed.entangledLanes ^ entangledLanes);
+      resumed.skippedLanes = removeLanes(resumed.skippedLanes, entangledLanes);
+    }
   } else if (root.pausedRenders === null) {
     root.changedNodes = null;
   }
@@ -647,8 +680,12 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
   }
   const pausedRenders = root.pausedRenders;
   if (pausedRenders !== null) {
-    const remaining = pausedRenders.filter(paused =>
-      isSubsetOfLanes(root.pendingLanes, paused.lanes),
+    const remaining = pausedRenders.filter(
+      paused =>
+        isSubsetOfLanes(root.pendingLanes, paused.lanes) ||
+        // A newer value gets another lane. The render for that can continue it.
+        (includesSomeLane(paused.entangledLanes, DeferredLane) &&
+          includesDeferredWork(root.pendingLanes)),
     );
     root.pausedRenders = remaining.length > 0 ? remaining : null;
   }
@@ -1021,11 +1058,34 @@ export const AlreadyComplete = 1;
 export const ContinueWithChildren = 2;
 export const RenderFromCurrent = 3;
 
+// If a node changed since the render was first paused, remembers that this work
+// includes that. New nodes can't have changed.
+function markRenderedNow(
+  root: FiberRoot,
+  resumed: PausedRender,
+  workInProgress: Fiber,
+): void {
+  const permanent = workInProgress.alternate;
+  if (permanent !== null && root.changedNodes !== null) {
+    const changes = root.changedNodes.get(permanent);
+    if (
+      changes !== undefined &&
+      (changes.self > resumed.startedAt || changes.below > resumed.startedAt)
+    ) {
+      resumed.renderedAt.set(workInProgress, lastChange);
+    }
+  }
+}
+
 // Called for each unit of work.
 export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
   const root = currentRoot;
   const resumed = resumedRender;
-  if (resumed === null || root === null || !keptFibers.delete(workInProgress)) {
+  if (resumed === null || root === null) {
+    return RenderNormally;
+  }
+  if (!keptFibers.delete(workInProgress)) {
+    markRenderedNow(root, resumed, workInProgress);
     return RenderNormally;
   }
   const {incomplete, notStarted, renderedAt, startedAt} = resumed;

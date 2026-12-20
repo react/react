@@ -2440,6 +2440,7 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   resetWorkInProgressStack();
   const resumedRender = startRender(
     root,
+    lanes,
     enableResumingInterruptedRenders ? getEntangledLanes(root, lanes) : NoLanes,
   );
   workInProgressRoot = root;

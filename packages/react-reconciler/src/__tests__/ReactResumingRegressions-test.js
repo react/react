@@ -79,10 +79,12 @@ describe('ReactResumingRegressions', () => {
     await waitFor(['Page:A']);
     // That fiber belongs to the paused tree now, so this creates a third one.
     ReactNoop.flushSync(() => setInput('y'));
-    // This has to render together with the first transition, so that starts
-    // over. It works on the second fiber.
+    // This has to render together with the first transition.
     startTransition(() => setCount(2));
-    await waitFor(['Page:A']);
+    if (!gate(flags => flags.enableResumingInterruptedRenders)) {
+      // So that starts over. It works on the second fiber.
+      await waitFor(['Page:A']);
+    }
     // Both fibers that `setLog` knows look like nothing is waiting.
     ReactNoop.flushSync(() => setLog(s => s + 'B'));
     assertLog(['Page:B']);

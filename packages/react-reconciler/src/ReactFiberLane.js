@@ -29,6 +29,7 @@ import {
   enableDefaultTransitionIndicator,
   enableGestureTransition,
   disableClientCache,
+  enableResumingInterruptedRenders,
 } from 'shared/ReactFeatureFlags';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {clz32} from './clz32';
@@ -326,6 +327,16 @@ export function getNextLanes(
     return NoLanes;
   }
 
+  if (enableResumingInterruptedRenders) {
+    const newerLanes = getNewerTransitionLanes(root, wipLanes);
+    if (
+      newerLanes !== NoLanes &&
+      getHighestPriorityLane(nextLanes) >= getHighestPriorityLane(wipLanes)
+    ) {
+      return wipLanes | newerLanes;
+    }
+  }
+
   // If we're already in the middle of a render, switching lanes will interrupt
   // it and we'll lose our progress. We should only do this if the new lanes are
   // higher priority.
@@ -353,6 +364,28 @@ export function getNextLanes(
   }
 
   return nextLanes;
+}
+
+// If a newer transition replaces what a render is working on, nobody waits for that
+// anymore. The render can continue with both, without losing what it finished.
+function getNewerTransitionLanes(root: FiberRoot, wipLanes: Lanes): Lanes {
+  if (
+    wipLanes === NoLanes ||
+    // A deferred render belongs to the update that it comes from, which isn't
+    // newer.
+    (wipLanes & TransitionUpdateLanes) !== wipLanes ||
+    // If it has waited for too long, it has to finish.
+    includesSomeLane(wipLanes, root.suspendedLanes | root.expiredLanes)
+  ) {
+    return NoLanes;
+  }
+  return (
+    getEntangledLanes(root, wipLanes) &
+    TransitionUpdateLanes &
+    root.pendingLanes &
+    ~root.suspendedLanes &
+    ~wipLanes
+  );
 }
 
 export function getNextLanesToFlushSync(
@@ -732,6 +765,22 @@ export function claimNextTransitionUpdateLane(): Lane {
     nextTransitionUpdateLane = TransitionLane1;
   }
   return lane;
+}
+
+// Whether a render is only the result of a deferred value. If it's batched with an
+// update, it isn't.
+export function isDeferredRender(
+  rootRenderLanes: Lanes,
+  entangledLanes: Lanes,
+): boolean {
+  return (
+    (entangledLanes & DeferredLane) !== NoLanes &&
+    (rootRenderLanes & UpdateLanes) === NoLanes
+  );
+}
+
+export function includesDeferredWork(lanes: Lanes): boolean {
+  return (lanes & TransitionDeferredLanes) !== NoLanes;
 }
 
 export function claimNextTransitionDeferredLane(): Lane {

@@ -926,13 +926,15 @@ describe('ReactTransition', () => {
         startTransition(() => {
           root.render(<App shouldSuspend={false} step={2} />);
         });
-        // We'll keep working on the first update.
-        await waitFor([
-          // Now the async component suspends
-          'Suspend! [Async]',
-          'Loading...',
-          'B1',
-        ]);
+        if (!gate(flags => flags.enableResumingInterruptedRenders)) {
+          // We'll keep working on the first update.
+          await waitFor([
+            // Now the async component suspends
+            'Suspend! [Async]',
+            'Loading...',
+            'B1',
+          ]);
+        }
         // Should not have committed loading state
         expect(root).toMatchRenderedOutput('A0B0C0');
 
@@ -1268,9 +1270,18 @@ describe('ReactTransition', () => {
         setY(2);
       });
     });
-    // The render in progress suspends. The third transition does not render
-    // without the first two: x10 is never on the screen.
-    assertLog(['Suspend! [x11 y1]', 'App', 'x11 y2']);
+    // The third transition does not render without the first two: x10 is never on
+    // the screen.
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['App', 'x11 y2']
+        : [
+            // The render in progress suspends.
+            'Suspend! [x11 y1]',
+            'App',
+            'x11 y2',
+          ],
+    );
     expect(root).toMatchRenderedOutput('x11 y2');
   });
 });

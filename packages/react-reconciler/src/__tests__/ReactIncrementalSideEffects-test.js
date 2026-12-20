@@ -732,13 +732,20 @@ describe('ReactIncrementalSideEffects', () => {
       ReactNoop.render(<Foo step={3} />);
     });
     expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={1} />);
-    // Now let's commit. We already had a commit that was pending, which will
-    // render 2.
-    await waitForPaint([]);
-    expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={2} />);
-    // If we flush the rest of the work, we should get another commit that
-    // renders 3. If it renders 2 again, that means an update was dropped.
-    await waitForAll(['Foo 3']);
+    if (gate(flags => flags.enableResumingInterruptedRenders)) {
+      // Nobody waits for 2 anymore.
+      await waitForPaint(['Foo 3']);
+      expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={3} />);
+      await waitForAll([]);
+    } else {
+      // Now let's commit. We already had a commit that was pending, which will
+      // render 2.
+      await waitForPaint([]);
+      expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={2} />);
+      // If we flush the rest of the work, we should get another commit that
+      // renders 3. If it renders 2 again, that means an update was dropped.
+      await waitForAll(['Foo 3']);
+    }
     expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={3} />);
   });
 
