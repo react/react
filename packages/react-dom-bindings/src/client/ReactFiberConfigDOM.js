@@ -431,6 +431,21 @@ export function prepareForCommit(containerInfo: Container): Object | null {
   return activeInstance;
 }
 
+// If this moved in the DOM, it would lose its focus or the selected text.
+export function getFiberInUse(containerInfo: Container): Fiber | null {
+  const root: any = containerInfo.getRootNode();
+  let node: Node | null = root.activeElement || null;
+  if (node === null || node === root.body) {
+    const selection =
+      getOwnerDocumentFromRootContainer(containerInfo).getSelection();
+    node =
+      selection !== null && !selection.isCollapsed
+        ? selection.anchorNode
+        : null;
+  }
+  return node !== null ? getClosestInstanceFromNode(node) : null;
+}
+
 export function beforeActiveInstanceBlur(internalInstanceHandle: Object): void {
   if (enableCreateEventHandleAPI) {
     ReactBrowserEventEmitterSetEnabled(true);

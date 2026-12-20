@@ -68,6 +68,8 @@ import {
   createFiberFromPortal,
   createFiberFromThrow,
 } from './ReactFiber';
+import {getFiberInUse} from './ReactFiberConfig';
+import {getRootHostContainer} from './ReactFiberHostContext';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {canRenderPartialChildren} from './ReactFiberPermanentTree';
 import {
@@ -551,10 +553,32 @@ function createChildReconciler(
     }
   }
 
+  function getChildInUse(
+    returnFiber: Fiber,
+    firstChild: Fiber | null,
+  ): Fiber | null {
+    let fiber = getFiberInUse(getRootHostContainer());
+    while (fiber !== null) {
+      const parent: Fiber | null = fiber.return;
+      if (parent === returnFiber || parent === returnFiber.alternate) {
+        let child = firstChild;
+        while (child !== null && child.alternate !== fiber) {
+          child = child.sibling;
+        }
+        return child;
+      }
+      fiber = parent;
+    }
+    return null;
+  }
+
   // Placing children one by one keeps every child that comes after the last one
   // that stayed. If the last child moves to the front, that moves all of the
-  // others. This keeps as many as possible in place instead.
-  function minimizeMoves(firstChild: Fiber | null): void {
+  // others. This keeps as many as possible in place instead. But if one of them
+  // has the focus, that one stays, and the others move around it.
+  function minimizeMoves(returnFiber: Fiber, firstChild: Fiber | null): void {
+    const childInUse = getChildInUse(returnFiber, firstChild);
+    let isBefore = true;
     // For each length, the child with the lowest old index that a run of children
     // in the right order can end with.
     const ends: Array<Fiber> = [];
@@ -562,7 +586,17 @@ function createChildReconciler(
     let child = firstChild;
     while (child !== null) {
       const current = child.alternate;
-      if (current !== null) {
+      if (child === childInUse) {
+        isBefore = false;
+      } else if (current !== null) {
+        child.flags |= Placement;
+      }
+      if (
+        current !== null &&
+        (childInUse === null ||
+          child === childInUse ||
+          current.index < (childInUse.alternate as any).index === isBefore)
+      ) {
         let low = 0;
         let high = ends.length;
         while (low < high) {
@@ -577,7 +611,6 @@ function createChildReconciler(
           previousInRun.set(child, ends[low - 1]);
         }
         ends[low] = child;
-        child.flags |= Placement;
       }
       child = child.sibling;
     }
@@ -1413,6 +1446,7 @@ function createChildReconciler(
 
     if (enablePermanentTree && didMove) {
       minimizeMoves(
+        returnFiber,
         lastInOrder === null ? resultingFirstChild : lastInOrder.sibling,
       );
     }
@@ -1727,6 +1761,7 @@ function createChildReconciler(
 
     if (enablePermanentTree && didMove) {
       minimizeMoves(
+        returnFiber,
         lastInOrder === null ? resultingFirstChild : lastInOrder.sibling,
       );
     }

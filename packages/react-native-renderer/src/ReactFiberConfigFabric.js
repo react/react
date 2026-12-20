@@ -633,6 +633,10 @@ export function replaceContainerChildren(
 
 export {getClosestInstanceFromNode as getInstanceFromNode};
 
+export function getFiberInUse(): null {
+  return null;
+}
+
 export function beforeActiveInstanceBlur(
   internalInstanceHandle: InternalInstanceHandle,
 ) {

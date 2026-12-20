@@ -520,6 +520,10 @@ export function getCurrentGestureOffset(provider: GestureTimeline): number {
   return 0;
 }
 
+export function getFiberInUse(): null {
+  return null;
+}
+
 export function beforeActiveInstanceBlur(internalInstanceHandle: Object) {
   // noop
 }

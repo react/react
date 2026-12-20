@@ -581,6 +581,10 @@ export function getInstanceFromNode(node): null {
   return null;
 }
 
+export function getFiberInUse(): null {
+  return null;
+}
+
 export function beforeActiveInstanceBlur(internalInstanceHandle: Object) {
   // noop
 }

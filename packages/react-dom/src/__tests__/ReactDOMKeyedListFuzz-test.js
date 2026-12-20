@@ -306,6 +306,73 @@ describe('ReactDOMKeyedListFuzz', () => {
     }
   });
 
+  // Moving a node takes away its focus.
+  // @gate enablePermanentTree
+  it('does not move what has the focus or the selected text', async () => {
+    const Row = ({id}) => (
+      <li>
+        <input id={id} />
+        <p>{id}</p>
+      </li>
+    );
+    const App = ({items}) => (
+      <ul>
+        {items.map(id => (
+          <Row key={id} id={id} />
+        ))}
+      </ul>
+    );
+    const root = ReactDOMClient.createRoot(container);
+    const start = ['a', 'b', 'c', 'd', 'e'];
+    const orders = [
+      ['e', 'a', 'b', 'c', 'd'],
+      ['b', 'c', 'd', 'e', 'a'],
+      ['e', 'd', 'c', 'b', 'a'],
+      ['c', 'new', 'a', 'e'],
+    ];
+    const blurs = [];
+    for (let i = 0; i < orders.length; i++) {
+      for (let j = 0; j < orders[i].length; j++) {
+        const id = orders[i][j];
+        if (id === 'new') {
+          continue;
+        }
+        for (let k = 0; k < 2; k++) {
+          const usesFocus = k === 0;
+          await act(() => root.render(<App items={start} />));
+          const input = document.getElementById(id);
+          const row = input.parentNode;
+          if (usesFocus) {
+            input.addEventListener('blur', () => blurs.push(id), {once: true});
+            input.focus();
+          } else {
+            document.activeElement.blur();
+            blurs.length = 0;
+            document.getSelection().selectAllChildren(row.lastChild);
+          }
+          const moved = [];
+          const insertBefore = row.parentNode.insertBefore;
+          row.parentNode.insertBefore = function (node, before) {
+            moved.push(node);
+            return insertBefore.call(this, node, before);
+          };
+          await act(() => root.render(<App items={orders[i]} />));
+          delete row.parentNode.insertBefore;
+          expect(moved).not.toContain(row);
+          expect(blurs).toEqual([]);
+          expect(
+            Array.from(row.parentNode.children, li => li.firstChild.id),
+          ).toEqual(orders[i]);
+          if (usesFocus) {
+            expect(document.activeElement).toBe(input);
+          } else {
+            expect(document.getSelection().toString()).toBe(id);
+          }
+        }
+      }
+    }
+  });
+
   it('keeps what something else added when all children are removed', async () => {
     const App = ({items}) => (
       <ul>
