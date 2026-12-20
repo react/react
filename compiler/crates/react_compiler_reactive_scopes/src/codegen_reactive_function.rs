@@ -243,6 +243,9 @@ pub fn codegen_function(
     if cache_count != 0 {
         let mut preface: Vec<Statement> = Vec::new();
         let cache_name = cx.synthesize_name("$");
+        let memo_cache_name = cx.env.memo_cache_name.as_ref().ok_or_else(|| {
+            invariant_err("Expected the memo cache import to have a local name", None)
+        })?;
 
         // const $ = _c(N)
         preface.push(Statement::VariableDeclaration(VariableDeclaration {
@@ -253,9 +256,7 @@ pub fn codegen_function(
                 init: Some(Box::new(Expression::CallExpression(
                     ast_expr::CallExpression {
                         base: BaseNode::typed("CallExpression"),
-                        callee: Box::new(Expression::Identifier(make_identifier(
-                            &cx.env.memo_cache_name,
-                        ))),
+                        callee: Box::new(Expression::Identifier(make_identifier(memo_cache_name))),
                         arguments: vec![Expression::NumericLiteral(NumericLiteral {
                             base: BaseNode::typed("NumericLiteral"),
                             value: cache_count as f64,
