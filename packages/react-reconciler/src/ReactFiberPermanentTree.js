@@ -38,10 +38,7 @@ import {
   Fragment,
   FunctionComponent,
   HostComponent,
-  HostHoistable,
-  HostPortal,
   HostRoot,
-  HostSingleton,
   HostText,
   MemoComponent,
   Mode,
@@ -105,7 +102,8 @@ export function canRenderPartialChildren(
   );
 }
 
-// A view transition names all the elements that it finds first.
+// A view transition names all the elements that it finds first, also those in
+// portals and singletons.
 function isDirectlyInViewTransition(fiber: Fiber): boolean {
   let node: Fiber | null = fiber;
   while (node !== null) {
@@ -113,10 +111,7 @@ function isDirectlyInViewTransition(fiber: Fiber): boolean {
       case ViewTransitionComponent:
         return true;
       case HostRoot:
-      case HostPortal:
       case HostComponent:
-      case HostHoistable:
-      case HostSingleton:
         return false;
     }
     node = node.return;

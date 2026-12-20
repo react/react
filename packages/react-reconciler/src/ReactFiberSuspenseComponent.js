@@ -17,6 +17,7 @@ import type {CapturedValue} from './ReactCapturedValue';
 
 import {SuspenseComponent, SuspenseListComponent} from './ReactWorkTags';
 import {NoFlags, DidCapture} from './ReactFiberFlags';
+import {getParentOfChildren} from './ReactFiberPermanentFiber';
 import {
   isSuspenseInstancePending,
   isSuspenseInstanceFallback,
@@ -91,9 +92,16 @@ export function findFirstSuspended(row: Fiber): null | Fiber {
         return node;
       }
     } else if (node.child !== null) {
-      node.child.return = node;
-      node = node.child;
-      continue;
+      const parent = getParentOfChildren(node);
+      if (parent === node) {
+        node.child.return = node;
+        node = node.child;
+        continue;
+      }
+      const suspended = findFirstSuspended(parent);
+      if (suspended !== null) {
+        return suspended;
+      }
     }
     if (node === row) {
       return null;

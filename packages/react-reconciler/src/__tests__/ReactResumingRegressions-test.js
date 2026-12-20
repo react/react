@@ -1229,4 +1229,112 @@ describe('ReactResumingRegressions', () => {
       );
     });
   });
+
+  describe('when an effect updates a root that waits for its commit', () => {
+    let first;
+    let setOther;
+    let log;
+    // The other root is ready, but what's in it hasn't loaded.
+    async function createRoots() {
+      log = [];
+      function Other() {
+        const [other, _setOther] = useState(0);
+        setOther = _setOther;
+        return other;
+      }
+      const second = ReactNoop.createRoot();
+      await act(() => second.render(<Other key="a" />));
+      await act(() =>
+        startTransition(() =>
+          second.render([
+            <Other key="a" />,
+            <suspensey-thing key="b" src="A" timeout={100} />,
+          ]),
+        ),
+      );
+      expect(second).toMatchRenderedOutput('0');
+      first = ReactNoop.createRoot();
+    }
+
+    // @gate enableSuspenseyImages
+    it('still cleans up what was deleted', async () => {
+      await createRoots();
+      function Child() {
+        useEffect(() => () => log.push('cleanup'), []);
+        return null;
+      }
+      function Notifier({isShown}) {
+        React.useLayoutEffect(() => {
+          if (!isShown) {
+            setOther(1);
+          }
+        }, [isShown]);
+        return null;
+      }
+      const App = ({isShown}) => (
+        <div>
+          {isShown && <Child />}
+          <Notifier isShown={isShown} />
+        </div>
+      );
+      await act(() => first.render(<App isShown={true} />));
+      await act(() => first.render(<App isShown={false} />));
+      expect(log).toEqual(['cleanup']);
+    });
+
+    // @gate enableSuspenseyImages
+    it('does not create what is next to a deleted component again', async () => {
+      await createRoots();
+      function Child() {
+        useEffect(() => () => setOther(1), []);
+        return null;
+      }
+      const App = ({isShown, count}) => (
+        <div>
+          {isShown && <Child />}
+          <b />
+          <i>{count}</i>
+        </div>
+      );
+      await act(() => first.render(<App isShown={true} count={0} />));
+      await act(() => first.render(<App isShown={false} count={0} />));
+      await act(() => first.render(<App isShown={false} count={1} />));
+      expect(first).toMatchRenderedOutput(
+        <div>
+          <b />
+          <i>1</i>
+        </div>,
+      );
+    });
+
+    // @gate enableSuspenseyImages
+    it('calls componentDidUpdate with the previous props', async () => {
+      await createRoots();
+      function Notifier({count}) {
+        React.useLayoutEffect(() => {
+          if (count === 1) {
+            setOther(1);
+          }
+        }, [count]);
+        return null;
+      }
+      class Counter extends React.Component {
+        componentDidUpdate(previousProps) {
+          log.push([previousProps.count, this.props.count]);
+        }
+        render() {
+          return this.props.count;
+        }
+      }
+      const App = ({count}) => (
+        <>
+          <Notifier count={count} />
+          <Counter count={count} />
+        </>
+      );
+      await act(() => first.render(<App count={0} />));
+      await act(() => first.render(<App count={1} />));
+      expect(log).toEqual([[0, 1]]);
+    });
+  });
 });

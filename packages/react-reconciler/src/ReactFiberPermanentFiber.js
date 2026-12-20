@@ -47,6 +47,18 @@ export function hasPartialChildren(workInProgress: Fiber): boolean {
   );
 }
 
+// Children that a fiber shares with the permanent one point to that one. To walk
+// through them, use what this returns as their parent.
+export function getParentOfChildren(fiber: Fiber): Fiber {
+  const permanent = fiber.alternate;
+  return enablePermanentTree &&
+    fiber.renderId !== PermanentFiberId &&
+    permanent !== null &&
+    permanent.child === fiber.child
+    ? permanent
+    : fiber;
+}
+
 // If a fiber was worked on in the render that's committing, returns the fiber
 // that has the result.
 function getFinishedFiber(fiber: Fiber | null, renderId: number): Fiber | null {

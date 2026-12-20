@@ -182,7 +182,10 @@ import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
 import {transferActualDuration} from './ReactProfilerTimer';
 import {canHavePartialChildren} from './ReactFiberPermanentTree';
-import {hasPartialChildren} from './ReactFiberPermanentFiber';
+import {
+  getParentOfChildren,
+  hasPartialChildren,
+} from './ReactFiberPermanentFiber';
 import {popTreeContext, pushTreeFork} from './ReactFiberTreeContext';
 import {popRootTransition, popTransition} from './ReactFiberTransition';
 import {
@@ -312,20 +315,30 @@ function appendAllChildren(
       ) {
         // The children in this boundary are hidden. Toggle their visibility
         // before appending.
+        const childrenParent = getParentOfChildren(node);
         const child = node.child;
         if (child !== null) {
-          child.return = node;
+          child.return = childrenParent;
         }
         appendAllChildren(
           parent,
-          node,
+          childrenParent,
           /* needsVisibilityToggle */ true,
           /* isHidden */ true,
         );
       } else if (node.child !== null) {
-        node.child.return = node;
-        node = node.child;
-        continue;
+        const childrenParent = getParentOfChildren(node);
+        if (childrenParent === node) {
+          node.child.return = node;
+          node = node.child;
+          continue;
+        }
+        appendAllChildren(
+          parent,
+          childrenParent,
+          needsVisibilityToggle,
+          isHidden,
+        );
       }
       if (node === workInProgress) {
         return;
@@ -389,22 +402,36 @@ function appendAllChildrenToContainer(
       ) {
         // The children in this boundary are hidden. Toggle their visibility
         // before appending.
+        const childrenParent = getParentOfChildren(node);
         const child = node.child;
         if (child !== null) {
-          child.return = node;
+          child.return = childrenParent;
         }
         appendAllChildrenToContainer(
           containerChildSet,
-          node,
+          childrenParent,
           /* needsVisibilityToggle */ true,
           /* isHidden */ true,
         );
 
         hasOffscreenComponentChild = true;
       } else if (node.child !== null) {
-        node.child.return = node;
-        node = node.child;
-        continue;
+        const childrenParent = getParentOfChildren(node);
+        if (childrenParent === node) {
+          node.child.return = node;
+          node = node.child;
+          continue;
+        }
+        if (
+          appendAllChildrenToContainer(
+            containerChildSet,
+            childrenParent,
+            needsVisibilityToggle,
+            isHidden,
+          )
+        ) {
+          hasOffscreenComponentChild = true;
+        }
       }
       node = node as Fiber;
       if (node === workInProgress) {

@@ -379,4 +379,51 @@ describe('ReactDOMSettledTree', () => {
       '<div><i>x</i><ul><li>1</li><li>1</li></ul></div>',
     );
   });
+
+  // @gate enableSuspenseList
+  it('does not leave an element if the mouse moves between two SuspenseLists', async () => {
+    const SuspenseList = React.unstable_SuspenseList;
+    const log = [];
+    const setPending = [];
+    const never = new Promise(() => {});
+    function Async({index}) {
+      const [isPending, _setPending] = React.useState(false);
+      setPending[index] = _setPending;
+      return isPending ? React.use(never) : <p />;
+    }
+    const First = React.memo(() => <b>first</b>);
+    const Second = React.memo(() => <i>second</i>);
+    function List({index, children}) {
+      return (
+        <SuspenseList revealOrder="forwards" tail="visible">
+          {children}
+          <React.Suspense fallback="Loading">
+            <Async index={index} />
+          </React.Suspense>
+        </SuspenseList>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <div
+          onMouseEnter={() => log.push('enter')}
+          onMouseLeave={() => log.push('leave')}>
+          <List index={0}>
+            <First />
+          </List>
+          <List index={1}>
+            <Second />
+          </List>
+        </div>,
+      ),
+    );
+    await act(() => setPending[0](true));
+    await act(() => setPending[1](true));
+    const b = container.querySelector('b');
+    const i = container.querySelector('i');
+    moveMouse(b, i);
+    moveMouse(i, b);
+    expect(log).toEqual([]);
+  });
 });

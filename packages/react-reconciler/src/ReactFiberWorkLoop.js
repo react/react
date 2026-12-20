@@ -2185,7 +2185,11 @@ function pauseUncommittedRenders(root: FiberRoot): void {
 }
 
 function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
-  settlePermanentTree();
+  if (lanes !== NoLanes) {
+    // Without lanes this only resets the root, and that can happen while the
+    // effects of another one still run.
+    settlePermanentTree();
+  }
   if (enableProfilerTimer && enableComponentPerformanceTrack) {
     // The order of tracks within a group are determined by the earliest start time.
     // Are tracks should show up in priority order and we should ideally always show

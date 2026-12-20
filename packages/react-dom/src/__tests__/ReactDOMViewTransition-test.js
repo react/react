@@ -10,6 +10,7 @@
 'use strict';
 
 let React;
+let ReactDOM;
 let ReactDOMClient;
 let Activity;
 let Suspense;
@@ -27,6 +28,7 @@ describe('ReactDOMViewTransition', () => {
   beforeEach(() => {
     jest.resetModules();
     React = require('react');
+    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
@@ -1963,13 +1965,15 @@ describe('ReactDOMViewTransition', () => {
       ]);
     });
 
-    // @gate enableViewTransition
-    it('gives each element of a component its own name', async () => {
+    async function expectNameForEachElement(where) {
+      if (!gate(flags => flags.enableViewTransition)) {
+        return;
+      }
       const names = [];
       const collect = () =>
         names.push(
           Array.from(
-            container.querySelectorAll('h1, p'),
+            document.querySelectorAll('h1, p'),
             element => element.style.viewTransitionName,
           ).filter(name => name !== '' && name !== 'none'),
         );
@@ -1997,12 +2001,31 @@ describe('ReactDOMViewTransition', () => {
           </>
         );
       }
-      const root = ReactDOMClient.createRoot(container);
+      const root = ReactDOMClient.createRoot(
+        where === 'document' ? document : container,
+      );
+      const portal = document.createElement('div');
+      document.body.appendChild(portal);
       await act(() =>
         root.render(
-          <ViewTransition name="card">
-            <Card />
-          </ViewTransition>,
+          where === 'document' ? (
+            <html>
+              <head />
+              <ViewTransition name="card">
+                <body>
+                  <Card />
+                </body>
+              </ViewTransition>
+            </html>
+          ) : (
+            <ViewTransition name="card">
+              {where === 'portal' ? (
+                ReactDOM.createPortal(<Card />, portal)
+              ) : (
+                <Card />
+              )}
+            </ViewTransition>
+          ),
         ),
       );
       await act(() => startTransition(() => setText('much longer')));
@@ -2011,6 +2034,22 @@ describe('ReactDOMViewTransition', () => {
       // The same one can't be there twice.
       expect(new Set(names[1]).size).toBe(names[1].length);
       expect(names[1]).toEqual(names[0]);
+
+      await act(() => root.unmount());
+      portal.remove();
+      document.body.appendChild(container);
+    }
+
+    it('gives each element of a component its own name', async () => {
+      await expectNameForEachElement('root');
+    });
+
+    it('gives each element of a component in a portal its own name', async () => {
+      await expectNameForEachElement('portal');
+    });
+
+    it('gives each element of a component in the body its own name', async () => {
+      await expectNameForEachElement('document');
     });
 
     it('does not warn about a name that is only used once', async () => {

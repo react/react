@@ -179,6 +179,7 @@ import {
   canRenderPartialChildren,
   markViewTransitionInParents,
 } from './ReactFiberPermanentTree';
+import {getParentOfChildren} from './ReactFiberPermanentFiber';
 import {
   pushHostContext,
   pushHostContainer,
@@ -3166,9 +3167,16 @@ function propagateSuspenseContextChange(
       // the list will propagate the change when it rerenders.
       scheduleSuspenseWorkOnFiber(node, renderLanes, workInProgress);
     } else if (node.child !== null) {
-      node.child.return = node;
-      node = node.child;
-      continue;
+      const parent = getParentOfChildren(node);
+      if (parent === node) {
+        node.child.return = node;
+        node = node.child;
+        continue;
+      }
+      propagateSuspenseContextChange(parent, parent.child, renderLanes);
+      if (includesSomeLane(parent.childLanes, renderLanes)) {
+        scheduleContextWorkOnParentPath(node, renderLanes, workInProgress);
+      }
     }
     if (node === workInProgress) {
       return;
