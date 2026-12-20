@@ -244,4 +244,51 @@ describe('ReactPartialChildren', () => {
       </div>,
     );
   });
+
+  it('updates a context that became the child of an element', async () => {
+    const Theme = React.createContext('light');
+    function Provider({children}) {
+      const [theme, setTheme] = useState('light');
+      set.theme = setTheme;
+      return <Theme value={theme}>{children}</Theme>;
+    }
+    function Child() {
+      const [isOn, setIsOn] = useState(false);
+      set.isOn = setIsOn;
+      return <div>{isOn ? Theme : 'off'}</div>;
+    }
+    const root = await render(
+      <Provider>
+        <Child />
+      </Provider>,
+    );
+    expect(root).toMatchRenderedOutput(<div>off</div>);
+    await act(() => set.isOn(true));
+    expect(root).toMatchRenderedOutput(<div>light</div>);
+    await act(() => set.theme('dark'));
+    expect(root).toMatchRenderedOutput(<div>dark</div>);
+  });
+
+  // @gate enableOptimisticKey
+  it('remounts a child that had an optimistic key if its key changes later', async () => {
+    let mounts = 0;
+    function Item() {
+      const [mount] = useState(() => ++mounts);
+      return 'mount ' + mount;
+    }
+    function App() {
+      const [id, setId] = useState(React.optimisticKey);
+      set.id = setId;
+      return (
+        <div>
+          <Item key={id} />
+        </div>
+      );
+    }
+    const root = await render(<App />);
+    await act(() => set.id('a'));
+    expect(root).toMatchRenderedOutput(<div>mount 1</div>);
+    await act(() => set.id('b'));
+    expect(root).toMatchRenderedOutput(<div>mount 2</div>);
+  });
 });

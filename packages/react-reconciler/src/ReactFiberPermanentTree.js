@@ -11,6 +11,7 @@ import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
 
 import {
+  enableOptimisticKey,
   enablePermanentTree,
   enableProfilerTimer,
   enableViewTransition,
@@ -124,6 +125,12 @@ function moveContent(work: Fiber, permanent: Fiber): void {
   permanent.childLanes = work.childLanes;
   permanent.subtreeFlags = work.subtreeFlags;
   permanent.ref = work.ref;
+  // Elements have some if a context is their child.
+  permanent.dependencies = work.dependencies;
+  if (enableOptimisticKey) {
+    // It may have been filled in.
+    permanent.key = work.key;
+  }
   if (permanent.tag === HostComponent && work.memoizedState === null) {
     // It has no state. That's only for forms.
     if (supportsPersistence) {
@@ -138,7 +145,6 @@ function moveContent(work: Fiber, permanent: Fiber): void {
   permanent.stateNode = work.stateNode;
   permanent.updateQueue = work.updateQueue;
   permanent.memoizedState = work.memoizedState;
-  permanent.dependencies = work.dependencies;
 }
 
 // Nodes that are too deep to continue with recursion. The order in which nodes
