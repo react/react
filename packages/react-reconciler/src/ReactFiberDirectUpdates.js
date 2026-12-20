@@ -38,7 +38,7 @@ import {
 type DirectUpdates = Array<any>;
 
 // Host components have no update queue, and function components no instance.
-function getDirectUpdates(workInProgress: Fiber): DirectUpdates | null {
+function getDirectUpdates(workInProgress: Fiber): DirectUpdates {
   return workInProgress.tag === HostComponent
     ? (workInProgress.updateQueue as any)
     : workInProgress.stateNode;
@@ -60,7 +60,7 @@ export function hasDirectUpdates(workInProgress: Fiber): boolean {
     enablePermanentTree &&
     (workInProgress.flags & HostUpdate) !== NoFlags &&
     canHaveDirectUpdates(workInProgress) &&
-    getDirectUpdates(workInProgress) !== null
+    (getDirectUpdates(workInProgress) as DirectUpdates | null) !== null
   );
 }
 
@@ -108,7 +108,11 @@ const AlwaysNeedsFiber = 3;
 type DirectUpdateStatus = 0 | 1 | 2 | 3;
 
 function isText(children: mixed): boolean {
-  return typeof children === 'string' || typeof children === 'number';
+  return (
+    typeof children === 'string' ||
+    typeof children === 'number' ||
+    typeof children === 'bigint'
+  );
 }
 
 function rendersNothing(children: mixed): boolean {

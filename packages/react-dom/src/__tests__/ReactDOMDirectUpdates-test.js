@@ -341,4 +341,20 @@ describe('ReactDOMDirectUpdates', () => {
       console.error = error;
     }
   });
+
+  it('removes a bigint that was the only child of an element', async () => {
+    function App({count}) {
+      return (
+        <div>
+          <p>{count}</p>
+        </div>
+      );
+    }
+    await act(() => root.render(<App count={BigInt(1)} />));
+    expect(container.innerHTML).toBe('<div><p>1</p></div>');
+    await act(() => root.render(<App count={BigInt(2)} />));
+    expect(container.innerHTML).toBe('<div><p>2</p></div>');
+    await act(() => root.render(<App count={null} />));
+    expect(container.innerHTML).toBe('<div><p></p></div>');
+  });
 });

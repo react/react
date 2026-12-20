@@ -2223,7 +2223,7 @@ export function cloneChildFibers(
     }
   }
 
-  let currentChild: Fiber = workInProgress.child;
+  let currentChild: Fiber = workInProgress.child as any;
   let newChild =
     reuseChild(currentChild, currentChild.pendingProps) ||
     createWorkInProgress(currentChild, currentChild.pendingProps);
@@ -2427,7 +2427,7 @@ export function reconcileChildrenInPlace(
   let child = firstChild;
   let i = 0;
   for (; i < count; i++) {
-    const nextChild: any = isList ? nextChildren[i] : nextChildren;
+    const nextChild = (isList ? nextChildren[i] : nextChildren) as any;
     if (
       nextChild === null ||
       nextChild === undefined ||
@@ -2488,6 +2488,8 @@ export function reconcileChildrenInPlace(
     } else if (
       mayHaveDirectUpdates &&
       child.ref === nextRef &&
+      // The fiber has a copy of this.
+      (!__DEV__ || nextChild._debugInfo == null) &&
       // A component somewhere below may have work, even if its element is the same.
       !includesSomeLane(child.lanes | child.childLanes, lanes) &&
       updateDirectly(workInProgress, child, nextProps) !== NeedsFiber
@@ -2499,8 +2501,11 @@ export function reconcileChildrenInPlace(
       work.return = workInProgress;
       work.sibling = null;
       work.ref = nextRef;
-      if (__DEV__ && nextChild.$$typeof === REACT_ELEMENT_TYPE) {
-        work._debugOwner = nextChild._owner;
+      if (__DEV__) {
+        work._debugInfo = nextChild._debugInfo;
+        if (nextChild.$$typeof === REACT_ELEMENT_TYPE) {
+          work._debugOwner = nextChild._owner;
+        }
       }
       if (previous === null) {
         workInProgress.child = work;

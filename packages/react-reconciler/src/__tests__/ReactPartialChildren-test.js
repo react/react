@@ -291,4 +291,26 @@ describe('ReactPartialChildren', () => {
     await act(() => set.id('b'));
     expect(root).toMatchRenderedOutput(<div>mount 2</div>);
   });
+
+  it('keeps text that a persistent renderer created again', async () => {
+    jest.resetModules();
+    React = require('react');
+    const PersistentNoop = require('react-noop-renderer/persistent');
+    ({act} = require('internal-test-utils'));
+    const App = ({first, second}) => (
+      <div>
+        {first}
+        <b>{second}</b>
+      </div>
+    );
+    const root = PersistentNoop.createRoot();
+    await act(() => root.render(<App first="a" second="a" />));
+    await act(() => root.render(<App first="b" second="a" />));
+    await act(() => root.render(<App first="b" second="b" />));
+    expect(root).toMatchRenderedOutput(
+      <div>
+        b<b>b</b>
+      </div>,
+    );
+  });
 });
