@@ -3837,6 +3837,7 @@ pub fn compile_program(mut file: File, scope: ScopeInfo, options: PluginOptions)
 
     // Initialize known referenced names from scope bindings for UID collision detection
     context.init_from_scope(&scope);
+    context.add_program_references(program, &scope);
 
     // Seed context with early ordered log entries
     context.ordered_log.extend(early_ordered_log);
