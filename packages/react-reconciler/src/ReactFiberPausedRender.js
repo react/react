@@ -549,7 +549,7 @@ export function pauseRender(
 
   if (root.pausedRenders === null) {
     root.pausedRenders = [paused];
-  } else {
+  } else if (root.pausedRenders.indexOf(paused) === -1) {
     root.pausedRenders.push(paused);
   }
 }

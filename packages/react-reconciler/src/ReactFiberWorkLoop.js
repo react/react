@@ -275,7 +275,10 @@ import {
   startGestureAnimations,
 } from './ReactFiberApplyGesture';
 import {enqueueUpdate} from './ReactFiberClassUpdateQueue';
-import {resetContextDependencies} from './ReactFiberNewContext';
+import {
+  resetContextDependencies,
+  hasChangedProvider,
+} from './ReactFiberNewContext';
 import {
   resetHooksAfterThrow,
   resetHooksOnUnwind,
@@ -2132,7 +2135,6 @@ function getPausableRender(
 ): PausableRender | null {
   if (
     workInProgressSuspendedReason === SuspendedOnError ||
-    workInProgressSuspendedReason === SuspendedOnHydration ||
     workInProgressRootConcurrentErrors !== null ||
     workInProgressRootRecoverableErrors !== null ||
     workInProgressRootRenderPhaseUpdatedLanes !== NoLanes ||
@@ -2157,6 +2159,27 @@ function getPausableRender(
 function markRenderFinished(root: FiberRoot, lanes: Lanes): void {
   if (enableResumingInterruptedRenders) {
     root.finishedRender = getPausableRender(root, lanes);
+  }
+}
+
+// Called when a render got to something that has to hydrate first. It can continue
+// after that.
+function pauseForHydration(
+  root: FiberRoot,
+  lanes: Lanes,
+  unitOfWork: Fiber,
+): void {
+  if (enableResumingInterruptedRenders) {
+    const boundaryState: SuspenseState | ActivityState =
+      unitOfWork.memoizedState;
+    if (workInProgressRootRenderPhaseUpdatedLanes === boundaryState.retryLane) {
+      // It was only scheduled to hydrate during the render, which isn't an update.
+      workInProgressRootRenderPhaseUpdatedLanes = NoLanes;
+    }
+    const render = getPausableRender(root, lanes);
+    if (render !== null) {
+      pauseRender(root, render, unitOfWork);
+    }
   }
 }
 
@@ -2894,6 +2917,7 @@ function renderRootSync(
             // TODO: I think we might not need to reset the stack here; we can
             // just yield and reset the stack when we re-enter the work loop,
             // like normal.
+            pauseForHydration(root, lanes, unitOfWork);
             resetWorkInProgressStack();
             exitStatus = RootSuspendedAtTheShell;
             break outer;
@@ -3205,6 +3229,7 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
             // Selective hydration. An update flowed into a dehydrated tree.
             // Interrupt the current render so the work loop can switch to the
             // hydration lane.
+            pauseForHydration(root, lanes, unitOfWork);
             resetWorkInProgressStack();
             workInProgressRootExitStatus = RootSuspendedAtTheShell;
             break outer;
@@ -3314,6 +3339,7 @@ function performUnitOfWork(unitOfWork: Fiber): void {
         return;
       case RenderFromCurrent:
         beginAgain(unitOfWork);
+        markBoundaryBelowChangedProvider(unitOfWork);
         break;
       default:
         break;
@@ -3635,6 +3661,21 @@ function beginAgain(unitOfWork: Fiber): void {
         break;
     }
     unitOfWork.deletions = null;
+  }
+}
+
+// A provider tells a boundary if its value changed, because what's in the boundary
+// may not have fibers that say what they read. If the provider rendered before the
+// pause, it doesn't do that again.
+function markBoundaryBelowChangedProvider(unitOfWork: Fiber): void {
+  const current = unitOfWork.alternate;
+  if (
+    current !== null &&
+    (current.tag === SuspenseComponent || current.tag === ActivityComponent) &&
+    current.memoizedState !== null &&
+    hasChangedProvider()
+  ) {
+    current.lanes = mergeLanes(current.lanes, entangledRenderLanes);
   }
 }
 
