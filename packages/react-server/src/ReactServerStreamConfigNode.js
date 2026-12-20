@@ -79,8 +79,27 @@ function writeStringChunk(destination: Destination, stringChunk: string) {
   }
 
   let target: Uint8Array = currentView as any;
+  // Avoid a subarray and the encodeInto result for short ASCII fragments.
+  // Leave full views to the normal flush path. Longer strings are cheaper
+  // to encode directly than to scan in JS first.
+  const length = stringChunk.length;
+  if (length <= 12 && writtenBytes + length < VIEW_SIZE) {
+    let i = 0;
+    for (; i < length; i++) {
+      const code = stringChunk.charCodeAt(i);
+      if (code > 0x7f) {
+        break;
+      }
+      target[writtenBytes + i] = code;
+    }
+    if (i === length) {
+      writtenBytes += length;
+      return;
+    }
+    // No bytes committed: encodeInto overwrites the ASCII prefix.
+  }
   if (writtenBytes > 0) {
-    target = (currentView as any as Uint8Array).subarray(writtenBytes);
+    target = target.subarray(writtenBytes);
   }
   const {read, written} = textEncoder.encodeInto(stringChunk, target);
   writtenBytes += written;
