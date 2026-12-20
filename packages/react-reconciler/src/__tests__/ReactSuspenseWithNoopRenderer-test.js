@@ -1160,7 +1160,15 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Loading..." />);
 
       // Restart and render the complete content.
-      await waitForAll(['A', 'B']);
+      await waitForAll(
+        gate(
+          flags =>
+            flags.enableResumingInterruptedRenders &&
+            !flags.enableSuspenseThrottleConfig,
+        )
+          ? ['B']
+          : ['A', 'B'],
+      );
 
       if (gate(flags => flags.alwaysThrottleRetries)) {
         // Correct behavior:
@@ -3354,7 +3362,7 @@ describe('ReactSuspenseWithNoopRenderer', () => {
     },
   );
 
-  // @gate enableRetryLaneExpiration
+  // @gate enableRetryLaneExpiration || enableResumingInterruptedRenders
   it('recurring updates in siblings should not block expensive content in suspense boundary from committing', async () => {
     const {useState} = React;
 
@@ -3424,7 +3432,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
 
     await waitForMicrotasks();
     Scheduler.unstable_flushNumberOfYields(1);
-    assertLog(['Async', 'A', 'B', 'C']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? []
+        : ['Async', 'A', 'B', 'C'],
+    );
 
     expect(root).toMatchRenderedOutput(
       <>

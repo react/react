@@ -851,8 +851,9 @@ function collectChildrenToReuse(
         childrenToReuse.set(child.alternate as any, child);
       }
       if (child.tag === OffscreenComponent) {
-        // It belongs to a boundary, which always creates it again.
-        if (canContinueInside(child)) {
+        // It belongs to a boundary, which always creates it again. If that was
+        // about to replace its fallback, what's in it is kept too.
+        if (child.memoizedState === null) {
           collectChildrenToReuse(child, child.alternate || parent);
         }
       } else if (child.alternate === null) {
