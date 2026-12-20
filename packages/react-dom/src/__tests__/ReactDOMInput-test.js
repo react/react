@@ -1472,12 +1472,17 @@ describe('ReactDOMInput', () => {
     assertInputTrackingIsCurrent(container);
   });
 
-  it('warns when different radio buttons are checked by default during hydration', async () => {
+  it('warns when defaultChecked changes or is omitted during hydration', async () => {
     function Group({first}) {
       return (
         <>
           <input type="radio" name="group" defaultChecked={first} />
           <input type="radio" name="group" defaultChecked={!first} />
+          {first ? (
+            <input type="checkbox" defaultChecked={true} />
+          ) : (
+            <input type="checkbox" />
+          )}
         </>
       );
     }
@@ -1504,16 +1509,40 @@ describe('ReactDOMInput', () => {
         '      type="radio"\n' +
         '      name="group"\n' +
         '+     defaultChecked={false}\n' +
-        '-     defaultChecked=""\n' +
+        '-     defaultChecked={true}\n' +
         '    >\n' +
         '    <input\n' +
         '      type="radio"\n' +
         '      name="group"\n' +
         '+     defaultChecked={true}\n' +
-        '-     defaultChecked={null}\n' +
+        '-     defaultChecked={false}\n' +
+        '    >\n' +
+        '    <input\n' +
+        '      type="checkbox"\n' +
+        '-     defaultChecked={true}\n' +
         '    >\n' +
         '\n    in input (at **)\n    in Group (at **)',
     ]);
+  });
+
+  it('does not warn for matching defaults or controlled inputs during hydration', async () => {
+    function Group({checked}) {
+      return (
+        <>
+          <input type="checkbox" defaultChecked={true} />
+          <input type="checkbox" defaultChecked={false} />
+          <input type="checkbox" checked={checked} readOnly={true} />
+          <input type="checkbox" checked={!checked} readOnly={true} />
+        </>
+      );
+    }
+    const div = document.createElement('div');
+    div.innerHTML = ReactDOMServer.renderToString(<Group checked={true} />);
+    div.firstChild.checked = false;
+    await act(async () => {
+      ReactDOMClient.hydrateRoot(div, <Group checked={false} />);
+    });
+    expect(div.firstChild.checked).toBe(false);
   });
 
   it('should hydrate controlled radio buttons', async () => {

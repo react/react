@@ -2606,6 +2606,21 @@ function diffHydratedGenericElement(
   extraAttributes: Set<string>,
   serverDifferences: {[propName: string]: mixed},
 ) {
+  if (
+    tag === 'input' &&
+    props.checked == null &&
+    props.suppressHydrationWarning !== true
+  ) {
+    const defaultChecked = props.defaultChecked;
+    const clientChecked =
+      !!defaultChecked &&
+      typeof defaultChecked !== 'function' &&
+      typeof defaultChecked !== 'symbol';
+    const serverChecked = domElement.hasAttribute('checked');
+    if (serverChecked !== clientChecked) {
+      serverDifferences.defaultChecked = serverChecked;
+    }
+  }
   for (const propKey in props) {
     if (!props.hasOwnProperty(propKey)) {
       continue;
@@ -2644,21 +2659,10 @@ function diffHydratedGenericElement(
       case 'checked': // TODO: Only ignore them on controlled tags.
       case 'selected':
       case 'defaultValue':
+      case 'defaultChecked':
       case 'innerHTML':
       case 'ref':
         // Noop
-        continue;
-      case 'defaultChecked':
-        if (tag === 'input' && props.checked == null) {
-          hydrateBooleanAttribute(
-            domElement,
-            propKey,
-            'checked',
-            value,
-            extraAttributes,
-            serverDifferences,
-          );
-        }
         continue;
       case 'dangerouslySetInnerHTML':
         const serverHTML = domElement.innerHTML;
