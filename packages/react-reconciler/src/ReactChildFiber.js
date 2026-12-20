@@ -70,7 +70,10 @@ import {
 } from './ReactFiber';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {canRenderPartialChildren} from './ReactFiberPermanentTree';
-import {hasPartialChildren} from './ReactFiberPermanentFiber';
+import {
+  hasPartialChildren,
+  getOnlyChildWithWork,
+} from './ReactFiberPermanentFiber';
 import {PartialChildrenMode} from './ReactTypeOfMode';
 import {
   canHaveDirectUpdates,
@@ -2261,6 +2264,20 @@ export function cloneChildFibers(
     !needsToRemountChild(workInProgress)
   ) {
     // Only work on the children that have work.
+    const only = getOnlyChildWithWork(current);
+    if (
+      only !== null &&
+      includesSomeLane(only.lanes | only.childLanes, renderLanes)
+    ) {
+      const work =
+        reuseChild(only, only.pendingProps) ||
+        createWorkInProgress(only, only.pendingProps);
+      work.return = workInProgress;
+      work.sibling = null;
+      workInProgress.child = work;
+      workInProgress.mode |= PartialChildrenMode;
+      return;
+    }
     let previous: Fiber | null = null;
     let child: Fiber | null = workInProgress.child;
     while (child !== null) {

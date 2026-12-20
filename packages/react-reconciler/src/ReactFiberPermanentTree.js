@@ -20,6 +20,7 @@ import {
 import {clearDirectUpdates} from './ReactFiberDirectUpdates';
 import {
   hasPartialChildren,
+  forgetChildWithWork,
   markTreeSettled,
   unsettledRootFiber,
 } from './ReactFiberPermanentFiber';
@@ -28,6 +29,7 @@ import {
   updateFragmentInstanceFiber,
 } from './ReactFiberConfig';
 import {
+  NoLanes,
   includesOnlyViewTransitionEligibleLanes,
   isGestureRender,
 } from './ReactFiberLane';
@@ -160,6 +162,9 @@ function moveContent(work: Fiber, permanent: Fiber): void {
     return;
   }
   permanent.childLanes = work.childLanes;
+  if (work.childLanes !== NoLanes) {
+    forgetChildWithWork(permanent);
+  }
   permanent.subtreeFlags = work.subtreeFlags;
   permanent.ref = work.ref;
   // Elements have some if a context is their child.

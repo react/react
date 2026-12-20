@@ -350,4 +350,83 @@ describe('ReactPartialChildren', () => {
     Scheduler.unstable_clearLog();
     expect(root).toMatchRenderedOutput(<div>111</div>);
   });
+
+  describe('in a long list', () => {
+    let setTheme;
+    async function renderList() {
+      const Context = React.createContext(0);
+      const Themed = React.memo(function Themed({name}) {
+        return <span prop={name + ':' + React.useContext(Context)} />;
+      });
+      const children = Array.from({length: 60}, (_, index) =>
+        index % 20 === 5 ? (
+          <Themed key={index} name={'themed' + index} />
+        ) : (
+          <State key={index} name={'row' + index + ':'} />
+        ),
+      );
+      function App() {
+        const [theme, _setTheme] = useState(0);
+        setTheme = _setTheme;
+        return (
+          <Context value={theme}>
+            <div>{children}</div>
+          </Context>
+        );
+      }
+      return render(<App />);
+    }
+    // What isn't 0.
+    function getChanged(root) {
+      return root
+        .getChildrenAsJSX()
+        .props.children.map(child => child.props.prop)
+        .filter(prop => !prop.endsWith(':0'));
+    }
+
+    it('updates several rows', async () => {
+      const root = await renderList();
+      await act(() => set['row40:'](1));
+      expect(getChanged(root)).toEqual(['row40:1']);
+      await act(() => {
+        set['row50:'](1);
+        set['row41:'](1);
+        set['row2:'](1);
+      });
+      expect(getChanged(root)).toEqual([
+        'row2:1',
+        'row40:1',
+        'row41:1',
+        'row50:1',
+      ]);
+    });
+
+    it('updates a row while another one has an update that waits', async () => {
+      const root = await renderList();
+      await act(async () => {
+        React.startTransition(() => set['row40:'](1));
+        ReactNoop.flushSync(() => set['row50:'](1));
+        expect(getChanged(root)).toEqual(['row50:1']);
+        ReactNoop.flushSync(() => set['row51:'](1));
+        expect(getChanged(root)).toEqual(['row50:1', 'row51:1']);
+      });
+      expect(getChanged(root)).toEqual(['row40:1', 'row50:1', 'row51:1']);
+      await act(() => set['row40:'](2));
+      expect(getChanged(root)).toEqual(['row40:2', 'row50:1', 'row51:1']);
+    });
+
+    it('updates a row together with those that read a context', async () => {
+      const root = await renderList();
+      await act(() => {
+        set['row40:'](1);
+        setTheme(1);
+      });
+      expect(getChanged(root)).toEqual([
+        'themed5:1',
+        'themed25:1',
+        'row40:1',
+        'themed45:1',
+      ]);
+    });
+  });
 });

@@ -29,7 +29,7 @@ import {NoFlags, Placement, Hydrating} from './ReactFiberFlags';
 import {HostRoot, OffscreenComponent} from './ReactWorkTags';
 import {OffscreenVisible} from './ReactFiberOffscreenComponent';
 import {markUpdatedWhilePaused} from './ReactFiberPausedRender';
-import {getPermanentFiber} from './ReactFiberPermanentFiber';
+import {getPermanentFiber, markChildWithWork} from './ReactFiberPermanentFiber';
 
 export type ConcurrentUpdate = {
   next: ConcurrentUpdate,
@@ -263,6 +263,7 @@ function markUpdateLaneFromFiberToRoot(
   let node = sourceFiber;
   while (parentOrPausedParent !== null) {
     const parent = getPermanentFiber(parentOrPausedParent);
+    markChildWithWork(parent, node);
     parent.childLanes = mergeLanes(parent.childLanes, lane);
     alternate = parent.alternate;
     if (alternate !== null) {

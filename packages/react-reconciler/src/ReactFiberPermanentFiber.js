@@ -11,6 +11,7 @@ import type {Fiber} from './ReactInternalTypes';
 
 import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 
+import {NoLanes} from './ReactFiberLane';
 import {NoMode, PartialChildrenMode} from './ReactTypeOfMode';
 
 // This doesn't import the rest of the reconciler, because some of what uses it
@@ -167,4 +168,42 @@ export function getCurrentSibling(fiber: Fiber): Fiber | null {
         getCurrentFiber(parent),
         unsettledRenderId,
       );
+}
+
+// For parents with many children, the only one that has work. A render can go
+// straight to it, instead of looking at all of them.
+const onlyChildWithWork: WeakMap<Fiber, Fiber> = new WeakMap();
+const MANY_CHILDREN = 32;
+// Most parents never have one.
+let hasOnlyChildWithWork: boolean = false;
+
+// Called before an update is added to the lanes of a parent.
+export function markChildWithWork(parent: Fiber, child: Fiber): void {
+  if (!enablePermanentTree) {
+    return;
+  }
+  if (parent.childLanes === NoLanes && child.index >= MANY_CHILDREN) {
+    onlyChildWithWork.set(parent, child);
+    hasOnlyChildWithWork = true;
+  } else if (
+    hasOnlyChildWithWork &&
+    (parent.childLanes === NoLanes || onlyChildWithWork.get(parent) !== child)
+  ) {
+    onlyChildWithWork.delete(parent);
+  }
+}
+
+// Called when any of the children may have work now.
+export function forgetChildWithWork(parent: Fiber): void {
+  if (hasOnlyChildWithWork) {
+    onlyChildWithWork.delete(parent);
+  }
+}
+
+export function getOnlyChildWithWork(parent: Fiber): Fiber | null {
+  if (!hasOnlyChildWithWork) {
+    return null;
+  }
+  const child = onlyChildWithWork.get(parent);
+  return child !== undefined && child.return === parent ? child : null;
 }

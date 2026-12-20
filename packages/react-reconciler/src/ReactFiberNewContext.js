@@ -32,7 +32,11 @@ import {
   isSubsetOfLanes,
   mergeLanes,
 } from './ReactFiberLane';
-import {getParentOfChildren} from './ReactFiberPermanentFiber';
+import {
+  forgetChildWithWork,
+  getParentOfChildren,
+  getPermanentFiber,
+} from './ReactFiberPermanentFiber';
 import {
   NoFlags,
   DidPropagateContext,
@@ -206,6 +210,8 @@ export function scheduleContextWorkOnParentPath(
   let node = parent;
   while (node !== null) {
     const alternate = node.alternate;
+    // It may already have these lanes because of another child.
+    forgetChildWithWork(getPermanentFiber(node));
     if (!isSubsetOfLanes(node.childLanes, renderLanes)) {
       node.childLanes = mergeLanes(node.childLanes, renderLanes);
       if (alternate !== null) {
