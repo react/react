@@ -43,6 +43,7 @@ import {
   hasSuspenseListContext,
   suspenseStackCursor,
 } from './ReactFiberSuspenseContext';
+import {findFirstSuspended} from './ReactFiberSuspenseComponent';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {
   DidCapture,
@@ -544,7 +545,10 @@ export function pauseRender(
   }
   // Go back to before the fallbacks were shown.
   boundaries.forEach(({boundary, primaryChild, primaryChildFields}, fiber) => {
+    // A SuspenseList adds its rows to the others only after they rendered.
+    const sibling = fiber.sibling;
     restoreFields(fiber, boundary);
+    fiber.sibling = sibling;
     // These were set so that it would begin again and show the fallback.
     fiber.lanes = NoLanes;
     fiber.updateQueue = null;
@@ -828,10 +832,7 @@ function collectChildrenToReuse(
     child.renderId !== workInProgress.renderId ||
     // They're already in an instance that is going to be replaced.
     (hasUnmountedInstance(workInProgress) &&
-      !canMoveInitialChildren(workInProgress.type)) ||
-    // It decided which of its rows show their fallback.
-    (workInProgress.tag === SuspenseListComponent &&
-      (workInProgress.flags & DidCapture) !== NoFlags)
+      !canMoveInitialChildren(workInProgress.type))
   ) {
     return;
   }
@@ -846,8 +847,16 @@ function collectChildrenToReuse(
   }
   const {notStarted, renderedAt, startedAt} = resumed;
   const lastRendered = renderedAt.get(workInProgress) || startedAt;
+  const didForceFallbacks =
+    workInProgress.tag === SuspenseListComponent &&
+    (workInProgress.flags & DidCapture) !== NoFlags;
   while (child !== null) {
-    if (!notStarted.has(child)) {
+    if (
+      !notStarted.has(child) &&
+      // The list may have made this row show its fallback, and may not do that
+      // now. Rows that show their content don't depend on what it decided.
+      (!didForceFallbacks || findFirstSuspended(child) === null)
+    ) {
       // The node is about to get a newer number, which isn't true for these.
       if (!renderedAt.has(child)) {
         renderedAt.set(child, lastRendered);

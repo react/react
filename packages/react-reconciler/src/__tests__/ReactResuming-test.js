@@ -729,6 +729,51 @@ describe('ReactResuming', () => {
     });
   });
 
+  ['forwards', 'backwards'].forEach(revealOrder => {
+    // @gate enableSuspenseList && enableResumingInterruptedRenders
+    it(`keeps finished rows of a SuspenseList that shows fallbacks (${revealOrder})`, async () => {
+      let resolve;
+      const promise = new Promise(r => (resolve = r));
+      function Data() {
+        return use(promise);
+      }
+      let setPage;
+      function Page() {
+        const [page, _setPage] = useState(0);
+        setPage = _setPage;
+        return page === 0 ? null : (
+          <>
+            <React.unstable_SuspenseList
+              revealOrder={revealOrder}
+              tail="visible">
+              {['a', 'b', 'c', 'd'].map(name => (
+                <Suspense key={name} fallback={`(${name})`}>
+                  <Text text={name} />
+                  {name === 'c' ? <Data /> : null}
+                </Suspense>
+              ))}
+            </React.unstable_SuspenseList>
+            <Text text="|" />
+            <Text text="after" />
+          </>
+        );
+      }
+      const root = await renderNextToInput(<Page />);
+      startTransition(() => setPage(1));
+      await waitFor(['a', 'b', 'c', '|']);
+      ReactNoop.flushSync(() => setInput('x'));
+      await waitForAll(['after']);
+      expect(root).toMatchRenderedOutput(
+        revealOrder === 'forwards' ? '[x]ab(c)(d)|after' : '[x](d)(c)ba|after',
+      );
+      await act(() => resolve('!'));
+      assertLog(['d']);
+      expect(root).toMatchRenderedOutput(
+        revealOrder === 'forwards' ? '[x]abc!d|after' : '[x]dc!ba|after',
+      );
+    });
+  });
+
   // @gate enableSuspenseList
   it('does not show finished rows of a SuspenseList before one that suspends now', async () => {
     const Context = React.createContext(false);
