@@ -70,7 +70,7 @@ pub struct Environment {
     pub instrument_fn_name: Option<String>,
     pub instrument_gating_name: Option<String>,
     pub hook_guard_name: Option<String>,
-    pub memo_cache_name: String,
+    pub memo_cache_name: Option<String>,
 
     // Renames: tracks variable renames from lowering (original_name → new_name)
     // keyed by binding declaration position, for applying back to the Babel AST.
@@ -189,7 +189,7 @@ impl Environment {
             instrument_fn_name: None,
             instrument_gating_name: None,
             hook_guard_name: None,
-            memo_cache_name: "_c".to_string(),
+            memo_cache_name: None,
             renames: Vec::new(),
             reference_node_ids: FxHashSet::default(),
             hoisted_identifiers: FxHashSet::default(),
