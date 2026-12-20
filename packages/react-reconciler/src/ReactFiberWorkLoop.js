@@ -18,7 +18,6 @@ import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {Lanes, Lane} from './ReactFiberLane';
 import type {ActivityState} from './ReactFiberActivityComponent';
 import type {SuspenseState} from './ReactFiberSuspenseComponent';
-import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {
   PendingTransitionCallbacks,
@@ -71,7 +70,6 @@ import {
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import noop from 'shared/noop';
-import is from 'shared/objectIs';
 
 import reportGlobalError from 'shared/reportGlobalError';
 
@@ -284,6 +282,7 @@ import {
   resetHooksOnUnwind,
   ContextOnlyDispatcher,
 } from './ReactFiberHooks';
+import {readsChangedStore} from './ReactFiberStoreSnapshot';
 import {DefaultAsyncDispatcher} from './ReactFiberAsyncDispatcher';
 import {
   createCapturedValueAtFiber,
@@ -1827,35 +1826,9 @@ function isRenderConsistentWithExternalStores(finishedWork: Fiber): boolean {
   // loop instead of recursion so we can exit early.
   let node: Fiber = finishedWork;
   while (true) {
-    const tag = node.tag;
-    if (
-      (tag === FunctionComponent ||
-        tag === ForwardRef ||
-        tag === SimpleMemoComponent) &&
-      node.flags & StoreConsistency
-    ) {
-      const updateQueue: FunctionComponentUpdateQueue | null =
-        node.updateQueue as any;
-      if (updateQueue !== null) {
-        const checks = updateQueue.stores;
-        if (checks !== null) {
-          for (let i = 0; i < checks.length; i++) {
-            const check = checks[i];
-            const getSnapshot = check.getSnapshot;
-            const renderedValue = check.value;
-            try {
-              if (!is(getSnapshot(), renderedValue)) {
-                // Found an inconsistent store.
-                return false;
-              }
-            } catch (error) {
-              // If `getSnapshot` throws, return `false`. This will schedule
-              // a re-render, and the error will be rethrown during render.
-              return false;
-            }
-          }
-        }
-      }
+    if (readsChangedStore(node)) {
+      // Found an inconsistent store.
+      return false;
     }
     const child = node.child;
     if (node.subtreeFlags & StoreConsistency && child !== null) {

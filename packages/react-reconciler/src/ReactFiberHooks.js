@@ -25,6 +25,7 @@ import type {
 import type {Lanes, Lane} from './ReactFiberLane';
 import type {HookFlags} from './ReactHookEffectTags';
 import type {Flags} from './ReactFiberFlags';
+import type {StoreSnapshot} from './ReactFiberStoreSnapshot';
 import type {TransitionStatus} from './ReactFiberConfig';
 import type {ScheduledGesture} from './ReactFiberGestureScheduler';
 
@@ -75,6 +76,7 @@ import {
   higherEventPriority,
 } from './ReactEventPriorities';
 import {readContext, checkIfContextChanged} from './ReactFiberNewContext';
+import {checkIfSnapshotChanged} from './ReactFiberStoreSnapshot';
 import {HostComponent} from './ReactWorkTags';
 import {
   LayoutStatic as LayoutStaticEffect,
@@ -225,16 +227,6 @@ export type Effect = {
   next: Effect,
 };
 
-type StoreInstance<T> = {
-  value: T,
-  getSnapshot: () => T,
-};
-
-type StoreConsistencyCheck<T> = {
-  value: T,
-  getSnapshot: () => T,
-};
-
 type EventFunctionPayload<Args, Return, F: (...Array<Args>) => Return> = {
   ref: {
     eventFn: F,
@@ -246,7 +238,7 @@ type EventFunctionPayload<Args, Return, F: (...Array<Args>) => Return> = {
 export type FunctionComponentUpdateQueue = {
   lastEffect: Effect | null,
   events: Array<EventFunctionPayload<any, any, any>> | null,
-  stores: Array<StoreConsistencyCheck<any>> | null,
+  stores: Array<StoreSnapshot<any>> | null,
   memoCache: MemoCache | null,
 };
 
@@ -1834,7 +1826,7 @@ function mountSyncExternalStore<T>(
   // normal rules of React, and only works because store updates are
   // always synchronous.
   hook.memoizedState = nextSnapshot;
-  const inst: StoreInstance<T> = {
+  const inst: StoreSnapshot<T> = {
     value: nextSnapshot,
     getSnapshot,
   };
@@ -1978,7 +1970,7 @@ function pushStoreConsistencyCheck<T>(
 ): void {
   fiber.flags |= StoreConsistency;
   markDidReadStore();
-  const check: StoreConsistencyCheck<T> = {
+  const check: StoreSnapshot<T> = {
     getSnapshot,
     value: renderedSnapshot,
   };
@@ -2000,7 +1992,7 @@ function pushStoreConsistencyCheck<T>(
 
 function updateStoreInstance<T>(
   fiber: Fiber,
-  inst: StoreInstance<T>,
+  inst: StoreSnapshot<T>,
   nextSnapshot: T,
   getSnapshot: () => T,
 ): void {
@@ -2023,7 +2015,7 @@ function updateStoreInstance<T>(
 
 function subscribeToStore<T>(
   fiber: Fiber,
-  inst: StoreInstance<T>,
+  inst: StoreSnapshot<T>,
   subscribe: (() => void) => () => void,
 ): any {
   const handleStoreChange = () => {
@@ -2037,17 +2029,6 @@ function subscribeToStore<T>(
   };
   // Subscribe to the store and return a clean-up function.
   return subscribe(handleStoreChange);
-}
-
-function checkIfSnapshotChanged<T>(inst: StoreInstance<T>): boolean {
-  const latestGetSnapshot = inst.getSnapshot;
-  const prevValue = inst.value;
-  try {
-    const nextValue = latestGetSnapshot();
-    return !is(prevValue, nextValue);
-  } catch (error) {
-    return true;
-  }
 }
 
 function forceStoreRerender(fiber: Fiber) {
