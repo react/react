@@ -18,7 +18,6 @@ import type {
 } from './ReactFiberConfig';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 
-import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import {
   HostRoot,
   HostComponent,
@@ -288,9 +287,10 @@ function isHostParent(fiber: Fiber): boolean {
   );
 }
 
-// The same as getHostSibling, for trees in which only some of the children were
-// worked on.
-function getHostSiblingInPartialTree(fiber: Fiber): ?Instance {
+function getHostSibling(fiber: Fiber): ?Instance {
+  // We're going to search forward into the tree until we find a sibling host
+  // node. If multiple insertions are done in a row, we have to search past them.
+  // getInsertionPoint makes sure that this only happens once for all of them.
   let node: Fiber = fiber;
   let parent: Fiber | null = fiber.return;
   // The parents between a node and the one that has the sibling.
@@ -339,67 +339,6 @@ function getHostSiblingInPartialTree(fiber: Fiber): ?Instance {
   }
 }
 
-function getHostSibling(fiber: Fiber): ?Instance {
-  if (enablePermanentTree) {
-    return getHostSiblingInPartialTree(fiber);
-  }
-  // We're going to search forward into the tree until we find a sibling host
-  // node. Unfortunately, if multiple insertions are done in a row we have to
-  // search past them. This leads to exponential search for the next sibling.
-  // TODO: Find a more efficient way to do this.
-  let node: Fiber = fiber;
-  siblings: while (true) {
-    // If we didn't find anything, let's try the next sibling.
-    while (node.sibling === null) {
-      if (node.return === null || isHostParent(node.return)) {
-        // If we pop out of the root or hit the parent the fiber we are the
-        // last sibling.
-        return null;
-      }
-      // $FlowFixMe[incompatible-type] found when upgrading Flow
-      node = node.return;
-    }
-    node.sibling.return = node.return;
-    node = node.sibling;
-    while (
-      node.tag !== HostComponent &&
-      node.tag !== HostText &&
-      node.tag !== DehydratedFragment
-    ) {
-      // If this is a host singleton we go deeper if it's not a special
-      // singleton scope. If it is a singleton scope we skip over it because
-      // you only insert against this scope when you are already inside of it
-      if (
-        supportsSingletons &&
-        node.tag === HostSingleton &&
-        isSingletonScope(node.type)
-      ) {
-        continue siblings;
-      }
-
-      // If it is not host node and, we might have a host node inside it.
-      // Try to search down until we find one.
-      if (node.flags & Placement) {
-        // If we don't have a child, try the siblings instead.
-        continue siblings;
-      }
-      // If we don't have a child, try the siblings instead.
-      // We also skip portals because they are not part of this host tree.
-      if (node.child === null || node.tag === HostPortal) {
-        continue siblings;
-      } else {
-        node.child.return = node;
-        node = node.child;
-      }
-    }
-    // Check if this host node is stable or about to be placed.
-    if (!(node.flags & Placement)) {
-      // Found it!
-      return node.stateNode;
-    }
-  }
-}
-
 // If several children in a row are inserted, all of them go before the same node.
 // Each one would have to look past the rest of them to find it. So this has the
 // next child to insert, followed by that node. There's one for each level, because
@@ -407,9 +346,6 @@ function getHostSibling(fiber: Fiber): ?Instance {
 const nextInsertions: Array<any> = [];
 
 function getInsertionPoint(finishedWork: Fiber): ?Instance {
-  if (!enablePermanentTree) {
-    return getHostSibling(finishedWork);
-  }
   let before;
   if (nextInsertions[nextInsertions.length - 2] === finishedWork) {
     before = nextInsertions.pop();
