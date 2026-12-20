@@ -92,6 +92,61 @@ describe('ReactResuming', () => {
     return root;
   }
 
+  it('adds to the state on the screen after another render had skipped it', async () => {
+    let resolve;
+    const promises = [null, new Promise(r => (resolve = r))];
+    let setCount;
+    let setData;
+    function Data() {
+      const [index, _setData] = useState(0);
+      setData = _setData;
+      return index === 0 ? 'old' : use(promises[index]);
+    }
+    function Counter() {
+      const [count, _setCount] = useState('');
+      setCount = _setCount;
+      Scheduler.log('Counter' + count);
+      return (
+        <>
+          <Text text={count} />
+          <Data />
+        </>
+      );
+    }
+    let setTitle;
+    function App() {
+      const [title, _setTitle] = useState('a');
+      setTitle = _setTitle;
+      return (
+        <>
+          {title}
+          <Counter />
+        </>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    Scheduler.unstable_clearLog();
+
+    startTransition(() => setCount(c => c + '1'));
+    await waitFor(['Counter1']);
+    // This renders the counter without the transition, but suspends.
+    ReactNoop.flushSync(() => {
+      setData(1);
+      setTitle('b');
+    });
+    assertLog(['Counter', '']);
+    await act(() => {});
+    Scheduler.unstable_clearLog();
+    expect(root).toMatchRenderedOutput('a1old');
+
+    ReactNoop.flushSync(() => setCount(c => c + '2'));
+    Scheduler.unstable_clearLog();
+    await act(() => resolve('new'));
+    Scheduler.unstable_clearLog();
+    expect(root).toMatchRenderedOutput('b12new');
+  });
+
   // @gate enableResumingInterruptedRenders
   it('does not render finished components again after an interruption', async () => {
     let setPage;

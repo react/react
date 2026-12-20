@@ -3757,6 +3757,20 @@ function dispatchSetState<S, A>(
   markUpdateInDevTools(fiber, lane, action);
 }
 
+// The last render of a component may not have committed. Another one that was paused
+// before it can commit without rendering the component again, so lastRenderedState
+// can be different from what's on the screen. This is the hook that has that.
+function findCommittedHook(
+  current: Fiber,
+  queue: UpdateQueue<any, any>,
+): Hook | null {
+  let hook: Hook | null = current.memoizedState;
+  while (hook !== null && hook.queue !== queue) {
+    hook = hook.next;
+  }
+  return hook;
+}
+
 function dispatchSetStateInternal<S, A>(
   boundFiber: Fiber,
   queue: UpdateQueue<S, A>,
@@ -3778,15 +3792,13 @@ function dispatchSetStateInternal<S, A>(
   if (isRenderPhaseUpdate(fiber)) {
     enqueueRenderPhaseUpdate(queue, update);
   } else {
+    // With one permanent tree, this is the fiber that has just committed while
+    // effects run. The other one isn't up to date then.
+    const current = getCurrentFiber(fiber);
     const alternate = fiber.alternate;
     if (
-      (fiber.lanes === NoLanes &&
-        (alternate === null || alternate.lanes === NoLanes)) ||
-      // While effects run, only the fiber that has just committed is up to date.
-      (enablePermanentTree &&
-        alternate !== null &&
-        alternate.lanes === NoLanes &&
-        getCurrentFiber(fiber) === alternate)
+      current.lanes === NoLanes &&
+      (enablePermanentTree || alternate === null || alternate.lanes === NoLanes)
     ) {
       // The queue is currently empty, which means we can eagerly compute the
       // next state before entering the render phase. If the new state is the
@@ -3799,14 +3811,24 @@ function dispatchSetStateInternal<S, A>(
       // append this update ahead of it. See bailoutHooks, which keeps those
       // lanes when a component bails out.
       const lastRenderedReducer = queue.lastRenderedReducer;
-      if (lastRenderedReducer !== null) {
+      const committedHook = enablePermanentTree
+        ? findCommittedHook(current, queue)
+        : null;
+      if (
+        lastRenderedReducer !== null &&
+        // It's still mounting.
+        (!enablePermanentTree || committedHook !== null)
+      ) {
         let prevDispatcher = null;
         if (__DEV__) {
           prevDispatcher = ReactSharedInternals.H;
           ReactSharedInternals.H = InvalidNestedHooksDispatcherOnUpdateInDEV;
         }
         try {
-          const currentState: S = queue.lastRenderedState as any;
+          const currentState: S =
+            committedHook !== null
+              ? committedHook.memoizedState
+              : (queue.lastRenderedState as any);
           const eagerState = lastRenderedReducer(currentState, action);
           // Stash the eagerly computed state, and the reducer used to compute
           // it, on the update object. If the reducer hasn't changed by the
