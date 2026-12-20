@@ -373,6 +373,90 @@ describe('ReactDOMKeyedListFuzz', () => {
     }
   });
 
+  // Moving these starts them over.
+  // @gate enablePermanentTree
+  it('only moves what it would reset if there is no way around it', async () => {
+    const Row = ({id, resets}) => (
+      <li id={id}>
+        <p>
+          {resets === 1 ? (
+            <iframe />
+          ) : resets === 2 ? (
+            <video />
+          ) : resets === 3 ? (
+            <custom-element />
+          ) : (
+            id
+          )}
+        </p>
+      </li>
+    );
+    const App = ({items, kinds}) => (
+      <ul>
+        {items.map(id => (
+          <Row key={id} id={id} resets={kinds[id]} />
+        ))}
+      </ul>
+    );
+    const root = ReactDOMClient.createRoot(container);
+    let fewerMoves = 0;
+    for (let seed = 1; seed <= 150; seed++) {
+      const random = createRandom(seed);
+      const count = 3 + random(10);
+      const start = Array.from({length: count}, (_, i) => i);
+      const kinds = start.map(() => random(8));
+      const next = start.filter(() => random(6) !== 0);
+      for (let i = random(4); i >= 0; i--) {
+        next.splice(random(next.length), 0, ...next.splice(-1 - random(2), 1));
+      }
+      if (random(3) === 0) {
+        next.splice(random(next.length), 0, 'new');
+      }
+      await act(() =>
+        root.render(<App key={seed} items={start} kinds={kinds} />),
+      );
+      const ul = container.firstChild;
+      const moved = [];
+      const {insertBefore, appendChild} = ul;
+      ul.insertBefore = function (node, before) {
+        moved.push(node.id);
+        return insertBefore.call(this, node, before);
+      };
+      ul.appendChild = function (node) {
+        moved.push(node.id);
+        return appendChild.call(this, node);
+      };
+      await act(() =>
+        root.render(<App key={seed} items={next} kinds={kinds} />),
+      );
+      expect(Array.from(ul.children, li => li.id)).toEqual(next.map(String));
+
+      // What placing them one by one would move.
+      let lastPlaced = -1;
+      const movedOneByOne = next.filter(id => {
+        if (id === 'new' || id < lastPlaced) {
+          return true;
+        }
+        lastPlaced = id;
+        return false;
+      });
+      const resetsRow = id => kinds[id] >= 1 && kinds[id] <= 3;
+      moved.forEach(id => {
+        if (resetsRow(id)) {
+          expect({seed, moves: movedOneByOne.map(String)}).toEqual({
+            seed,
+            moves: expect.arrayContaining([id]),
+          });
+        }
+      });
+      expect(moved.length).toBeLessThanOrEqual(movedOneByOne.length);
+      if (moved.length < movedOneByOne.length) {
+        fewerMoves++;
+      }
+    }
+    expect(fewerMoves).toBeGreaterThan(20);
+  });
+
   // @gate enablePermanentTree
   it('keeps the focus in a shadow root', async () => {
     const host = document.createElement('div');

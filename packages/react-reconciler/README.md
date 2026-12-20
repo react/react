@@ -210,6 +210,10 @@ This method is optional. If an update interrupts a render, React keeps what has 
 
 This method is optional. When a list changes order, React moves as few nodes as it can. If moving a node has side effects for the person using it, like losing the focus in the DOM, return the internal handle of the node that they're using. You get it as the last argument of `createInstance`. React then moves the other children around the one that contains it. If you leave it out or return `null`, any of them can move.
 
+#### `wouldMoveReset(instance)`
+
+This method is optional too. Return `true` if this node, or something in it, would start over if it moved, like an iframe in the DOM. If it would have stayed when children are placed one by one, it stays then. If you leave it out, moving is never seen as a problem.
+
 #### `getCurrentEventPriority`
 
 To implement this method, you'll need some constants available on the special `react-reconciler/constants` entry point:

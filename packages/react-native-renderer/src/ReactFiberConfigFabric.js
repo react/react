@@ -637,6 +637,10 @@ export function getFiberInUse(containerInfo: Container): Object | null {
   return null;
 }
 
+export function wouldMoveReset(instance: Instance): boolean {
+  return false;
+}
+
 export function beforeActiveInstanceBlur(
   internalInstanceHandle: InternalInstanceHandle,
 ) {

@@ -446,6 +446,40 @@ export function getFiberInUse(containerInfo: Container): Fiber | null {
   return node !== null ? getClosestInstanceFromNode(node) : null;
 }
 
+// Whether an element, or something in it, would start over if it moved in the DOM.
+export function wouldMoveReset(instance: Instance): boolean {
+  const walker = instance.ownerDocument.createTreeWalker(
+    instance,
+    1 /* SHOW_ELEMENT */,
+  );
+  let node: any = instance;
+  while (node !== null) {
+    switch (node.localName) {
+      case 'audio':
+      case 'dialog':
+      case 'embed':
+      case 'iframe':
+      case 'object':
+      case 'video':
+        return true;
+    }
+    if (
+      // Custom elements are told when they're removed and inserted.
+      node.localName.indexOf('-') !== -1 ||
+      node.hasAttribute('popover') ||
+      node.scrollTop !== 0 ||
+      node.scrollLeft !== 0
+    ) {
+      return true;
+    }
+    node = walker.nextNode();
+  }
+  return (
+    typeof instance.getAnimations === 'function' &&
+    instance.getAnimations({subtree: true}).length > 0
+  );
+}
+
 export function beforeActiveInstanceBlur(internalInstanceHandle: Object): void {
   if (enableCreateEventHandleAPI) {
     ReactBrowserEventEmitterSetEnabled(true);

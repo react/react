@@ -71,6 +71,7 @@ export const supportsPersistence = $$$config.supportsPersistence;
 export const supportsHydration = $$$config.supportsHydration;
 export const getInstanceFromNode = $$$config.getInstanceFromNode;
 export const getFiberInUse = $$$config.getFiberInUse;
+export const wouldMoveReset = $$$config.wouldMoveReset;
 export const beforeActiveInstanceBlur = $$$config.beforeActiveInstanceBlur;
 export const afterActiveInstanceBlur = $$$config.afterActiveInstanceBlur;
 export const preparePortalMount = $$$config.preparePortalMount;

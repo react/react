@@ -623,6 +623,10 @@ function createReactNoop(
       return null;
     },
 
+    wouldMoveReset(): boolean {
+      return false;
+    },
+
     beforeActiveInstanceBlur() {
       // NO-OP
     },

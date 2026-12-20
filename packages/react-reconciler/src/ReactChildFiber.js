@@ -68,7 +68,7 @@ import {
   createFiberFromPortal,
   createFiberFromThrow,
 } from './ReactFiber';
-import {getFiberInUse} from './ReactFiberConfig';
+import {getFiberInUse, wouldMoveReset} from './ReactFiberConfig';
 import {getRootHostContainer} from './ReactFiberHostContext';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {canRenderPartialChildren} from './ReactFiberPermanentTree';
@@ -553,6 +553,23 @@ function createChildReconciler(
     }
   }
 
+  function wouldMoveResetFiber(fiber: Fiber): boolean {
+    if (fiber.tag === HostComponent) {
+      return wouldMoveReset(fiber.stateNode);
+    }
+    if (fiber.tag === HostPortal) {
+      return false;
+    }
+    let child = fiber.child;
+    while (child !== null) {
+      if (wouldMoveResetFiber(child)) {
+        return true;
+      }
+      child = child.sibling;
+    }
+    return false;
+  }
+
   function getChildInUse(
     returnFiber: Fiber,
     firstChild: Fiber | null,
@@ -574,43 +591,75 @@ function createChildReconciler(
 
   // Placing children one by one keeps every child that comes after the last one
   // that stayed. If the last child moves to the front, that moves all of the
-  // others. This keeps as many as possible in place instead. But if one of them
-  // has the focus, that one stays, and the others move around it.
+  // others. This keeps as many as possible in place instead. But moving something
+  // can reset it, like an iframe or the focus. So if a child would have stayed,
+  // and it can't move without that, it still does.
   function minimizeMoves(returnFiber: Fiber, firstChild: Fiber | null): void {
+    const inPlace: Array<Fiber> = [];
+    let child = firstChild;
+    while (child !== null) {
+      if (child.alternate !== null && (child.flags & Placement) === NoFlags) {
+        inPlace.push(child);
+      }
+      child = child.sibling;
+    }
     const childInUse = getChildInUse(returnFiber, firstChild);
-    let isBefore = true;
+    keepLongestRun(firstChild, childInUse === null ? [] : [childInUse]);
+    const isReset = (stayed: Fiber) =>
+      stayed === childInUse || wouldMoveResetFiber(stayed.alternate as any);
+    if (
+      inPlace.some(
+        stayed => (stayed.flags & Placement) !== NoFlags && isReset(stayed),
+      )
+    ) {
+      keepLongestRun(firstChild, inPlace.filter(isReset));
+    }
+  }
+
+  // Keeps the fixed children in place, which are in the right order already, and
+  // as many of the others as possible.
+  function keepLongestRun(
+    firstChild: Fiber | null,
+    fixedChildren: Array<Fiber>,
+  ): void {
     // For each length, the child with the lowest old index that a run of children
     // in the right order can end with.
     const ends: Array<Fiber> = [];
     const previousInRun: Map<Fiber, Fiber> = new Map();
+    const getOldIndex = (fiber: Fiber): number =>
+      (fiber.alternate as any).index;
+    let nextFixed = 0;
     let child = firstChild;
     while (child !== null) {
-      const current = child.alternate;
-      if (child === childInUse) {
-        isBefore = false;
-      } else if (current !== null) {
+      if (child.alternate !== null) {
+        const oldIndex = getOldIndex(child);
         child.flags |= Placement;
-      }
-      if (
-        current !== null &&
-        (childInUse === null ||
-          child === childInUse ||
-          current.index < (childInUse.alternate as any).index === isBefore)
-      ) {
-        let low = 0;
-        let high = ends.length;
-        while (low < high) {
-          const middle = (low + high) >> 1;
-          if ((ends[middle].alternate as any).index < current.index) {
-            low = middle + 1;
-          } else {
-            high = middle;
+        const isFixed = child === fixedChildren[nextFixed];
+        if (
+          isFixed ||
+          ((nextFixed === 0 ||
+            oldIndex > getOldIndex(fixedChildren[nextFixed - 1])) &&
+            (nextFixed === fixedChildren.length ||
+              oldIndex < getOldIndex(fixedChildren[nextFixed])))
+        ) {
+          let low = 0;
+          let high = ends.length;
+          while (low < high) {
+            const middle = (low + high) >> 1;
+            if (getOldIndex(ends[middle]) < oldIndex) {
+              low = middle + 1;
+            } else {
+              high = middle;
+            }
           }
+          if (low > 0) {
+            previousInRun.set(child, ends[low - 1]);
+          }
+          ends[low] = child;
         }
-        if (low > 0) {
-          previousInRun.set(child, ends[low - 1]);
+        if (isFixed) {
+          nextFixed++;
         }
-        ends[low] = child;
       }
       child = child.sibling;
     }
