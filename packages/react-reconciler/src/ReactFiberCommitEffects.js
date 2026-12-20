@@ -760,7 +760,7 @@ export function safelyCallComponentWillUnmount(
 // fiber. The permanent fiber of a node is always the same, so it can be the key.
 const refCleanups: WeakMap<Fiber, () => void> = new WeakMap();
 
-function getRefCleanup(fiber: Fiber): mixed {
+function getRefCleanup(fiber: Fiber): (() => void) | null | void {
   return enablePermanentTree
     ? refCleanups.get(getPermanentFiber(fiber))
     : fiber.refCleanup;

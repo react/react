@@ -414,8 +414,9 @@ export function markUnwound(
   const parent = workInProgress.return;
   if (parent !== null) {
     incomplete.add(parent);
-    if (parent.deletions !== null && !deletions.has(parent)) {
-      deletions.set(parent, parent.deletions);
+    const deletedChildren = parent.deletions;
+    if (deletedChildren !== null && !deletions.has(parent)) {
+      deletions.set(parent, deletedChildren);
     }
   }
 }
@@ -595,26 +596,28 @@ export function startRender(
     return null;
   }
   const remaining = [];
+  let resumed: PausedRender | null = null;
   for (let i = 0; i < pausedRenders.length; i++) {
     const paused = pausedRenders[i];
     if (paused.entangledLanes === entangledLanes) {
-      resumedRender = paused;
+      resumed = paused;
     } else if (!includesSomeLane(paused.entangledLanes, entangledLanes)) {
       remaining.push(paused);
     }
   }
   root.pausedRenders = remaining.length > 0 ? remaining : null;
-  if (resumedRender !== null) {
+  if (resumed !== null) {
+    resumedRender = resumed;
     isContinuingRender = true;
-    attempt = resumedRender;
-    currentRenderId = resumedRender.id;
-    keptFibers.add(resumedRender.root);
-    connectToPermanent(resumedRender.root);
-    markOutdatedReads(root, resumedRender);
+    attempt = resumed;
+    currentRenderId = resumed.id;
+    keptFibers.add(resumed.root);
+    connectToPermanent(resumed.root);
+    markOutdatedReads(root, resumed);
   } else if (root.pausedRenders === null) {
     root.changedNodes = null;
   }
-  return resumedRender;
+  return resumed;
 }
 
 export function didResumePausedRender(root: FiberRoot): boolean {
@@ -752,7 +755,9 @@ function collectChildrenToReuse(
   workInProgress: Fiber,
   parent: Fiber = workInProgress.alternate || workInProgress,
 ): void {
-  if (resumedRender === null || currentRoot === null) {
+  const root = currentRoot;
+  const resumed = resumedRender;
+  if (resumed === null || root === null) {
     return;
   }
   let child = workInProgress.child;
@@ -770,13 +775,13 @@ function collectChildrenToReuse(
   if (isTransitionAwareForm(workInProgress)) {
     // The transition may have a different state now.
     markOutdatedReadsInTree(
-      currentRoot,
+      root,
       workInProgress,
       new Set([HostTransitionContext]),
       true,
     );
   }
-  const {notStarted, renderedAt, startedAt} = resumedRender;
+  const {notStarted, renderedAt, startedAt} = resumed;
   const lastRendered = renderedAt.get(workInProgress) || startedAt;
   while (child !== null) {
     if (!notStarted.has(child)) {
@@ -827,9 +832,10 @@ function rendersTheSame(child: Fiber, nextProps: any, nextRef: any): boolean {
 // Returns the fiber of a child that was kept, if it would render the same with
 // these props.
 export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
+  const root = currentRoot;
   if (
     !enableResumingInterruptedRenders ||
-    currentRoot === null ||
+    root === null ||
     childrenToReuse.size === 0
   ) {
     return null;
@@ -844,7 +850,7 @@ export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
     child.tag === Fragment ? current.ref : (nextProps && nextProps.ref) || null;
   if (!rendersTheSame(child, nextProps, nextRef)) {
     childrenToReuse.delete(current);
-    reuseOnlyChildren(currentRoot, child, nextProps, current);
+    reuseOnlyChildren(root, child, nextProps, current);
     return null;
   }
   child.pendingProps = child.memoizedProps;
@@ -878,9 +884,10 @@ export function reuseMountedChildren(
   returnFiber: Fiber,
   firstChild: Fiber | null,
 ): Fiber | null {
+  const root = currentRoot;
   if (
     !enableResumingInterruptedRenders ||
-    currentRoot === null ||
+    root === null ||
     mountsToReuse.size === 0
   ) {
     return firstChild;
@@ -919,7 +926,7 @@ export function reuseMountedChildren(
         keptFibers.add(child);
       } else {
         created.mode |= mounted.mode & HasViewTransitionMode;
-        reuseOnlyChildren(currentRoot, mounted, created.pendingProps, created);
+        reuseOnlyChildren(root, mounted, created.pendingProps, created);
       }
     }
     previous = child;
@@ -996,19 +1003,17 @@ export const RenderFromCurrent = 3;
 
 // Called for each unit of work.
 export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
-  if (
-    resumedRender === null ||
-    currentRoot === null ||
-    !keptFibers.delete(workInProgress)
-  ) {
+  const root = currentRoot;
+  const resumed = resumedRender;
+  if (resumed === null || root === null || !keptFibers.delete(workInProgress)) {
     return RenderNormally;
   }
-  const {incomplete, notStarted, renderedAt, startedAt} = resumedRender;
+  const {incomplete, notStarted, renderedAt, startedAt} = resumed;
   connectToPermanent(workInProgress);
   if (childrenToReuse.size !== 0 && workInProgress.alternate !== null) {
     childrenToReuse.delete(workInProgress.alternate);
   }
-  const changedNodes = currentRoot.changedNodes;
+  const changedNodes = root.changedNodes;
   const changes =
     changedNodes !== null
       ? changedNodes.get(getPermanentFiber(workInProgress))
@@ -1035,7 +1040,7 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     !canContinueInside(workInProgress) ||
     hasUnmountedInstance(workInProgress) ||
     ((isShared || hasPartialChildren(workInProgress)) &&
-      !canAddChildrenWithWork(workInProgress, resumedRender.entangledLanes))
+      !canAddChildrenWithWork(workInProgress, resumed.entangledLanes))
   ) {
     collectChildrenToReuse(workInProgress);
     renderedAt.set(workInProgress, lastChange);

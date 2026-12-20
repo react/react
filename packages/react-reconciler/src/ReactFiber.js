@@ -139,7 +139,9 @@ if (__DEV__) {
 
 // These are mutated during the render phase, so they can't be shared with the
 // current fiber.
-function cloneDependencies(dependencies: Dependencies | null) {
+function cloneDependencies(
+  dependencies: Dependencies | null,
+): Dependencies | null {
   return dependencies === null
     ? null
     : __DEV__
@@ -318,6 +320,7 @@ function createFiberImplObject(
   key: ReactKey,
   mode: TypeOfMode,
 ): Fiber {
+  // $FlowFixMe[incompatible-type] renderId is added below if it's needed.
   const fiber: Fiber = {
     // Instance
     // tag, key - defined at the bottom as dynamic properties

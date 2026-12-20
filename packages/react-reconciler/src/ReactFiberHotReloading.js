@@ -171,10 +171,12 @@ export function markFailedErrorBoundaryForHotReloading(fiber: Fiber) {
     if (failedBoundaries === null) {
       failedBoundaries = new WeakSet();
     }
-    failedBoundaries.add(fiber);
+    const boundaries = failedBoundaries;
+    boundaries.add(fiber);
     // With one permanent tree, only this one stays.
-    if (fiber.alternate !== null) {
-      failedBoundaries.add(fiber.alternate);
+    const alternate = fiber.alternate;
+    if (alternate !== null) {
+      boundaries.add(alternate);
     }
   }
 }

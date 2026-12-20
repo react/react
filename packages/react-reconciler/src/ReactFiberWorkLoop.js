@@ -2167,13 +2167,14 @@ function pauseUncommittedRenders(root: FiberRoot): void {
   if (!enableResumingInterruptedRenders) {
     return;
   }
-  if (workInProgressRoot !== null && workInProgress !== null) {
+  const interruptedRoot = workInProgressRoot;
+  if (interruptedRoot !== null && workInProgress !== null) {
     const interrupted = getPausableRender(
-      workInProgressRoot,
+      interruptedRoot,
       workInProgressRootRenderLanes,
     );
     if (interrupted !== null) {
-      pauseRender(workInProgressRoot, interrupted, workInProgress);
+      pauseRender(interruptedRoot, interrupted, workInProgress);
     }
   }
   const finished = root.finishedRender;

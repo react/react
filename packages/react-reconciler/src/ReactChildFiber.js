@@ -2223,7 +2223,7 @@ export function cloneChildFibers(
     }
   }
 
-  let currentChild = workInProgress.child;
+  let currentChild: Fiber = workInProgress.child;
   let newChild =
     reuseChild(currentChild, currentChild.pendingProps) ||
     createWorkInProgress(currentChild, currentChild.pendingProps);
@@ -2427,7 +2427,7 @@ export function reconcileChildrenInPlace(
   let child = firstChild;
   let i = 0;
   for (; i < count; i++) {
-    const nextChild = isList ? nextChildren[i] : nextChildren;
+    const nextChild: any = isList ? nextChildren[i] : nextChildren;
     if (
       nextChild === null ||
       nextChild === undefined ||
