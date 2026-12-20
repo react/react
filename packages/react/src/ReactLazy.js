@@ -85,6 +85,62 @@ function lazyInitializer<T>(payload: Payload<T>): T {
     }
     const ctor = payload._result;
     const thenable = ctor();
+        if (thenable.status === 'fulfilled') {
+      const moduleObject = thenable.value;
+      const resolved: ResolvedPayload<T> = payload as any;
+      resolved._status = Resolved;
+      resolved._result = moduleObject;
+      if (__DEV__) {
+        const ioInfo = payload._ioInfo;
+        if (ioInfo != null) {
+          // $FlowFixMe[cannot-write]
+          ioInfo.end = performance.now();
+          const debugValue =
+            moduleObject == null ? undefined : moduleObject.default;
+          resolveDebugValue(debugValue);
+          // $FlowFixMe[incompatible-use]
+          // $FlowFixMe[prop-missing]
+          ioInfo.value.status = 'fulfilled';
+          // $FlowFixMe[incompatible-use]
+          // $FlowFixMe[prop-missing]
+          ioInfo.value.value = debugValue;
+          const displayName = thenable.displayName;
+          if (typeof displayName === 'string') {
+            // $FlowFixMe[cannot-write]
+            ioInfo.name = displayName;
+          }
+        }
+      }
+      return lazyInitializer(payload);
+    }
+    if (thenable.status === 'rejected') {
+      const error = thenable.reason;
+      const rejected: RejectedPayload = payload as any;
+      rejected._status = Rejected;
+      rejected._result = error;
+      if (__DEV__) {
+        const ioInfo = payload._ioInfo;
+        if (ioInfo != null) {
+          // $FlowFixMe[cannot-write]
+          ioInfo.end = performance.now();
+          // $FlowFixMe[incompatible-use]
+          ioInfo.value.then(noop, noop);
+          rejectDebugValue(error);
+          // $FlowFixMe[incompatible-use]
+          // $FlowFixMe[prop-missing]
+          ioInfo.value.status = 'rejected';
+          // $FlowFixMe[incompatible-use]
+          // $FlowFixMe[prop-missing]
+          ioInfo.value.reason = error;
+          const displayName = thenable.displayName;
+          if (typeof displayName === 'string') {
+            // $FlowFixMe[cannot-write]
+            ioInfo.name = displayName;
+          }
+        }
+      }
+      return lazyInitializer(payload);
+    }
     // Transition to the next state.
     // This might throw either because it's missing or throws. If so, we treat it
     // as still uninitialized and try again next time. Which is the same as what
