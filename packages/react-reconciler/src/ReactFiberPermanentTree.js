@@ -41,7 +41,6 @@ import {
   FunctionComponent,
   HostComponent,
   HostRoot,
-  HostText,
   MemoComponent,
   Mode,
   SimpleMemoComponent,
@@ -156,13 +155,6 @@ function moveContent(work: Fiber, permanent: Fiber): void {
     permanent._debugInfo = work._debugInfo;
     permanent._debugOwner = work._debugOwner;
   }
-  if (permanent.tag === HostText) {
-    if (supportsPersistence) {
-      permanent.stateNode = work.stateNode;
-    }
-    // The others can't change.
-    return;
-  }
   permanent.childLanes = work.childLanes;
   if (work.childLanes !== NoLanes) {
     forgetChildWithWork(permanent);
@@ -174,16 +166,6 @@ function moveContent(work: Fiber, permanent: Fiber): void {
   if (enableOptimisticKey) {
     // It may have been filled in.
     permanent.key = work.key;
-  }
-  if (permanent.tag === HostComponent && work.memoizedState === null) {
-    // It has no state. That's only for forms.
-    if (supportsPersistence) {
-      permanent.stateNode = work.stateNode;
-    }
-    if (permanent.memoizedState !== null) {
-      permanent.memoizedState = null;
-    }
-    return;
   }
   permanent.type = work.type;
   permanent.stateNode = work.stateNode;
