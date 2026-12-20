@@ -619,14 +619,6 @@ function createReactNoop(
       throw new Error('Not yet implemented.');
     },
 
-    getFiberInUse() {
-      return null;
-    },
-
-    wouldMoveReset(): boolean {
-      return false;
-    },
-
     beforeActiveInstanceBlur() {
       // NO-OP
     },

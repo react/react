@@ -269,144 +269,25 @@ describe('ReactDOMKeyedListFuzz', () => {
     });
   }
 
-  // @gate enablePermanentTree
-  it('moves as few nodes as possible', async () => {
-    const App = ({items}) => (
-      <ul>
-        {items.map(item => (
-          <li key={item}>{item}</li>
-        ))}
-      </ul>
-    );
-    const root = ReactDOMClient.createRoot(container);
-    const start = Array.from({length: 20}, (_, i) => i);
-    const swapped = start.slice();
-    [swapped[1], swapped[18]] = [swapped[18], swapped[1]];
-    const cases = [
-      ['the last one to the front', [19, ...start.slice(0, 19)], 1],
-      ['the first one to the end', [...start.slice(1), 0], 1],
-      ['swap two', swapped, 2],
-      ['reverse', start.slice().reverse(), 19],
-      ['remove one and move one', [5, 0, 1, 2, 3, ...start.slice(6)], 1],
-    ];
-    for (let i = 0; i < cases.length; i++) {
-      const [name, next, expected] = cases[i];
-      await act(() => root.render(<App items={start} />));
-      const ul = container.firstChild;
-      const insertBefore = jest.spyOn(ul, 'insertBefore');
-      const appendChild = jest.spyOn(ul, 'appendChild');
-      await act(() => root.render(<App items={next} />));
-      expect(ul.textContent).toBe(next.join(''));
-      expect([
-        name,
-        insertBefore.mock.calls.length + appendChild.mock.calls.length,
-      ]).toEqual([name, expected]);
-      insertBefore.mockRestore();
-      appendChild.mockRestore();
-    }
-  });
-
-  // Moving a node takes away its focus.
-  // @gate enablePermanentTree
-  it('does not move what has the focus or the selected text', async () => {
-    const Row = ({id}) => (
-      <li>
-        <input id={id} />
-        <p>{id}</p>
-      </li>
-    );
+  // Moving a node can reset it, like an iframe or the focus. So this moves the same
+  // ones in the same order as placing the children one by one, with or without
+  // one permanent tree.
+  it('moves the children that are before the last one that stayed', async () => {
     const App = ({items}) => (
       <ul>
         {items.map(id => (
-          <Row key={id} id={id} />
+          <li key={id} id={id}>
+            {items.map(other => (
+              <b key={other}>{other}</b>
+            ))}
+          </li>
         ))}
       </ul>
     );
     const root = ReactDOMClient.createRoot(container);
-    const start = ['a', 'b', 'c', 'd', 'e'];
-    const orders = [
-      ['e', 'a', 'b', 'c', 'd'],
-      ['b', 'c', 'd', 'e', 'a'],
-      ['e', 'd', 'c', 'b', 'a'],
-      ['c', 'new', 'a', 'e'],
-    ];
-    const blurs = [];
-    for (let i = 0; i < orders.length; i++) {
-      for (let j = 0; j < orders[i].length; j++) {
-        const id = orders[i][j];
-        if (id === 'new') {
-          continue;
-        }
-        for (let k = 0; k < 2; k++) {
-          const usesFocus = k === 0;
-          await act(() => root.render(<App items={start} />));
-          const input = document.getElementById(id);
-          const row = input.parentNode;
-          if (usesFocus) {
-            input.addEventListener('blur', () => blurs.push(id), {once: true});
-            input.focus();
-          } else {
-            document.activeElement.blur();
-            blurs.length = 0;
-            document.getSelection().selectAllChildren(row.lastChild);
-          }
-          const moved = [];
-          const insertBefore = row.parentNode.insertBefore;
-          row.parentNode.insertBefore = function (node, before) {
-            moved.push(node);
-            return insertBefore.call(this, node, before);
-          };
-          await act(() => root.render(<App items={orders[i]} />));
-          delete row.parentNode.insertBefore;
-          expect(moved).not.toContain(row);
-          expect(blurs).toEqual([]);
-          expect(
-            Array.from(row.parentNode.children, li => li.firstChild.id),
-          ).toEqual(orders[i]);
-          if (usesFocus) {
-            expect(document.activeElement).toBe(input);
-          } else {
-            expect(document.getSelection().toString()).toBe(id);
-          }
-        }
-      }
-    }
-  });
-
-  // Moving these starts them over.
-  // @gate enablePermanentTree
-  it('only moves what it would reset if there is no way around it', async () => {
-    const Row = ({id, resets}) => (
-      <li id={id}>
-        <p>
-          {resets === 1 ? (
-            <iframe />
-          ) : resets === 2 ? (
-            <video />
-          ) : resets === 3 ? (
-            <custom-element />
-          ) : resets === 4 ? (
-            <button is="custom-button" />
-          ) : (
-            id
-          )}
-        </p>
-      </li>
-    );
-    const App = ({items, kinds}) => (
-      <ul>
-        {items.map(id => (
-          <Row key={id} id={id} resets={kinds[id]} />
-        ))}
-      </ul>
-    );
-    const root = ReactDOMClient.createRoot(container);
-    let fewerMoves = 0;
     for (let seed = 1; seed <= 150; seed++) {
       const random = createRandom(seed);
-      const count = 3 + random(10);
-      const start = Array.from({length: count}, (_, i) => i);
-      const kinds = start.map(() => random(10));
+      const start = Array.from({length: 3 + random(10)}, (_, i) => i);
       const next = start.filter(() => random(6) !== 0);
       for (let i = random(4); i >= 0; i--) {
         next.splice(random(next.length), 0, ...next.splice(-1 - random(2), 1));
@@ -414,68 +295,41 @@ describe('ReactDOMKeyedListFuzz', () => {
       if (random(3) === 0) {
         next.splice(random(next.length), 0, 'new');
       }
-      await act(() =>
-        root.render(<App key={seed} items={start} kinds={kinds} />),
-      );
+      await act(() => root.render(<App key={seed} items={start} />));
       const ul = container.firstChild;
-      const moved = [];
+      const moves = [];
       const {insertBefore, appendChild} = ul;
       ul.insertBefore = function (node, before) {
-        moved.push(node.id);
+        moves.push([node.id, before.id]);
         return insertBefore.call(this, node, before);
       };
       ul.appendChild = function (node) {
-        moved.push(node.id);
+        moves.push([node.id, null]);
         return appendChild.call(this, node);
       };
-      await act(() =>
-        root.render(<App key={seed} items={next} kinds={kinds} />),
-      );
+      await act(() => root.render(<App key={seed} items={next} />));
       expect(Array.from(ul.children, li => li.id)).toEqual(next.map(String));
 
-      // What placing them one by one would move.
       let lastPlaced = -1;
-      const movedOneByOne = next.filter(id => {
+      const stays = next.map(id => {
         if (id === 'new' || id < lastPlaced) {
-          return true;
+          return false;
         }
         lastPlaced = id;
-        return false;
+        return true;
       });
-      const resetsRow = id => kinds[id] >= 1 && kinds[id] <= 4;
-      moved.forEach(id => {
-        if (resetsRow(id)) {
-          expect({seed, moves: movedOneByOne.map(String)}).toEqual({
-            seed,
-            moves: expect.arrayContaining([id]),
-          });
+      const expected = [];
+      next.forEach((id, i) => {
+        if (!stays[i]) {
+          const before = next.find((_, other) => other > i && stays[other]);
+          expected.push([
+            String(id),
+            before === undefined ? null : String(before),
+          ]);
         }
       });
-      expect(moved.length).toBeLessThanOrEqual(movedOneByOne.length);
-      if (moved.length < movedOneByOne.length) {
-        fewerMoves++;
-      }
+      expect({seed, moves}).toEqual({seed, moves: expected});
     }
-    expect(fewerMoves).toBeGreaterThan(20);
-  });
-
-  // @gate enablePermanentTree
-  it('keeps the focus in a shadow root', async () => {
-    const host = document.createElement('div');
-    container.appendChild(host);
-    const shadow = host.attachShadow({mode: 'open'});
-    const root = ReactDOMClient.createRoot(shadow);
-    const App = ({items}) => items.map(id => <input key={id} id={id} />);
-    await act(() => root.render(<App items={['a', 'b', 'c']} />));
-    const input = shadow.getElementById('a');
-    input.focus();
-    await act(() => root.render(<App items={['b', 'c', 'a']} />));
-    expect(Array.from(shadow.children, child => child.id)).toEqual([
-      'b',
-      'c',
-      'a',
-    ]);
-    expect(shadow.activeElement).toBe(input);
   });
 
   it('keeps what something else added when all children are removed', async () => {

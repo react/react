@@ -581,14 +581,6 @@ export function getInstanceFromNode(node): null {
   return null;
 }
 
-export function getFiberInUse(containerInfo): null {
-  return null;
-}
-
-export function wouldMoveReset(instance): boolean {
-  return false;
-}
-
 export function beforeActiveInstanceBlur(internalInstanceHandle: Object) {
   // noop
 }

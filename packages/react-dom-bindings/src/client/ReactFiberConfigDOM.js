@@ -431,58 +431,6 @@ export function prepareForCommit(containerInfo: Container): Object | null {
   return activeInstance;
 }
 
-// If this moved in the DOM, it would lose its focus or the selected text.
-export function getFiberInUse(containerInfo: Container): Fiber | null {
-  const root: any = containerInfo.getRootNode();
-  let node: Node | null = root.activeElement || null;
-  if (node === null || node === root.body) {
-    const selection =
-      getOwnerDocumentFromRootContainer(containerInfo).getSelection();
-    node =
-      selection !== null && !selection.isCollapsed
-        ? selection.anchorNode
-        : null;
-  }
-  return node !== null ? getClosestInstanceFromNode(node) : null;
-}
-
-// Whether an element, or something in it, would start over if it moved in the DOM.
-export function wouldMoveReset(instance: Instance): boolean {
-  // Flow wants every option of getAnimations.
-  const root: any = instance;
-  const walker = instance.ownerDocument.createTreeWalker(
-    instance,
-    1 /* SHOW_ELEMENT */,
-  );
-  let node: any = root;
-  while (node !== null) {
-    switch (node.localName) {
-      case 'audio':
-      case 'dialog':
-      case 'embed':
-      case 'iframe':
-      case 'object':
-      case 'video':
-        return true;
-    }
-    if (
-      // Custom elements are told when they're removed and inserted.
-      node.localName.indexOf('-') !== -1 ||
-      node.hasAttribute('is') ||
-      node.hasAttribute('popover') ||
-      node.scrollTop !== 0 ||
-      node.scrollLeft !== 0
-    ) {
-      return true;
-    }
-    node = walker.nextNode();
-  }
-  return (
-    typeof root.getAnimations === 'function' &&
-    root.getAnimations({subtree: true}).length > 0
-  );
-}
-
 export function beforeActiveInstanceBlur(internalInstanceHandle: Object): void {
   if (enableCreateEventHandleAPI) {
     ReactBrowserEventEmitterSetEnabled(true);

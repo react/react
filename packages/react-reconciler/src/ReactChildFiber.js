@@ -27,7 +27,6 @@ import {
   Placement,
   ChildDeletion,
   Forked,
-  NoFlags,
   PerformedWork,
   PlacementDEV,
 } from './ReactFiberFlags';
@@ -68,8 +67,6 @@ import {
   createFiberFromPortal,
   createFiberFromThrow,
 } from './ReactFiber';
-import {getFiberInUse, wouldMoveReset} from './ReactFiberConfig';
-import {getRootHostContainer} from './ReactFiberHostContext';
 import {isCompatibleFamilyForHotReloading} from './ReactFiberHotReloading';
 import {canRenderPartialChildren} from './ReactFiberPermanentTree';
 import {
@@ -550,123 +547,6 @@ function createChildReconciler(
       // This is an insertion.
       newFiber.flags |= Placement | PlacementDEV;
       return lastPlacedIndex;
-    }
-  }
-
-  function wouldMoveResetFiber(fiber: Fiber): boolean {
-    if (fiber.tag === HostComponent) {
-      return wouldMoveReset(fiber.stateNode);
-    }
-    if (fiber.tag === HostPortal) {
-      return false;
-    }
-    let child = fiber.child;
-    while (child !== null) {
-      if (wouldMoveResetFiber(child)) {
-        return true;
-      }
-      child = child.sibling;
-    }
-    return false;
-  }
-
-  function getChildInUse(
-    returnFiber: Fiber,
-    firstChild: Fiber | null,
-  ): Fiber | null {
-    let fiber: Fiber | null = getFiberInUse(getRootHostContainer());
-    while (fiber !== null) {
-      const parent: Fiber | null = fiber.return;
-      if (parent === returnFiber || parent === returnFiber.alternate) {
-        let child = firstChild;
-        while (child !== null && child.alternate !== fiber) {
-          child = child.sibling;
-        }
-        return child;
-      }
-      fiber = parent;
-    }
-    return null;
-  }
-
-  // Placing children one by one keeps every child that comes after the last one
-  // that stayed. If the last child moves to the front, that moves all of the
-  // others. This keeps as many as possible in place instead. But moving something
-  // can reset it, like an iframe or the focus. So if a child would have stayed,
-  // and it can't move without that, it still does.
-  function minimizeMoves(returnFiber: Fiber, firstChild: Fiber | null): void {
-    const inPlace: Array<Fiber> = [];
-    let child = firstChild;
-    while (child !== null) {
-      if (child.alternate !== null && (child.flags & Placement) === NoFlags) {
-        inPlace.push(child);
-      }
-      child = child.sibling;
-    }
-    const childInUse = getChildInUse(returnFiber, firstChild);
-    keepLongestRun(firstChild, childInUse === null ? [] : [childInUse]);
-    const isReset = (stayed: Fiber) =>
-      stayed === childInUse || wouldMoveResetFiber(stayed.alternate as any);
-    if (
-      inPlace.some(
-        stayed => (stayed.flags & Placement) !== NoFlags && isReset(stayed),
-      )
-    ) {
-      keepLongestRun(firstChild, inPlace.filter(isReset));
-    }
-  }
-
-  // Keeps the fixed children in place, which are in the right order already, and
-  // as many of the others as possible.
-  function keepLongestRun(
-    firstChild: Fiber | null,
-    fixedChildren: Array<Fiber>,
-  ): void {
-    // For each length, the child with the lowest old index that a run of children
-    // in the right order can end with.
-    const ends: Array<Fiber> = [];
-    const previousInRun: Map<Fiber, Fiber> = new Map();
-    const getOldIndex = (fiber: Fiber): number =>
-      (fiber.alternate as any).index;
-    let nextFixed = 0;
-    let child = firstChild;
-    while (child !== null) {
-      if (child.alternate !== null) {
-        const oldIndex = getOldIndex(child);
-        child.flags |= Placement;
-        const isFixed = child === fixedChildren[nextFixed];
-        if (
-          isFixed ||
-          ((nextFixed === 0 ||
-            oldIndex > getOldIndex(fixedChildren[nextFixed - 1])) &&
-            (nextFixed === fixedChildren.length ||
-              oldIndex < getOldIndex(fixedChildren[nextFixed])))
-        ) {
-          let low = 0;
-          let high = ends.length;
-          while (low < high) {
-            const middle = (low + high) >> 1;
-            if (getOldIndex(ends[middle]) < oldIndex) {
-              low = middle + 1;
-            } else {
-              high = middle;
-            }
-          }
-          if (low > 0) {
-            previousInRun.set(child, ends[low - 1]);
-          }
-          ends[low] = child;
-        }
-        if (isFixed) {
-          nextFixed++;
-        }
-      }
-      child = child.sibling;
-    }
-    let stays: void | Fiber = ends[ends.length - 1];
-    while (stays !== undefined) {
-      stays.flags &= ~Placement;
-      stays = previousInRun.get(stays);
     }
   }
 
@@ -1440,8 +1320,6 @@ function createChildReconciler(
     // Add all children to a key map for quick lookups.
     const existingChildren = mapRemainingChildren(oldFiber);
 
-    const lastInOrder: Fiber | null = previousNewFiber;
-    let didMove = false;
     // Keep scanning and use the map to restore deleted items as moves.
     for (; newIdx < newChildren.length; newIdx++) {
       const newFiber = updateFromMap(
@@ -1480,10 +1358,6 @@ function createChildReconciler(
           }
         }
         lastPlacedIndex = placeChild(newFiber, lastPlacedIndex, newIdx);
-        didMove =
-          didMove ||
-          (newFiber.alternate !== null &&
-            (newFiber.flags & Placement) !== NoFlags);
         if (previousNewFiber === null) {
           resultingFirstChild = newFiber;
         } else {
@@ -1491,13 +1365,6 @@ function createChildReconciler(
         }
         previousNewFiber = newFiber;
       }
-    }
-
-    if (enablePermanentTree && didMove) {
-      minimizeMoves(
-        returnFiber,
-        lastInOrder === null ? resultingFirstChild : lastInOrder.sibling,
-      );
     }
 
     if (shouldTrackSideEffects) {
@@ -1755,8 +1622,6 @@ function createChildReconciler(
     // Add all children to a key map for quick lookups.
     const existingChildren = mapRemainingChildren(oldFiber);
 
-    const lastInOrder: Fiber | null = previousNewFiber;
-    let didMove = false;
     // Keep scanning and use the map to restore deleted items as moves.
     for (; !step.done; newIdx++, step = newChildren.next()) {
       const newFiber = updateFromMap(
@@ -1795,10 +1660,6 @@ function createChildReconciler(
           }
         }
         lastPlacedIndex = placeChild(newFiber, lastPlacedIndex, newIdx);
-        didMove =
-          didMove ||
-          (newFiber.alternate !== null &&
-            (newFiber.flags & Placement) !== NoFlags);
         if (previousNewFiber === null) {
           resultingFirstChild = newFiber;
         } else {
@@ -1806,13 +1667,6 @@ function createChildReconciler(
         }
         previousNewFiber = newFiber;
       }
-    }
-
-    if (enablePermanentTree && didMove) {
-      minimizeMoves(
-        returnFiber,
-        lastInOrder === null ? resultingFirstChild : lastInOrder.sibling,
-      );
     }
 
     if (shouldTrackSideEffects) {
