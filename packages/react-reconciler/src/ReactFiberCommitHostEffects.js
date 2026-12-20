@@ -27,23 +27,8 @@ import {
   HostText,
   HostPortal,
   DehydratedFragment,
-  FunctionComponent,
-  ForwardRef,
-  MemoComponent,
-  SimpleMemoComponent,
-  ClassComponent,
-  Fragment,
-  ContextProvider,
-  ContextConsumer,
-  Mode,
-  Profiler,
 } from './ReactWorkTags';
-import {
-  ContentReset,
-  MutationMask,
-  NoFlags,
-  Placement,
-} from './ReactFiberFlags';
+import {ContentReset, NoFlags, Placement} from './ReactFiberFlags';
 import {
   supportsMutation,
   supportsResources,
@@ -77,7 +62,6 @@ import {forEachDirectUpdate} from './ReactFiberDirectUpdates';
 import {
   getFirstChildInFinishedTree,
   getSiblingInFinishedTree,
-  hasPartialChildren,
 } from './ReactFiberPermanentFiber';
 import {captureCommitPhaseError} from './ReactFiberWorkLoop';
 import {trackHostMutation} from './ReactFiberMutationTracking';
@@ -417,6 +401,30 @@ function getHostSibling(fiber: Fiber): ?Instance {
   }
 }
 
+// If several children in a row are inserted, all of them go before the same node.
+// Each one would have to look past the rest of them to find it.
+let nextInsertion: Fiber | null = null;
+let nextInsertionPoint: ?Instance = null;
+
+function getInsertionPoint(finishedWork: Fiber): ?Instance {
+  if (!enablePermanentTree) {
+    return getHostSibling(finishedWork);
+  }
+  const before =
+    finishedWork === nextInsertion
+      ? nextInsertionPoint
+      : getHostSibling(finishedWork);
+  const sibling = finishedWork.sibling;
+  if (sibling !== null && (sibling.flags & Placement) !== NoFlags) {
+    nextInsertion = sibling;
+    nextInsertionPoint = before;
+  } else {
+    nextInsertion = null;
+    nextInsertionPoint = null;
+  }
+  return before;
+}
+
 function insertOrAppendPlacementNodeIntoContainer(
   node: Fiber,
   before: ?Instance,
@@ -520,232 +528,6 @@ function insertOrAppendPlacementNode(
   }
 }
 
-// Stack-scoped anchor cache for contiguous Placement runs under a non-partial
-// parent during recursivelyTraverseMutationEffects. Eliminates O(N^2) forward
-// scans in getHostSibling / getHostSiblingInPartialTree.
-let placementAnchorParent: Fiber | null = null;
-let placementAnchorValid: boolean = false;
-let placementAnchorValue: ?Instance = null;
-
-export function getPlacementAnchorParent(): Fiber | null {
-  return placementAnchorParent;
-}
-
-export function getPlacementAnchorValid(): boolean {
-  return placementAnchorValid;
-}
-
-export function getPlacementAnchorValue(): ?Instance {
-  return placementAnchorValue;
-}
-
-export function setPlacementAnchorScope(
-  parent: Fiber | null,
-  valid: boolean,
-  value: ?Instance,
-): void {
-  placementAnchorParent = parent;
-  placementAnchorValid = valid;
-  placementAnchorValue = value;
-}
-
-export function invalidatePlacementAnchor(): void {
-  placementAnchorValid = false;
-}
-
-function getCachedHostSibling(finishedWork: Fiber): ?Instance {
-  if (
-    enablePermanentTree &&
-    placementAnchorParent !== null &&
-    finishedWork.return === placementAnchorParent
-  ) {
-    if (placementAnchorValid) {
-      return placementAnchorValue;
-    }
-    const before = getHostSibling(finishedWork);
-    placementAnchorValue = before;
-    placementAnchorValid = true;
-    return before;
-  }
-  return getHostSibling(finishedWork);
-}
-
-const batchHostNodes: Array<any> = [];
-
-function isBatchablePlacementFiber(fiber: Fiber): boolean {
-  return (
-    fiber.alternate === null &&
-    (fiber.flags & MutationMask) === Placement &&
-    (fiber.subtreeFlags & MutationMask) === NoFlags &&
-    fiber.deletions === null
-  );
-}
-
-function collectBatchHostNodes(fiber: Fiber, out: Array<any>): boolean {
-  switch (fiber.tag) {
-    case HostComponent: {
-      const instance = fiber.stateNode;
-      if (instance == null) {
-        return false;
-      }
-      const type = fiber.type;
-      if (
-        type === 'script' ||
-        type === 'iframe' ||
-        (typeof type === 'string' && type.indexOf('-') !== -1)
-      ) {
-        return false;
-      }
-      out.push(instance);
-      return true;
-    }
-    case HostText: {
-      const textInstance = fiber.stateNode;
-      if (textInstance == null) {
-        return false;
-      }
-      out.push(textInstance);
-      return true;
-    }
-    case Fragment:
-      if (fiber.stateNode !== null) {
-        return false;
-      }
-    // Fallthrough
-    case FunctionComponent:
-    case ForwardRef:
-    case MemoComponent:
-    case SimpleMemoComponent:
-    case ClassComponent:
-    case ContextProvider:
-    case ContextConsumer:
-    case Mode:
-    case Profiler: {
-      let child = fiber.child;
-      while (child !== null) {
-        if (!collectBatchHostNodes(child, out)) {
-          return false;
-        }
-        child = child.sibling;
-      }
-      return true;
-    }
-    default:
-      return false;
-  }
-}
-
-// Batches >= 2 consecutive newly-mounted plain Placement siblings into a
-// DocumentFragment so bulk mounts/inserts perform a single live DOM mutation.
-// Returns the next sibling after the batch, or undefined if not batched.
-export function commitHostBatchPlacement(
-  parentFiber: Fiber,
-  firstChild: Fiber,
-): Fiber | null | void {
-  if (
-    !enablePermanentTree ||
-    !supportsMutation ||
-    !isBatchablePlacementFiber(firstChild)
-  ) {
-    return undefined;
-  }
-  const second = firstChild.sibling;
-  if (second === null || !isBatchablePlacementFiber(second)) {
-    return undefined;
-  }
-
-  let hostParentFiber: Fiber | null = parentFiber;
-  while (hostParentFiber !== null && !isHostParent(hostParentFiber)) {
-    hostParentFiber = hostParentFiber.return;
-  }
-  if (
-    hostParentFiber === null ||
-    (hostParentFiber.tag !== HostComponent &&
-      hostParentFiber.tag !== HostRoot) ||
-    hasPartialChildren(hostParentFiber)
-  ) {
-    return undefined;
-  }
-  if (getParentFragmentInstances(firstChild) !== null) {
-    return undefined;
-  }
-
-  const isContainer = hostParentFiber.tag === HostRoot;
-  const parentInstance: any = isContainer
-    ? hostParentFiber.stateNode.containerInfo
-    : hostParentFiber.stateNode;
-  if (parentInstance == null || parentInstance.nodeType !== 1) {
-    return undefined;
-  }
-  const ownerDocument = parentInstance.ownerDocument;
-  if (
-    ownerDocument == null ||
-    typeof ownerDocument.createDocumentFragment !== 'function'
-  ) {
-    return undefined;
-  }
-
-  batchHostNodes.length = 0;
-  let batchCount = 0;
-  let node: Fiber | null = firstChild;
-  while (node !== null && isBatchablePlacementFiber(node)) {
-    const savedLen = batchHostNodes.length;
-    if (!collectBatchHostNodes(node, batchHostNodes)) {
-      batchHostNodes.length = savedLen;
-      break;
-    }
-    batchCount++;
-    node = node.sibling;
-  }
-
-  if (batchCount < 2 || batchHostNodes.length < 2) {
-    batchHostNodes.length = 0;
-    return undefined;
-  }
-
-  // Compute the before anchor while every sibling in the batch still carries
-  // its Placement flag so getHostSibling skips the whole batch.
-  const before = getCachedHostSibling(firstChild);
-
-  if (!isContainer && (hostParentFiber.flags & ContentReset) !== NoFlags) {
-    resetTextContent(parentInstance);
-    hostParentFiber.flags &= ~ContentReset;
-  }
-
-  const fragment = ownerDocument.createDocumentFragment();
-  for (let i = 0; i < batchHostNodes.length; i++) {
-    fragment.appendChild(batchHostNodes[i]);
-  }
-  batchHostNodes.length = 0;
-
-  let cursor: Fiber | null = firstChild;
-  while (cursor !== node && cursor !== null) {
-    cursor.flags &= ~Placement;
-    cursor = cursor.sibling;
-  }
-
-  try {
-    if (isContainer) {
-      if (before) {
-        insertInContainerBefore(parentInstance, fragment, before);
-      } else {
-        appendChildToContainer(parentInstance, fragment);
-      }
-    } else {
-      if (before) {
-        insertBefore(parentInstance, fragment, before);
-      } else {
-        appendChild(parentInstance, fragment);
-      }
-    }
-    trackHostMutation();
-  } catch (error) {
-    captureCommitPhaseError(firstChild, parentFiber, error);
-  }
-
-  return node;
-}
-
 function commitPlacement(finishedWork: Fiber): void {
   // Recursively insert all host nodes into the parent.
   let hostParentFiber;
@@ -780,7 +562,7 @@ function commitPlacement(finishedWork: Fiber): void {
     case HostSingleton: {
       if (supportsSingletons) {
         const parent: Instance = hostParentFiber.stateNode;
-        const before = getCachedHostSibling(finishedWork);
+        const before = getInsertionPoint(finishedWork);
         // We only have the top Fiber that was inserted but we need to recurse down its
         // children to find all the terminal nodes.
         insertOrAppendPlacementNode(
@@ -803,7 +585,7 @@ function commitPlacement(finishedWork: Fiber): void {
         hostParentFiber.flags &= ~ContentReset;
       }
 
-      const before = getCachedHostSibling(finishedWork);
+      const before = getInsertionPoint(finishedWork);
       // We only have the top Fiber that was inserted but we need to recurse down its
       // children to find all the terminal nodes.
       insertOrAppendPlacementNode(
@@ -818,7 +600,7 @@ function commitPlacement(finishedWork: Fiber): void {
     case HostRoot:
     case HostPortal: {
       const parent: Container = hostParentFiber.stateNode.containerInfo;
-      const before = getCachedHostSibling(finishedWork);
+      const before = getInsertionPoint(finishedWork);
       insertOrAppendPlacementNodeIntoContainer(
         finishedWork,
         before,

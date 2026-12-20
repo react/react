@@ -845,9 +845,6 @@ function mountClassInstance(
 
   if (typeof instance.componentDidMount === 'function') {
     workInProgress.flags |= Update | LayoutStatic;
-  } else {
-    // Class components may define componentWillUnmount (even dynamically).
-    workInProgress.flags |= LayoutStatic;
   }
   if (__DEV__ && (workInProgress.mode & StrictEffectsMode) !== NoMode) {
     workInProgress.flags |= MountLayoutDev;
@@ -930,8 +927,6 @@ function resumeMountClassInstance(
     // effect even though we're bailing out, so that cWU/cDU are called.
     if (typeof instance.componentDidMount === 'function') {
       workInProgress.flags |= Update | LayoutStatic;
-    } else {
-      workInProgress.flags |= LayoutStatic;
     }
     if (__DEV__ && (workInProgress.mode & StrictEffectsMode) !== NoMode) {
       workInProgress.flags |= MountLayoutDev;
@@ -978,8 +973,6 @@ function resumeMountClassInstance(
     }
     if (typeof instance.componentDidMount === 'function') {
       workInProgress.flags |= Update | LayoutStatic;
-    } else {
-      workInProgress.flags |= LayoutStatic;
     }
     if (__DEV__ && (workInProgress.mode & StrictEffectsMode) !== NoMode) {
       workInProgress.flags |= MountLayoutDev;
@@ -989,8 +982,6 @@ function resumeMountClassInstance(
     // effect even though we're bailing out, so that cWU/cDU are called.
     if (typeof instance.componentDidMount === 'function') {
       workInProgress.flags |= Update | LayoutStatic;
-    } else {
-      workInProgress.flags |= LayoutStatic;
     }
     if (__DEV__ && (workInProgress.mode & StrictEffectsMode) !== NoMode) {
       workInProgress.flags |= MountLayoutDev;

@@ -63,9 +63,7 @@ import {
   getFirstChildInFinishedTree,
   getPermanentFiber,
   getSiblingInFinishedTree,
-  hasPartialChildren,
 } from './ReactFiberPermanentFiber';
-import {clearAllChildrenDeleted, isAllChildrenDeleted} from './ReactChildFiber';
 import {
   FunctionComponent,
   ForwardRef,
@@ -121,7 +119,6 @@ import {
   AffectedParentLayout,
   ViewTransitionNamedStatic,
   PortalStatic,
-  UnmountWorkStaticMask,
 } from './ReactFiberFlags';
 import {
   commitStartTime,
@@ -253,12 +250,6 @@ import {
   commitShowHideHostInstance,
   commitShowHideHostTextInstance,
   commitHostPlacement,
-  commitHostBatchPlacement,
-  getPlacementAnchorParent,
-  getPlacementAnchorValid,
-  getPlacementAnchorValue,
-  setPlacementAnchorScope,
-  invalidatePlacementAnchor,
   commitHostRootContainerChildren,
   commitHostPortalContainerChildren,
   commitHostHydratedContainer,
@@ -2051,9 +2042,6 @@ export function commitMutationEffects(
 
   commitMutationEffectsOnFiber(finishedWork, root, committedLanes);
 
-  if (enablePermanentTree) {
-    setPlacementAnchorScope(null, false, null);
-  }
   inProgressLanes = null;
   inProgressRoot = null;
 }
@@ -2067,89 +2055,18 @@ function recursivelyTraverseMutationEffects(
   // before the children effects have fired.
   const deletions = parentFiber.deletions;
   if (deletions !== null) {
-    const currentParent = parentFiber.alternate;
-    if (
-      enablePermanentTree &&
-      supportsMutation &&
-      !isDevToolsPresent &&
-      !enableCreateEventHandleAPI &&
-      !(
-        enableProfilerTimer &&
-        enableProfilerCommitHooks &&
-        (parentFiber.mode & ProfileMode) !== NoMode
-      ) &&
-      parentFiber.tag === HostComponent &&
-      currentParent !== null &&
-      deletions.length >= 2 &&
-      isAllChildrenDeleted(parentFiber) &&
-      (currentParent.subtreeFlags & UnmountWorkStaticMask) === NoFlags
-    ) {
-      // O(1) bulk container clear when all previous children are deleted and no
-      // descendant has refs, effects, class lifecycles, portals, or boundaries.
-      commitHostResetTextContent(parentFiber);
-      parentFiber.deletions = null;
-      clearAllChildrenDeleted(parentFiber);
-    } else {
-      for (let i = 0; i < deletions.length; i++) {
-        const childToDelete = deletions[i];
-        commitDeletionEffects(root, parentFiber, childToDelete);
-      }
+    for (let i = 0; i < deletions.length; i++) {
+      const childToDelete = deletions[i];
+      commitDeletionEffects(root, parentFiber, childToDelete);
     }
   }
 
   if (parentFiber.subtreeFlags & (MutationMask | Cloned)) {
-    if (
-      !enablePermanentTree ||
-      (parentFiber.subtreeFlags & Placement) === NoFlags
-    ) {
-      let child = parentFiber.child;
-      while (child !== null) {
-        commitMutationEffectsOnFiber(child, root, lanes);
-        child = child.sibling;
-      }
-      return;
-    }
-    const prevAnchorParent = getPlacementAnchorParent();
-    const prevAnchorValid = getPlacementAnchorValid();
-    const prevAnchorValue = getPlacementAnchorValue();
-    const useAnchorCache = supportsMutation && !hasPartialChildren(parentFiber);
-    if (useAnchorCache) {
-      setPlacementAnchorScope(parentFiber, false, null);
-    } else {
-      setPlacementAnchorScope(null, false, null);
-    }
-
-    const canBatch =
-      useAnchorCache &&
-      !(
-        enableProfilerTimer &&
-        enableProfilerCommitHooks &&
-        (parentFiber.mode & ProfileMode) !== NoMode
-      );
-
     let child = parentFiber.child;
     while (child !== null) {
-      if (canBatch) {
-        const afterBatch = commitHostBatchPlacement(parentFiber, child);
-        if (afterBatch !== undefined) {
-          child = afterBatch;
-          continue;
-        }
-      }
-      if (
-        useAnchorCache &&
-        ((child.flags & Placement) === NoFlags ||
-          (child.flags & (Update | Visibility | ChildDeletion)) !== NoFlags ||
-          (child.subtreeFlags & (Update | Visibility | ChildDeletion)) !==
-            NoFlags)
-      ) {
-        invalidatePlacementAnchor();
-      }
       commitMutationEffectsOnFiber(child, root, lanes);
       child = child.sibling;
     }
-
-    setPlacementAnchorScope(prevAnchorParent, prevAnchorValid, prevAnchorValue);
   }
 }
 

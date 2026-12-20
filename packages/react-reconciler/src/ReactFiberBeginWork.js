@@ -133,7 +133,6 @@ import {
   reconcileChildFibers,
   cloneChildFibers,
   reconcileChildrenInPlace,
-  clearAllChildrenDeleted,
   validateSuspenseListChildren,
 } from './ReactChildFiber';
 import {
@@ -349,7 +348,6 @@ export function reconcileChildren(
   renderLanes: Lanes,
 ) {
   if (enablePermanentTree) {
-    clearAllChildrenDeleted(workInProgress);
     clearDirectUpdates(workInProgress);
     if (nextChildren === null && current !== null && current.child === null) {
       // There's nothing to compare, for example in an element with only text.

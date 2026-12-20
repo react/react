@@ -28,7 +28,7 @@ describe('ReactPermanentTreeConformance', () => {
     document.body.removeChild(container);
   });
 
-  it('bug 1: Fragment ref updates when children stay the same', async () => {
+  it('updates the ref of a Fragment with the same children', async () => {
     const calls = [];
     const refA = inst => calls.push(['A', inst !== null]);
     const refB = inst => calls.push(['B', inst !== null]);
@@ -49,7 +49,7 @@ describe('ReactPermanentTreeConformance', () => {
     ]);
   });
 
-  it('bug 3: nested deferred context propagation does not corrupt permanent return pointers', async () => {
+  it('keeps the parents of what bails out below a changed context', async () => {
     const Theme = React.createContext('light');
     const log = [];
     let setTheme;
@@ -95,22 +95,18 @@ describe('ReactPermanentTreeConformance', () => {
     }
     const root = ReactDOMClient.createRoot(container);
     await act(() => root.render(<App />));
-    // Render a transition that changes theme AND updates section (so section is a work fiber
-    // whose child Inner is a work fiber sharing permanent innerChildren), and Async suspends
-    // so Suspense propagates context into primaryChildFragment!
-    // Urgent render: section renders (work fiber), Inner bails out (work fiber sharing permanent <b>),
-    // Async suspends -> Suspense unwinds & commits fallback -> calls propagateParentContextChangesToDeferredTree!
-    // Wait: first test with an Activity that stays visible OR Suspense that unwinds and resumes:
+    // The section renders again and Inner bails out, so it shares its children.
+    // Then Async suspends, and the new theme is passed on to everything in the
+    // boundary.
     await act(() => {
       setTheme('dark');
       setBump(1);
       setSuspend(true);
     });
-    // Now unsuspend without touching Inner so Inner's permanent children still have corrupted .return!
     await act(() => {
       setSuspend(false);
     });
-    // Now move mouse between <b> (inside Inner, still on screen because transition suspended!) and <em>!
+    // The common parent is found through those pointers.
     const b = container.querySelector('b');
     const em = container.querySelector('em');
     b.dispatchEvent(

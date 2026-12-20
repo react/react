@@ -27,6 +27,7 @@ import {
   Placement,
   ChildDeletion,
   Forked,
+  NoFlags,
   PerformedWork,
   PlacementDEV,
 } from './ReactFiberFlags';
@@ -429,63 +430,6 @@ type ChildReconciler = (
   lanes: Lanes,
 ) => Fiber | null;
 
-// Tracks HostComponent work fibers whose entire previous child list was
-// deleted in this reconciliation (with >= 2 old children), enabling O(1) bulk
-// container clear in commitMutationEffects without adding any field to FiberNode.
-const allChildrenDeletedFibers: WeakSet<Fiber> = new WeakSet();
-let allChildrenDeletedCount: number = 0;
-
-function markAllChildrenDeleted(fiber: Fiber): void {
-  if (!allChildrenDeletedFibers.has(fiber)) {
-    allChildrenDeletedFibers.add(fiber);
-    allChildrenDeletedCount++;
-  }
-}
-
-export function isAllChildrenDeleted(fiber: Fiber): boolean {
-  return allChildrenDeletedCount !== 0 && allChildrenDeletedFibers.has(fiber);
-}
-
-export function clearAllChildrenDeleted(fiber: Fiber): void {
-  if (allChildrenDeletedCount !== 0 && allChildrenDeletedFibers.delete(fiber)) {
-    allChildrenDeletedCount--;
-  }
-}
-
-// Marks positions in the Longest Increasing Subsequence of non-negative entries
-// of `oldIndices` with the sentinel value -2, in O(K log K) time.
-function markLISInPlace(oldIndices: Array<number>, len: number): void {
-  const tails: Array<number> = [];
-  const prev: Array<number> = new Array(len);
-  for (let m = 0; m < len; m++) {
-    const oi = oldIndices[m];
-    if (oi < 0) {
-      continue;
-    }
-    let lo = 0;
-    let hi = tails.length;
-    while (lo < hi) {
-      const mid = (lo + hi) >>> 1;
-      if (oldIndices[tails[mid]] < oi) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    prev[m] = lo > 0 ? tails[lo - 1] : -1;
-    if (lo === tails.length) {
-      tails.push(m);
-    } else {
-      tails[lo] = m;
-    }
-  }
-  let idx = tails.length > 0 ? tails[tails.length - 1] : -1;
-  while (idx !== -1) {
-    oldIndices[idx] = -2;
-    idx = prev[idx];
-  }
-}
-
 // This wrapper function exists because I expect to clone the code in each path
 // to be able to optimize each path individually by branching early. This needs
 // a compiler or we can do it manually. Helpers that don't need this branching
@@ -601,6 +545,43 @@ function createChildReconciler(
       // This is an insertion.
       newFiber.flags |= Placement | PlacementDEV;
       return lastPlacedIndex;
+    }
+  }
+
+  // Placing children one by one keeps every child that comes after the last one
+  // that stayed. If the last child moves to the front, that moves all of the
+  // others. This keeps as many as possible in place instead.
+  function minimizeMoves(firstChild: Fiber | null): void {
+    // For each length, the child with the lowest old index that a run of children
+    // in the right order can end with.
+    const ends: Array<Fiber> = [];
+    const previousInRun: Map<Fiber, Fiber> = new Map();
+    let child = firstChild;
+    while (child !== null) {
+      const current = child.alternate;
+      if (current !== null) {
+        let low = 0;
+        let high = ends.length;
+        while (low < high) {
+          const middle = (low + high) >> 1;
+          if ((ends[middle].alternate as any).index < current.index) {
+            low = middle + 1;
+          } else {
+            high = middle;
+          }
+        }
+        if (low > 0) {
+          previousInRun.set(child, ends[low - 1]);
+        }
+        ends[low] = child;
+        child.flags |= Placement;
+      }
+      child = child.sibling;
+    }
+    let stays: void | Fiber = ends[ends.length - 1];
+    while (stays !== undefined) {
+      stays.flags &= ~Placement;
+      stays = previousInRun.get(stays);
     }
   }
 
@@ -1331,16 +1312,6 @@ function createChildReconciler(
 
     if (newIdx === newChildren.length) {
       // We've reached the end of the new children. We can delete the rest.
-      if (
-        enablePermanentTree &&
-        shouldTrackSideEffects &&
-        newIdx === 0 &&
-        returnFiber.tag === HostComponent &&
-        oldFiber !== null &&
-        oldFiber.sibling !== null
-      ) {
-        markAllChildrenDeleted(returnFiber);
-      }
       deleteRemainingChildren(returnFiber, oldFiber);
       if (getIsHydrating()) {
         const numberOfForks = newIdx;
@@ -1381,424 +1352,11 @@ function createChildReconciler(
       return resultingFirstChild;
     }
 
-    // Fast path for explicit string-keyed element arrays:
-    // 0. Zero-allocation single-element deletion fast-path
-    // 1. Tail suffix scan (zero Map on single/range insert or delete)
-    // 2. 2-endpoint swap fast-path (adjacent = 1 move, non-adjacent = 2 moves, zero Map)
-    // 3. Narrowed Map + O(K log K) LIS for mathematically minimal DOM moves.
-    if (enablePermanentTree && shouldTrackSideEffects && !getIsHydrating()) {
-      // (0) Zero-allocation single-element deletion fast-path: if skipping the
-      // mismatched oldFiber aligns every remaining old fiber with newChildren[newIdx..].
-      const nextAfterDeleted = oldFiber.sibling;
-      if (
-        nextAfterDeleted !== null &&
-        typeof nextAfterDeleted.key === 'string'
-      ) {
-        const firstNew = newChildren[newIdx];
-        if (
-          typeof firstNew === 'object' &&
-          firstNew !== null &&
-          firstNew.$$typeof === REACT_ELEMENT_TYPE &&
-          firstNew.key === nextAfterDeleted.key
-        ) {
-          let o: Fiber | null = nextAfterDeleted.sibling;
-          let k = newIdx + 1;
-          let allAligned = true;
-          while (o !== null && k < newChildren.length) {
-            const el = newChildren[k];
-            if (
-              typeof el !== 'object' ||
-              el === null ||
-              el.$$typeof !== REACT_ELEMENT_TYPE ||
-              typeof el.key !== 'string' ||
-              o.key !== el.key
-            ) {
-              allAligned = false;
-              break;
-            }
-            o = o.sibling;
-            k++;
-          }
-          if (allAligned && o === null && k === newChildren.length) {
-            deleteChild(returnFiber, oldFiber);
-            let curOld: Fiber | null = nextAfterDeleted;
-            for (let idx = newIdx; idx < newChildren.length; idx++) {
-              const targetOld: Fiber = curOld as any;
-              const el = newChildren[idx];
-              const updated = updateSlot(returnFiber, targetOld, el, lanes);
-              if (updated !== null) {
-                if (__DEV__) {
-                  knownKeys = warnOnInvalidKey(
-                    returnFiber,
-                    updated,
-                    el,
-                    knownKeys,
-                  );
-                }
-                updated.index = idx;
-                if (updated.alternate === null) {
-                  deleteChild(returnFiber, targetOld);
-                  updated.flags |= Placement | PlacementDEV;
-                }
-                if (previousNewFiber === null) {
-                  resultingFirstChild = updated;
-                } else {
-                  previousNewFiber.sibling = updated;
-                }
-                previousNewFiber = updated;
-              }
-              curOld = targetOld.sibling;
-            }
-            if (previousNewFiber !== null) {
-              previousNewFiber.sibling = null;
-            }
-            return resultingFirstChild;
-          }
-        }
-      }
-
-      const remainingNewCount = newChildren.length - newIdx;
-      let allExplicitKeyed = true;
-      for (let k = newIdx; k < newChildren.length; k++) {
-        const el = newChildren[k];
-        if (
-          typeof el !== 'object' ||
-          el === null ||
-          el.$$typeof !== REACT_ELEMENT_TYPE ||
-          typeof el.key !== 'string'
-        ) {
-          allExplicitKeyed = false;
-          break;
-        }
-      }
-      let oldFibers: Array<Fiber> | null = null;
-      if (allExplicitKeyed) {
-        oldFibers = [];
-        let scan: Fiber | null = oldFiber;
-        while (scan !== null) {
-          if (typeof scan.key !== 'string') {
-            allExplicitKeyed = false;
-            break;
-          }
-          oldFibers.push(scan);
-          scan = scan.sibling;
-        }
-      }
-
-      if (allExplicitKeyed && oldFibers !== null && remainingNewCount > 0) {
-        const oldStart = 0;
-        let oldEnd = oldFibers.length - 1;
-        const newStart = newIdx;
-        let newEnd = newChildren.length - 1;
-        const suffixFibers: Array<Fiber> = [];
-
-        // (a) Tail suffix match.
-        while (oldStart <= oldEnd && newStart <= newEnd) {
-          const tailOld = oldFibers[oldEnd];
-          const tailNew = newChildren[newEnd];
-          if (tailOld.key !== tailNew.key) {
-            break;
-          }
-          const matched = updateSlot(returnFiber, tailOld, tailNew, lanes);
-          if (matched === null) {
-            break;
-          }
-          matched.index = newEnd;
-          if (matched.alternate === null) {
-            deleteChild(returnFiber, tailOld);
-            matched.flags |= Placement | PlacementDEV;
-          }
-          suffixFibers.push(matched);
-          oldEnd--;
-          newEnd--;
-        }
-
-        // Helper to link suffixFibers in forward order and run DEV key checks.
-        const appendSuffix = () => {
-          for (let s = suffixFibers.length - 1; s >= 0; s--) {
-            const sf = suffixFibers[s];
-            if (__DEV__) {
-              knownKeys = warnOnInvalidKey(
-                returnFiber,
-                sf,
-                newChildren[sf.index],
-                knownKeys,
-              );
-            }
-            if (previousNewFiber === null) {
-              resultingFirstChild = sf;
-            } else {
-              previousNewFiber.sibling = sf;
-            }
-            previousNewFiber = sf;
-          }
-          if (previousNewFiber !== null) {
-            previousNewFiber.sibling = null;
-          }
-        };
-
-        // (b) Pure insertion in [newStart..newEnd] (zero Map).
-        if (oldStart > oldEnd) {
-          for (let k = newStart; k <= newEnd; k++) {
-            const created = createChild(returnFiber, newChildren[k], lanes);
-            if (created !== null) {
-              if (__DEV__) {
-                knownKeys = warnOnInvalidKey(
-                  returnFiber,
-                  created,
-                  newChildren[k],
-                  knownKeys,
-                );
-              }
-              created.index = k;
-              created.flags |= Placement | PlacementDEV;
-              if (previousNewFiber === null) {
-                resultingFirstChild = created;
-              } else {
-                previousNewFiber.sibling = created;
-              }
-              previousNewFiber = created;
-            }
-          }
-          appendSuffix();
-          return resultingFirstChild;
-        }
-
-        // (c) Pure deletion in [oldStart..oldEnd] (zero Map).
-        if (newStart > newEnd) {
-          for (let k = oldStart; k <= oldEnd; k++) {
-            deleteChild(returnFiber, oldFibers[k]);
-          }
-          appendSuffix();
-          return resultingFirstChild;
-        }
-
-        // (d) 2-endpoint swap fast-path (zero Map).
-        const span = oldEnd - oldStart;
-        if (
-          span === newEnd - newStart &&
-          span >= 1 &&
-          oldFibers[oldStart].key === newChildren[newEnd].key &&
-          oldFibers[oldEnd].key === newChildren[newStart].key &&
-          oldFibers[oldStart].key !== oldFibers[oldEnd].key
-        ) {
-          let middleMatches = true;
-          for (let k = 1; k < span; k++) {
-            if (oldFibers[oldStart + k].key !== newChildren[newStart + k].key) {
-              middleMatches = false;
-              break;
-            }
-          }
-          if (middleMatches) {
-            const firstOld = oldFibers[oldEnd];
-            const firstFiber = updateSlot(
-              returnFiber,
-              firstOld,
-              newChildren[newStart],
-              lanes,
-            );
-            if (firstFiber !== null) {
-              if (__DEV__) {
-                knownKeys = warnOnInvalidKey(
-                  returnFiber,
-                  firstFiber,
-                  newChildren[newStart],
-                  knownKeys,
-                );
-              }
-              firstFiber.index = newStart;
-              if (firstFiber.alternate === null) {
-                deleteChild(returnFiber, firstOld);
-                firstFiber.flags |= Placement | PlacementDEV;
-              } else {
-                firstFiber.flags |= Placement;
-              }
-              if (previousNewFiber === null) {
-                resultingFirstChild = firstFiber;
-              } else {
-                previousNewFiber.sibling = firstFiber;
-              }
-              previousNewFiber = firstFiber;
-            }
-
-            for (let k = 1; k < span; k++) {
-              const midOld = oldFibers[oldStart + k];
-              const midFiber = updateSlot(
-                returnFiber,
-                midOld,
-                newChildren[newStart + k],
-                lanes,
-              );
-              if (midFiber !== null) {
-                if (__DEV__) {
-                  knownKeys = warnOnInvalidKey(
-                    returnFiber,
-                    midFiber,
-                    newChildren[newStart + k],
-                    knownKeys,
-                  );
-                }
-                midFiber.index = newStart + k;
-                if (midFiber.alternate === null) {
-                  deleteChild(returnFiber, midOld);
-                  midFiber.flags |= Placement | PlacementDEV;
-                }
-                if (previousNewFiber === null) {
-                  resultingFirstChild = midFiber;
-                } else {
-                  previousNewFiber.sibling = midFiber;
-                }
-                previousNewFiber = midFiber;
-              }
-            }
-
-            const lastOld = oldFibers[oldStart];
-            const lastFiber = updateSlot(
-              returnFiber,
-              lastOld,
-              newChildren[newEnd],
-              lanes,
-            );
-            if (lastFiber !== null) {
-              if (__DEV__) {
-                knownKeys = warnOnInvalidKey(
-                  returnFiber,
-                  lastFiber,
-                  newChildren[newEnd],
-                  knownKeys,
-                );
-              }
-              lastFiber.index = newEnd;
-              if (lastFiber.alternate === null) {
-                deleteChild(returnFiber, lastOld);
-                lastFiber.flags |= Placement | PlacementDEV;
-              } else if (span > 1) {
-                // Adjacent swap (span === 1) keeps lastFiber stationary (1 DOM move).
-                lastFiber.flags |= Placement;
-              }
-              if (previousNewFiber === null) {
-                resultingFirstChild = lastFiber;
-              } else {
-                previousNewFiber.sibling = lastFiber;
-              }
-              previousNewFiber = lastFiber;
-            }
-
-            appendSuffix();
-            return resultingFirstChild;
-          }
-        }
-
-        // (e) General narrowed window: Map + O(K log K) Longest Increasing Subsequence.
-        const existingMiddle: Map<string | number | ReactOptimisticKey, Fiber> =
-          new Map();
-        for (let k = oldStart; k <= oldEnd; k++) {
-          const of = oldFibers[k];
-          existingMiddle.set(of.key as any, of);
-        }
-
-        const midLen = newEnd - newStart + 1;
-        const midFibers: Array<Fiber | null> = new Array(midLen);
-        const oldIndices: Array<number> = new Array(midLen);
-        let maxOldIndex = -1;
-        let moved = false;
-        let reusedCount = 0;
-
-        for (let m = 0; m < midLen; m++) {
-          const targetIdx = newStart + m;
-          const el = newChildren[targetIdx];
-          const matchedFiber = updateFromMap(
-            existingMiddle,
-            returnFiber,
-            targetIdx,
-            el,
-            lanes,
-          );
-          midFibers[m] = matchedFiber;
-          if (matchedFiber !== null) {
-            if (__DEV__) {
-              knownKeys = warnOnInvalidKey(
-                returnFiber,
-                matchedFiber,
-                el,
-                knownKeys,
-              );
-            }
-            matchedFiber.index = targetIdx;
-            const currentFiber = matchedFiber.alternate;
-            if (currentFiber !== null) {
-              reusedCount++;
-              existingMiddle.delete(currentFiber.key as any);
-              const oi = currentFiber.index;
-              oldIndices[m] = oi;
-              if (oi < maxOldIndex) {
-                moved = true;
-              } else {
-                maxOldIndex = oi;
-              }
-            } else {
-              oldIndices[m] = -1;
-            }
-          } else {
-            oldIndices[m] = -1;
-          }
-        }
-
-        // Check if every previous child of this HostComponent is being deleted (e.g. full replace).
-        if (
-          newIdx === 0 &&
-          suffixFibers.length === 0 &&
-          reusedCount === 0 &&
-          returnFiber.tag === HostComponent &&
-          currentFirstChild !== null &&
-          currentFirstChild.sibling !== null
-        ) {
-          markAllChildrenDeleted(returnFiber);
-        }
-
-        existingMiddle.forEach(child => deleteChild(returnFiber, child));
-
-        if (!moved) {
-          for (let m = 0; m < midLen; m++) {
-            const mf = midFibers[m];
-            if (mf !== null && oldIndices[m] === -1) {
-              mf.flags |= Placement | PlacementDEV;
-            }
-          }
-        } else {
-          markLISInPlace(oldIndices, midLen);
-          for (let m = 0; m < midLen; m++) {
-            const mf = midFibers[m];
-            if (mf !== null && oldIndices[m] !== -2) {
-              if (mf.alternate === null) {
-                mf.flags |= Placement | PlacementDEV;
-              } else {
-                mf.flags |= Placement;
-              }
-            }
-          }
-        }
-
-        for (let m = 0; m < midLen; m++) {
-          const mf = midFibers[m];
-          if (mf !== null) {
-            if (previousNewFiber === null) {
-              resultingFirstChild = mf;
-            } else {
-              previousNewFiber.sibling = mf;
-            }
-            previousNewFiber = mf;
-          }
-        }
-        appendSuffix();
-        return resultingFirstChild;
-      }
-    }
-
     // Add all children to a key map for quick lookups.
     const existingChildren = mapRemainingChildren(oldFiber);
-    let fallbackReusedCount = 0;
 
+    const lastInOrder: Fiber | null = previousNewFiber;
+    let didMove = false;
     // Keep scanning and use the map to restore deleted items as moves.
     for (; newIdx < newChildren.length; newIdx++) {
       const newFiber = updateFromMap(
@@ -1820,7 +1378,6 @@ function createChildReconciler(
         if (shouldTrackSideEffects) {
           const currentFiber = newFiber.alternate;
           if (currentFiber !== null) {
-            fallbackReusedCount++;
             // The new fiber is a work in progress, but if there exists a
             // current, that means that we reused the fiber. We need to delete
             // it from the child list so that we don't add it to the deletion
@@ -1838,6 +1395,10 @@ function createChildReconciler(
           }
         }
         lastPlacedIndex = placeChild(newFiber, lastPlacedIndex, newIdx);
+        didMove =
+          didMove ||
+          (newFiber.alternate !== null &&
+            (newFiber.flags & Placement) !== NoFlags);
         if (previousNewFiber === null) {
           resultingFirstChild = newFiber;
         } else {
@@ -1847,17 +1408,13 @@ function createChildReconciler(
       }
     }
 
+    if (enablePermanentTree && didMove) {
+      minimizeMoves(
+        lastInOrder === null ? resultingFirstChild : lastInOrder.sibling,
+      );
+    }
+
     if (shouldTrackSideEffects) {
-      if (
-        enablePermanentTree &&
-        fallbackReusedCount === 0 &&
-        oldFiber === currentFirstChild &&
-        currentFirstChild !== null &&
-        currentFirstChild.sibling !== null &&
-        returnFiber.tag === HostComponent
-      ) {
-        markAllChildrenDeleted(returnFiber);
-      }
       // Any existing children that weren't consumed above were deleted. We need
       // to add them to the deletion list.
       existingChildren.forEach(child => deleteChild(returnFiber, child));
@@ -2112,6 +1669,8 @@ function createChildReconciler(
     // Add all children to a key map for quick lookups.
     const existingChildren = mapRemainingChildren(oldFiber);
 
+    const lastInOrder: Fiber | null = previousNewFiber;
+    let didMove = false;
     // Keep scanning and use the map to restore deleted items as moves.
     for (; !step.done; newIdx++, step = newChildren.next()) {
       const newFiber = updateFromMap(
@@ -2150,6 +1709,10 @@ function createChildReconciler(
           }
         }
         lastPlacedIndex = placeChild(newFiber, lastPlacedIndex, newIdx);
+        didMove =
+          didMove ||
+          (newFiber.alternate !== null &&
+            (newFiber.flags & Placement) !== NoFlags);
         if (previousNewFiber === null) {
           resultingFirstChild = newFiber;
         } else {
@@ -2157,6 +1720,12 @@ function createChildReconciler(
         }
         previousNewFiber = newFiber;
       }
+    }
+
+    if (enablePermanentTree && didMove) {
+      minimizeMoves(
+        lastInOrder === null ? resultingFirstChild : lastInOrder.sibling,
+      );
     }
 
     if (shouldTrackSideEffects) {
@@ -2526,15 +2095,6 @@ function createChildReconciler(
     }
 
     // Remaining cases are all treated as empty.
-    if (
-      enablePermanentTree &&
-      shouldTrackSideEffects &&
-      returnFiber.tag === HostComponent &&
-      currentFirstChild !== null &&
-      currentFirstChild.sibling !== null
-    ) {
-      markAllChildrenDeleted(returnFiber);
-    }
     return deleteRemainingChildren(returnFiber, currentFirstChild);
   }
 
@@ -2544,9 +2104,6 @@ function createChildReconciler(
     newChild: any,
     lanes: Lanes,
   ): Fiber | null {
-    if (enablePermanentTree && shouldTrackSideEffects) {
-      clearAllChildrenDeleted(returnFiber);
-    }
     const prevDebugInfo = currentDebugInfo;
     currentDebugInfo = null;
     try {
@@ -2886,29 +2443,33 @@ function hasSameProps(prevProps: any, nextProps: any): boolean {
   return count === 0;
 }
 
-// Return values for needsWork:
-// 0 = unchanged, 1 = needs work, 2 = memo props comparison already returned false.
-function needsWork(child: Fiber, nextProps: any): 0 | 1 | 2 {
-  const prevProps: any = child.memoizedProps;
+const Unchanged = 0;
+const NeedsWork = 1;
+// It's a memo component, and its props were already compared.
+const HasDifferentProps = 2;
+
+// Whether a child would render something different with these props. If not,
+// it doesn't have to be worked on.
+function compareWithProps(child: Fiber, nextProps: any): 0 | 1 | 2 {
+  let prevProps: any = child.memoizedProps;
   if (prevProps === nextProps) {
-    return 0;
+    return Unchanged;
   }
   switch (child.tag) {
     case SimpleMemoComponent:
-      return hasSameProps(prevProps, nextProps) ? 0 : 2;
+      return hasSameProps(prevProps, nextProps) ? Unchanged : HasDifferentProps;
     case MemoComponent: {
-      const currentChild = child.child;
-      if (currentChild === null) {
-        return 1;
+      if (child.child === null) {
+        return NeedsWork;
       }
-      const compare = child.type.compare;
-      if (compare === null) {
-        return hasSameProps(currentChild.memoizedProps, nextProps) ? 0 : 2;
-      }
+      // Those have default props.
+      prevProps = child.child.memoizedProps;
+      const compare = child.type.compare || hasSameProps;
       try {
-        return compare(currentChild.memoizedProps, nextProps) ? 0 : 2;
+        return compare(prevProps, nextProps) ? Unchanged : HasDifferentProps;
       } catch {
-        return 1;
+        // It throws again when it renders, so that it's the one that failed.
+        return NeedsWork;
       }
     }
     case HostComponent:
@@ -2917,12 +2478,12 @@ function needsWork(child: Fiber, nextProps: any): 0 | 1 | 2 {
         case 'textarea':
         case 'select':
           // These are set to their value in every render.
-          return 1;
+          return NeedsWork;
         default:
-          return hasSameProps(prevProps, nextProps) ? 0 : 1;
+          return hasSameProps(prevProps, nextProps) ? Unchanged : NeedsWork;
       }
     default:
-      return 1;
+      return NeedsWork;
   }
 }
 
@@ -2966,7 +2527,7 @@ export function reconcileChildrenInPlace(
     let nextProps: any;
     let nextRef = null;
     let isUnchanged;
-    let didCustomCompareFail = false;
+    let didCompareProps = false;
     if (typeof nextChild === 'object') {
       if (nextChild.$$typeof === REACT_ELEMENT_TYPE) {
         if (
@@ -2980,17 +2541,14 @@ export function reconcileChildrenInPlace(
         if (nextProps.ref !== undefined) {
           nextRef = nextProps.ref;
         }
-        if (
+        const comparison =
           !mayHaveContextChange &&
           child.ref === nextRef &&
           !includesSomeLane(child.lanes | child.childLanes, lanes)
-        ) {
-          const workStatus = needsWork(child, nextProps);
-          isUnchanged = workStatus === 0;
-          didCustomCompareFail = workStatus === 2;
-        } else {
-          isUnchanged = false;
-        }
+            ? compareWithProps(child, nextProps)
+            : NeedsWork;
+        isUnchanged = comparison === Unchanged;
+        didCompareProps = comparison === HasDifferentProps;
       } else if (
         isArray(nextChild) &&
         child.tag === Fragment &&
@@ -3030,8 +2588,8 @@ export function reconcileChildrenInPlace(
     } else {
       const work =
         reuseChild(child, nextProps) || createWorkInProgress(child, nextProps);
-      if (didCustomCompareFail) {
-        // Custom compare already ran and returned false; avoid calling it twice.
+      if (didCompareProps) {
+        // So that it isn't compared again.
         work.flags |= PerformedWork;
       }
       work.return = workInProgress;
