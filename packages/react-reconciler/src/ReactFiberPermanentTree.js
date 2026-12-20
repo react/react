@@ -46,9 +46,9 @@ import {
 } from './ReactWorkTags';
 import {HasViewTransitionMode, NoMode} from './ReactTypeOfMode';
 
-// EXPERIMENT. Every node has one permanent fiber. A render uses scratch fibers,
-// and once it has committed, and its effects have run, their content moves into
-// the permanent ones.
+// Every node has one permanent fiber. A render creates temporary work fibers, and
+// once it has committed, and its effects have run, their content moves into the
+// permanent ones. React used to keep both, and take turns between them.
 
 export function canHavePartialChildren(fiber: Fiber): boolean {
   if (supportsPersistence) {
