@@ -699,6 +699,7 @@ function collectDependencies(
             loc: value.lvalue.place.loc,
           };
           temporaries.set(value.lvalue.place.identifier.id, local);
+          locals.add(value.lvalue.place.identifier.id);
           break;
         }
         case 'StoreContext': {
