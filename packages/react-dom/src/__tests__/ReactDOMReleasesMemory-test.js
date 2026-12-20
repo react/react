@@ -10,6 +10,7 @@
 'use strict';
 
 let React;
+let ReactDOM;
 let ReactDOMClient;
 let Scheduler;
 let act;
@@ -22,6 +23,7 @@ describe('ReactDOMReleasesMemory', () => {
   beforeEach(() => {
     jest.resetModules();
     React = require('react');
+    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     Scheduler = require('scheduler');
     ({act, assertLog} = require('internal-test-utils'));
@@ -53,7 +55,7 @@ describe('ReactDOMReleasesMemory', () => {
       }
       values.forEach(value => {
         if (
-          typeof value === 'object' &&
+          (typeof value === 'object' || typeof value === 'function') &&
           value !== null &&
           !(value instanceof Node) &&
           !(value instanceof Window) &&
@@ -192,5 +194,82 @@ describe('ReactDOMReleasesMemory', () => {
     assertLog([]);
     await act(() => setCount(count => count));
     assertLog([]);
+  });
+
+  // @gate enablePermanentTree
+  it('releases updates that return the same state (#21706, #28981)', async () => {
+    let setCount;
+    function App() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return count;
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    const update = count => count;
+    update.data = {};
+    await act(() => setCount(update));
+    expect(isReachable(update)).toBe(false);
+  });
+
+  // @gate enablePermanentTree
+  it('does not render again if an effect sets the same state (#26936)', async () => {
+    let setCount;
+    function App() {
+      const [count, _setCount] = React.useState(0);
+      const [other, setOther] = React.useState(0);
+      setCount = _setCount;
+      React.useEffect(() => {
+        setOther(other);
+      }, [count, other]);
+      Scheduler.log('render ' + count);
+      return count;
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    assertLog(['render 0']);
+    await act(() => setCount(1));
+    assertLog(['render 1']);
+  });
+
+  it('keeps an update that is only the same as in an unfinished render', async () => {
+    const {waitFor, waitForAll} = require('internal-test-utils');
+    let setFlag;
+    let setValue;
+    function Slow({name}) {
+      Scheduler.log(name);
+      return null;
+    }
+    function Child({flag}) {
+      const [value, _setValue] = React.useState(flag);
+      const [previousFlag, setPreviousFlag] = React.useState(flag);
+      setValue = _setValue;
+      if (flag !== previousFlag) {
+        setPreviousFlag(flag);
+        _setValue(flag);
+      }
+      return String(value);
+    }
+    function App() {
+      const [flag, _setFlag] = React.useState(true);
+      setFlag = _setFlag;
+      return (
+        <>
+          <Child flag={flag} />
+          <Slow flag={flag} name="a" />
+          <Slow flag={flag} name="b" />
+        </>
+      );
+    }
+    global.IS_REACT_ACT_ENVIRONMENT = false;
+    const root = ReactDOMClient.createRoot(container);
+    root.render(<App />);
+    await waitForAll(['a', 'b']);
+    React.startTransition(() => setFlag(false));
+    await waitFor(['a']);
+    // The unfinished render has set it to false as well, but isn't on the
+    // screen.
+    ReactDOM.flushSync(() => setValue(false));
+    expect(container.textContent).toBe('false');
   });
 });

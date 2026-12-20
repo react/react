@@ -131,7 +131,11 @@ import {
   getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
-import {getPermanentFiber, isSameNode} from './ReactFiberPermanentFiber';
+import {
+  getCurrentFiber,
+  getPermanentFiber,
+  isSameNode,
+} from './ReactFiberPermanentFiber';
 import {markDidReadStore, getKeptMemoCache} from './ReactFiberPausedRender';
 import {now} from './Scheduler';
 import {
@@ -3795,8 +3799,13 @@ function dispatchSetStateInternal<S, A>(
   } else {
     const alternate = fiber.alternate;
     if (
-      fiber.lanes === NoLanes &&
-      (alternate === null || alternate.lanes === NoLanes)
+      (fiber.lanes === NoLanes &&
+        (alternate === null || alternate.lanes === NoLanes)) ||
+      // While effects run, only the fiber that has just committed is up to date.
+      (enablePermanentTree &&
+        alternate !== null &&
+        alternate.lanes === NoLanes &&
+        getCurrentFiber(fiber) === alternate)
     ) {
       // The queue is currently empty, which means we can eagerly compute the
       // next state before entering the render phase. If the new state is the
@@ -3831,10 +3840,10 @@ function dispatchSetStateInternal<S, A>(
             // time the reducer has changed.
             // TODO: Do we still need to entangle transitions in this case?
             if (enablePermanentTree) {
-              // Nothing was in the queue, and this doesn't change the state. So
-              // it can be applied by whatever renders next, instead of being
-              // skipped if that's in another lane, and rendered again for it.
-              update.lane = NoLane;
+              // Nothing was in the queue, and this doesn't change the state. The
+              // reducer of useState never changes, so it can be forgotten. It
+              // would stay in memory until the component renders again.
+              return false;
             }
             enqueueConcurrentHookUpdateAndEagerlyBailout(fiber, queue, update);
             return false;
