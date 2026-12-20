@@ -2907,7 +2907,12 @@ function mountInsertionEffect(
   create: () => (() => void) | void,
   deps: Array<mixed> | void | null,
 ): void {
-  mountEffectImpl(UpdateEffect, HookInsertion, create, deps);
+  mountEffectImpl(
+    UpdateEffect | LayoutStaticEffect,
+    HookInsertion,
+    create,
+    deps,
+  );
 }
 
 function updateInsertionEffect(

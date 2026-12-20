@@ -26,7 +26,13 @@ import {
   DehydratedFragment,
   SuspenseComponent,
 } from './ReactWorkTags';
-import {NoLanes, isSubsetOfLanes, mergeLanes} from './ReactFiberLane';
+import {
+  NoLanes,
+  includesSomeLane,
+  isSubsetOfLanes,
+  mergeLanes,
+} from './ReactFiberLane';
+import {getParentOfChildren} from './ReactFiberPermanentFiber';
 import {
   NoFlags,
   DidPropagateContext,
@@ -241,11 +247,7 @@ function propagateContextChanges<T>(
 ): void {
   let fiber = workInProgress.child;
   // If the children are still the permanent ones, so is their parent.
-  const current = workInProgress.alternate;
-  const parent =
-    enablePermanentTree && current !== null && current.child === fiber
-      ? current
-      : workInProgress;
+  const parent = getParentOfChildren(workInProgress);
   if (fiber !== null) {
     // Set the return pointer of the child to the work-in-progress fiber.
     fiber.return = parent;
@@ -352,6 +354,22 @@ function propagateContextChanges<T>(
     } else {
       // Traverse down.
       nextFiber = fiber.child;
+    }
+
+    if (nextFiber !== null) {
+      const childrenParent = getParentOfChildren(fiber);
+      if (childrenParent !== fiber) {
+        propagateContextChanges(
+          childrenParent,
+          contexts,
+          renderLanes,
+          forcePropagateEntireTree,
+        );
+        if (includesSomeLane(childrenParent.childLanes, renderLanes)) {
+          scheduleContextWorkOnParentPath(fiber, renderLanes, parent);
+        }
+        nextFiber = null;
+      }
     }
 
     if (nextFiber !== null) {

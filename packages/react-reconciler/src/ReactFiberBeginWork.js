@@ -133,6 +133,7 @@ import {
   reconcileChildFibers,
   cloneChildFibers,
   reconcileChildrenInPlace,
+  clearAllChildrenDeleted,
   validateSuspenseListChildren,
 } from './ReactChildFiber';
 import {
@@ -348,6 +349,7 @@ export function reconcileChildren(
   renderLanes: Lanes,
 ) {
   if (enablePermanentTree) {
+    clearAllChildrenDeleted(workInProgress);
     clearDirectUpdates(workInProgress);
     if (nextChildren === null && current !== null && current.child === null) {
       // There's nothing to compare, for example in an element with only text.
@@ -552,7 +554,10 @@ function updateMemoComponent(
     current,
     renderLanes,
   );
-  if (!hasScheduledUpdateOrContext) {
+  if (
+    !hasScheduledUpdateOrContext &&
+    (!enablePermanentTree || (workInProgress.flags & PerformedWork) === NoFlags)
+  ) {
     // This will be the props with resolved defaultProps,
     // unlike current.memoizedProps which will be the unresolved ones.
     const prevProps = currentChild.memoizedProps;
@@ -582,7 +587,10 @@ function updateSimpleMemoComponent(
   // TODO: current can be non-null here even if the component
   // hasn't yet mounted. This happens when the inner render suspends.
   // We'll need to figure out if this is fine or can cause issues.
-  if (current !== null) {
+  if (
+    current !== null &&
+    (!enablePermanentTree || (workInProgress.flags & PerformedWork) === NoFlags)
+  ) {
     const prevProps = current.memoizedProps;
     if (
       shallowEqual(prevProps, nextProps) &&
@@ -4202,6 +4210,8 @@ function beginWork(
     if (
       oldProps !== newProps ||
       hasLegacyContextChanged() ||
+      // Fragment's pendingProps is its children, so a ref change doesn't change props.
+      (workInProgress.tag === Fragment && current.ref !== workInProgress.ref) ||
       // Force a re-render if the implementation changed due to hot reload:
       (__DEV__ ? workInProgress.type !== current.type : false)
     ) {

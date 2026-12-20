@@ -30,7 +30,10 @@ import {
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 
-import {getPermanentFiber} from './ReactFiberPermanentFiber';
+import {
+  getCurrentFirstChild,
+  getPermanentFiber,
+} from './ReactFiberPermanentFiber';
 import {
   ClassComponent,
   Fragment,
@@ -598,14 +601,15 @@ export function commitRootCallbacks(finishedWork: Fiber) {
     finishedWork.updateQueue as any;
   if (updateQueue !== null) {
     let instance = null;
-    if (finishedWork.child !== null) {
-      switch (finishedWork.child.tag) {
+    const child = getCurrentFirstChild(finishedWork);
+    if (child !== null) {
+      switch (child.tag) {
         case HostSingleton:
         case HostComponent:
-          instance = getPublicInstance(finishedWork.child.stateNode);
+          instance = getPublicInstance(child.stateNode);
           break;
         case ClassComponent:
-          instance = finishedWork.child.stateNode;
+          instance = child.stateNode;
           break;
       }
     }

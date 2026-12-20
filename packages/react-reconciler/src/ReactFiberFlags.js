@@ -142,6 +142,17 @@ export const PassiveMask = Passive | Visibility | ChildDeletion;
 export const PassiveTransitionMask: number =
   PassiveMask | Update | HostUpdate | Placement;
 
+// Union of static flags indicating a subtree has work to run on unmount
+// (refs, layout/insertion/passive effects, class lifecycles, portals, or boundaries).
+export const UnmountWorkStaticMask: number =
+  LayoutStatic |
+  PassiveStatic |
+  RefStatic |
+  PortalStatic |
+  ViewTransitionStatic |
+  ViewTransitionStaticParent |
+  ViewTransitionNamedStatic;
+
 // Union of tags that don't get reset on clones.
 // This allows certain concepts to persist without recalculating them,
 // e.g. whether a subtree contains passive effects or portals.

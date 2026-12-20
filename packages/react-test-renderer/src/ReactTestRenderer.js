@@ -330,6 +330,13 @@ class ReactTestInstance {
       tag === HostSingleton
     ) {
       return getPublicInstance(this._fiber.stateNode);
+    } else if (
+      tag === FunctionComponent ||
+      tag === ForwardRef ||
+      tag === SimpleMemoComponent
+    ) {
+      // Direct updates temporarily store a list on stateNode until settled.
+      return null;
     } else {
       return this._fiber.stateNode;
     }

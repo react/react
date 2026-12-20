@@ -33,10 +33,14 @@ import {
   HostComponent,
   HostSingleton,
   ClassComponent,
+  FunctionComponent,
+  ForwardRef,
+  SimpleMemoComponent,
   HostRoot,
   SuspenseComponent,
   ActivityComponent,
 } from './ReactWorkTags';
+import {getCurrentFirstChild} from './ReactFiberPermanentFiber';
 import getComponentNameFromFiber from 'react-reconciler/src/getComponentNameFromFiber';
 import isArray from 'shared/isArray';
 import {enableSchedulingProfiler} from 'shared/ReactFeatureFlags';
@@ -462,15 +466,21 @@ export function getPublicRootInstance(
   container: OpaqueRoot,
 ): component(...props: any) | PublicInstance | null {
   const containerFiber = container.current;
-  if (!containerFiber.child) {
+  const child = getCurrentFirstChild(containerFiber);
+  if (!child) {
     return null;
   }
-  switch (containerFiber.child.tag) {
+  switch (child.tag) {
     case HostSingleton:
     case HostComponent:
-      return getPublicInstance(containerFiber.child.stateNode);
+      return getPublicInstance(child.stateNode);
+    case FunctionComponent:
+    case ForwardRef:
+    case SimpleMemoComponent:
+      // Direct updates temporarily store a list on stateNode until settled.
+      return null;
     default:
-      return containerFiber.child.stateNode;
+      return child.stateNode;
   }
 }
 

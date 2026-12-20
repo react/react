@@ -184,6 +184,10 @@ import {
   MaySuspendCommit,
   ScheduleRetry,
   PassiveTransitionMask,
+  StaticMask,
+  DidCapture,
+  ForceUpdateForLegacySuspense,
+  PerformedWork,
 } from './ReactFiberFlags';
 import {
   NoLanes,
@@ -275,7 +279,10 @@ import {
   startGestureAnimations,
 } from './ReactFiberApplyGesture';
 import {enqueueUpdate} from './ReactFiberClassUpdateQueue';
-import {resetContextDependencies} from './ReactFiberNewContext';
+import {
+  hasChangedProvider,
+  resetContextDependencies,
+} from './ReactFiberNewContext';
 import {
   resetHooksAfterThrow,
   resetHooksOnUnwind,
@@ -414,7 +421,12 @@ import {
   requestTransitionLane,
   peekTransitionLane,
 } from './ReactFiberRootScheduler';
-import {getMaskedContext, getUnmaskedContext} from './ReactFiberLegacyContext';
+import shallowEqual from 'shared/shallowEqual';
+import {
+  getMaskedContext,
+  getUnmaskedContext,
+  hasContextChanged as hasLegacyContextChanged,
+} from './ReactFiberLegacyContext';
 import {logUncaughtError} from './ReactFiberErrorLogger';
 import {
   scheduleGestureCommit,
@@ -423,7 +435,10 @@ import {
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
 import type {PausableRender} from './ReactFiberPausedRender';
 import {settlePermanentTree} from './ReactFiberPermanentTree';
-import {markTreeUnsettled} from './ReactFiberPermanentFiber';
+import {
+  getParentOfChildren,
+  markTreeUnsettled,
+} from './ReactFiberPermanentFiber';
 import {
   AlreadyComplete,
   ContinueWithChildren,
@@ -1846,9 +1861,15 @@ function isRenderConsistentWithExternalStores(finishedWork: Fiber): boolean {
     }
     const child = node.child;
     if (node.subtreeFlags & StoreConsistency && child !== null) {
-      child.return = node;
-      node = child;
-      continue;
+      const childrenParent = getParentOfChildren(node);
+      if (childrenParent === node) {
+        child.return = node;
+        node = child;
+        continue;
+      }
+      if (!isRenderConsistentWithExternalStores(childrenParent)) {
+        return false;
+      }
     }
     if (node === finishedWork) {
       return true;
@@ -3311,6 +3332,83 @@ function performUnitOfWork(unitOfWork: Fiber): void {
   // nothing should rely on this, but relying on it here means that we don't
   // need an additional field on the work in progress.
   const current = unitOfWork.alternate;
+
+  // Fast-path inline bailout for unchanged MemoComponent / SimpleMemoComponent
+  // when neither props, ref, scheduled lanes, nor ancestor context changed.
+  if (
+    enablePermanentTree &&
+    !__DEV__ &&
+    current !== null &&
+    (unitOfWork.tag === SimpleMemoComponent ||
+      unitOfWork.tag === MemoComponent) &&
+    (unitOfWork.flags & (DidCapture | PerformedWork)) === NoFlags &&
+    (current.flags & ForceUpdateForLegacySuspense) === NoFlags &&
+    !(enableProfilerTimer && (unitOfWork.mode & ProfileMode) !== NoMode) &&
+    !includesSomeLane(
+      entangledRenderLanes,
+      current.lanes | current.childLanes,
+    ) &&
+    current.ref === unitOfWork.ref &&
+    !hasChangedProvider() &&
+    !hasLegacyContextChanged()
+  ) {
+    const nextProps = unitOfWork.pendingProps;
+    let canBailout = false;
+    let memoizedProps = nextProps;
+    if (unitOfWork.tag === SimpleMemoComponent) {
+      const prevProps = current.memoizedProps;
+      if (prevProps === nextProps || shallowEqual(prevProps, nextProps)) {
+        canBailout = true;
+        memoizedProps = prevProps;
+        unitOfWork.pendingProps = prevProps;
+      } else {
+        unitOfWork.flags |= PerformedWork;
+      }
+    } else {
+      const currentChild = current.child;
+      if (currentChild !== null) {
+        const prevProps = currentChild.memoizedProps;
+        const compare = unitOfWork.type.compare;
+        if (current.memoizedProps === nextProps) {
+          canBailout = true;
+        } else if (compare === null) {
+          canBailout = shallowEqual(prevProps, nextProps);
+          if (!canBailout) {
+            unitOfWork.flags |= PerformedWork;
+          }
+        } else {
+          try {
+            canBailout = compare(prevProps, nextProps);
+            if (!canBailout) {
+              // Avoid invoking the custom comparator a second time in updateMemoComponent.
+              unitOfWork.flags |= PerformedWork;
+            }
+          } catch {
+            canBailout = false;
+          }
+        }
+      }
+    }
+    if (canBailout) {
+      unitOfWork.dependencies = current.dependencies;
+      unitOfWork.memoizedProps = memoizedProps;
+      markSkippedUpdateLanes(unitOfWork.lanes);
+      unitOfWork.subtreeFlags |= current.subtreeFlags & StaticMask;
+      unitOfWork.childLanes = current.childLanes;
+      const siblingFiber = unitOfWork.sibling;
+      if (siblingFiber !== null) {
+        workInProgress = siblingFiber;
+        return;
+      }
+      const returnFiber = unitOfWork.return;
+      if (returnFiber !== null) {
+        completeUnitOfWork(returnFiber);
+      } else {
+        workInProgress = null;
+      }
+      return;
+    }
+  }
 
   let next;
   if (enableProfilerTimer && (unitOfWork.mode & ProfileMode) !== NoMode) {

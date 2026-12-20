@@ -85,6 +85,7 @@ import {
   Snapshot,
   ChildDeletion,
   StaticMask,
+  LayoutStatic,
   Passive,
   ForceClientRender,
   MaySuspendCommit,
@@ -1333,6 +1334,7 @@ function completeWork(
     }
     case HostHoistable: {
       if (supportsResources) {
+        workInProgress.flags |= LayoutStatic;
         // The branching here is more complicated than you might expect because
         // a HostHoistable sometimes corresponds to a Resource and sometimes
         // corresponds to an Instance. It can also switch during an update.
@@ -1637,6 +1639,7 @@ function completeWork(
       return null;
     }
     case ActivityComponent: {
+      workInProgress.flags |= LayoutStatic;
       const nextState: null | ActivityState = workInProgress.memoizedState;
 
       if (current === null || current.memoizedState !== null) {
@@ -1677,6 +1680,7 @@ function completeWork(
       return null;
     }
     case SuspenseComponent: {
+      workInProgress.flags |= LayoutStatic;
       const nextState: null | SuspenseState = workInProgress.memoizedState;
 
       // Special path for dehydrated boundaries. We may eventually move this
@@ -2059,6 +2063,7 @@ function completeWork(
     }
     case ScopeComponent: {
       if (enableScopeAPI) {
+        workInProgress.flags |= LayoutStatic;
         if (current === null) {
           const scopeInstance: ReactScopeInstance = createScopeInstance();
           workInProgress.stateNode = scopeInstance;
@@ -2082,6 +2087,7 @@ function completeWork(
     }
     case OffscreenComponent:
     case LegacyHiddenComponent: {
+      workInProgress.flags |= LayoutStatic;
       popSuspenseHandler(workInProgress);
       popHiddenContext(workInProgress);
       const nextState: OffscreenState | null = workInProgress.memoizedState;
@@ -2143,6 +2149,7 @@ function completeWork(
     }
     case TracingMarkerComponent: {
       if (enableTransitionTracing) {
+        workInProgress.flags |= LayoutStatic;
         const instance: TracingMarkerInstance | null = workInProgress.stateNode;
         if (instance !== null) {
           popMarkerInstance(workInProgress);
