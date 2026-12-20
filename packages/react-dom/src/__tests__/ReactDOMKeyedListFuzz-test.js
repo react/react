@@ -385,6 +385,8 @@ describe('ReactDOMKeyedListFuzz', () => {
             <video />
           ) : resets === 3 ? (
             <custom-element />
+          ) : resets === 4 ? (
+            <button is="custom-button" />
           ) : (
             id
           )}
@@ -404,7 +406,7 @@ describe('ReactDOMKeyedListFuzz', () => {
       const random = createRandom(seed);
       const count = 3 + random(10);
       const start = Array.from({length: count}, (_, i) => i);
-      const kinds = start.map(() => random(8));
+      const kinds = start.map(() => random(10));
       const next = start.filter(() => random(6) !== 0);
       for (let i = random(4); i >= 0; i--) {
         next.splice(random(next.length), 0, ...next.splice(-1 - random(2), 1));
@@ -440,7 +442,7 @@ describe('ReactDOMKeyedListFuzz', () => {
         lastPlaced = id;
         return false;
       });
-      const resetsRow = id => kinds[id] >= 1 && kinds[id] <= 3;
+      const resetsRow = id => kinds[id] >= 1 && kinds[id] <= 4;
       moved.forEach(id => {
         if (resetsRow(id)) {
           expect({seed, moves: movedOneByOne.map(String)}).toEqual({

@@ -448,11 +448,13 @@ export function getFiberInUse(containerInfo: Container): Fiber | null {
 
 // Whether an element, or something in it, would start over if it moved in the DOM.
 export function wouldMoveReset(instance: Instance): boolean {
+  // Flow wants every option of getAnimations.
+  const root: any = instance;
   const walker = instance.ownerDocument.createTreeWalker(
     instance,
     1 /* SHOW_ELEMENT */,
   );
-  let node: any = instance;
+  let node: any = root;
   while (node !== null) {
     switch (node.localName) {
       case 'audio':
@@ -466,6 +468,7 @@ export function wouldMoveReset(instance: Instance): boolean {
     if (
       // Custom elements are told when they're removed and inserted.
       node.localName.indexOf('-') !== -1 ||
+      node.hasAttribute('is') ||
       node.hasAttribute('popover') ||
       node.scrollTop !== 0 ||
       node.scrollLeft !== 0
@@ -475,8 +478,8 @@ export function wouldMoveReset(instance: Instance): boolean {
     node = walker.nextNode();
   }
   return (
-    typeof instance.getAnimations === 'function' &&
-    instance.getAnimations({subtree: true}).length > 0
+    typeof root.getAnimations === 'function' &&
+    root.getAnimations({subtree: true}).length > 0
   );
 }
 
