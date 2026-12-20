@@ -244,6 +244,7 @@ import {
   claimNextHydratableSuspenseInstance,
   warnIfHydrating,
   queueHydrationError,
+  upgradeHydrationErrorsToRecoverable,
 } from './ReactFiberHydrationContext';
 import {
   constructClassInstance,
@@ -2241,6 +2242,7 @@ const SUSPENDED_MARKER: SuspenseState = {
   retryLane: NoLane,
   hydrationErrors: null,
   laneStorage: null,
+  keptServerFallback: false,
 };
 
 function mountSuspenseOffscreenState(renderLanes: Lanes): OffscreenState {
@@ -3079,9 +3081,10 @@ function updateDehydratedSuspenseComponent(
       // same one already in the DOM. Keep it to avoid restarting animations.
       pushFallbackTreeSuspenseHandler(workInProgress);
 
-      // Flush the server error now, like we would if we remounted.
-      // Flag it so we don't log it twice on retry.
-      upgradeHydrationErrorsToRecoverable();
+      // Don't flush the server error here — we're keeping the dehydrated
+      // boundary around, so the errors will be re-encountered on retry.
+      // Flushing now would cause onRecoverableError to receive the same
+      // failure on each retry.
 
       workInProgress.child = current.child;
       workInProgress.flags |= DidCapture;
@@ -3090,6 +3093,7 @@ function updateDehydratedSuspenseComponent(
         treeContext: suspenseState.treeContext,
         retryLane: NoLane,
         hydrationErrors: suspenseState.hydrationErrors,
+        laneStorage: suspenseState.laneStorage,
         keptServerFallback: true,
       };
       workInProgress.memoizedState = nextState;
