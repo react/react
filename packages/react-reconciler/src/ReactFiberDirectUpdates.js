@@ -107,7 +107,7 @@ const AlwaysNeedsFiber = 3;
 
 type DirectUpdateStatus = 0 | 1 | 2 | 3;
 
-function isText(children: mixed): boolean {
+export function isText(children: mixed): boolean {
   return (
     typeof children === 'string' ||
     typeof children === 'number' ||
@@ -115,7 +115,7 @@ function isText(children: mixed): boolean {
   );
 }
 
-function rendersNothing(children: mixed): boolean {
+export function rendersNothing(children: mixed): boolean {
   return (
     children === null || children === undefined || typeof children === 'boolean'
   );

@@ -209,7 +209,6 @@ import {
   peekEntangledActionThenable,
 } from './ReactFiberAsyncAction';
 import {
-  isInRevealedTree,
   pushHiddenContext,
   reuseHiddenContextOnStack,
   isCurrentTreeHidden,
@@ -362,7 +361,6 @@ export function reconcileChildren(
     current !== null &&
     current.child !== null &&
     canRenderPartialChildren(current, renderLanes) &&
-    !isInRevealedTree() &&
     reconcileChildrenInPlace(current, workInProgress, nextChildren, renderLanes)
   ) {
     return;

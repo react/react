@@ -77,11 +77,13 @@ import {PartialChildrenMode} from './ReactTypeOfMode';
 import {
   canHaveDirectUpdates,
   clearDirectUpdates,
+  hasSameAttributes,
+  isText,
+  rendersNothing,
   updateDirectly,
   NeedsFiber,
 } from './ReactFiberDirectUpdates';
 import {hasChangedProvider} from './ReactFiberNewContext';
-import {isInRevealedTree} from './ReactFiberHiddenContext';
 import is from 'shared/objectIs';
 import hasOwnProperty from 'shared/hasOwnProperty';
 import {includesSomeLane} from './ReactFiberLane';
@@ -432,6 +434,14 @@ type ChildReconciler = (
   lanes: Lanes,
 ) => Fiber | null;
 
+// What was kept from before the render was interrupted, or a new fiber to work on.
+function reuseOrCreateWork(current: Fiber, pendingProps: any): Fiber {
+  return (
+    reuseChild(current, pendingProps) ||
+    createWorkInProgress(current, pendingProps)
+  );
+}
+
 // This wrapper function exists because I expect to clone the code in each path
 // to be able to optimize each path individually by branching early. This needs
 // a compiler or we can do it manually. Helpers that don't need this branching
@@ -510,9 +520,7 @@ function createChildReconciler(
   function useFiber(fiber: Fiber, pendingProps: mixed): Fiber {
     // We currently set sibling to null and index to 0 here because it is easy
     // to forget to do before returning it. E.g. for the single child case.
-    const clone =
-      reuseChild(fiber, pendingProps) ||
-      createWorkInProgress(fiber, pendingProps);
+    const clone = reuseOrCreateWork(fiber, pendingProps);
     clone.index = 0;
     clone.sibling = null;
     return clone;
@@ -2138,31 +2146,40 @@ function disconnectUnusedWork(child: Fiber, workInProgress: Fiber): void {
   }
 }
 
-// If a paused tree only has the children that had work, adds those that got some
-// since.
-export function addChildrenWithWork(
+// Works on the children that have work, and leaves out the others. Returns false if
+// there are none.
+function cloneChildrenWithWork(
+  current: Fiber,
   workInProgress: Fiber,
   renderLanes: Lanes,
-): void {
-  const current = workInProgress.alternate;
-  if (!enablePermanentTree || current === null) {
-    return;
-  }
+): boolean {
   const isShared = workInProgress.child === current.child;
-  if (!isShared && !hasPartialChildren(workInProgress)) {
-    return;
+  const only = isShared ? getOnlyChildWithWork(current) : null;
+  if (
+    only !== null &&
+    includesSomeLane(only.lanes | only.childLanes, renderLanes)
+  ) {
+    const work = reuseOrCreateWork(only, only.pendingProps);
+    work.return = workInProgress;
+    work.sibling = null;
+    workInProgress.child = work;
+    workInProgress.mode |= PartialChildrenMode;
+    return true;
   }
+  // If this was paused, it may already have some of them, in the same order.
   let nextKept = isShared ? null : workInProgress.child;
-  let previous: Fiber | null = null;
   let child = current.child;
+  let previous: Fiber | null = null;
   while (child !== null) {
     let work: Fiber | null = null;
     if (nextKept !== null && nextKept.alternate === child) {
       work = nextKept;
       nextKept = nextKept.sibling;
     } else if (includesSomeLane(child.lanes | child.childLanes, renderLanes)) {
-      work = createWorkInProgress(child, child.pendingProps);
+      work = reuseOrCreateWork(child, child.pendingProps);
       work.return = workInProgress;
+    } else {
+      disconnectUnusedWork(child, workInProgress);
     }
     if (work !== null) {
       if (previous === null) {
@@ -2174,9 +2191,28 @@ export function addChildrenWithWork(
     }
     child = child.sibling;
   }
-  if (previous !== null) {
-    previous.sibling = null;
-    workInProgress.mode |= PartialChildrenMode;
+  if (previous === null) {
+    return false;
+  }
+  previous.sibling = null;
+  workInProgress.mode |= PartialChildrenMode;
+  return true;
+}
+
+// If a paused tree only has the children that had work, adds those that got some
+// since.
+export function addChildrenWithWork(
+  workInProgress: Fiber,
+  renderLanes: Lanes,
+): void {
+  const current = workInProgress.alternate;
+  if (
+    enablePermanentTree &&
+    current !== null &&
+    (workInProgress.child === current.child ||
+      hasPartialChildren(workInProgress))
+  ) {
+    cloneChildrenWithWork(current, workInProgress, renderLanes);
   }
 }
 
@@ -2197,63 +2233,24 @@ export function cloneChildFibers(
     enablePermanentTree &&
     current !== null &&
     canRenderPartialChildren(current, renderLanes) &&
-    !isInRevealedTree() &&
     !hasChangedProvider() &&
-    !needsToRemountChild(workInProgress)
+    !needsToRemountChild(workInProgress) &&
+    cloneChildrenWithWork(current, workInProgress, renderLanes)
   ) {
-    // Only work on the children that have work.
-    const only = getOnlyChildWithWork(current);
-    if (
-      only !== null &&
-      includesSomeLane(only.lanes | only.childLanes, renderLanes)
-    ) {
-      const work =
-        reuseChild(only, only.pendingProps) ||
-        createWorkInProgress(only, only.pendingProps);
-      work.return = workInProgress;
-      work.sibling = null;
-      workInProgress.child = work;
-      workInProgress.mode |= PartialChildrenMode;
-      return;
-    }
-    let previous: Fiber | null = null;
-    let child: Fiber | null = workInProgress.child;
-    while (child !== null) {
-      if (includesSomeLane(child.lanes | child.childLanes, renderLanes)) {
-        const work =
-          reuseChild(child, child.pendingProps) ||
-          createWorkInProgress(child, child.pendingProps);
-        work.return = workInProgress;
-        work.sibling = null;
-        if (previous === null) {
-          workInProgress.child = work;
-        } else {
-          previous.sibling = work;
-        }
-        previous = work;
-      } else {
-        disconnectUnusedWork(child, workInProgress);
-      }
-      child = child.sibling;
-    }
-    if (previous !== null) {
-      workInProgress.mode |= PartialChildrenMode;
-      return;
-    }
+    return;
   }
 
   let currentChild: Fiber = workInProgress.child as any;
-  let newChild =
-    reuseChild(currentChild, currentChild.pendingProps) ||
-    createWorkInProgress(currentChild, currentChild.pendingProps);
+  let newChild = reuseOrCreateWork(currentChild, currentChild.pendingProps);
   workInProgress.child = newChild;
 
   newChild.return = workInProgress;
   while (currentChild.sibling !== null) {
     currentChild = currentChild.sibling;
-    newChild = newChild.sibling =
-      reuseChild(currentChild, currentChild.pendingProps) ||
-      createWorkInProgress(currentChild, currentChild.pendingProps);
+    newChild = newChild.sibling = reuseOrCreateWork(
+      currentChild,
+      currentChild.pendingProps,
+    );
     newChild.return = workInProgress;
   }
   newChild.sibling = null;
@@ -2375,27 +2372,13 @@ export function validateSuspenseListChildren(
 // The same as shallowEqual, but faster if the children are different, which is
 // usually the case.
 function hasSameProps(prevProps: any, nextProps: any): boolean {
-  if (!is(prevProps.children, nextProps.children)) {
-    return false;
-  }
-  let count = 0;
-  for (const name in nextProps) {
-    if (hasOwnProperty.call(nextProps, name)) {
-      if (
-        !is(prevProps[name], nextProps[name]) ||
-        !hasOwnProperty.call(prevProps, name)
-      ) {
-        return false;
-      }
-      count++;
-    }
-  }
-  for (const name in prevProps) {
-    if (hasOwnProperty.call(prevProps, name)) {
-      count--;
-    }
-  }
-  return count === 0;
+  return (
+    is(prevProps.children, nextProps.children) &&
+    // If they're undefined, they may also be missing in one of them.
+    hasOwnProperty.call(prevProps, 'children') ===
+      hasOwnProperty.call(nextProps, 'children') &&
+    hasSameAttributes(prevProps, nextProps)
+  );
 }
 
 const Unchanged = 0;
@@ -2466,11 +2449,7 @@ export function reconcileChildrenInPlace(
   let i = 0;
   for (; i < count; i++) {
     const nextChild = (isList ? nextChildren[i] : nextChildren) as any;
-    if (
-      nextChild === null ||
-      nextChild === undefined ||
-      typeof nextChild === 'boolean'
-    ) {
+    if (rendersNothing(nextChild)) {
       continue;
     }
     if (child === null || child.index !== i) {
@@ -2514,11 +2493,9 @@ export function reconcileChildrenInPlace(
       } else {
         break;
       }
-    } else if (
-      (typeof nextChild === 'string' || typeof nextChild === 'number') &&
-      child.tag === HostText
-    ) {
+    } else if (isText(nextChild) && child.tag === HostText) {
       // It's a string or a number.
+      // eslint-disable-next-line react-internal/safe-string-coercion
       const nextText: string = '' + (nextChild as any);
       if (nextText.length === 0) {
         break;
@@ -2541,8 +2518,7 @@ export function reconcileChildrenInPlace(
     ) {
       disconnectUnusedWork(child, workInProgress);
     } else {
-      const work =
-        reuseChild(child, nextProps) || createWorkInProgress(child, nextProps);
+      const work = reuseOrCreateWork(child, nextProps);
       if (didCompareProps) {
         // So that it isn't compared again.
         work.flags |= PerformedWork;

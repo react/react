@@ -47,6 +47,7 @@ import {
   SimpleMemoComponent,
   ViewTransitionComponent,
 } from './ReactWorkTags';
+import {isInRevealedTree} from './ReactFiberHiddenContext';
 import {HasViewTransitionMode, NoMode} from './ReactTypeOfMode';
 import {
   hasContextChanged as hasLegacyContextChanged,
@@ -86,6 +87,7 @@ export function canRenderPartialChildren(
 ): boolean {
   if (
     !canHavePartialChildren(current) ||
+    isInRevealedTree() ||
     // A gesture clones everything that's on the screen.
     isGestureRender(renderLanes) ||
     // Everything below renders again. A provider only marks that after it has
