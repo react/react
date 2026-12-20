@@ -92,10 +92,11 @@ export function findFirstSuspended(row: Fiber): null | Fiber {
         return node;
       }
     } else if (node.child !== null) {
+      const child = node.child;
       const parent = getParentOfChildren(node);
       if (parent === node) {
-        node.child.return = node;
-        node = node.child;
+        child.return = node;
+        node = child;
         continue;
       }
       const suspended = findFirstSuspended(parent);

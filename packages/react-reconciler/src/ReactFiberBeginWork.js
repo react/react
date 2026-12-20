@@ -3167,10 +3167,11 @@ function propagateSuspenseContextChange(
       // the list will propagate the change when it rerenders.
       scheduleSuspenseWorkOnFiber(node, renderLanes, workInProgress);
     } else if (node.child !== null) {
+      const child = node.child;
       const parent = getParentOfChildren(node);
       if (parent === node) {
-        node.child.return = node;
-        node = node.child;
+        child.return = node;
+        node = child;
         continue;
       }
       propagateSuspenseContextChange(parent, parent.child, renderLanes);

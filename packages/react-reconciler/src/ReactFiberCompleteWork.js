@@ -327,10 +327,11 @@ function appendAllChildren(
           /* isHidden */ true,
         );
       } else if (node.child !== null) {
+        const child = node.child;
         const childrenParent = getParentOfChildren(node);
         if (childrenParent === node) {
-          node.child.return = node;
-          node = node.child;
+          child.return = node;
+          node = child;
           continue;
         }
         appendAllChildren(
@@ -416,10 +417,11 @@ function appendAllChildrenToContainer(
 
         hasOffscreenComponentChild = true;
       } else if (node.child !== null) {
+        const child = node.child;
         const childrenParent = getParentOfChildren(node);
         if (childrenParent === node) {
-          node.child.return = node;
-          node = node.child;
+          child.return = node;
+          node = child;
           continue;
         }
         if (
