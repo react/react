@@ -1,0 +1,196 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * @emails react-core
+ */
+
+'use strict';
+
+let React;
+let ReactDOMClient;
+let Scheduler;
+let act;
+let assertLog;
+let container;
+
+// With two fibers per node, the one that isn't current still had what was
+// rendered before, until the node updated again (#16087).
+describe('ReactDOMReleasesMemory', () => {
+  beforeEach(() => {
+    jest.resetModules();
+    React = require('react');
+    ReactDOMClient = require('react-dom/client');
+    Scheduler = require('scheduler');
+    ({act, assertLog} = require('internal-test-utils'));
+    container = document.createElement('div');
+  });
+
+  // Whether something can still be found through the fibers of the container.
+  function isReachable(target) {
+    const key = Object.keys(container).find(name =>
+      name.startsWith('__reactContainer'),
+    );
+    const seen = new Set([container[key]]);
+    const found = [container[key]];
+    while (found.length > 0) {
+      const object = found.pop();
+      if (object === target) {
+        return true;
+      }
+      const values = [];
+      const properties = Object.getOwnPropertyDescriptors(object);
+      Object.keys(properties).forEach(name => {
+        // What's only there in development, and what's outside of the tree.
+        if (!name.startsWith('_debug') && name !== 'ownerDocument') {
+          values.push(properties[name].value);
+        }
+      });
+      if (object instanceof Map || object instanceof Set) {
+        object.forEach((value, mapKey) => values.push(value, mapKey));
+      }
+      values.forEach(value => {
+        if (
+          typeof value === 'object' &&
+          value !== null &&
+          !(value instanceof Node) &&
+          !(value instanceof Window) &&
+          !seen.has(value)
+        ) {
+          seen.add(value);
+          found.push(value);
+        }
+      });
+    }
+    return false;
+  }
+
+  // @gate enablePermanentTree
+  it('releases the previous state and props (#14380, #31705)', async () => {
+    let setData;
+    function Child({data}) {
+      return <b>{data.name}</b>;
+    }
+    const first = {name: 'first'};
+    const second = {name: 'second'};
+    function App() {
+      const [data, _setData] = React.useState(first);
+      setData = _setData;
+      return <Child data={data} />;
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    expect(isReachable(first)).toBe(true);
+    await act(() => setData(second));
+    expect(container.textContent).toBe('second');
+    expect(isReachable(second)).toBe(true);
+    expect(isReachable(first)).toBe(false);
+  });
+
+  // @gate enablePermanentTree
+  it('releases rows that were removed (#13702)', async () => {
+    let setRows;
+    function Row({row}) {
+      return <li>{row.id}</li>;
+    }
+    const rows = [{id: 1}, {id: 2}, {id: 3}];
+    function App() {
+      const [current, _setRows] = React.useState(rows);
+      setRows = _setRows;
+      return (
+        <ul>
+          {current.map(row => (
+            <Row key={row.id} row={row} />
+          ))}
+        </ul>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    await act(() => setRows([rows[0]]));
+    expect(container.textContent).toBe('1');
+    expect(rows.map(isReachable)).toEqual([true, false, false]);
+  });
+
+  // @gate enablePermanentTree
+  it('releases what an unmounted component had created (#30727)', async () => {
+    let setShown;
+    let created;
+    function Child({onCreate}) {
+      React.useImperativeHandle(onCreate, () => {
+        created = {name: 'created'};
+        return created;
+      }, []);
+      return null;
+    }
+    function App() {
+      const [isShown, _setShown] = React.useState(false);
+      setShown = _setShown;
+      const [value, setValue] = React.useState(null);
+      return (
+        <div>
+          {isShown ? <Child onCreate={setValue} /> : null}
+          {value === null ? 'none' : value.name}
+        </div>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    await act(() => setShown(true));
+    expect(container.textContent).toBe('created');
+    expect(isReachable(created)).toBe(true);
+    await act(() => setShown(false));
+    expect(container.textContent).toBe('none');
+    expect(isReachable(created)).toBe(false);
+  });
+
+  // @gate enablePermanentTree
+  it('releases the dependencies of an effect that ran again (#14057)', async () => {
+    let setItems;
+    const all = [];
+    function create() {
+      const items = {count: all.length};
+      all.push(items);
+      return items;
+    }
+    function Child({items}) {
+      React.useEffect(() => () => {}, [items]);
+      return items.count;
+    }
+    function App() {
+      const [items, _setItems] = React.useState(create);
+      setItems = _setItems;
+      return <Child items={items} />;
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    for (let i = 0; i < 3; i++) {
+      const items = create();
+      await act(() => setItems(items));
+    }
+    expect(container.textContent).toBe('3');
+    expect(all.map(isReachable)).toEqual([false, false, false, true]);
+  });
+
+  // @gate enablePermanentTree
+  it('does not render again if the state is the same (#18098)', async () => {
+    let setCount;
+    function App() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      Scheduler.log('render ' + count);
+      return count;
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    assertLog(['render 0']);
+    await act(() => setCount(1));
+    assertLog(['render 1']);
+    await act(() => setCount(1));
+    assertLog([]);
+    await act(() => setCount(count => count));
+    assertLog([]);
+  });
+});
