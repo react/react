@@ -633,7 +633,7 @@ export function replaceContainerChildren(
 
 export {getClosestInstanceFromNode as getInstanceFromNode};
 
-export function getFiberInUse(): null {
+export function getFiberInUse(containerInfo: Container): Object | null {
   return null;
 }
 

@@ -557,7 +557,7 @@ function createChildReconciler(
     returnFiber: Fiber,
     firstChild: Fiber | null,
   ): Fiber | null {
-    let fiber = getFiberInUse(getRootHostContainer());
+    let fiber: Fiber | null = getFiberInUse(getRootHostContainer());
     while (fiber !== null) {
       const parent: Fiber | null = fiber.return;
       if (parent === returnFiber || parent === returnFiber.alternate) {

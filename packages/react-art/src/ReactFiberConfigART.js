@@ -581,7 +581,7 @@ export function getInstanceFromNode(node): null {
   return null;
 }
 
-export function getFiberInUse(): null {
+export function getFiberInUse(containerInfo): null {
   return null;
 }
 
