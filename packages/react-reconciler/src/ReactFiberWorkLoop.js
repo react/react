@@ -797,6 +797,10 @@ let pendingSuspendedCommitReason: SuspendedCommitReason = null; // Profiling-onl
 let pendingDelayedCommitReason: DelayedCommitReason = IMMEDIATE_COMMIT; // Profiling-only
 let pendingSuspendedViewTransitionReason: null | string = null; // Profiling-only
 
+// Set while completeRoot flushes the effects of an earlier commit, until one of
+// them renders the same root again.
+let rootAboutToCommit: FiberRoot | null = null;
+
 // Use these to prevent an infinite loop of nested updates
 const NESTED_UPDATE_LIMIT = 50;
 let nestedUpdateCount: number = 0;
@@ -2460,6 +2464,10 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
     markRootPinged(root, root.suspendedCommitLanes);
   }
 
+  if (rootAboutToCommit === root) {
+    rootAboutToCommit = null;
+  }
+
   pendingEffectsLanes = NoLanes;
 
   pauseUncommittedRenders(root);
@@ -3855,6 +3863,8 @@ function completeRoot(
 ): void {
   root.cancelPendingCommit = null;
 
+  const previousRootAboutToCommit = rootAboutToCommit;
+  rootAboutToCommit = root;
   do {
     // `flushPassiveEffects` will call `flushSyncUpdateQueue` at the end, which
     // means `flushPassiveEffects` will sometimes result in additional
@@ -3864,10 +3874,20 @@ function completeRoot(
     // flush synchronous work at the end, to avoid factoring hazards like this.
     flushPendingEffects();
   } while (pendingEffectsStatus !== NO_PENDING_EFFECTS);
+  const isOutdated = rootAboutToCommit !== root;
+  rootAboutToCommit = previousRootAboutToCommit;
   flushRenderPhaseStrictModeWarningsInDEV();
 
   if ((executionContext & (RenderContext | CommitContext)) !== NoContext) {
     throw new Error('Should not already be working.');
+  }
+
+  if (isOutdated) {
+    // An effect of another root updated this one. Nothing else would render
+    // these lanes again, because what they waited for was this commit.
+    markRootPinged(root, lanes);
+    ensureRootIsScheduled(root);
+    return;
   }
 
   if (enableProfilerTimer && enableComponentPerformanceTrack) {
