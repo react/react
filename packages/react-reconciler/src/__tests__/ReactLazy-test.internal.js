@@ -240,7 +240,11 @@ describe('ReactLazy', () => {
     expect(root).not.toMatchRenderedOutput('FooBar');
 
     await act(() => resolveFakeImport(Bar));
-    assertLog(['Foo', 'Bar']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Bar']
+        : ['Foo', 'Bar'],
+    );
     expect(root).toMatchRenderedOutput('FooBar');
   });
 

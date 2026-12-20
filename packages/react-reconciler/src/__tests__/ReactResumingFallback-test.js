@@ -275,6 +275,43 @@ describe('ReactResumingFallback', () => {
       );
     });
 
+    // React waits a bit before it commits another fallback. Fast requests are done
+    // before that.
+    it('keeps what mounted if the data arrives early', async () => {
+      const {waitForAll} = require('internal-test-utils');
+      function Row({name}) {
+        Scheduler.log(name);
+        return <b>{name}</b>;
+      }
+      const root = ReactNoop.createRoot();
+      ReactNoop.flushSync(() =>
+        root.render(
+          <React.Suspense fallback="loading">
+            <Data name="data" />
+            <Row name="a" />
+            <Row name="b" />
+          </React.Suspense>,
+        ),
+      );
+      expect(root).toMatchRenderedOutput('loading');
+      await waitForAll(['a', 'b']);
+      resolvers.data();
+      for (let i = 0; i < 5; i++) {
+        await null;
+      }
+      await waitForAll(isResuming() ? [] : ['a', 'b']);
+      jest.advanceTimersByTime(1000);
+      Scheduler.unstable_advanceTime(1000);
+      await waitForAll([]);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <i>data</i>
+          <b>a</b>
+          <b>b</b>
+        </>,
+      );
+    });
+
     it('waits for one thing after another', async () => {
       const root = ReactNoop.createRoot();
       const names = ['one', 'two', 'three'];

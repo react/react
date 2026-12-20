@@ -1504,7 +1504,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
 
     // Eventually we resolve and show the data.
     await act(() => resolveText('A'));
-    assertLog(['A', 'B']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['A']
+        : ['A', 'B'],
+    );
     expect(ReactNoop).toMatchRenderedOutput(
       <>
         <span prop="A" />
@@ -2121,7 +2125,11 @@ describe('ReactSuspenseWithNoopRenderer', () => {
       'Suspend! [A]',
     ]);
     await act(() => resolveText('A'));
-    assertLog(['Hi!', 'A']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['A']
+        : ['Hi!', 'A'],
+    );
     expect(ReactNoop).toMatchRenderedOutput(
       <>
         <span prop="Hi!" />

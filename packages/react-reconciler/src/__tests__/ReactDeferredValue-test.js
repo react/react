@@ -1307,7 +1307,11 @@ describe('ReactDeferredValue', () => {
 
     await act(() => resolveText('B'));
     if (gate(flags => flags.alwaysThrottleRetries)) {
-      assertLog(['Initial', 'B', 'Final']);
+      assertLog(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['B', 'Final']
+          : ['Initial', 'B', 'Final'],
+      );
     } else {
       // The deferred task is the render waiting for B, with the final value.
       assertLog(['Final', 'B']);

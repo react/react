@@ -551,6 +551,12 @@ export function pauseRender(
     }
   });
   boundaries.clear();
+  // If the data arrives before this could commit its fallbacks.
+  keepBehindFallbacks(
+    paused,
+    isDeferredRender(lanes, entangledLanes),
+    boundariesToRestart,
+  );
   boundariesToRestart.forEach(boundary => {
     notStarted.add(boundary);
     let parent = boundary.return;
@@ -673,7 +679,7 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
   }
   if (currentRoot === root) {
     if (attempt !== null && !attempt.mustStartOver) {
-      keepBehindFallbacks(attempt);
+      keepBehindFallbacks(attempt, isCurrentRenderDeferred, null);
     }
     currentRoot = null;
     resumedRender = null;
@@ -940,12 +946,20 @@ type KeptBehindFallback = {
 // By the permanent fiber of the boundary.
 const keptBehindFallback: WeakMap<Fiber, KeptBehindFallback> = new WeakMap();
 
-function keepBehindFallbacks(committed: PausedRender): void {
-  const {behindFallback, incomplete, notStarted} = committed;
+function keepBehindFallbacks(
+  render: PausedRender,
+  isDeferred: boolean,
+  // The boundaries that begin again. All of them if it committed.
+  boundariesToRestart: Set<Fiber> | null,
+): void {
+  const {behindFallback, incomplete, notStarted} = render;
   behindFallback.forEach((firstChild, boundary) => {
-    if (boundary.memoizedState !== null) {
+    if (
+      boundary.memoizedState !== null &&
+      (boundariesToRestart === null || boundariesToRestart.has(boundary))
+    ) {
       keptBehindFallback.set(getPermanentFiber(boundary), {
-        isDeferred: isCurrentRenderDeferred,
+        isDeferred,
         firstChild,
         incomplete,
         notStarted,
