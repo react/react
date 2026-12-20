@@ -1404,6 +1404,39 @@ function pushBooleanAttribute(
   }
 }
 
+const attributePrefixCache = new Map<string, PrecomputedChunk>();
+
+function pushEscapedAttribute(
+  target: Array<Chunk | PrecomputedChunk>,
+  name: string,
+  escapedValue: string,
+): void {
+  // Callers have already validated or aliased the name. Cache only the
+  // delimiter and name, never request data from the value.
+  let prefix = attributePrefixCache.get(name);
+  if (prefix === undefined) {
+    // Bound dynamic names and keep cached views small enough to copy.
+    // Non-ASCII names still go through the host's normal UTF-8 encoder.
+    if (
+      attributePrefixCache.size >= 128 ||
+      name.length > 64 ||
+      /[\u0080-\uffff]/.test(name)
+    ) {
+      target.push(
+        attributeSeparator,
+        stringToChunk(name),
+        attributeAssign,
+        stringToChunk(escapedValue),
+        attributeEnd,
+      );
+      return;
+    }
+    prefix = stringToPrecomputedChunk(' ' + name + '="');
+    attributePrefixCache.set(name, prefix);
+  }
+  target.push(prefix, stringToChunk(escapedValue), attributeEnd);
+}
+
 function pushStringAttribute(
   target: Array<Chunk | PrecomputedChunk>,
   name: string,
@@ -1414,13 +1447,7 @@ function pushStringAttribute(
     typeof value !== 'symbol' &&
     typeof value !== 'boolean'
   ) {
-    target.push(
-      attributeSeparator,
-      stringToChunk(name),
-      attributeAssign,
-      stringToChunk(escapeTextForBrowser(value)),
-      attributeEnd,
-    );
+    pushEscapedAttribute(target, name, escapeTextForBrowser(value));
   }
 }
 
@@ -1723,13 +1750,7 @@ function pushAttribute(
         checkAttributeStringCoercion(value, name);
       }
       const sanitizedValue = sanitizeURL('' + value);
-      target.push(
-        attributeSeparator,
-        stringToChunk(name),
-        attributeAssign,
-        stringToChunk(escapeTextForBrowser(sanitizedValue)),
-        attributeEnd,
-      );
+      pushEscapedAttribute(target, name, escapeTextForBrowser(sanitizedValue));
       return;
     }
     case 'defaultValue':
@@ -1780,13 +1801,7 @@ function pushAttribute(
       // In React, we let users pass `true` and `false` even though technically
       // these aren't boolean attributes (they are coerced to strings).
       if (typeof value !== 'function' && typeof value !== 'symbol') {
-        target.push(
-          attributeSeparator,
-          stringToChunk(name),
-          attributeAssign,
-          stringToChunk(escapeTextForBrowser(value)),
-          attributeEnd,
-        );
+        pushEscapedAttribute(target, name, escapeTextForBrowser(value));
       }
       return;
     }
@@ -1850,13 +1865,7 @@ function pushAttribute(
       } else if (value === false) {
         // Ignored
       } else if (typeof value !== 'function' && typeof value !== 'symbol') {
-        target.push(
-          attributeSeparator,
-          stringToChunk(name),
-          attributeAssign,
-          stringToChunk(escapeTextForBrowser(value)),
-          attributeEnd,
-        );
+        pushEscapedAttribute(target, name, escapeTextForBrowser(value));
       }
       return;
     }
@@ -1871,13 +1880,7 @@ function pushAttribute(
         !isNaN(value) &&
         (value as any) >= 1
       ) {
-        target.push(
-          attributeSeparator,
-          stringToChunk(name),
-          attributeAssign,
-          stringToChunk(escapeTextForBrowser(value)),
-          attributeEnd,
-        );
+        pushEscapedAttribute(target, name, escapeTextForBrowser(value));
       }
       return;
     }
@@ -1889,13 +1892,7 @@ function pushAttribute(
         typeof value !== 'symbol' &&
         !isNaN(value)
       ) {
-        target.push(
-          attributeSeparator,
-          stringToChunk(name),
-          attributeAssign,
-          stringToChunk(escapeTextForBrowser(value)),
-          attributeEnd,
-        );
+        pushEscapedAttribute(target, name, escapeTextForBrowser(value));
       }
       return;
     }
@@ -1951,12 +1948,10 @@ function pushAttribute(
             }
           }
         }
-        target.push(
-          attributeSeparator,
-          stringToChunk(attributeName),
-          attributeAssign,
-          stringToChunk(escapeTextForBrowser(value)),
-          attributeEnd,
+        pushEscapedAttribute(
+          target,
+          attributeName,
+          escapeTextForBrowser(value),
         );
       }
   }
