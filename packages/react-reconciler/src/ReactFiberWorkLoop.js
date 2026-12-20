@@ -424,7 +424,7 @@ import {
   stopCommittedGesture,
 } from './ReactFiberGestureScheduler';
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
-import type {PausableRender} from './ReactFiberPausedRender';
+import type {PausedRender} from './ReactFiberPausedRender';
 import {settlePermanentTree} from './ReactFiberPermanentTree';
 import {
   getParentOfChildren,
@@ -439,7 +439,7 @@ import {
   trackChangesOfCommit,
   discardPausedRenders,
   getResumedWorkStatus,
-  isContinuingRender,
+  resumedRender,
   markCaptured,
   markThrew,
   markUnwound,
@@ -2132,12 +2132,13 @@ function finalizeRender(lanes: Lanes, finalizationTime: number): void {
   }
 }
 
-// What's needed to pause the current render, or null if it has to start over.
-function getPausableRender(
-  root: FiberRoot,
-  lanes: Lanes,
-): PausableRender | null {
+// The current render if it can be paused, or null if it has to start over.
+function getPausableRender(root: FiberRoot, lanes: Lanes): PausedRender | null {
+  const entangledLanes = workInProgressRootEntangledRenderLanes;
   if (
+    lanes === NoLanes ||
+    includesBlockingLane(entangledLanes) ||
+    isGestureRender(lanes) ||
     workInProgressSuspendedReason === SuspendedOnError ||
     workInProgressRootConcurrentErrors !== null ||
     workInProgressRootRecoverableErrors !== null ||
@@ -2148,14 +2149,13 @@ function getPausableRender(
   ) {
     return null;
   }
-  return {
-    attempt: getAttempt(),
-    rootWorkInProgress: root.current.alternate as any,
-    lanes,
-    entangledLanes: workInProgressRootEntangledRenderLanes,
-    skippedLanes: workInProgressRootSkippedLanes,
-    deferredLane: workInProgressDeferredLane,
-  };
+  const render = getAttempt();
+  render.root = root.current.alternate as any;
+  render.lanes = lanes;
+  render.entangledLanes = entangledLanes;
+  render.skippedLanes = workInProgressRootSkippedLanes;
+  render.deferredLane = workInProgressDeferredLane;
+  return render;
 }
 
 // The render got to the end. It may still not commit, for example because
@@ -2472,16 +2472,14 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
 
   pauseUncommittedRenders(root);
   resetWorkInProgressStack();
-  const resumedRender = startRender(
+  const resumed = startRender(
     root,
     lanes,
     enableResumingInterruptedRenders ? getEntangledLanes(root, lanes) : NoLanes,
   );
   workInProgressRoot = root;
   const rootWorkInProgress: Fiber =
-    resumedRender !== null
-      ? resumedRender.root
-      : createWorkInProgress(root.current, null);
+    resumed !== null ? resumed.root : createWorkInProgress(root.current, null);
   workInProgress = rootWorkInProgress;
   workInProgressRootRenderLanes = lanes;
   workInProgressSuspendedReason = NotSuspended;
@@ -2501,12 +2499,11 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   workInProgressRootDidAttachPingListener = false;
   workInProgressRootExitStatus = RootInProgress;
   workInProgressRootSkippedLanes =
-    resumedRender !== null ? resumedRender.skippedLanes : NoLanes;
+    resumed !== null ? resumed.skippedLanes : NoLanes;
   workInProgressRootInterleavedUpdatedLanes = NoLanes;
   workInProgressRootRenderPhaseUpdatedLanes = NoLanes;
   workInProgressRootPingedLanes = NoLanes;
-  workInProgressDeferredLane =
-    resumedRender !== null ? resumedRender.deferredLane : NoLane;
+  workInProgressDeferredLane = resumed !== null ? resumed.deferredLane : NoLane;
   workInProgressSuspendedRetryLanes = NoLanes;
   workInProgressRootConcurrentErrors = null;
   workInProgressRootRecoverableErrors = null;
@@ -3327,7 +3324,7 @@ function workLoopConcurrentByScheduler() {
 }
 
 function performUnitOfWork(unitOfWork: Fiber): void {
-  if (enableResumingInterruptedRenders && isContinuingRender) {
+  if (enableResumingInterruptedRenders && resumedRender !== null) {
     switch (getResumedWorkStatus(unitOfWork)) {
       case AlreadyComplete:
         completeResumedUnitOfWork(unitOfWork);

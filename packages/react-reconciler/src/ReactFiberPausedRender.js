@@ -61,11 +61,9 @@ import {
   DeferredLane,
   NoLane,
   NoLanes,
-  includesBlockingLane,
   includesDeferredWork,
   includesSomeLane,
   isDeferredRender,
-  isGestureRender,
   isSubsetOfLanes,
   removeLanes,
 } from './ReactFiberLane';
@@ -142,7 +140,8 @@ export type PausedRender = {
   // read. Those can have changed without a change to the nodes that read them.
   changedContexts: Set<ReactContext<any>>,
   didReadStore: boolean,
-  // What was mounting in boundaries that show their fallback instead.
+  // What was mounting in boundaries that show their fallback instead, since the
+  // last pause.
   behindFallback: Map<Fiber, Fiber>,
   // What the React Compiler had memoized in components that have to begin again.
   memoCaches: Map<Fiber, Array<Array<any>>>,
@@ -164,9 +163,7 @@ export let currentRenderId: number = 0;
 let currentRoot: FiberRoot | null = null;
 // useDeferredValue returns something else in a deferred render.
 let isCurrentRenderDeferred: boolean = false;
-let resumedRender: PausedRender | null = null;
-// The same as whether that's set. It's checked for each unit of work.
-export let isContinuingRender: boolean = false;
+export let resumedRender: PausedRender | null = null;
 // What we know about the render in progress in case it doesn't commit. The same
 // as resumedRender if there is one.
 let attempt: PausedRender | null = null;
@@ -423,6 +420,19 @@ export function markUnwound(
   }
 }
 
+// To get to a node that has to begin again, its parents are gone through.
+function markParentsIncomplete(
+  incomplete: Set<Fiber>,
+  node: Fiber,
+  end: Fiber | null = null,
+): void {
+  let parent = node.return;
+  while (parent !== null && parent !== end) {
+    incomplete.add(parent);
+    parent = parent.return;
+  }
+}
+
 function markNotStarted(
   notStarted: Set<Fiber>,
   firstSibling: Fiber | null,
@@ -488,46 +498,16 @@ export function markCaptured(boundary: Fiber): void {
   }
 }
 
-// A render that would have to start over if it doesn't commit.
-export type PausableRender = {
-  attempt: PausedRender,
-  rootWorkInProgress: Fiber,
-  lanes: Lanes,
-  entangledLanes: Lanes,
-  skippedLanes: Lanes,
-  deferredLane: Lane,
-};
-
 // Called before another render starts, if this one won't commit. `next` is the
 // node that it would have worked on next, or null if it got to the end.
 export function pauseRender(
   root: FiberRoot,
-  render: PausableRender,
+  paused: PausedRender,
   next: Fiber | null,
 ): void {
-  const {
-    attempt: paused,
-    rootWorkInProgress,
-    lanes,
-    entangledLanes,
-    skippedLanes,
-    deferredLane,
-  } = render;
-  if (
-    !enableResumingInterruptedRenders ||
-    lanes === NoLanes ||
-    includesBlockingLane(entangledLanes) ||
-    isGestureRender(lanes) ||
-    paused.mustStartOver
-  ) {
+  if (!enableResumingInterruptedRenders || paused.mustStartOver) {
     return;
   }
-  paused.root = rootWorkInProgress;
-  paused.lanes = lanes;
-  paused.entangledLanes = entangledLanes;
-  paused.skippedLanes = skippedLanes;
-  paused.deferredLane = deferredLane;
-
   const {incomplete, notStarted, deletions, boundaries, boundariesToRestart} =
     paused;
   if (next !== null) {
@@ -552,38 +532,30 @@ export function pauseRender(
     fiber.lanes = NoLanes;
     fiber.updateQueue = null;
     restoreFields(primaryChild, primaryChildFields);
-    let node: Fiber | null = fiber;
-    while (node !== null) {
-      incomplete.add(node);
-      node = node.return;
-    }
+    incomplete.add(fiber);
+    markParentsIncomplete(incomplete, fiber);
   });
   boundaries.clear();
   // If the data arrives before this could commit its fallbacks.
   keepBehindFallbacks(
     paused,
-    isDeferredRender(lanes, entangledLanes),
-    boundariesToRestart,
+    isDeferredRender(paused.lanes, paused.entangledLanes),
   );
   boundariesToRestart.forEach(boundary => {
     notStarted.add(boundary);
-    let parent = boundary.return;
-    while (parent !== null) {
-      incomplete.add(parent);
-      parent = parent.return;
-    }
+    markParentsIncomplete(incomplete, boundary);
   });
   boundariesToRestart.clear();
   deletions.forEach((deletionsOfFiber, fiber) => {
     fiber.deletions = deletionsOfFiber;
   });
   deletions.clear();
-  incomplete.add(rootWorkInProgress);
+  incomplete.add(paused.root);
 
   const pausedRenders = root.pausedRenders;
   if (pausedRenders === null) {
     root.pausedRenders = [paused];
-  } else if (pausedRenders.indexOf(paused) === -1) {
+  } else if (!pausedRenders.includes(paused)) {
     pausedRenders.push(paused);
   }
 }
@@ -614,6 +586,14 @@ function markDifferentUpdates(root: FiberRoot, lanes: Lanes): void {
   }
 }
 
+function forgetAttempt(): void {
+  resumedRender = null;
+  attempt = null;
+  keptFibers.clear();
+  childrenToReuse.clear();
+  mountsToReuse.clear();
+}
+
 // Called when a render starts. If it continues a paused one, returns that.
 export function startRender(
   root: FiberRoot,
@@ -628,12 +608,7 @@ export function startRender(
   }
   currentRoot = root;
   isCurrentRenderDeferred = isDeferredRender(lanes, entangledLanes);
-  resumedRender = null;
-  isContinuingRender = false;
-  attempt = null;
-  keptFibers.clear();
-  childrenToReuse.clear();
-  mountsToReuse.clear();
+  forgetAttempt();
 
   const pausedRenders = root.pausedRenders;
   if (pausedRenders === null) {
@@ -655,9 +630,7 @@ export function startRender(
   }
   root.pausedRenders = remaining.length > 0 ? remaining : null;
   if (resumed !== null) {
-    resumedRender = resumed;
-    isContinuingRender = true;
-    attempt = resumed;
+    resumedRender = attempt = resumed;
     currentRenderId = resumed.id;
     keptFibers.add(resumed.root);
     connectToPermanent(resumed.root);
@@ -687,15 +660,10 @@ export function releasePausedRendersOnCommit(root: FiberRoot): void {
   }
   if (currentRoot === root) {
     if (attempt !== null && !attempt.mustStartOver) {
-      keepBehindFallbacks(attempt, isCurrentRenderDeferred, null);
+      keepBehindFallbacks(attempt, isCurrentRenderDeferred);
     }
     currentRoot = null;
-    resumedRender = null;
-    isContinuingRender = false;
-    attempt = null;
-    keptFibers.clear();
-    childrenToReuse.clear();
-    mountsToReuse.clear();
+    forgetAttempt();
   }
   const pausedRenders = root.pausedRenders;
   if (pausedRenders !== null) {
@@ -961,18 +929,10 @@ type KeptBehindFallback = {
 // By the permanent fiber of the boundary.
 const keptBehindFallback: WeakMap<Fiber, KeptBehindFallback> = new WeakMap();
 
-function keepBehindFallbacks(
-  render: PausedRender,
-  isDeferred: boolean,
-  // The boundaries that begin again. All of them if it committed.
-  boundariesToRestart: Set<Fiber> | null,
-): void {
+function keepBehindFallbacks(render: PausedRender, isDeferred: boolean): void {
   const {behindFallback, incomplete, notStarted} = render;
   behindFallback.forEach((firstChild, boundary) => {
-    if (
-      boundary.memoizedState !== null &&
-      (boundariesToRestart === null || boundariesToRestart.has(boundary))
-    ) {
+    if (boundary.memoizedState !== null) {
       keptBehindFallback.set(getPermanentFiber(boundary), {
         isDeferred,
         firstChild,
@@ -981,6 +941,7 @@ function keepBehindFallbacks(
       });
     }
   });
+  behindFallback.clear();
 }
 
 function hasDifferentContext(fiber: Fiber): boolean {
@@ -1069,11 +1030,7 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
       ((node.flags & StoreConsistency) !== NoFlags && readsChangedStore(node))
     ) {
       notStarted.add(node);
-      let above = node.return;
-      while (above !== null && above !== boundary && above !== parent) {
-        incomplete.add(above);
-        above = above.return;
-      }
+      markParentsIncomplete(incomplete, node, kept.firstChild.return);
     }
     let next = node.child;
     while (next !== null) {
@@ -1083,7 +1040,6 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
   }
   mountsToReuse.set(parent, mounts);
   resumedRender = current;
-  isContinuingRender = true;
 }
 
 // Called when a node has new children. Replaces the ones that were just created
