@@ -1184,11 +1184,10 @@ function hideOrUnhideAllChildren(parentFiber: Fiber, isHidden: boolean) {
   }
   // Finds the nearest host component children and updates their visibility
   // to either hidden or visible.
-  const renderId = parentFiber.renderId;
-  let child = getFirstChildInFinishedTree(parentFiber, renderId);
+  let child = getFirstChildInFinishedTree(parentFiber);
   while (child !== null) {
     hideOrUnhideAllChildrenOnFiber(child, isHidden);
-    child = getSiblingInFinishedTree(child, parentFiber, renderId);
+    child = getSiblingInFinishedTree(child, parentFiber);
   }
 }
 
@@ -1279,11 +1278,10 @@ function hideOrUnhideNearestPortals(parentFiber: Fiber, isHidden: boolean) {
     return;
   }
   if (parentFiber.subtreeFlags & PortalStatic) {
-    const renderId = parentFiber.renderId;
-    let child = getFirstChildInFinishedTree(parentFiber, renderId);
+    let child = getFirstChildInFinishedTree(parentFiber);
     while (child !== null) {
       hideOrUnhideNearestPortalsOnFiber(child, isHidden);
-      child = getSiblingInFinishedTree(child, parentFiber, renderId);
+      child = getSiblingInFinishedTree(child, parentFiber);
     }
   }
 }

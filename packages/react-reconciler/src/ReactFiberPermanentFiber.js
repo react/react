@@ -74,13 +74,10 @@ function getFinishedFiber(fiber: Fiber | null, renderId: number): Fiber | null {
 
 // To go through all the children of a node in a tree that's committing. If only
 // some of them were worked on, the others are found through the permanent fibers.
-export function getFirstChildInFinishedTree(
-  parent: Fiber,
-  renderId: number,
-): Fiber | null {
+export function getFirstChildInFinishedTree(parent: Fiber): Fiber | null {
   if (hasPartialChildren(parent)) {
     const permanentParent: Fiber = parent.alternate as any;
-    return getFinishedFiber(permanentParent.child, renderId);
+    return getFinishedFiber(permanentParent.child, parent.renderId);
   }
   return parent.child;
 }
@@ -88,9 +85,9 @@ export function getFirstChildInFinishedTree(
 export function getSiblingInFinishedTree(
   fiber: Fiber,
   parent: Fiber,
-  renderId: number,
 ): Fiber | null {
   if (hasPartialChildren(parent)) {
+    const renderId = parent.renderId;
     const permanent: Fiber =
       fiber.alternate !== null && fiber.renderId === renderId
         ? fiber.alternate
@@ -152,7 +149,7 @@ export function getCurrentFiber(fiber: Fiber): Fiber {
 // To go through what's on the screen from outside of a render or commit. These
 // work with any fiber of a node, and also while effects run.
 export function getCurrentFirstChild(fiber: Fiber): Fiber | null {
-  return getFirstChildInFinishedTree(getCurrentFiber(fiber), unsettledRenderId);
+  return getFirstChildInFinishedTree(getCurrentFiber(fiber));
 }
 
 export function getCurrentSibling(fiber: Fiber): Fiber | null {
@@ -163,11 +160,7 @@ export function getCurrentSibling(fiber: Fiber): Fiber | null {
   const parent = current.return;
   return parent === null
     ? current.sibling
-    : getSiblingInFinishedTree(
-        current,
-        getCurrentFiber(parent),
-        unsettledRenderId,
-      );
+    : getSiblingInFinishedTree(current, getCurrentFiber(parent));
 }
 
 // For parents with many children, the only one that has work. A render can go

@@ -604,8 +604,7 @@ function describeNode(node: HydrationDiffNode, indent: number): string {
   // Compute children
   let childContent = '';
   // The render may only have the children that changed.
-  const renderId = node.fiber.renderId;
-  let childFiber = getFirstChildInFinishedTree(node.fiber, renderId);
+  let childFiber = getFirstChildInFinishedTree(node.fiber);
   let diffIdx = 0;
   while (childFiber && diffIdx < node.children.length) {
     const childNode = node.children[diffIdx];
@@ -617,7 +616,7 @@ function describeNode(node: HydrationDiffNode, indent: number): string {
       // This is an unrelated previous sibling.
       childContent += describeSiblingFiber(childFiber, indent);
     }
-    childFiber = getSiblingInFinishedTree(childFiber, node.fiber, renderId);
+    childFiber = getSiblingInFinishedTree(childFiber, node.fiber);
   }
 
   if (childFiber && node.children.length > 0) {

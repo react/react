@@ -755,10 +755,10 @@ function markOutdatedReadsInTree(
       markChanged(root, node);
     }
     if (includeShared) {
-      let child = getFirstChildInFinishedTree(node, node.renderId);
+      let child = getFirstChildInFinishedTree(node);
       while (child !== null) {
         nodes.push(child);
-        child = getSiblingInFinishedTree(child, node, node.renderId);
+        child = getSiblingInFinishedTree(child, node);
       }
     } else if (node.child !== null && node.child.renderId === node.renderId) {
       let child: Fiber | null = node.child;
