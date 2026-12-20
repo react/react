@@ -2474,11 +2474,14 @@ export function reconcileChildrenInPlace(
       }
     } else if (
       (typeof nextChild === 'string' || typeof nextChild === 'number') &&
-      nextChild !== '' &&
       child.tag === HostText
     ) {
       // It's a string or a number.
-      nextProps = '' + nextChild;
+      const nextText: string = '' + (nextChild as any);
+      if (nextText.length === 0) {
+        break;
+      }
+      nextProps = nextText;
       isUnchanged = child.memoizedProps === nextProps;
     } else {
       break;
