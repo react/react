@@ -17,8 +17,8 @@ import {
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 
-import {getWorkInProgressRootRenderLanes} from './ReactFiberWorkLoop';
 import {clearDirectUpdates} from './ReactFiberDirectUpdates';
+import {currentRootRenderLanes} from './ReactFiberPausedRender';
 import {
   hasPartialChildren,
   forgetChildWithWork,
@@ -101,9 +101,7 @@ export function canRenderPartialChildren(
     enableViewTransition &&
     // The same lanes that the commit checks. A deferred render is entangled with
     // others.
-    includesOnlyViewTransitionEligibleLanes(
-      getWorkInProgressRootRenderLanes(),
-    ) &&
+    includesOnlyViewTransitionEligibleLanes(currentRootRenderLanes) &&
     // What didn't change can still move, and view transitions animate that.
     ((current.mode & HasViewTransitionMode) !== NoMode ||
       isDirectlyInViewTransition(current))

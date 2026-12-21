@@ -1918,62 +1918,68 @@ describe('ReactDOMViewTransition', () => {
       expect(onParentExitNested).toHaveBeenCalledTimes(1);
     });
 
-    // @gate enableViewTransition
-    it.each(['a transition', 'a deferred value'])(
-      'animates siblings that did not change, because they may move, in %s',
-      async kind => {
-        const names = [];
-        const startViewTransition = document.startViewTransition;
-        document.startViewTransition = function (options) {
-          names.push(
-            Array.from(container.querySelectorAll('i'), element => [
-              element.textContent,
-              !!element.style.viewTransitionName,
-            ]),
-          );
-          return startViewTransition(options);
-        };
-        let setText;
-        function Changes() {
-          const [text, _setText] = React.useState('short');
-          setText = _setText;
-          const deferred = React.useDeferredValue(text);
-          return <p>{kind === 'a transition' ? text : deferred}</p>;
-        }
-        const root = ReactDOMClient.createRoot(container);
-        await act(() =>
-          root.render(
-            <div>
-              <ViewTransition>
-                <Changes />
-              </ViewTransition>
-              <section>
-                <ViewTransition>
-                  <i>nested</i>
-                </ViewTransition>
-              </section>
-              <ViewTransition>
-                <i>sibling</i>
-              </ViewTransition>
-            </div>,
-          ),
+    async function expectSiblingsToAnimate(kind) {
+      const names = [];
+      const startViewTransition = document.startViewTransition;
+      document.startViewTransition = function (options) {
+        names.push(
+          Array.from(container.querySelectorAll('i'), element => [
+            element.textContent,
+            !!element.style.viewTransitionName,
+          ]),
         );
-        await act(() => {
-          if (kind === 'a transition') {
-            startTransition(() => setText('much longer'));
-          } else {
-            setText('much longer');
-          }
-        });
-        expect(container.querySelector('p').textContent).toBe('much longer');
-        expect(names).toEqual([
-          [
-            ['nested', true],
-            ['sibling', true],
-          ],
-        ]);
-      },
-    );
+        return startViewTransition(options);
+      };
+      let setText;
+      function Changes() {
+        const [text, _setText] = React.useState('short');
+        setText = _setText;
+        const deferred = React.useDeferredValue(text);
+        return <p>{kind === 'a transition' ? text : deferred}</p>;
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <div>
+            <ViewTransition>
+              <Changes />
+            </ViewTransition>
+            <section>
+              <ViewTransition>
+                <i>nested</i>
+              </ViewTransition>
+            </section>
+            <ViewTransition>
+              <i>sibling</i>
+            </ViewTransition>
+          </div>,
+        ),
+      );
+      await act(() => {
+        if (kind === 'a transition') {
+          startTransition(() => setText('much longer'));
+        } else {
+          setText('much longer');
+        }
+      });
+      expect(container.querySelector('p').textContent).toBe('much longer');
+      expect(names).toEqual([
+        [
+          ['nested', true],
+          ['sibling', true],
+        ],
+      ]);
+    }
+
+    // @gate enableViewTransition
+    it('animates siblings that did not change, because they may move, in a transition', async () => {
+      await expectSiblingsToAnimate('a transition');
+    });
+
+    // @gate enableViewTransition
+    it('animates siblings that did not change, because they may move, in a deferred value', async () => {
+      await expectSiblingsToAnimate('a deferred value');
+    });
 
     async function expectNameForEachElement(where) {
       if (!gate(flags => flags.enableViewTransition)) {

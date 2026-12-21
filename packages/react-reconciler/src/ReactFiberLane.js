@@ -807,6 +807,15 @@ export function isDeferredRender(
   );
 }
 
+// Whether something was updated. useDeferredValue also marks its component, but that's
+// a part of rendering it.
+export function includesUpdate(lanes: Lanes): boolean {
+  return (
+    (lanes & ~(TransitionDeferredLanes | DeferredLane | OffscreenLane)) !==
+    NoLanes
+  );
+}
+
 export function includesDeferredWork(lanes: Lanes): boolean {
   return (lanes & TransitionDeferredLanes) !== NoLanes;
 }

@@ -69,6 +69,7 @@ import {
   NoLane,
   NoLanes,
   includesDeferredWork,
+  includesUpdate,
   includesSomeLane,
   isDeferredRender,
   isSubsetOfLanes,
@@ -167,6 +168,8 @@ let lastRenderId: number = 0;
 
 // The render in progress.
 export let currentRenderId: number = 0;
+// Without the ones that they're entangled with.
+export let currentRootRenderLanes: Lanes = NoLanes;
 let currentRoot: FiberRoot | null = null;
 // useDeferredValue returns something else in a deferred render.
 let isCurrentRenderDeferred: boolean = false;
@@ -625,6 +628,7 @@ export function startRender(
 ): PausedRender | null {
   if (enablePermanentTree) {
     currentRenderId = ++lastRenderId;
+    currentRootRenderLanes = lanes;
   }
   if (!enableResumingInterruptedRenders) {
     return null;
@@ -1136,7 +1140,7 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
       hasDifferentContext(node) ||
       readsChangedStore(node) ||
       // An update to something that never mounted has nowhere to go.
-      node.lanes !== NoLanes ||
+      includesUpdate(node.lanes) ||
       usesLegacyContext(node)
     ) {
       notStarted.add(node);
