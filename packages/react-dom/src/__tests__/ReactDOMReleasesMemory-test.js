@@ -287,11 +287,20 @@ describe('ReactDOMReleasesMemory', () => {
         </p>
       );
     });
+    // With this, it has another fiber around it.
+    const Compared = React.memo(
+      ({data}) => <u title={data.name} />,
+      (previous, next) => previous.data === next.data,
+    );
     const Stateful = React.memo(({data}) => {
       React.useState(0);
-      // An effect needs a fiber.
       React.useEffect(() => {}, [data]);
-      return <Child data={data} />;
+      return (
+        <article>
+          <Child data={data} />
+          <Compared data={data} />
+        </article>
+      );
     });
     const Slow = () => {
       Scheduler.log('Slow');

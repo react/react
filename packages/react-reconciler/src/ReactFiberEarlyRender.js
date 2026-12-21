@@ -58,7 +58,10 @@ import {NoMode, ProfileMode} from './ReactTypeOfMode';
 import {
   ClassComponent,
   ForwardRef,
+  Fragment,
   FunctionComponent,
+  HostComponent,
+  MemoComponent,
   SimpleMemoComponent,
 } from './ReactWorkTags';
 
@@ -287,6 +290,31 @@ export function releaseWork(permanent: Fiber): void {
     getEarlyRender(work) !== null
   ) {
     setEarlyRender(work, null);
+  }
+  if (work !== null && work.renderId !== currentRenderId) {
+    releaseWorkInside(permanent, work.renderId);
+  }
+}
+
+// The components inside of an abandoned one may have rendered as well. Nothing visits
+// them if this one has nothing to do now. It only looks at the elements in between, so
+// it's not more than what that render did.
+function releaseWorkInside(parent: Fiber, abandonedId: number): void {
+  let child = parent.child;
+  while (child !== null) {
+    const work = child.alternate;
+    if (work !== null) {
+      if (work.renderId === abandonedId) {
+        releaseWork(child);
+      }
+    } else if (
+      child.tag === HostComponent ||
+      child.tag === Fragment ||
+      child.tag === MemoComponent
+    ) {
+      releaseWorkInside(child, abandonedId);
+    }
+    child = child.sibling;
   }
 }
 
