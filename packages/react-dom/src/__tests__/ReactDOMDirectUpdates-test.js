@@ -180,6 +180,39 @@ describe('ReactDOMDirectUpdates', () => {
     }
   });
 
+  it('hoists what is added to HTML inside of an SVG', async () => {
+    // The ref needs a fiber when it changes from nothing to something. So the closest
+    // parent with one is the svg, but what's added is in HTML.
+    const App = ({value, isOpen, nested}) => (
+      <svg ref={value > 0 ? () => {} : null}>
+        <foreignObject>
+          <div title={value}>
+            {isOpen && !nested ? <title>{'Title ' + value}</title> : null}
+            {isOpen && nested ? (
+              <p>
+                <title>{'Title ' + value}</title>
+              </p>
+            ) : null}
+          </div>
+        </foreignObject>
+        <g>{isOpen ? <title>in the svg</title> : null}</g>
+      </svg>
+    );
+    for (let i = 0; i < 2; i++) {
+      const nested = i === 1;
+      await render(<App value={0} isOpen={false} nested={nested} />);
+      await render(<App value={1} isOpen={true} nested={nested} />);
+      expect(container.querySelector('[title] title')).toBe(null);
+      expect(document.head.querySelector('title').textContent).toBe('Title 1');
+      const inSVG = container.querySelector('g title');
+      expect(inSVG.namespaceURI).toBe('http://www.w3.org/2000/svg');
+      await render(<App value={2} isOpen={false} nested={nested} />);
+      expect(document.head.querySelector('title')).toBe(null);
+      expect(container.querySelector('title')).toBe(null);
+      await render(null);
+    }
+  });
+
   it('handles events on elements that an update added', async () => {
     const log = [];
     const App = ({isOpen, value}) => (

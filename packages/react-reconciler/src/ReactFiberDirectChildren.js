@@ -11,7 +11,6 @@ import type {Fiber} from './ReactInternalTypes';
 import type {Container, HostContext, Instance} from './ReactFiberConfig';
 import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
 
-import {enableCreateEventHandleAPI} from 'shared/ReactFeatureFlags';
 import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 
 import {runWithFiberInDEV} from './ReactCurrentFiber';
@@ -28,8 +27,10 @@ import {
   createTextInstance,
   finalizeInitialChildren,
   getChildHostContext,
+  isHostHoistableType,
   maySuspendCommit,
   shouldSetTextContent,
+  supportsResources,
 } from './ReactFiberConfig';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
 import {getHostContext, getRootHostContainer} from './ReactFiberHostContext';
@@ -52,12 +53,8 @@ import {
 export type ChildChanges = Array<Fiber | null>;
 
 export function canChangeChildrenDirectly(parent: Fiber): boolean {
-  return (
-    // For the others, the DOM parent and the siblings can be further up.
-    parent.tag === HostComponent &&
-    // This has to know if the focused element is about to be removed.
-    !enableCreateEventHandleAPI
-  );
+  // For the others, the DOM parent and the siblings can be further up.
+  return parent.tag === HostComponent;
 }
 
 function hasEffects(fiber: Fiber): boolean {
@@ -159,6 +156,9 @@ function mount(
     case HostComponent: {
       const type = fiber.type;
       if (
+        // Its tag comes from the host context of the closest parent with a fiber. But
+        // in here, it can be one that's hoisted, like a title in a foreignObject.
+        (supportsResources && isHostHoistableType(type, props, hostContext)) ||
         maySuspendCommit(type, props) ||
         (!shouldSetTextContent(type, props) &&
           !mountChildren(
