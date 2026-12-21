@@ -601,4 +601,48 @@ describe('ReactSiblingPrerendering', () => {
     assertLog(['A2', 'B2']);
     expect(root).toMatchRenderedOutput('A2B2');
   });
+
+  it('shows urgent updates together that wait outside of a boundary', async () => {
+    let setA;
+    let setB;
+    function App() {
+      const [a, _setA] = React.useState('A1');
+      const [b, _setB] = React.useState('B1');
+      setA = _setA;
+      setB = _setB;
+      return (
+        <>
+          <AsyncText text={a} />
+          <Text text="-" />
+          <AsyncText text={b} />
+          <Text text="!" />
+        </>
+      );
+    }
+
+    resolveText('A1');
+    resolveText('B1');
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['A1', '-', 'B1', '!']);
+
+    ReactNoop.flushSync(() => setA('A2'));
+    assertLog(['Suspend! [A2]']);
+    // A default update arrives before React starts to prerender the sync one.
+    setB('B2');
+    await waitForMicrotasks();
+    Scheduler.unstable_flushAllWithoutAsserting();
+    await waitForMicrotasks();
+    Scheduler.unstable_flushAllWithoutAsserting();
+    Scheduler.unstable_clearLog();
+
+    // They're in the same batch, so the first one waits for the other.
+    await act(() => resolveText('A2'));
+    assertLog(['A2', '-', 'Suspend! [B2]']);
+    expect(root).toMatchRenderedOutput('A1-B1!');
+
+    await act(() => resolveText('B2'));
+    assertLog(['A2', '-', 'B2', '!']);
+    expect(root).toMatchRenderedOutput('A2-B2!');
+  });
 });

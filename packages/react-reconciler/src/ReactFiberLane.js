@@ -293,9 +293,16 @@ export function getNextLanes(
             // Finish the current prewarm before starting another one. Otherwise,
             // an update and the deferred render that it spawns keep interrupting
             // each other, and neither gets warm.
-            nextLanes = includesSomeLane(lanesToPrewarm, wipLanes)
-              ? wipLanes
-              : getHighestPriorityLanes(lanesToPrewarm);
+            if (includesSomeLane(lanesToPrewarm, wipLanes)) {
+              nextLanes = wipLanes;
+              if (includesSomeLane(wipLanes, SyncUpdateLanes)) {
+                // These are always batched. Otherwise, one of them could show
+                // before the others.
+                nextLanes |= lanesToPrewarm & SyncUpdateLanes;
+              }
+            } else {
+              nextLanes = getHighestPriorityLanes(lanesToPrewarm);
+            }
           }
         }
       }
