@@ -614,6 +614,9 @@ function createReactNoop(
     canMoveInitialChildren(type: string): boolean {
       return true;
     },
+    canSkipUpdate(type: string): boolean {
+      return type !== 'always-update';
+    },
 
     getInstanceFromNode() {
       throw new Error('Not yet implemented.');

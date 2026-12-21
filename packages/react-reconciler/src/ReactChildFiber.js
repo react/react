@@ -82,6 +82,7 @@ import {
   rendersNothing,
   updateDirectly,
 } from './ReactFiberDirectUpdates';
+import {canSkipUpdate} from './ReactFiberConfig';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import is from 'shared/objectIs';
 import hasOwnProperty from 'shared/hasOwnProperty';
@@ -2410,15 +2411,9 @@ function compareWithProps(child: Fiber, nextProps: any): 0 | 1 | 2 {
       }
     }
     case HostComponent:
-      switch (child.type) {
-        case 'input':
-        case 'textarea':
-        case 'select':
-          // These are set to their value in every render.
-          return NeedsWork;
-        default:
-          return hasSameProps(prevProps, nextProps) ? Unchanged : NeedsWork;
-      }
+      return canSkipUpdate(child.type) && hasSameProps(prevProps, nextProps)
+        ? Unchanged
+        : NeedsWork;
     default:
       return NeedsWork;
   }

@@ -15,7 +15,11 @@ import isArray from 'shared/isArray';
 import is from 'shared/objectIs';
 import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 
-import {maySuspendCommit, shouldSetTextContent} from './ReactFiberConfig';
+import {
+  canSkipUpdate,
+  maySuspendCommit,
+  shouldSetTextContent,
+} from './ReactFiberConfig';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {HostUpdate, NoFlags} from './ReactFiberFlags';
 import {NeedsFiberMode, NoMode} from './ReactTypeOfMode';
@@ -148,16 +152,8 @@ function updateChangedElement(
   nextProps: any,
   updates: DirectUpdates,
 ): DirectUpdateStatus {
-  switch (fiber.type) {
-    // These have more to do than to update their attributes.
-    case 'input':
-    case 'textarea':
-    case 'select':
-    case 'option':
-    case 'form':
-      return AlwaysNeedsFiber;
-  }
   if (
+    !canSkipUpdate(fiber.type) ||
     fiber.memoizedState !== null ||
     prevProps.dangerouslySetInnerHTML != null ||
     nextProps.dangerouslySetInnerHTML != null

@@ -44,6 +44,30 @@ describe('ReactPartialChildren', () => {
     return root;
   }
 
+  // @gate enablePermanentTree
+  it('only skips elements with equal props if the renderer allows it', async () => {
+    async function countUpdates(Type) {
+      function App() {
+        set.count = useState(0)[1];
+        return (
+          <section>
+            <Type hidden={false} />
+            <p>
+              <Type hidden={false} />
+            </p>
+          </section>
+        );
+      }
+      await render(<App />);
+      ReactNoop.startTrackingHostCounters();
+      await act(() => set.count(1));
+      return ReactNoop.stopTrackingHostCounters().hostUpdateCounter;
+    }
+    expect(await countUpdates('i')).toBe(0);
+    // This is one that the renderer doesn't want to skip.
+    expect(await countUpdates('always-update')).toBeGreaterThanOrEqual(2);
+  });
+
   it('moves all host nodes of a component of which only a part changed', async () => {
     const Part = React.memo(({name}) => <span prop={name} />);
     function Item({name}) {

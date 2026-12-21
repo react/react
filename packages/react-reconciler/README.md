@@ -206,6 +206,10 @@ This is a property (not a function) that should be set to `true` if your rendere
 
 This method is optional. If an update interrupts a render, React keeps what has finished and continues later. When it has to create a new parent for nodes that it keeps, it calls `appendInitialChild` for the new one, without removing them from the old one. Neither parent has been committed. Return `true` if your renderer supports that for a parent of this type. In the DOM, `appendChild` moves the node. If you leave it out or return `false`, React creates those nodes again.
 
+#### `canSkipUpdate(type)`
+
+This method is optional. If an element renders again and all of its props are the same as before, React calls `commitUpdate` for it anyway. Return `true` if your renderer has nothing to do then, so that React can skip it, and can update elements of this type with less work. Return `false` for a type that has to be reset in every render, like a controlled input in the DOM. If you leave it out, `commitUpdate` is always called.
+
 #### `getCurrentEventPriority`
 
 To implement this method, you'll need some constants available on the special `react-reconciler/constants` entry point:

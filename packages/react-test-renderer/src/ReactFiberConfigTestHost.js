@@ -268,6 +268,9 @@ export const warnsIfNotActing = true;
 export function canMoveInitialChildren(type: string): boolean {
   return false;
 }
+export function canSkipUpdate(type: string): boolean {
+  return false;
+}
 
 export const scheduleTimeout = setTimeout;
 export const cancelTimeout = clearTimeout;

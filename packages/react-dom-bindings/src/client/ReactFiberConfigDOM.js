@@ -825,6 +825,19 @@ export function canMoveInitialChildren(type: string): boolean {
   // This has already set which of its options are selected.
   return type !== 'select';
 }
+export function canSkipUpdate(type: string): boolean {
+  switch (type) {
+    // These do more than to update their attributes, like setting the value again.
+    case 'input':
+    case 'textarea':
+    case 'select':
+    case 'option':
+    case 'form':
+      return false;
+    default:
+      return true;
+  }
+}
 // This initialization code may run even on server environments
 // if a component just imports ReactDOM (e.g. for findDOMNode).
 // Some environments might not have setTimeout or clearTimeout.
