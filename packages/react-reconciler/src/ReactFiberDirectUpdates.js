@@ -611,7 +611,9 @@ export function takeOutdatedUpdates(
     const fiber: Fiber = updates[i];
     const child = getChildOf(permanentParent, fiber);
     if (!outdated.has(child)) {
-      remaining.push(fiber, updates[i + 1], updates[i + 2]);
+      for (let j = i; j < i + DirectUpdateLength; j++) {
+        remaining.push(updates[j]);
+      }
       continue;
     }
     if (fiber === child) {
