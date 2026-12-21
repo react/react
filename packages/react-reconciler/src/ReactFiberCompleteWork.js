@@ -181,7 +181,10 @@ import {
 } from './ReactFiberLane';
 import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
-import {transferActualDuration} from './ReactProfilerTimer';
+import {
+  rememberOwnDuration,
+  transferActualDuration,
+} from './ReactProfilerTimer';
 import {canHavePartialChildren} from './ReactFiberPermanentTree';
 import {
   getParentOfChildren,
@@ -867,6 +870,7 @@ function bubbleDurationsOfPartialChildren(
   completedWork: Fiber,
   isPartial: boolean,
 ): void {
+  rememberOwnDuration(completedWork);
   let actualDuration: number = completedWork.actualDuration as any;
   let treeBaseDuration: number = completedWork.selfBaseDuration as any;
   let child = current.child;
@@ -967,6 +971,7 @@ function bubbleProperties(completedWork: Fiber) {
     if (enableProfilerTimer && (completedWork.mode & ProfileMode) !== NoMode) {
       // In profiling mode, resetChildExpirationTime is also used to reset
       // profiler durations.
+      rememberOwnDuration(completedWork);
       let actualDuration = completedWork.actualDuration;
       let treeBaseDuration = completedWork.selfBaseDuration as any as number;
 

@@ -320,6 +320,13 @@ export function takeEarlyRender(workInProgress: Fiber): EarlyRender | null {
   const render = getEarlyRender(workInProgress);
   if (render !== null) {
     setEarlyRender(workInProgress, null);
+    if (enableProfilerTimer && (workInProgress.mode & ProfileMode) !== NoMode) {
+      // The timer that's running now is for the same component. So it's as if that had
+      // started earlier.
+      const duration: number = workInProgress.selfBaseDuration as any;
+      (workInProgress as any).actualDuration -= duration;
+      excludeFromProfilerTimer(-duration);
+    }
   }
   return render;
 }

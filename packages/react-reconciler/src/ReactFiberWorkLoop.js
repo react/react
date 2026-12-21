@@ -297,6 +297,7 @@ import {
 } from './ReactFiberConcurrentUpdates';
 
 import {
+  resetToOwnDuration,
   blockingClampTime,
   blockingUpdateTime,
   blockingUpdateTask,
@@ -3326,6 +3327,7 @@ function performUnitOfWork(unitOfWork: Fiber): void {
         completeResumedUnitOfWork(unitOfWork);
         return;
       case ContinueWithChildren:
+        resetToOwnDuration(unitOfWork);
         pushResumedWork(unitOfWork, entangledRenderLanes);
         addChildrenWithWork(unitOfWork, entangledRenderLanes, outdatedChildren);
         if (
@@ -3677,6 +3679,7 @@ function beginAgain(unitOfWork: Fiber): void {
   }
   // Something changed since.
   takeEarlyRender(unitOfWork);
+  resetToOwnDuration(unitOfWork);
   const {flags, key, stateNode: instance} = unitOfWork;
   keepMemoCache(unitOfWork);
   discardDirectUpdates(unitOfWork);

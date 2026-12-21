@@ -472,4 +472,76 @@ describe('ReactResumingFeatures', () => {
       );
     });
   });
+
+  // @gate enableProfilerTimer && enableProfilerCommitHooks
+  it('profiles each render once if it was paused', async () => {
+    const calls = {onRender: [], onCommit: [], onPostCommit: []};
+    const setters = {};
+    const Slow = ({name, ms}) => {
+      Scheduler.unstable_advanceTime(ms);
+      Scheduler.log(name);
+      React.useLayoutEffect(() => {
+        Scheduler.unstable_advanceTime(3);
+      }, [name]);
+      React.useEffect(() => {
+        Scheduler.unstable_advanceTime(30);
+      }, [name]);
+      return name;
+    };
+    const Urgent = React.memo(() => {
+      const [count, setCount] = React.useState(0);
+      setters.count = setCount;
+      Scheduler.unstable_advanceTime(1);
+      React.useLayoutEffect(() => {
+        Scheduler.unstable_advanceTime(2);
+      }, [count]);
+      React.useEffect(() => {
+        Scheduler.unstable_advanceTime(20);
+      }, [count]);
+      return count;
+    });
+    function App() {
+      const [page, setPage] = React.useState(0);
+      setters.page = setPage;
+      return (
+        <React.Profiler
+          id="app"
+          onRender={(id, phase, actual, base) =>
+            calls.onRender.push([actual, base])
+          }
+          onCommit={(id, phase, duration) => calls.onCommit.push(duration)}
+          onPostCommit={(id, phase, duration) =>
+            calls.onPostCommit.push(duration)
+          }>
+          <div>
+            <Slow name={'a' + page} ms={5} />
+            <Urgent />
+          </div>
+          <Slow name={'b' + page} ms={7} />
+          <Slow name={'c' + page} ms={3} />
+        </React.Profiler>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    Scheduler.unstable_clearLog();
+    calls.onRender = [];
+    calls.onCommit = [];
+    calls.onPostCommit = [];
+    await act(async () => {
+      startTransition(() => setters.page(1));
+      await waitFor(['a1', 'b1']);
+      // The div had finished, and completes again because of this.
+      ReactNoop.flushSync(() => setters.count(1));
+    });
+    Scheduler.unstable_clearLog();
+    expect(calls).toEqual({
+      onRender: [
+        [1, 16],
+        [15, 16],
+      ],
+      onCommit: [2, 9],
+      onPostCommit: [20, 90],
+    });
+  });
 });

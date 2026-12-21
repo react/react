@@ -884,6 +884,18 @@ function rendersTheSame(child: Fiber, nextProps: any, nextRef: any): boolean {
   return false;
 }
 
+export function isPausedRenderId(id: number): boolean {
+  const pausedRenders = currentRoot !== null ? currentRoot.pausedRenders : null;
+  if (pausedRenders !== null) {
+    for (let i = 0; i < pausedRenders.length; i++) {
+      if (pausedRenders[i].id === id) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 export function isKeptFiber(workInProgress: Fiber): boolean {
   return (
     enableResumingInterruptedRenders &&

@@ -39,6 +39,7 @@ import {
   renderEarly,
 } from './ReactFiberEarlyRender';
 import {NoLanes, includesSomeLane} from './ReactFiberLane';
+import {currentRenderId, isPausedRenderId} from './ReactFiberPausedRender';
 import {Callback, HostUpdate, NoFlags} from './ReactFiberFlags';
 import {NeedsFiberMode, NeedsFiberOnceMode, NoMode} from './ReactTypeOfMode';
 import {
@@ -593,6 +594,14 @@ function updateChildren(
       status = UpdatedDirectly;
       child = child.sibling;
       continue;
+    }
+    if (
+      child.alternate !== null &&
+      child.alternate.renderId !== currentRenderId &&
+      !isPausedRenderId(child.alternate.renderId)
+    ) {
+      // From a render that was abandoned. It would stay in memory.
+      child.alternate = null;
     }
     let childStatus: DirectUpdateStatus = Unchanged;
     if (child.tag === HostText) {

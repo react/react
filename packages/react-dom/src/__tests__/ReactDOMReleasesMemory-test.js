@@ -272,4 +272,63 @@ describe('ReactDOMReleasesMemory', () => {
     ReactDOM.flushSync(() => setValue(false));
     expect(container.textContent).toBe('false');
   });
+
+  // @gate enablePermanentTree
+  it('releases a render that was abandoned once its parent renders again', async () => {
+    const {waitFor} = require('internal-test-utils');
+    let setApp;
+    const Child = React.memo(({data}) => {
+      Scheduler.log(data.name);
+      return (
+        <p>
+          <b title={data.name}>
+            <i>{data.name}</i>
+          </b>
+        </p>
+      );
+    });
+    const Stateful = React.memo(({data}) => {
+      React.useState(0);
+      // An effect needs a fiber.
+      React.useEffect(() => {}, [data]);
+      return <Child data={data} />;
+    });
+    const Slow = () => {
+      Scheduler.log('Slow');
+      return null;
+    };
+    const first = {name: 'first'};
+    const abandoned = [];
+    function App() {
+      const [app, _setApp] = React.useState({data: first, count: 0});
+      setApp = _setApp;
+      return (
+        <div title={app.count}>
+          <Child data={app.data} />
+          <section>
+            <Stateful data={app.data} />
+          </section>
+          <Slow />
+          <Slow />
+        </div>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    Scheduler.unstable_clearLog();
+    for (let i = 0; i < 3; i++) {
+      const data = {name: 'second' + i};
+      abandoned.push(data);
+      await act(async () => {
+        React.startTransition(() => setApp({data, count: i}));
+        await waitFor([data.name, data.name, 'Slow']);
+        ReactDOM.flushSync(() => setApp({data: first, count: i}));
+      });
+      Scheduler.unstable_clearLog();
+    }
+    await act(() => setApp({data: first, count: 10}));
+    Scheduler.unstable_clearLog();
+    expect(container.textContent).toBe('firstfirst');
+    expect(abandoned.map(isReachable)).toEqual([false, false, false]);
+  });
 });

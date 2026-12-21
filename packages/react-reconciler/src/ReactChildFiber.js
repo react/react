@@ -100,6 +100,7 @@ import hasOwnProperty from 'shared/hasOwnProperty';
 import {includesSomeLane} from './ReactFiberLane';
 import {getIsHydrating} from './ReactFiberHydrationContext';
 import {
+  isPausedRenderId,
   hasChildToReuse,
   reuseChild,
   reuseMountedChildren,
@@ -2192,7 +2193,12 @@ function needsToRemountChild(parent: Fiber): boolean {
 // work anymore.
 function disconnectUnusedWork(child: Fiber, workInProgress: Fiber): void {
   const work = child.alternate;
-  if (work !== null && work.renderId === workInProgress.renderId) {
+  if (
+    work !== null &&
+    (work.renderId === workInProgress.renderId ||
+      // Or a render that was abandoned. It would stay in memory.
+      !isPausedRenderId(work.renderId))
+  ) {
     child.alternate = null;
   }
 }

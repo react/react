@@ -4034,6 +4034,14 @@ export function pushResumedWork(
       reuseHiddenContextOnStack(workInProgress);
       pushVisibleOffscreenSuspenseHandler(workInProgress);
       break;
+    case Profiler:
+      if (enableProfilerTimer && enableProfilerCommitHooks) {
+        // Like when it begins. The commit that interrupted this may have added some.
+        const stateNode = workInProgress.stateNode;
+        stateNode.effectDuration = -0;
+        stateNode.passiveEffectDuration = -0;
+      }
+      break;
     case ContextProvider:
       pushProvider(
         workInProgress,
