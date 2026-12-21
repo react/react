@@ -131,8 +131,8 @@ export function warnIfPermanentFibersPointElsewhereInDEV(
       const permanent = node.alternate;
       if (permanent !== null && permanent.alternate !== node) {
         console.error(
-          'Internal React error: A permanent fiber does not point to the one that ' +
-            'is about to commit. Please file an issue.',
+          'Internal React error: Expected the alternate of a permanent fiber to be ' +
+            'the finished work. This is a bug in React. Please file an issue.',
         );
         return;
       }
