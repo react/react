@@ -43,6 +43,62 @@ describe('ReactDOMDirectUpdates', () => {
 
   const render = element => act(() => root.render(element));
 
+  it('updates elements in the same order as components next to them', async () => {
+    // A custom element runs code as soon as an attribute changes, and can look at
+    // what's next to it.
+    const log = [];
+    class LogChange extends HTMLElement {
+      static get observedAttributes() {
+        return ['value'];
+      }
+      attributeChangedCallback(name, previous, value) {
+        const sibling = this.previousElementSibling;
+        log.push(this.id + (sibling === null ? '' : ' after ' + sibling.title));
+      }
+    }
+    customElements.define('log-change', LogChange);
+    const Component = ({children, ...props}) => (
+      <log-change {...props}>{children}</log-change>
+    );
+    const App = ({value}) => (
+      <section>
+        <log-change id="a" title={value} value={value} />
+        <Component id="b" title={value} value={value} />
+        <p title={value}>
+          <log-change id="c" title={value} value={value} />
+          <log-change id="d" title={value} value={value}>
+            <log-change id="e" title={value} value={value} />
+          </log-change>
+        </p>
+        <Component id="f" title={value} value={value}>
+          <log-change id="g" title={value} value={value} />
+        </Component>
+        <p title={value}>
+          <log-change id="h" title={value} value={value} />
+          <Component id="i" title={value} value={value} />
+          <log-change id="j" title={value} value={value} />
+        </p>
+        <log-change id="k" title={value} value={value} />
+      </section>
+    );
+    await render(<App value="old" />);
+    log.length = 0;
+    await render(<App value="new" />);
+    expect(log).toEqual([
+      'a',
+      'b after new',
+      'c',
+      'e',
+      'd after new',
+      'g',
+      'f after new',
+      'h',
+      'i after new',
+      'j after new',
+      'k after new',
+    ]);
+  });
+
   it('updates back to elements that were rendered before', async () => {
     const Page = ({element}) => element;
     const elements = [0, 1].map(value => (

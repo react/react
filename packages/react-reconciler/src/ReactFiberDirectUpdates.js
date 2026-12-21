@@ -42,7 +42,7 @@ import {
 type DirectUpdates = Array<any>;
 
 // Host components have no update queue, and function components no instance.
-function getDirectUpdates(workInProgress: Fiber): DirectUpdates {
+export function getDirectUpdates(workInProgress: Fiber): DirectUpdates {
   return workInProgress.tag === HostComponent
     ? (workInProgress.updateQueue as any)
     : workInProgress.stateNode;

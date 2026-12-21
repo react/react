@@ -57,7 +57,7 @@ import {
   releaseSingletonInstance,
   isSingletonScope,
 } from './ReactFiberConfig';
-import {forEachDirectUpdate} from './ReactFiberDirectUpdates';
+import {getDirectUpdates, hasDirectUpdates} from './ReactFiberDirectUpdates';
 import {
   getFirstChildInFinishedTree,
   getSiblingInFinishedTree,
@@ -157,8 +157,33 @@ function commitDirectUpdate(leaf: Fiber, nextProps: any): void {
   leaf.memoizedProps = nextProps;
 }
 
-export function commitDirectUpdates(finishedWork: Fiber): void {
-  forEachDirectUpdate(finishedWork, commitDirectUpdate);
+// Commits those from `start` on that are in children before the given index, and
+// returns where to continue.
+export function commitDirectUpdates(
+  finishedWork: Fiber,
+  start: number,
+  beforeIndex: number,
+): number {
+  if (!hasDirectUpdates(finishedWork)) {
+    return start;
+  }
+  const updates = getDirectUpdates(finishedWork);
+  const permanentParent = finishedWork.alternate;
+  let i = start;
+  while (i < updates.length) {
+    if (beforeIndex !== Infinity) {
+      let child: Fiber = updates[i];
+      while (child.return !== null && child.return !== permanentParent) {
+        child = child.return;
+      }
+      if (child.index >= beforeIndex) {
+        break;
+      }
+    }
+    commitDirectUpdate(updates[i], updates[i + 1]);
+    i += 2;
+  }
+  return i;
 }
 
 export function commitHostTextUpdate(

@@ -2062,13 +2062,19 @@ function recursivelyTraverseMutationEffects(
     }
   }
 
+  // The ones before a child have to happen before it, like for all siblings.
+  let committed = 0;
   if (parentFiber.subtreeFlags & (MutationMask | Cloned)) {
     let child = parentFiber.child;
     while (child !== null) {
+      if ((child.flags | child.subtreeFlags) & MutationMask) {
+        committed = commitDirectUpdates(parentFiber, committed, child.index);
+      }
       commitMutationEffectsOnFiber(child, root, lanes);
       child = child.sibling;
     }
   }
+  commitDirectUpdates(parentFiber, committed, Infinity);
 }
 
 let currentHoistableRoot: HoistableRoot | null = null;
@@ -2109,7 +2115,6 @@ function commitMutationEffectsOnFiber(
         }
       }
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
-      commitDirectUpdates(finishedWork);
       commitReconciliationEffects(finishedWork, lanes);
 
       if (flags & Update) {
@@ -2278,7 +2283,6 @@ function commitMutationEffectsOnFiber(
 
       recursivelyTraverseMutationEffects(root, finishedWork, lanes);
 
-      commitDirectUpdates(finishedWork);
       offscreenDirectParentIsHidden = prevOffscreenDirectParentIsHidden;
 
       commitReconciliationEffects(finishedWork, lanes);
