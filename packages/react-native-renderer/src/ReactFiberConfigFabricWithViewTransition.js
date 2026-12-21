@@ -197,7 +197,10 @@ export function addViewTransitionFinishedListener(
   transition: RunningViewTransition,
   callback: () => void,
 ): void {
-  transition.finished.finally(callback);
+  const onFinished = () => {
+    callback();
+  };
+  transition.finished.then(onFinished, onFinished);
 }
 
 export function createViewTransitionInstance(
@@ -263,9 +266,10 @@ export function startViewTransition(
     fabricStartViewTransitionReadyFinished();
   });
 
-  transition.finished.finally(() => {
+  const onFinished = () => {
     passiveCallback();
-  });
+  };
+  transition.finished.then(onFinished, onFinished);
 
   return transition;
 }
