@@ -24,7 +24,10 @@ import {getWorkInProgressRoot} from './ReactFiberWorkLoop';
 
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 
-import {enableConditionalUseWarning} from 'shared/ReactFeatureFlags';
+import {
+  enableConditionalUseWarning,
+  enablePermanentTree,
+} from 'shared/ReactFeatureFlags';
 
 import noop from 'shared/noop';
 
@@ -443,10 +446,13 @@ function areSameKeyPath(a: Fiber, b: Fiber): boolean {
   ) {
     return false;
   }
-  if (a.tag === HostRoot) {
-    // If they're different roots, they're not in the same tree. A root can have
-    // another fiber in every render.
-    return a.stateNode === b.stateNode;
+  if (a.tag === HostRoot && a.stateNode !== b.stateNode) {
+    // These are both roots but they're different roots so they're not in the same tree.
+    return false;
+  }
+  if (enablePermanentTree && a.tag === HostRoot) {
+    // The same root has another fiber in every render.
+    return true;
   }
   if (a.return === null || b.return === null) {
     return false;

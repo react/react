@@ -313,6 +313,20 @@ describe('ReactDOMServerPartialHydration', () => {
     resolve();
     await promise;
     await waitForAll([]);
+    if (
+      gate(
+        flags => flags.enablePermanentTree && flags.enableConditionalUseWarning,
+      )
+    ) {
+      // It's right, Child only calls it sometimes. With two trees, this depends
+      // on which of its two fibers the root had.
+      assertConsoleErrorDev([
+        'Error: This library called use() to suspend in a previous render but ' +
+          'did not call use() when it finished. This indicates an incorrect use of use(). ' +
+          'Learn more: https://react.dev/warnings/conditional-use-of-use\n' +
+          '    in <stack>',
+      ]);
+    }
 
     expect(container.textContent).toBe('Hello');
     if (__DEV__) {
