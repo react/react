@@ -431,6 +431,7 @@ import {settlePermanentTree} from './ReactFiberPermanentTree';
 import {
   getParentOfChildren,
   markTreeUnsettled,
+  warnIfPermanentFibersPointElsewhereInDEV,
 } from './ReactFiberPermanentFiber';
 import {
   AlreadyComplete,
@@ -4449,6 +4450,9 @@ function flushMutationEffects(): void {
   // work is current during componentDidMount/Update.
   root.current = finishedWork;
   markTreeUnsettled(finishedWork);
+  if (__DEV__ && enablePermanentTree) {
+    warnIfPermanentFibersPointElsewhereInDEV(finishedWork);
+  }
   pendingEffectsStatus = PENDING_LAYOUT_PHASE;
 
   // It's safe to process the queue of concurrent updates now. These are the

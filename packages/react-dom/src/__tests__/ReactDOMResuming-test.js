@@ -331,4 +331,168 @@ describe('ReactDOMResuming', () => {
     Scheduler.unstable_clearLog();
     expect(container.textContent).toBe('idle');
   });
+
+  // With many children, React goes straight to the only one that has work. If an
+  // earlier attempt had worked on others, those must not be used.
+  it('inserts in the right place if a long list goes back to what it was', async () => {
+    const set = {};
+    function Row({label}) {
+      Scheduler.log('Row ' + label);
+      return label === 'first' ? <li>first</li> : null;
+    }
+    function Slow({name}) {
+      Scheduler.log('Slow ' + name);
+      return null;
+    }
+    function Counter() {
+      const [count, setCount] = useState(0);
+      set.count = setCount;
+      return count === 0 ? null : <li>{`/${count}/`}</li>;
+    }
+    const fillers = Array.from({length: 40}, (_, i) => <li key={i}>.</li>);
+    const counter = <Counter key="counter" />;
+    function App() {
+      const [label, setLabel] = useState('first');
+      set.label = setLabel;
+      return (
+        <ul>
+          {[
+            ...fillers,
+            counter,
+            <Row key="row" label={label} />,
+            <Slow key="slow1" name="1" />,
+            <Slow key="slow2" name="2" />,
+          ]}
+        </ul>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    Scheduler.unstable_clearLog();
+    await act(async () => {
+      startTransition(() => {
+        set.count(1);
+        set.label('second');
+      });
+      await waitFor(['Row second', 'Slow 1']);
+      ReactDOM.flushSync(() => set.label('first'));
+    });
+    const dots = '.'.repeat(40);
+    expect(container.textContent).toBe(dots + '/1/first');
+    await act(() => set.count(2));
+    expect(container.textContent).toBe(dots + '/2/first');
+    Scheduler.unstable_clearLog();
+  });
+
+  // Reads the children of a fragment in every effect, and compares them with the page.
+  function createFragmentReader() {
+    let instance = null;
+    const seen = [];
+    function read(when) {
+      const nodes = [];
+      const observer = {
+        observe: node => nodes.push(node.id),
+        unobserve() {},
+      };
+      instance.observeUsing(observer);
+      instance.unobserveUsing(observer);
+      const onPage = Array.from(container.querySelectorAll('[id]'));
+      seen.push([when, nodes.join(' '), onPage.map(n => n.id).join(' ')]);
+    }
+    return {
+      seen,
+      useRead() {
+        React.useLayoutEffect(() => read('layout'));
+        React.useEffect(() => read('passive'));
+      },
+      ref: node => {
+        instance = node;
+      },
+    };
+  }
+
+  function expectSameAsPage(seen) {
+    expect(seen.map(([when, fragment]) => [when, fragment])).toEqual(
+      seen.map(([when, , page]) => [when, page]),
+    );
+  }
+
+  it('reads the new nodes in effects after a transition that suspended', async () => {
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    const reader = createFragmentReader();
+    const Data = ({wait}) => (wait ? React.use(promise) : null);
+    function Page({page}) {
+      reader.useRead();
+      return (
+        <React.Fragment ref={reader.ref}>
+          {page === 0 ? <b id="old" /> : <i id="new" />}
+        </React.Fragment>
+      );
+    }
+    let setPage;
+    function App() {
+      const [page, _setPage] = useState(0);
+      setPage = _setPage;
+      return (
+        <Suspense fallback="Loading">
+          <Page page={page} />
+          <Data wait={page === 1} />
+        </Suspense>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    reader.seen.length = 0;
+    await act(() => startTransition(() => setPage(1)));
+    expect(container.innerHTML).toBe('<b id="old"></b>');
+    await act(() => resolve('data'));
+    expect(container.innerHTML).toBe('<i id="new"></i>data');
+    expect(reader.seen.length).toBe(2);
+    expectSameAsPage(reader.seen);
+  });
+
+  it('reads the new nodes in effects if an update interrupted the transition', async () => {
+    const reader = createFragmentReader();
+    const Item = React.memo(({id}) => {
+      Scheduler.log(id);
+      return <span id={id} />;
+    });
+    const set = {};
+    function App() {
+      const [items, setItems] = useState(['a', 'b', 'c', 'd']);
+      const [input, setInput] = useState('');
+      set.items = setItems;
+      set.input = setInput;
+      reader.useRead();
+      return (
+        <div title={input}>
+          <React.Fragment ref={reader.ref}>
+            {items.map(id => (
+              <Item key={id} id={id} />
+            ))}
+          </React.Fragment>
+        </div>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    Scheduler.unstable_clearLog();
+    reader.seen.length = 0;
+    await act(async () => {
+      startTransition(() => set.items(['a', 'x', 'y', 'd']));
+      await waitFor(['x']);
+      ReactDOM.flushSync(() => set.input('typing'));
+    });
+    Scheduler.unstable_clearLog();
+    await act(async () => {
+      startTransition(() => set.items(['a', 'z', 'w', 'x']));
+      await waitFor(['z']);
+      startTransition(() => set.items(['a', 'z', 'x']));
+    });
+    Scheduler.unstable_clearLog();
+    expect(container.textContent).toBe('');
+    expect(reader.seen.length).toBeGreaterThan(3);
+    expectSameAsPage(reader.seen);
+  });
 });

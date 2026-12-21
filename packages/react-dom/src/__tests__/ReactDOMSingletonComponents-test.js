@@ -1331,4 +1331,54 @@ describe('ReactDOM HostSingleton', () => {
       </html>,
     );
   });
+
+  it('knows the body after an Activity has shown it again', async () => {
+    const {act} = require('internal-test-utils');
+    const log = [];
+    let setMode;
+    let setCount;
+    function App() {
+      const [mode, _setMode] = React.useState('visible');
+      const [count, _setCount] = React.useState(0);
+      setMode = _setMode;
+      setCount = _setCount;
+      return (
+        <html>
+          <React.Activity mode={mode}>
+            <body
+              title={count}
+              onMouseEnter={() => log.push('enter')}
+              onMouseLeave={() => log.push('leave')}>
+              <div>child</div>
+            </body>
+          </React.Activity>
+        </html>
+      );
+    }
+    const root = ReactDOMClient.createRoot(document);
+    await act(() => root.render(<App />));
+    // The body gets a fiber for the commit that shows it.
+    await act(() => {
+      setMode('hidden');
+      setCount(1);
+    });
+    await act(() => {
+      setMode('visible');
+      setCount(2);
+    });
+    const move = (from, to) =>
+      from.dispatchEvent(
+        new document.defaultView.MouseEvent('mouseout', {
+          bubbles: true,
+          cancelable: true,
+          relatedTarget: to,
+        }),
+      );
+    const child = document.querySelector('div');
+    // It's still in the body, so that's neither entered nor left.
+    move(document.body, child);
+    move(child, document.body);
+    expect(log).toEqual([]);
+    await act(() => root.unmount());
+  });
 });

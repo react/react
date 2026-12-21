@@ -540,6 +540,10 @@ export function pauseRender(
     fiber.lanes = NoLanes;
     fiber.updateQueue = null;
     restoreFields(primaryChild, primaryChildFields);
+    if (primaryChild.alternate !== null) {
+      // It got another fiber when the fallback was rendered.
+      primaryChild.alternate.alternate = primaryChild;
+    }
     incomplete.add(fiber);
     markParentsIncomplete(incomplete, fiber);
   });
@@ -937,6 +941,8 @@ export function reuseChild(current: Fiber, nextProps: any): Fiber | null {
   // It may have moved since.
   child.index = current.index;
   child.flags &= ~(Placement | PlacementDEV);
+  // Another render may have worked on it since, or left it out.
+  current.alternate = child;
   keptFibers.add(child);
   return child;
 }

@@ -718,6 +718,10 @@ function updateHostText(
       const rootContainerInstance = getRootHostContainer();
       const currentHostContext = getHostContext();
       markCloned(workInProgress);
+      // The native node keeps this.
+      const internalInstanceHandle = enablePermanentTree
+        ? current
+        : workInProgress;
       workInProgress.stateNode =
         cloneTextInstance != null
           ? cloneTextInstance(
@@ -725,13 +729,13 @@ function updateHostText(
               newText,
               rootContainerInstance,
               currentHostContext,
-              workInProgress,
+              internalInstanceHandle,
             )
           : createTextInstance(
               newText,
               rootContainerInstance,
               currentHostContext,
-              workInProgress,
+              internalInstanceHandle,
             );
     } else {
       workInProgress.stateNode = current.stateNode;

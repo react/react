@@ -72,12 +72,21 @@ function getFinishedFiber(fiber: Fiber | null, renderId: number): Fiber | null {
   return fiber;
 }
 
+// An earlier attempt of the same render can have worked on a child that the parent
+// left out in the end. That one has another parent.
+function getFinishedChild(child: Fiber | null, parent: Fiber): Fiber | null {
+  const finished = getFinishedFiber(child, parent.renderId);
+  return finished !== null && finished !== child && finished.return !== parent
+    ? child
+    : finished;
+}
+
 // To go through all the children of a node in a tree that's committing. If only
 // some of them were worked on, the others are found through the permanent fibers.
 export function getFirstChildInFinishedTree(parent: Fiber): Fiber | null {
   if (hasPartialChildren(parent)) {
     const permanentParent: Fiber = parent.alternate as any;
-    return getFinishedFiber(permanentParent.child, parent.renderId);
+    return getFinishedChild(permanentParent.child, parent);
   }
   return parent.child;
 }
@@ -92,7 +101,7 @@ export function getSiblingInFinishedTree(
       fiber.alternate !== null && fiber.renderId === renderId
         ? fiber.alternate
         : fiber;
-    return getFinishedFiber(permanent.sibling, renderId);
+    return getFinishedChild(permanent.sibling, parent);
   }
   return fiber.sibling;
 }
@@ -106,6 +115,33 @@ export function markTreeUnsettled(finishedWork: Fiber): void {
   if (enablePermanentTree) {
     unsettledRenderId = finishedWork.renderId;
     unsettledRootFiber = finishedWork;
+  }
+}
+
+// While something commits, the permanent fibers have to point to the ones in its tree.
+// Otherwise, what reads the tree from outside of the commit, like refs of fragments and
+// DevTools, gets the version from before.
+export function warnIfPermanentFibersPointElsewhereInDEV(
+  finishedWork: Fiber,
+): void {
+  if (__DEV__) {
+    const nodes = [finishedWork];
+    while (nodes.length > 0) {
+      const node: Fiber = nodes.pop() as any;
+      const permanent = node.alternate;
+      if (permanent !== null && permanent.alternate !== node) {
+        console.error(
+          'Internal React error: A permanent fiber does not point to the one that ' +
+            'is about to commit. Please file an issue.',
+        );
+        return;
+      }
+      let child = node.child;
+      while (child !== null && child.renderId === finishedWork.renderId) {
+        nodes.push(child);
+        child = child.sibling;
+      }
+    }
   }
 }
 

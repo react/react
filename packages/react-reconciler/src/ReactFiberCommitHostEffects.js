@@ -71,6 +71,7 @@ import {safelyAttachRef, safelyDetachRef} from './ReactFiberCommitEffects';
 import {commitEarlyRender} from './ReactFiberEarlyRender';
 import {
   getFirstChildInFinishedTree,
+  getPermanentFiber,
   getSiblingInFinishedTree,
 } from './ReactFiberPermanentFiber';
 import {captureCommitPhaseError} from './ReactFiberWorkLoop';
@@ -856,6 +857,8 @@ export function commitHostHydratedSuspense(
 export function commitHostSingletonAcquisition(finishedWork: Fiber) {
   const singleton = finishedWork.stateNode;
   const props = finishedWork.memoizedProps;
+  // The DOM node keeps this.
+  const permanent = getPermanentFiber(finishedWork);
 
   try {
     // This was a new mount, acquire the DOM instance and set initial properties
@@ -866,15 +869,10 @@ export function commitHostSingletonAcquisition(finishedWork: Fiber) {
         finishedWork.type,
         props,
         singleton,
-        finishedWork,
+        permanent,
       );
     } else {
-      acquireSingletonInstance(
-        finishedWork.type,
-        props,
-        singleton,
-        finishedWork,
-      );
+      acquireSingletonInstance(finishedWork.type, props, singleton, permanent);
     }
   } catch (error) {
     captureCommitPhaseError(finishedWork, finishedWork.return, error);
