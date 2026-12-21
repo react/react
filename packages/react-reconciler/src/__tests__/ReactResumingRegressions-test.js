@@ -299,32 +299,50 @@ describe('ReactResumingRegressions', () => {
       return <span prop={'a' + value} />;
     }
     // So that there's something left to render after A.
+    let setRest;
     function Rest() {
+      const [value, _setValue] = useState(0);
+      setRest = _setValue;
+      Scheduler.log('Rest' + value);
       return null;
     }
     const items = {
       a: <A key="a" />,
       b: <span key="b" prop="b" />,
     };
+    const rest = <Rest />;
     function List() {
       const [order, _setOrder] = useState('ab');
       setOrder = _setOrder;
       return (
         <>
           {Array.from(order, name => items[name])}
-          <Rest />
+          {rest}
         </>
       );
     }
     const root = ReactNoop.createRoot();
     await act(() => root.render(<List />));
-    assertLog(['A0']);
+    assertLog(['A0', 'Rest0']);
 
-    startTransition(() => setA(1));
+    startTransition(() => {
+      setA(1);
+      setRest(1);
+    });
     await waitFor(['A1']);
+    // It's paused, so this isn't on the screen yet.
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="a0" />
+        <span prop="b" />
+      </>,
+    );
     ReactNoop.flushSync(() => setOrder('ba'));
-    // With one permanent tree, nothing else had to render, so it's finished.
-    await waitForAll(gate(flags => flags.enablePermanentTree) ? [] : ['A1']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Rest1']
+        : ['A1', 'Rest1'],
+    );
     expect(root).toMatchRenderedOutput(
       <>
         <span prop="b" />
