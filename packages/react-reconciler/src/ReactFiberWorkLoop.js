@@ -190,6 +190,7 @@ import {
   claimNextRetryLane,
   includesSyncLane,
   isSubsetOfLanes,
+  markReplacedLanes,
   mergeLanes,
   removeLanes,
   pickArbitraryLane,
@@ -2443,6 +2444,9 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
 
   pendingEffectsLanes = NoLanes;
 
+  if (enableResumingInterruptedRenders && workInProgressRoot === root) {
+    markReplacedLanes(root, workInProgressRootRenderLanes, lanes);
+  }
   pauseUncommittedRenders(root);
   resetWorkInProgressStack();
   const resumed = startRender(

@@ -123,7 +123,6 @@ describe('ReactResumingLanes', () => {
     expect(getText(root)).toBe('contact 0 1 2 3 4 5');
   });
 
-  // @gate enableResumingInterruptedRenders
   it('shows the newest of many transitions, with the right content', async () => {
     let setTab;
     const Row = React.memo(function Row({index, tab}) {
@@ -147,11 +146,51 @@ describe('ReactResumingLanes', () => {
     clearLog();
     for (let i = 0; i < 4; i++) {
       React.startTransition(() => setTab('tab' + i));
-      await waitFor(['Row 0']);
+      await Scheduler.unstable_flushNumberOfYields(1);
+      clearLog();
     }
     await act(() => {});
     clearLog();
     expect(getText(root)).toBe('tab3 tab30 -1 tab32 -3 tab34 -5');
+  });
+
+  it('shows results in between while something keeps updating in transitions', async () => {
+    let setValue;
+    function Bar({value, index}) {
+      Scheduler.log('Bar ' + index);
+      return value;
+    }
+    function App() {
+      const [value, _setValue] = React.useState(0);
+      setValue = _setValue;
+      React.useLayoutEffect(() => {
+        Scheduler.log('Commit ' + value);
+      }, [value]);
+      return Array.from({length: 4}, (_, index) => (
+        <Bar key={index} index={index} value={value} />
+      ));
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    clearLog();
+    // Like a slider. There's always another update before all bars have rendered.
+    const shown = [];
+    for (let i = 1; i <= 12; i++) {
+      React.startTransition(() => setValue(i));
+      for (let k = 0; k < 2; k++) {
+        await Scheduler.unstable_flushNumberOfYields(1);
+        shown.push(
+          ...Scheduler.unstable_clearLog().filter(entry =>
+            entry.startsWith('Commit'),
+          ),
+        );
+      }
+    }
+    // It doesn't have to be all of them, but it can't wait until the last one.
+    expect(shown.length).toBeGreaterThanOrEqual(3);
+    await act(() => {});
+    clearLog();
+    expect(getText(root)).toBe('12121212');
   });
 
   it('finishes a transition that has waited for too long', async () => {

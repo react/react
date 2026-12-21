@@ -379,8 +379,13 @@ function getNewerTransitionLanes(root: FiberRoot, wipLanes: Lanes): Lanes {
     // A deferred render belongs to the update that it comes from, which isn't
     // newer.
     (wipLanes & TransitionUpdateLanes) !== wipLanes ||
-    // If it has waited for too long, it has to finish.
-    includesSomeLane(wipLanes, root.suspendedLanes | root.expiredLanes)
+    // If it has replaced another one already, or waited for too long, it has to
+    // finish. Otherwise, something that keeps updating, like a slider, wouldn't
+    // show anything until it stops.
+    includesSomeLane(
+      wipLanes,
+      root.suspendedLanes | root.expiredLanes | root.replacedLanes,
+    )
   ) {
     return NoLanes;
   }
@@ -391,6 +396,17 @@ function getNewerTransitionLanes(root: FiberRoot, wipLanes: Lanes): Lanes {
     ~root.suspendedLanes &
     ~wipLanes
   );
+}
+
+// Called when a render starts and another one was in progress.
+export function markReplacedLanes(
+  root: FiberRoot,
+  previousLanes: Lanes,
+  lanes: Lanes,
+): void {
+  if (previousLanes !== lanes && isSubsetOfLanes(lanes, previousLanes)) {
+    root.replacedLanes |= previousLanes & TransitionUpdateLanes;
+  }
 }
 
 export function getNextLanesToFlushSync(
@@ -1091,6 +1107,9 @@ export function markRootFinished(
   }
 
   root.expiredLanes &= remainingLanes;
+  if (enableResumingInterruptedRenders) {
+    root.replacedLanes &= remainingLanes;
+  }
 
   root.entangledLanes &= remainingLanes;
 

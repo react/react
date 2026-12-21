@@ -80,6 +80,9 @@ function FiberRootNode(
   this.pingedLanes = NoLanes;
   this.warmLanes = NoLanes;
   this.expiredLanes = NoLanes;
+  if (enableResumingInterruptedRenders) {
+    this.replacedLanes = NoLanes;
+  }
   if (enableDefaultTransitionIndicator) {
     this.indicatorLanes = NoLanes;
   }
