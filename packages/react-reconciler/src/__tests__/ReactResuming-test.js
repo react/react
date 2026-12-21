@@ -541,6 +541,53 @@ describe('ReactResuming', () => {
   });
 
   // @gate enableResumingInterruptedRenders
+  it('continues a memoized component inside of elements when their parent renders again', async () => {
+    const Item = memo(({text}) => <Text text={text} />);
+    const Page = memo(({page}) => {
+      return (
+        <p>
+          {['A', 'B', 'C', 'D', 'E'].map(name => (
+            <Item key={name} text={name + page} />
+          ))}
+        </p>
+      );
+    });
+    let setState;
+    function App() {
+      const [state, _setState] = useState({input: '', page: 0});
+      setState = _setState;
+      return (
+        <div>
+          <b>{state.input}</b>
+          <section>
+            <Page page={state.page} />
+          </section>
+        </div>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['A0', 'B0', 'C0', 'D0', 'E0']);
+    startTransition(() => setState(s => ({...s, page: 1})));
+    await waitFor(['A1', 'B1']);
+    // Each of these renders everything around the page again.
+    ReactNoop.flushSync(() => setState(s => ({...s, input: 'x'})));
+    await waitFor(['C1']);
+    ReactNoop.flushSync(() => setState(s => ({...s, input: 'xy'})));
+    await waitFor(['D1']);
+    ReactNoop.flushSync(() => setState(s => ({...s, input: 'xyz'})));
+    await waitForAll(['E1']);
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <b>xyz</b>
+        <section>
+          <p>A1B1C1D1E1</p>
+        </section>
+      </div>,
+    );
+  });
+
+  // @gate enableResumingInterruptedRenders
   it('continues a memoized component when its parent renders again', async () => {
     let setState;
     const Row = memo(function Row({text}) {

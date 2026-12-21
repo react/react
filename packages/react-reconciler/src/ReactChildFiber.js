@@ -93,7 +93,11 @@ import is from 'shared/objectIs';
 import hasOwnProperty from 'shared/hasOwnProperty';
 import {includesSomeLane} from './ReactFiberLane';
 import {getIsHydrating} from './ReactFiberHydrationContext';
-import {reuseChild, reuseMountedChildren} from './ReactFiberPausedRender';
+import {
+  hasChildToReuse,
+  reuseChild,
+  reuseMountedChildren,
+} from './ReactFiberPausedRender';
 import {pushTreeFork} from './ReactFiberTreeContext';
 import {
   SuspenseException,
@@ -2554,6 +2558,8 @@ export function reconcileChildrenInPlace(
       child.ref === nextRef &&
       // The fiber has a copy of this.
       (!__DEV__ || nextChild._debugInfo == null) &&
+      // It, or something in it, may have been finished before a pause.
+      !hasChildToReuse(child) &&
       // A component somewhere below may have work, even if its element is the same.
       !includesSomeLane(child.lanes | child.childLanes, lanes) &&
       updateDirectly(
