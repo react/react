@@ -362,4 +362,29 @@ describe('ReactDOMFizzServerEdge', () => {
       }
     }
   });
+
+  it('outlines boundaries based on the byte size of short ASCII string chunks', async () => {
+    // Boundaries are outlined when byteSize > 500, which streams the fallback
+    // first. The content is three 200-character ASCII strings, which are kept
+    // as string chunks: 600 bytes. If string chunks were not counted, the
+    // boundary would stay under the threshold and be inlined with no fallback.
+    const text = 'a'.repeat(200);
+    function App() {
+      return (
+        <div>
+          <Suspense fallback="Waiting">
+            <span>{text}</span>
+            <span>{text}</span>
+            <span>{text}</span>
+          </Suspense>
+        </div>
+      );
+    }
+    const result = await readResult(
+      await ReactDOMFizzServer.renderToReadableStream(<App />, {
+        progressiveChunkSize: 100,
+      }),
+    );
+    expect(result).toContain('<!--$?--><template id="B:0"></template>Waiting');
+  });
 });
