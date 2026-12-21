@@ -1359,7 +1359,7 @@ function detachFiberMutation(fiber: Fiber) {
   fiber.return = null;
 }
 
-function detachFiberAfterEffects(fiber: Fiber) {
+export function detachFiberAfterEffects(fiber: Fiber) {
   const alternate = fiber.alternate;
   if (alternate !== null) {
     fiber.alternate = null;

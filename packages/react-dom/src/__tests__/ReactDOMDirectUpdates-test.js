@@ -83,10 +83,137 @@ describe('ReactDOMDirectUpdates', () => {
     );
   });
 
+  it('adds and removes elements inside of elements', async () => {
+    const App = ({value, show}) => (
+      <div title={value}>
+        {show.a ? <a>a{value}</a> : null}
+        <p>{value}</p>
+        {show.b ? (
+          <section title={value}>
+            <>
+              <b>b</b>
+              {value}
+            </>
+            {[1, 2].map(n => (
+              <i key={n}>{n}</i>
+            ))}
+          </section>
+        ) : (
+          'text'
+        )}
+        {show.c && <u />}
+        <svg>{show.a && <circle r={value} />}</svg>
+        {show.list.map(n => (
+          <em key={n}>{n}</em>
+        ))}
+      </div>
+    );
+    let node = null;
+    let paragraph = null;
+    for (let i = 0; i < 40; i++) {
+      const show = {
+        a: i % 2 === 0,
+        b: i % 3 === 0,
+        c: i % 5 < 2,
+        list: [1, 2, 3, 4].slice(0, i % 4),
+      };
+      await render(<App value={i} show={show} />);
+      const fresh = document.createElement('div');
+      const freshRoot = ReactDOMClient.createRoot(fresh);
+      await act(() => freshRoot.render(<App value={i} show={show} />));
+      expect(container.innerHTML).toBe(fresh.innerHTML);
+      if (node === null) {
+        node = container.firstChild;
+        paragraph = container.querySelector('p');
+      }
+      expect(container.firstChild).toBe(node);
+      expect(container.querySelector('p')).toBe(paragraph);
+      const circle = container.querySelector('circle');
+      if (circle !== null) {
+        expect(circle.namespaceURI).toBe('http://www.w3.org/2000/svg');
+      }
+    }
+  });
+
+  it('handles events on elements that an update added', async () => {
+    const log = [];
+    const App = ({isOpen, value}) => (
+      <div onClick={() => log.push('parent ' + value)}>
+        <p>
+          {isOpen ? (
+            <button onClick={() => log.push('button ' + value)}>click</button>
+          ) : null}
+        </p>
+      </div>
+    );
+    await render(<App isOpen={false} value={1} />);
+    await render(<App isOpen={true} value={2} />);
+    await act(() => container.querySelector('button').click());
+    expect(log.splice(0)).toEqual(['button 2', 'parent 2']);
+    await render(<App isOpen={true} value={3} />);
+    await act(() => container.querySelector('button').click());
+    expect(log.splice(0)).toEqual(['button 3', 'parent 3']);
+    const button = container.querySelector('button');
+    await render(<App isOpen={false} value={4} />);
+    expect(container.innerHTML).toBe('<div><p></p></div>');
+    await act(() => button.click());
+    expect(log).toEqual([]);
+  });
+
+  it('unmounts what has effects or refs when an element is removed', async () => {
+    const log = [];
+    const Effect = ({name}) => {
+      React.useEffect(() => {
+        log.push('mount ' + name);
+        return () => log.push('unmount ' + name);
+      }, [name]);
+      return name;
+    };
+    class Class extends React.Component {
+      componentWillUnmount() {
+        log.push('unmount class');
+      }
+      render() {
+        return 'class';
+      }
+    }
+    const ref = node => {
+      log.push(node === null ? 'detach' : 'attach');
+    };
+    const kinds = {
+      effect: <Effect name="effect" />,
+      class: <Class />,
+      ref: <i ref={ref} />,
+      nothing: null,
+    };
+    const App = ({kind, isOpen}) => (
+      <div>
+        <p>{isOpen ? <b>{kinds[kind]}</b> : null}</p>
+      </div>
+    );
+    const expected = {
+      effect: ['mount effect', 'unmount effect'],
+      class: ['unmount class'],
+      ref: ['attach', 'detach'],
+      nothing: [],
+    };
+    const names = Object.keys(kinds);
+    for (let i = 0; i < names.length; i++) {
+      const kind = names[i];
+      await render(<App kind={kind} isOpen={false} />);
+      await render(<App kind={kind} isOpen={true} />);
+      await render(<App kind={kind} isOpen={false} />);
+      expect(log.splice(0)).toEqual(expected[kind]);
+      expect(container.innerHTML).toBe('<div><p></p></div>');
+    }
+  });
+
   // @gate enablePermanentTree
   it('does not compare first if the structure changed the last time', async () => {
     const {jsx} = require('react/jsx-runtime');
     let reads = 0;
+    // So that it needs a fiber.
+    const ref = () => {};
     const App = ({isOpen, text}) => {
       const counted = jsx('i', {
         get title() {
@@ -98,7 +225,7 @@ describe('ReactDOMDirectUpdates', () => {
         <div>
           <section>
             {counted}
-            {isOpen ? <b>open</b> : null}
+            {isOpen ? <b ref={ref}>open</b> : null}
             {text}
           </section>
         </div>

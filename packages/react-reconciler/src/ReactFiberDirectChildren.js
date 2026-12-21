@@ -1,0 +1,313 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * @flow
+ */
+
+import type {Fiber} from './ReactInternalTypes';
+import type {Container, HostContext, Instance} from './ReactFiberConfig';
+import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
+
+import {enableCreateEventHandleAPI} from 'shared/ReactFeatureFlags';
+import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
+
+import {runWithFiberInDEV} from './ReactCurrentFiber';
+import {mountChildFibers} from './ReactChildFiber';
+import {createFiberFromElement, createFiberFromText} from './ReactFiber';
+import {
+  commitHostRemoveChild,
+  insertDirectly,
+} from './ReactFiberCommitHostEffects';
+import {detachFiberAfterEffects} from './ReactFiberCommitWork';
+import {
+  appendInitialChild,
+  createInstance,
+  createTextInstance,
+  finalizeInitialChildren,
+  getChildHostContext,
+  maySuspendCommit,
+  shouldSetTextContent,
+} from './ReactFiberConfig';
+import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
+import {getHostContext, getRootHostContainer} from './ReactFiberHostContext';
+import {NoLanes} from './ReactFiberLane';
+import {
+  Fragment,
+  FunctionComponent,
+  HostComponent,
+  HostText,
+  SimpleMemoComponent,
+} from './ReactWorkTags';
+
+// Things like `{isOpen ? <b>open</b> : null}` add or remove an element in an update.
+// If it's only made of elements and text, that's all there is to do. So it doesn't
+// need fibers for the elements around it. The new ones are created while comparing,
+// and added to the permanent tree and the page when that commits.
+
+// What changed in the children of an element, in their order: the child that was
+// removed, or null, and the one that was added, or null.
+export type ChildChanges = Array<Fiber | null>;
+
+export function canChangeChildrenDirectly(parent: Fiber): boolean {
+  return (
+    // For the others, the DOM parent and the siblings can be further up.
+    parent.tag === HostComponent &&
+    // This has to know if the focused element is about to be removed.
+    !enableCreateEventHandleAPI
+  );
+}
+
+function hasEffects(fiber: Fiber): boolean {
+  const updateQueue: FunctionComponentUpdateQueue | null =
+    fiber.updateQueue as any;
+  return updateQueue !== null && updateQueue.lastEffect !== null;
+}
+
+// Whether nothing has to be told that this is removed.
+export function canRemoveDirectly(fiber: Fiber): boolean {
+  if (fiber.ref !== null || (fiber.flags & StaticMask) !== NoFlags) {
+    return false;
+  }
+  switch (fiber.tag) {
+    case HostText:
+    case Fragment:
+      break;
+    case HostComponent:
+      if (fiber.memoizedState !== null) {
+        return false;
+      }
+      break;
+    case FunctionComponent:
+    case SimpleMemoComponent:
+      if (hasEffects(fiber)) {
+        return false;
+      }
+      break;
+    default:
+      return false;
+  }
+  let child = fiber.child;
+  while (child !== null) {
+    if (!canRemoveDirectly(child)) {
+      return false;
+    }
+    child = child.sibling;
+  }
+  return true;
+}
+
+// The host context inside of an element that has no fiber in this render. The stack
+// only has the one of the parent that does.
+function getHostContextInside(
+  element: Fiber,
+  parentWithFiber: Fiber,
+): HostContext {
+  const types = [];
+  let node: Fiber | null = element;
+  while (node !== null && node !== parentWithFiber) {
+    if (node.tag === HostComponent) {
+      types.push(node.type);
+    }
+    node = node.return;
+  }
+  let context = getHostContext();
+  while (types.length > 0) {
+    context = getChildHostContext(context, types.pop());
+  }
+  return context;
+}
+
+function appendToInstance(instance: Instance, node: Fiber | null): void {
+  let child = node;
+  while (child !== null) {
+    if (child.tag === Fragment) {
+      appendToInstance(instance, child.child);
+    } else {
+      appendInitialChild(instance, child.stateNode);
+    }
+    child = child.sibling;
+  }
+}
+
+// Creates the children and instances of a new fiber. Returns false if it's made of
+// anything else than elements and text.
+function mount(
+  fiber: Fiber,
+  hostContext: HostContext,
+  container: Container,
+): boolean {
+  const props = fiber.pendingProps;
+  fiber.memoizedProps = props;
+  fiber.flags = NoFlags;
+  if (fiber.ref !== null) {
+    return false;
+  }
+  switch (fiber.tag) {
+    case HostText:
+      fiber.stateNode = createTextInstance(
+        props,
+        container,
+        hostContext,
+        fiber,
+      );
+      return true;
+    case Fragment:
+      return mountChildren(fiber, props, hostContext, container);
+    case HostComponent: {
+      const type = fiber.type;
+      if (
+        maySuspendCommit(type, props) ||
+        (!shouldSetTextContent(type, props) &&
+          !mountChildren(
+            fiber,
+            props.children,
+            getChildHostContext(hostContext, type),
+            container,
+          ))
+      ) {
+        return false;
+      }
+      const instance = createInstance(
+        type,
+        props,
+        container,
+        hostContext,
+        fiber,
+      );
+      appendToInstance(instance, fiber.child);
+      fiber.stateNode = instance;
+      // If this is true, there's more to do when it commits, like to focus it.
+      return !finalizeInitialChildren(instance, type, props, hostContext);
+    }
+    default:
+      return false;
+  }
+}
+
+function mountChildren(
+  fiber: Fiber,
+  children: any,
+  hostContext: HostContext,
+  container: Container,
+): boolean {
+  let child = mountChildFibers(fiber, null, children, NoLanes);
+  fiber.child = child;
+  while (child !== null) {
+    if (
+      !(__DEV__
+        ? runWithFiberInDEV(child, mount, child, hostContext, container)
+        : mount(child, hostContext, container))
+    ) {
+      return false;
+    }
+    child = child.sibling;
+  }
+  return true;
+}
+
+// Returns null if it needs more than that.
+export function createDirectly(
+  parent: Fiber,
+  nextChild: any,
+  index: number,
+  parentWithFiber: Fiber,
+): Fiber | null {
+  let fiber;
+  if (typeof nextChild !== 'object') {
+    // It's a string or a number.
+    // eslint-disable-next-line react-internal/safe-string-coercion
+    fiber = createFiberFromText('' + nextChild, parent.mode, NoLanes);
+  } else if (
+    nextChild.$$typeof === REACT_ELEMENT_TYPE &&
+    typeof nextChild.type === 'string' &&
+    nextChild.props.ref === undefined &&
+    (!__DEV__ || nextChild._debugInfo == null)
+  ) {
+    fiber = createFiberFromElement(nextChild, parent.mode, NoLanes);
+  } else {
+    return null;
+  }
+  fiber.return = parent;
+  fiber.index = index;
+  const hostContext = getHostContextInside(parent, parentWithFiber);
+  const container = getRootHostContainer();
+  try {
+    return (
+      __DEV__
+        ? runWithFiberInDEV(fiber, mount, fiber, hostContext, container)
+        : mount(fiber, hostContext, container)
+    )
+      ? fiber
+      : null;
+  } catch {
+    // It throws again when it renders with a fiber.
+    return null;
+  }
+}
+
+function removeHostNodes(parent: Fiber, fiber: Fiber): void {
+  if (fiber.tag === HostComponent || fiber.tag === HostText) {
+    commitHostRemoveChild(fiber, parent, parent.stateNode, fiber.stateNode);
+    return;
+  }
+  let child = fiber.child;
+  while (child !== null) {
+    removeHostNodes(parent, child);
+    child = child.sibling;
+  }
+}
+
+function detachTree(fiber: Fiber): void {
+  let child = fiber.child;
+  while (child !== null) {
+    const sibling = child.sibling;
+    detachTree(child);
+    child = sibling;
+  }
+  detachFiberAfterEffects(fiber);
+}
+
+export function commitChildChanges(parent: Fiber, changes: ChildChanges): void {
+  // Both are in the order of the children, so this goes through them once.
+  let previous: Fiber | null = null;
+  let child = parent.child;
+  for (let i = 0; i < changes.length; i += 2) {
+    const removed = changes[i];
+    const added = changes[i + 1];
+    const index = ((removed || added) as any as Fiber).index;
+    while (child !== null && child.index < index) {
+      previous = child;
+      child = child.sibling;
+    }
+    if (removed !== null) {
+      child = removed.sibling;
+      removeHostNodes(parent, removed);
+      detachTree(removed);
+    }
+    let next = child;
+    if (added !== null) {
+      added.sibling = child;
+      // So that it isn't used as the sibling of another one that's added.
+      added.flags |= Placement;
+      next = added;
+    }
+    if (previous === null) {
+      parent.child = next;
+    } else {
+      previous.sibling = next;
+    }
+    if (added !== null) {
+      previous = added;
+    }
+  }
+  for (let i = 1; i < changes.length; i += 2) {
+    const added = changes[i];
+    if (added !== null) {
+      insertDirectly(added, parent);
+      added.flags &= ~Placement;
+    }
+  }
+}

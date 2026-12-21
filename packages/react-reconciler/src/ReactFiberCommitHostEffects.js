@@ -64,6 +64,8 @@ import {
   hasDirectUpdates,
   needsHostUpdate,
 } from './ReactFiberDirectUpdates';
+import type {ChildChanges} from './ReactFiberDirectChildren';
+import {commitChildChanges} from './ReactFiberDirectChildren';
 import {commitEarlyRender} from './ReactFiberEarlyRender';
 import {
   getFirstChildInFinishedTree,
@@ -157,15 +159,18 @@ function commitDirectUpdate(
   leaf: Fiber,
   nextProps: any,
   work: Fiber | null,
+  childChanges: ChildChanges | null,
   permanentParent: Fiber | null,
 ): void {
   if (leaf.tag === HostText) {
     commitHostTextUpdate(leaf, nextProps, leaf.memoizedProps);
-  } else if (
-    leaf.tag === HostComponent &&
-    needsHostUpdate(leaf.type, leaf.memoizedProps, nextProps)
-  ) {
-    commitHostUpdate(leaf, nextProps, leaf.memoizedProps);
+  } else if (leaf.tag === HostComponent) {
+    if (childChanges !== null) {
+      commitChildChanges(leaf, childChanges);
+    }
+    if (needsHostUpdate(leaf.type, leaf.memoizedProps, nextProps)) {
+      commitHostUpdate(leaf, nextProps, leaf.memoizedProps);
+    }
   } else if (work !== null) {
     commitEarlyRender(leaf, work, permanentParent);
   }
@@ -197,6 +202,7 @@ export function commitDirectUpdates(
       updates[i],
       updates[i + 1],
       updates[i + 2],
+      updates[i + 3],
       permanentParent,
     );
     i += DirectUpdateLength;
@@ -455,6 +461,20 @@ function insertOrAppendPlacementNodeIntoContainer(
       parentFragmentInstances,
     );
     child = getSiblingInFinishedTree(child, node);
+  }
+}
+
+// Inserts a new child of an element that has no fiber in this commit.
+export function insertDirectly(fiber: Fiber, parent: Fiber): void {
+  try {
+    insertOrAppendPlacementNode(
+      fiber,
+      getHostSibling(fiber),
+      parent.stateNode,
+      null,
+    );
+  } catch (error) {
+    captureCommitPhaseError(fiber, parent, error);
   }
 }
 
