@@ -491,6 +491,30 @@ export function getChildrenOfFragment(nextChild: any): any {
 // What updateChildren added or removed.
 let lastChildChanges: ChildChanges | null = null;
 
+// The normal way to add a child warns if it has no key, or the same as another one.
+function needsKeyWarning(nextChildren: Array<any>, index: number): boolean {
+  if (__DEV__) {
+    const child = nextChildren[index];
+    if (typeof child !== 'object' || child === null) {
+      return false;
+    }
+    if (child.key === null) {
+      return child._store != null && !child._store.validated;
+    }
+    for (let i = 0; i < index; i++) {
+      const other = nextChildren[i];
+      if (
+        typeof other === 'object' &&
+        other !== null &&
+        other.key === child.key
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Whether this is another node than the one that was there. If it has a key, it can
 // also have moved, so that needs the whole list.
 function isReplaced(child: Fiber, nextChild: any): boolean {
@@ -530,6 +554,9 @@ function updateChildren(
           typeof nextChild === 'object' &&
           nextChild.key !== null)
       ) {
+        return NeedsFiber;
+      }
+      if (__DEV__ && isList && needsKeyWarning(nextChildren, i)) {
         return NeedsFiber;
       }
       const added = createDirectly(parent, nextChild, i, ownerOfList);

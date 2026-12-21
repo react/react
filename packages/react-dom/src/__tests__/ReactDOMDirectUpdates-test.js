@@ -213,6 +213,45 @@ describe('ReactDOMDirectUpdates', () => {
     }
   });
 
+  it('warns about the keys of elements that an update adds', async () => {
+    const {assertConsoleErrorDev} = require('internal-test-utils');
+    const App = ({children}) => (
+      <div>
+        <p>{children}</p>
+      </div>
+    );
+    const create = keys => keys.map(key => <b key={key} />);
+    await render(<App>{create(['a'])}</App>);
+    await render(<App>{create(['a', 'a'])}</App>);
+    assertConsoleErrorDev([
+      'Encountered two children with the same key, `a`. ' +
+        'Keys should be unique so that components maintain their identity across updates. ' +
+        'Non-unique keys may cause children to be duplicated and/or omitted — ' +
+        'the behavior is unsupported and could change in a future version.\n' +
+        '    in b (at **)',
+    ]);
+    const List = ({count}) => (
+      <div>
+        <p>
+          {Array.from({length: count}, () => (
+            <i />
+          ))}
+        </p>
+      </div>
+    );
+    await render(<List count={0} />);
+    await render(<List count={1} />);
+    assertConsoleErrorDev([
+      'Each child in a list should have a unique "key" prop.\n\n' +
+        'Check the render method of `List`. ' +
+        'See https://react.dev/link/warning-keys for more information.\n' +
+        '    in i (at **)\n' +
+        '    in **/ReactDOMDirectUpdates-test.js:**:** (at **)\n' +
+        '    in Array.from (at **)\n' +
+        '    in List (at **)',
+    ]);
+  });
+
   it('handles events on elements that an update added', async () => {
     const log = [];
     const App = ({isOpen, value}) => (
