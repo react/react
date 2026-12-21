@@ -11,7 +11,9 @@ import hasOwnProperty from 'shared/hasOwnProperty';
 export type Destination = ReadableStreamController;
 
 export type PrecomputedChunk = Uint8Array;
-export opaque type Chunk = Uint8Array;
+// A Chunk is either encoded bytes or a short string known to only contain ASCII
+// characters (see stringToChunk), which is written without being encoded.
+export opaque type Chunk = Uint8Array | string;
 export type BinaryChunk = Uint8Array;
 
 const supportsArrayBufferDetached = hasOwnProperty.call(
@@ -60,6 +62,21 @@ export function writeChunk(
   destination: Destination,
   chunk: PrecomputedChunk | Chunk | BinaryChunk,
 ): void {
+  if (typeof chunk === 'string') {
+    if (chunk.length > VIEW_SIZE - writtenBytes) {
+      // Rare: at most once per view. Encode it so that it is split at the end
+      // of the view the same way as any other chunk.
+      writeChunk(destination, textEncoder.encode(chunk));
+      return;
+    }
+    // Every character is ASCII so each UTF-16 code unit is one UTF-8 byte.
+    const view: Uint8Array = currentView as any;
+    for (let i = 0; i < chunk.length; i++) {
+      view[writtenBytes + i] = chunk.charCodeAt(i);
+    }
+    writtenBytes += chunk.length;
+    return;
+  }
   if (chunk.byteLength === 0) {
     if (supportsArrayBufferDetached) {
       // $FlowFixMe[prop-missing] -- supportsArrayBufferDetached implies it does exist.
@@ -153,8 +170,22 @@ export function close(destination: Destination) {
 
 const textEncoder = new TextEncoder();
 
+// Server output is mostly made of many short ASCII strings such as HTML
+// attribute names and values. Encoding each of them allocates a typed array
+// that is only copied into currentView, so a short ASCII string is kept as a
+// string and copied when it is written instead. Longer strings are encoded,
+// since the encoder is faster than checking and copying them in JavaScript.
+const MAX_ASCII_STRING_CHUNK_LENGTH = 256;
+const nonASCIIPattern = /[^\x00-\x7F]/;
+
 export function stringToChunk(content: string): Chunk {
-  return textEncoder.encode(content);
+  if (
+    content.length > MAX_ASCII_STRING_CHUNK_LENGTH ||
+    nonASCIIPattern.test(content)
+  ) {
+    return textEncoder.encode(content);
+  }
+  return content;
 }
 
 export function stringToPrecomputedChunk(content: string): PrecomputedChunk {
@@ -231,7 +262,8 @@ export function typedArrayToBinaryChunk(
 }
 
 export function byteLengthOfChunk(chunk: Chunk | PrecomputedChunk): number {
-  return chunk.byteLength;
+  // A string chunk only contains ASCII characters, one byte each.
+  return typeof chunk === 'string' ? chunk.length : chunk.byteLength;
 }
 
 export function byteLengthOfBinaryChunk(chunk: BinaryChunk): number {
