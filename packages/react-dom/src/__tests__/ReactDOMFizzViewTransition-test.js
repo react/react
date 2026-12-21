@@ -747,4 +747,141 @@ describe('ReactDOMFizzViewTransition', () => {
     expect(applied.get('fbC')).toBe('skeleton-exit');
     expect(applied.get('fbD')).toBe('skeleton-exit-deep');
   });
+
+  // @gate enableViewTransition
+  it('does not produce unhandled rejections when a streaming reveal view transition rejects', async () => {
+    const skipped = new Error(
+      'Transition was aborted because of invalid state. Document hidden',
+    );
+    skipped.name = 'InvalidStateError';
+    let appliedNameDuringUpdate = null;
+    document.startViewTransition = function (arg) {
+      const update = typeof arg === 'function' ? arg : arg.update;
+      update();
+      const target = document.getElementById('target');
+      appliedNameDuringUpdate = target.style.viewTransitionName;
+      return {
+        ready: Promise.reject(skipped),
+        finished: Promise.reject(skipped),
+        skipTransition() {},
+        types: [],
+      };
+    };
+    if (!global.window.CSS) {
+      global.window.CSS = {escape: s => s};
+    }
+    Object.defineProperty(document, 'fonts', {
+      value: {status: 'loaded', ready: Promise.resolve()},
+      configurable: true,
+    });
+    global.window.Element.prototype.getBoundingClientRect = function () {
+      return {left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20};
+    };
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      return (
+        <div>
+          <Suspense fallback={<div id="fallback">Loading</div>}>
+            <ViewTransition enter="page-enter">
+              <Suspend />
+            </ViewTransition>
+          </Suspense>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+    await serverAct(async () => {
+      await resolve(<div id="target">Revealed</div>);
+    });
+    await new Promise(r => setImmediate(r));
+
+    const target = document.getElementById('target');
+    expect(target.textContent).toBe('Revealed');
+    expect(appliedNameDuringUpdate).not.toBe('');
+    expect(target.style.viewTransitionName).toBe('');
+    expect(document.__reactViewTransition).toBe(null);
+  });
+
+  // @gate enableViewTransition
+  it('retries a queued streaming reveal without unhandled rejections when an existing view transition rejects', async () => {
+    const skipped = new Error(
+      'Transition was aborted because of invalid state. Document hidden',
+    );
+    skipped.name = 'InvalidStateError';
+
+    let rejectExisting;
+    const existingTransition = {
+      finished: new Promise((resolve, reject) => {
+        rejectExisting = reject;
+      }),
+    };
+    document.__reactViewTransition = existingTransition;
+
+    const startViewTransitionSpy = jest.fn(function (arg) {
+      const update = typeof arg === 'function' ? arg : arg.update;
+      update();
+      return {
+        ready: Promise.resolve(),
+        finished: Promise.resolve(),
+        skipTransition() {},
+        types: [],
+      };
+    });
+    document.startViewTransition = startViewTransitionSpy;
+    if (!global.window.CSS) {
+      global.window.CSS = {escape: s => s};
+    }
+    Object.defineProperty(document, 'fonts', {
+      value: {status: 'loaded', ready: Promise.resolve()},
+      configurable: true,
+    });
+    global.window.Element.prototype.getBoundingClientRect = function () {
+      return {left: 0, top: 0, width: 100, height: 20, right: 100, bottom: 20};
+    };
+
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    function Suspend() {
+      return React.use(promise);
+    }
+    function App() {
+      return (
+        <div>
+          <Suspense fallback={<div id="fallback">Loading</div>}>
+            <ViewTransition enter="page-enter">
+              <Suspend />
+            </ViewTransition>
+          </Suspense>
+        </div>
+      );
+    }
+
+    await serverAct(async () => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />);
+      pipe(writable);
+    });
+    await serverAct(async () => {
+      await resolve(<div id="target">Revealed</div>);
+    });
+
+    // Queued behind the existing transition.
+    expect(startViewTransitionSpy).not.toHaveBeenCalled();
+
+    document.__reactViewTransition = null;
+    rejectExisting(skipped);
+    await new Promise(r => setImmediate(r));
+
+    expect(startViewTransitionSpy).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('target').textContent).toBe('Revealed');
+    expect(document.__reactViewTransition).toBe(null);
+  });
 });
