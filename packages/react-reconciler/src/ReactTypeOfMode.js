@@ -30,5 +30,11 @@ export const HasViewTransitionMode = /*         */ 0b10000000;
 // It's an element that can't be updated without a fiber, because of something in
 // it. See ReactFiberDirectUpdates.
 export const NeedsFiberMode = /*               */ 0b100000000;
+// The same, but only for the next time it's compared. An element around it was
+// compared already, so what's in it doesn't have to be compared again.
+export const NeedsFiberOnceMode = /*          */ 0b1000000000;
 export const ModesOfOneFiber: TypeOfMode =
-  PartialChildrenMode | HasViewTransitionMode | NeedsFiberMode;
+  PartialChildrenMode |
+  HasViewTransitionMode |
+  NeedsFiberMode |
+  NeedsFiberOnceMode;

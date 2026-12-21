@@ -43,6 +43,36 @@ describe('ReactDOMDirectUpdates', () => {
 
   const render = element => act(() => root.render(element));
 
+  it('does not compare nested elements again at every level', async () => {
+    const {jsx} = require('react/jsx-runtime');
+    let reads = 0;
+    const App = ({isOpen}) => {
+      const counted = jsx('i', {
+        get title() {
+          reads++;
+          return 'same';
+        },
+      });
+      let element = (
+        <section>
+          {counted}
+          {isOpen ? <b>open</b> : null}
+        </section>
+      );
+      for (let i = 0; i < 20; i++) {
+        element = <div>{element}</div>;
+      }
+      return element;
+    };
+    await render(<App isOpen={false} />);
+    for (let i = 0; i < 4; i++) {
+      reads = 0;
+      await render(<App isOpen={i % 2 === 0} />);
+      expect(container.textContent).toBe(i % 2 === 0 ? 'open' : '');
+      expect(reads).toBeLessThan(10);
+    }
+  });
+
   it('updates elements in the same order as components next to them', async () => {
     // A custom element runs code as soon as an attribute changes, and can look at
     // what's next to it.

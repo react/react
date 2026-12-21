@@ -22,7 +22,7 @@ import {
 } from './ReactFiberConfig';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {HostUpdate, NoFlags} from './ReactFiberFlags';
-import {NeedsFiberMode, NoMode} from './ReactTypeOfMode';
+import {NeedsFiberMode, NeedsFiberOnceMode, NoMode} from './ReactTypeOfMode';
 import {
   ForwardRef,
   FunctionComponent,
@@ -139,9 +139,17 @@ function updateElement(
   if ((fiber.mode & NeedsFiberMode) !== NoMode) {
     return AlwaysNeedsFiber;
   }
+  if ((fiber.mode & NeedsFiberOnceMode) !== NoMode) {
+    fiber.mode &= ~NeedsFiberOnceMode;
+    return NeedsFiber;
+  }
   const status = updateChangedElement(fiber, prevProps, nextProps, updates);
   if (status === AlwaysNeedsFiber) {
     fiber.mode |= NeedsFiberMode;
+  } else if (status === NeedsFiber) {
+    // Every element around the one that needs it gets a fiber now, and then
+    // compares its children. Without this, that would start over at each level.
+    fiber.mode |= NeedsFiberOnceMode;
   }
   return status;
 }
@@ -283,6 +291,8 @@ export function updateDirectly(
     updates.push(child, nextProps);
   } else if (child.tag === HostComponent) {
     status = updateElement(child, nextProps, updates);
+    // This one gets its fiber right away.
+    child.mode &= ~NeedsFiberOnceMode;
   }
   if (status > UpdatedDirectly) {
     updates.length = length;
