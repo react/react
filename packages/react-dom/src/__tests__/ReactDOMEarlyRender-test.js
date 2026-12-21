@@ -594,6 +594,213 @@ describe('ReactDOMEarlyRender', () => {
     ]);
   });
 
+  // Some of these need a fiber for another reason, so both kinds are next to each other
+  // and inside of each other.
+  it('runs effects in the order of the tree', async () => {
+    let seed = 1;
+    const random = n => {
+      seed = (seed * 48271) % 2147483647;
+      return seed % n;
+    };
+    let log = [];
+    const useEffects = (id, version) => {
+      React.useInsertionEffect(() => {
+        log.push('insertion ' + id);
+        return () => log.push('cleanup insertion ' + id);
+      }, [id, version]);
+      React.useLayoutEffect(() => {
+        log.push('layout ' + id);
+        return () => log.push('cleanup layout ' + id);
+      }, [id, version]);
+      React.useEffect(() => {
+        log.push('passive ' + id);
+        return () => log.push('cleanup passive ' + id);
+      }, [id, version]);
+    };
+    const Plain = ({id, version, children}) => {
+      useEffects(id, version);
+      return <b title={version}>{children}</b>;
+    };
+    const Memoized = React.memo(Plain, () => false);
+    const Forwarded = React.forwardRef(({id, version, children}, ref) => {
+      useEffects(id, version);
+      React.useImperativeHandle(ref, () => id, [id]);
+      return children;
+    });
+    const Reducer = ({id, version, children}) => {
+      const [previous, setPrevious] = React.useState(version);
+      if (previous !== version) {
+        setPrevious(version);
+      }
+      useEffects(id, version);
+      return <i>{children}</i>;
+    };
+    class NeedsFiber extends React.Component {
+      componentDidUpdate() {}
+      render() {
+        return <u title={this.props.version}>{this.props.children}</u>;
+      }
+    }
+    const types = [Plain, Memoized, Forwarded, Reducer, NeedsFiber, 'span'];
+    let nextId = 0;
+    const createNode = depth => ({
+      id: nextId++,
+      type: types[random(types.length)],
+      version: 0,
+      children: Array.from({length: depth === 0 ? 0 : random(4)}, () =>
+        createNode(depth - 1),
+      ),
+    });
+    const toElement = node =>
+      React.createElement(
+        node.type,
+        typeof node.type === 'string'
+          ? {title: node.version}
+          : {id: node.id, version: node.version},
+        node.children.length === 0
+          ? node.version
+          : React.createElement(
+              React.Fragment,
+              null,
+              ...node.children.map(toElement),
+            ),
+      );
+    // The ones with effects that changed, with children before their parents.
+    const update = (node, changed) => {
+      node.children.forEach(child => update(child, changed));
+      if (random(2) === 0) {
+        node.version++;
+        if (typeof node.type !== 'string' && node.type !== NeedsFiber) {
+          changed.push(node.id);
+        }
+      }
+      return changed;
+    };
+    for (let i = 0; i < 40; i++) {
+      container = document.createElement('div');
+      root = ReactDOMClient.createRoot(container);
+      const tree = {type: 'span', id: nextId++, version: 0, children: []};
+      while (tree.children.length < 3) {
+        tree.children.push(createNode(3));
+      }
+      await mount(() => toElement(tree), 0);
+      for (let j = 1; j < 5; j++) {
+        const changed = update(tree, []);
+        log = [];
+        await act(() => setApp(j));
+        const expected = [];
+        changed.forEach(id =>
+          expected.push(
+            'cleanup insertion ' + id,
+            'insertion ' + id,
+            'cleanup layout ' + id,
+          ),
+        );
+        changed.forEach(id => expected.push('layout ' + id));
+        changed.forEach(id => expected.push('cleanup passive ' + id));
+        changed.forEach(id => expected.push('passive ' + id));
+        expect(log).toEqual(expected);
+      }
+      await act(() => root.unmount());
+    }
+  });
+
+  it('shows the error of an effect in the nearest boundary', async () => {
+    class Boundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        return this.state.error !== null
+          ? 'Error: ' + this.state.error.message
+          : this.props.children;
+      }
+    }
+    const log = [];
+    const phases = ['layout', 'passive', 'cleanup'];
+    for (let i = 0; i < phases.length; i++) {
+      const phase = phases[i];
+      const Effect = ({value}) => {
+        const useSomeEffect =
+          phase === 'passive' ? React.useEffect : React.useLayoutEffect;
+        useSomeEffect(() => {
+          if (value === 1 && phase !== 'cleanup') {
+            throw new Error(phase);
+          }
+          return () => {
+            log.push('cleanup ' + phase + ' ' + value);
+            if (value === 0 && phase === 'cleanup') {
+              throw new Error(phase);
+            }
+          };
+        }, [value]);
+        return <b>{value}</b>;
+      };
+      container = document.createElement('div');
+      root = ReactDOMClient.createRoot(container);
+      await mount(
+        value => (
+          <div>
+            <Boundary>
+              <p>
+                <Effect value={value} />
+              </p>
+            </Boundary>
+            <i>{value}</i>
+          </div>
+        ),
+        0,
+      );
+      await act(() => setApp(1));
+      expect(container.innerHTML).toBe(
+        '<div>Error: ' + phase + '<i>1</i></div>',
+      );
+      expect(log.splice(0)[0]).toBe('cleanup ' + phase + ' 0');
+    }
+  });
+
+  it('runs effects that updated while they were hidden once they are shown', async () => {
+    const log = [];
+    const Effect = ({value}) => {
+      React.useLayoutEffect(() => {
+        log.push('layout ' + value);
+        return () => log.push('cleanup layout ' + value);
+      }, [value]);
+      React.useEffect(() => {
+        log.push('passive ' + value);
+        return () => log.push('cleanup passive ' + value);
+      }, [value]);
+      return <b>{value}</b>;
+    };
+    await mount(
+      ({value, mode}) => (
+        <React.Activity mode={mode}>
+          <p>
+            <Effect value={value} />
+          </p>
+        </React.Activity>
+      ),
+      {value: 0, mode: 'visible'},
+    );
+    expect(log.splice(0)).toEqual(['layout 0', 'passive 0']);
+    await act(() => setApp({value: 0, mode: 'hidden'}));
+    expect(log.splice(0)).toEqual(['cleanup layout 0', 'cleanup passive 0']);
+    await act(() => setApp({value: 1, mode: 'hidden'}));
+    await act(() => setApp({value: 2, mode: 'hidden'}));
+    expect(log.splice(0)).toEqual([]);
+    expect(container.textContent).toBe('2');
+    await act(() => setApp({value: 2, mode: 'visible'}));
+    expect(log.splice(0)).toEqual(['layout 2', 'passive 2']);
+    await act(() => setApp({value: 3, mode: 'visible'}));
+    expect(log.splice(0)).toEqual([
+      'cleanup layout 2',
+      'layout 3',
+      'cleanup passive 2',
+      'passive 3',
+    ]);
+  });
+
   it('reads contexts and stores', async () => {
     const Context = React.createContext('default');
     let data = 'store 0';
@@ -798,6 +1005,8 @@ describe('ReactDOMEarlyRender', () => {
       };
       const Memoized = ({title}) => {
         const upper = React.useMemo(() => title.toUpperCase(), [title]);
+        React.useLayoutEffect(() => {});
+        React.useEffect(() => {}, [title]);
         return <i title={upper} />;
       };
       await mount(

@@ -227,7 +227,6 @@ import {getViewTransitionClassName} from './ReactFiberViewTransitionComponent';
 import {
   commitHookLayoutEffects,
   commitHookLayoutUnmountEffects,
-  commitHookEffectListMount,
   commitHookEffectListUnmount,
   commitHookPassiveMountEffects,
   commitHookPassiveUnmountEffects,
@@ -247,8 +246,10 @@ import {
   commitHostMount,
   commitHostHydratedInstance,
   commitHostUpdate,
-  attachDirectRefs,
+  commitDirectLayoutEffects,
+  commitDirectPassiveEffects,
   commitDirectUpdates,
+  commitHookMutationEffects,
   commitHostTextUpdate,
   commitHostResetTextContent,
   commitShowHideSuspenseBoundary,
@@ -2166,18 +2167,7 @@ function commitMutationEffectsOnFiber(
       commitReconciliationEffects(finishedWork, lanes);
 
       if (flags & Update) {
-        commitHookEffectListUnmount(
-          HookInsertion | HookHasEffect,
-          finishedWork,
-          finishedWork.return,
-        );
-        // TODO: Use a commitHookInsertionUnmountEffects wrapper to record timings.
-        commitHookEffectListMount(HookInsertion | HookHasEffect, finishedWork);
-        commitHookLayoutUnmountEffects(
-          finishedWork,
-          finishedWork.return,
-          HookLayout | HookHasEffect,
-        );
+        commitHookMutationEffects(finishedWork);
       }
       break;
     }
@@ -3125,25 +3115,29 @@ function recursivelyTraverseLayoutEffects(
   parentFiber: Fiber,
   lanes: Lanes,
 ) {
-  // The ones before a child are attached before it, like for all siblings.
-  const hasRefs =
+  // The refs and effects before a child come before it, like for all siblings.
+  const hasDirectEffects =
     enablePermanentTree &&
     (parentFiber.flags & Callback) !== NoFlags &&
     hasDirectUpdates(parentFiber);
-  let attached = 0;
+  let committed = 0;
   if (parentFiber.subtreeFlags & LayoutMask) {
     let child = parentFiber.child;
     while (child !== null) {
-      if (hasRefs) {
-        attached = attachDirectRefs(parentFiber, attached, child.index);
+      if (hasDirectEffects) {
+        committed = commitDirectLayoutEffects(
+          parentFiber,
+          committed,
+          child.index,
+        );
       }
       const current = child.alternate;
       commitLayoutEffectOnFiber(root, current, child, lanes);
       child = child.sibling;
     }
   }
-  if (hasRefs) {
-    attachDirectRefs(parentFiber, attached, Infinity);
+  if (hasDirectEffects) {
+    commitDirectLayoutEffects(parentFiber, committed, Infinity);
   }
 }
 
@@ -3811,6 +3805,8 @@ function recursivelyTraversePassiveMountEffects(
   const subtreeMask = isViewTransitionEligible
     ? PassiveTransitionMask
     : PassiveMask;
+  const hasDirectEffects = hasDirectPassiveEffects(parentFiber);
+  let committed = 0;
   if (
     parentFiber.subtreeFlags & subtreeMask ||
     // If this subtree rendered with profiling this commit, we need to visit it to log it.
@@ -3825,6 +3821,14 @@ function recursivelyTraversePassiveMountEffects(
     }
     let child = parentFiber.child;
     while (child !== null) {
+      if (hasDirectEffects) {
+        committed = commitDirectPassiveEffects(
+          parentFiber,
+          committed,
+          child.index,
+          false,
+        );
+      }
       if (enableProfilerTimer && enableComponentPerformanceTrack) {
         const nextSibling = child.sibling;
         commitPassiveMountOnFiber(
@@ -3855,6 +3859,17 @@ function recursivelyTraversePassiveMountEffects(
     // ViewTransitions. Therefore we need to restore those too.
     restoreNestedViewTransitions(parentFiber);
   }
+  if (hasDirectEffects) {
+    commitDirectPassiveEffects(parentFiber, committed, Infinity, false);
+  }
+}
+
+function hasDirectPassiveEffects(parentFiber: Fiber): boolean {
+  return (
+    enablePermanentTree &&
+    (parentFiber.flags & Passive) !== NoFlags &&
+    hasDirectUpdates(parentFiber)
+  );
 }
 
 let inHydratedSubtree = false;
@@ -5026,13 +5041,26 @@ function recursivelyTraversePassiveUnmountEffects(parentFiber: Fiber): void {
     detachAlternateSiblings(parentFiber);
   }
 
+  const hasDirectEffects = hasDirectPassiveEffects(parentFiber);
+  let committed = 0;
   // TODO: Split PassiveMask into separate masks for mount and unmount?
   if (parentFiber.subtreeFlags & PassiveMask) {
     let child = parentFiber.child;
     while (child !== null) {
+      if (hasDirectEffects) {
+        committed = commitDirectPassiveEffects(
+          parentFiber,
+          committed,
+          child.index,
+          true,
+        );
+      }
       commitPassiveUnmountOnFiber(child);
       child = child.sibling;
     }
+  }
+  if (hasDirectEffects) {
+    commitDirectPassiveEffects(parentFiber, committed, Infinity, true);
   }
 }
 

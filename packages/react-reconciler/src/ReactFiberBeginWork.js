@@ -163,7 +163,7 @@ import {
   discardDirectUpdates,
   markStructureChanged,
 } from './ReactFiberDirectUpdates';
-import {hasEffectsOfRender, takeEarlyRender} from './ReactFiberEarlyRender';
+import {needsFiberForEffects, takeEarlyRender} from './ReactFiberEarlyRender';
 import type {EarlyRender} from './ReactFiberEarlyRender';
 import {
   shouldSetTextContent,
@@ -1569,7 +1569,7 @@ function finishEarlyRender(workInProgress: Fiber, early: EarlyRender): void {
     throw early.error;
   }
   workInProgress.lanes = early.lanes;
-  if (hasEffectsOfRender(workInProgress)) {
+  if (needsFiberForEffects(workInProgress)) {
     // It probably has one the next time as well.
     markStructureChanged(workInProgress.alternate as any);
   }

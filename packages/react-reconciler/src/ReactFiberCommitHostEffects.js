@@ -17,6 +17,7 @@ import type {
   FragmentInstanceType,
 } from './ReactFiberConfig';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
+import type {Flags} from './ReactFiberFlags';
 
 import {
   MemoComponent,
@@ -33,7 +34,9 @@ import {
   PerformedWork,
   ContentReset,
   NoFlags,
+  Passive,
   Placement,
+  Update,
 } from './ReactFiberFlags';
 import {
   supportsMutation,
@@ -73,7 +76,44 @@ import {
 } from './ReactFiberDirectUpdates';
 import type {ChildChanges} from './ReactFiberDirectChildren';
 import {commitChildChanges} from './ReactFiberDirectChildren';
-import {safelyAttachRef, safelyDetachRef} from './ReactFiberCommitEffects';
+import {
+  commitHookEffectListMount,
+  commitHookEffectListUnmount,
+  commitHookLayoutEffects,
+  commitHookLayoutUnmountEffects,
+  commitHookPassiveMountEffects,
+  commitHookPassiveUnmountEffects,
+  safelyAttachRef,
+  safelyDetachRef,
+} from './ReactFiberCommitEffects';
+import {
+  HasEffect as HookHasEffect,
+  Insertion as HookInsertion,
+  Layout as HookLayout,
+  Passive as HookPassive,
+} from './ReactHookEffectTags';
+import {logComponentEffect} from './ReactFiberPerformanceTrack';
+import {
+  componentEffectDuration,
+  componentEffectEndTime,
+  componentEffectErrors,
+  componentEffectSpawnedUpdate,
+  componentEffectStartTime,
+  popComponentEffectDidSpawnUpdate,
+  popComponentEffectDuration,
+  popComponentEffectErrors,
+  popComponentEffectStart,
+  pushComponentEffectDidSpawnUpdate,
+  pushComponentEffectDuration,
+  pushComponentEffectErrors,
+  pushComponentEffectStart,
+} from './ReactProfilerTimer';
+import {NoMode, ProfileMode} from './ReactTypeOfMode';
+import {
+  enableComponentPerformanceTrack,
+  enableProfilerCommitHooks,
+  enableProfilerTimer,
+} from 'shared/ReactFeatureFlags';
 import {commitEarlyRender} from './ReactFiberEarlyRender';
 import {
   getFirstChildInFinishedTree,
@@ -200,6 +240,84 @@ function commitDirectUpdate(
   // There's no other fiber for this commit, and effects can look at the props.
   leaf.pendingProps = nextProps;
   leaf.memoizedProps = nextProps;
+  if (work !== null && hasEffectsInPhase(work, Update)) {
+    commitEffectsOfHooks(leaf, commitHookMutationEffects);
+  }
+}
+
+// Only hooks can have effects without a fiber. The flags are those of the fiber that
+// it rendered with.
+function hasEffectsInPhase(work: Fiber, flag: Flags): boolean {
+  return work.tag !== ClassComponent && (work.flags & flag) !== NoFlags;
+}
+
+// The same as what the commit phases do for a component with a fiber.
+export function commitHookMutationEffects(finishedWork: Fiber): void {
+  commitHookEffectListUnmount(
+    HookInsertion | HookHasEffect,
+    finishedWork,
+    finishedWork.return,
+  );
+  // TODO: Use a commitHookInsertionUnmountEffects wrapper to record timings.
+  commitHookEffectListMount(HookInsertion | HookHasEffect, finishedWork);
+  commitHookLayoutUnmountEffects(
+    finishedWork,
+    finishedWork.return,
+    HookLayout | HookHasEffect,
+  );
+}
+
+function commitLayoutEffects(leaf: Fiber): void {
+  commitHookLayoutEffects(leaf, HookLayout | HookHasEffect);
+}
+
+function commitPassiveUnmountEffects(leaf: Fiber): void {
+  commitHookPassiveUnmountEffects(
+    leaf,
+    leaf.return,
+    HookPassive | HookHasEffect,
+  );
+}
+
+function commitPassiveMountEffects(leaf: Fiber): void {
+  commitHookPassiveMountEffects(leaf, HookPassive | HookHasEffect);
+}
+
+function commitEffectsOfHooks(
+  leaf: Fiber,
+  commitEffects: (leaf: Fiber) => void,
+): void {
+  if (
+    !enableProfilerTimer ||
+    !enableProfilerCommitHooks ||
+    (leaf.mode & ProfileMode) === NoMode
+  ) {
+    commitEffects(leaf);
+    return;
+  }
+  const prevEffectStart = pushComponentEffectStart();
+  const prevEffectDuration = pushComponentEffectDuration();
+  const prevEffectErrors = pushComponentEffectErrors();
+  const prevEffectDidSpawnUpdate = pushComponentEffectDidSpawnUpdate();
+  commitEffects(leaf);
+  if (
+    enableComponentPerformanceTrack &&
+    componentEffectStartTime >= 0 &&
+    componentEffectEndTime >= 0 &&
+    (componentEffectSpawnedUpdate || componentEffectDuration > 0.05)
+  ) {
+    logComponentEffect(
+      leaf,
+      componentEffectStartTime,
+      componentEffectEndTime,
+      componentEffectDuration,
+      componentEffectErrors,
+    );
+  }
+  popComponentEffectStart(prevEffectStart);
+  popComponentEffectDuration(prevEffectDuration);
+  popComponentEffectErrors(prevEffectErrors);
+  popComponentEffectDidSpawnUpdate(prevEffectDidSpawnUpdate);
 }
 
 // Commits those from `start` on that are in children before the given index, and
@@ -494,8 +612,9 @@ function insertOrAppendPlacementNodeIntoContainer(
   }
 }
 
-// Attaches the refs of everything in the list that comes before a child.
-export function attachDirectRefs(
+// Attaches the refs and runs the layout effects of everything in the list that comes
+// before a child.
+export function commitDirectLayoutEffects(
   finishedWork: Fiber,
   start: number,
   beforeIndex: number,
@@ -516,6 +635,38 @@ export function attachDirectRefs(
       (leaf.tag === HostComponent || leaf.tag === ClassComponent)
     ) {
       safelyAttachRef(leaf, leaf.return);
+    }
+    const work: Fiber | null = updates[i + 2];
+    if (work !== null && hasEffectsInPhase(work, Update)) {
+      commitEffectsOfHooks(leaf, commitLayoutEffects);
+    }
+  }
+  return i;
+}
+
+export function commitDirectPassiveEffects(
+  finishedWork: Fiber,
+  start: number,
+  beforeIndex: number,
+  isUnmount: boolean,
+): number {
+  const updates = getDirectUpdates(finishedWork);
+  const permanentParent = finishedWork.alternate;
+  let i = start;
+  for (; i < updates.length; i += DirectUpdateLength) {
+    const leaf: Fiber = updates[i];
+    if (
+      beforeIndex !== Infinity &&
+      getChildOf(permanentParent, leaf).index >= beforeIndex
+    ) {
+      break;
+    }
+    const work: Fiber | null = updates[i + 2];
+    if (work !== null && hasEffectsInPhase(work, Passive)) {
+      commitEffectsOfHooks(
+        leaf,
+        isUnmount ? commitPassiveUnmountEffects : commitPassiveMountEffects,
+      );
     }
   }
   return i;

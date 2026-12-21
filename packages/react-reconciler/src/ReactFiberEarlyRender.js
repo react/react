@@ -28,7 +28,13 @@ import {
   renderForwardRef,
   renderFunctionComponent,
 } from './ReactFiberBeginWork';
-import {NoFlags, PerformedWork, StaticMask} from './ReactFiberFlags';
+import {
+  NoFlags,
+  Passive,
+  PerformedWork,
+  StaticMask,
+  Update,
+} from './ReactFiberFlags';
 import {
   checkDidRenderIdHook,
   getThenablesUsedBeforeThrow,
@@ -63,7 +69,7 @@ import {
 // commits it. ReactFiberDirectUpdates moves its state to the permanent fiber.
 //
 // It renders like every other component. If it turns out that there's more to do, for
-// example because it has an effect, or something in it needs a fiber, then the same
+// example because it suspended, or something in it needs a fiber, then the same
 // fiber is used for that. It begins with the result, so that the component isn't
 // called again.
 
@@ -284,15 +290,29 @@ export function releaseWork(permanent: Fiber): void {
   }
 }
 
-export function hasEffectsOfRender(work: Fiber): boolean {
-  return (work.flags & ~(StaticMask | PerformedWork)) !== NoFlags;
+// Hooks have their effects in a list that doesn't need a fiber in the tree. The parent
+// runs them in the same phases and order, see commitDirectUpdates.
+export function needsFiberForEffects(work: Fiber): boolean {
+  const flags = work.flags & ~(StaticMask | PerformedWork);
+  if (flags === NoFlags) {
+    return false;
+  }
+  return (
+    work.tag === ClassComponent ||
+    (flags & ~(Update | Passive)) !== NoFlags ||
+    // The fibers around it have to know if it has effects for the first time.
+    (work.flags & StaticMask) !==
+      ((work.alternate as any).flags & StaticMask) ||
+    // These change before everything else that commits.
+    (work.updateQueue as any).events !== null
+  );
 }
 
 // Whether there's more to do than to move its state.
 export function needsFiberAfterRender(work: Fiber): boolean {
   const render: EarlyRender = getEarlyRender(work) as any;
   return (
-    render.didThrow || render.thenables !== null || hasEffectsOfRender(work)
+    render.didThrow || render.thenables !== null || needsFiberForEffects(work)
   );
 }
 

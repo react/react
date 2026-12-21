@@ -40,7 +40,13 @@ import {
 } from './ReactFiberEarlyRender';
 import {NoLanes, includesSomeLane} from './ReactFiberLane';
 import {currentRenderId, isPausedRenderId} from './ReactFiberPausedRender';
-import {Callback, HostUpdate, NoFlags} from './ReactFiberFlags';
+import {
+  Callback,
+  HostUpdate,
+  NoFlags,
+  Passive,
+  Update,
+} from './ReactFiberFlags';
 import {NeedsFiberMode, NeedsFiberOnceMode, NoMode} from './ReactTypeOfMode';
 import {
   ClassComponent,
@@ -748,12 +754,16 @@ export function updateDirectly(
     unusedList = [];
   }
   for (let i = length; i < updates.length; i += DirectUpdateLength) {
-    if (updates[i + 4] !== undefined) {
-      // The layout phase attaches it. None of the types that have a list use this flag
-      // for something else.
+    const work: Fiber | null = updates[i + 2];
+    const flags =
+      work !== null && work.tag !== ClassComponent ? work.flags : NoFlags;
+    if (updates[i + 4] !== undefined || (flags & Update) !== NoFlags) {
+      // The layout phase attaches the ref and runs the effects. None of the types that
+      // have a list use this flag for something else.
       workInProgress.flags |= Callback;
-      break;
     }
+    // If this has a list with nothing to run for this phase, it only checks that.
+    workInProgress.flags |= flags & Passive;
   }
   return true;
 }
