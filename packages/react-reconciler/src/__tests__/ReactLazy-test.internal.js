@@ -1753,6 +1753,7 @@ describe('ReactLazy', () => {
     expect(Lazy._payload._status).toBe(2);
 
     // Allow microtasks to flush so an unhandled rejection would fail the test.
-    await new Promise(resolve => setTimeout(resolve, 0));
+    await Promise.resolve();
+    await Promise.resolve();
   });
 });
