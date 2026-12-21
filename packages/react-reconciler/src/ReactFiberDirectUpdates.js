@@ -459,16 +459,22 @@ function updateFragment(
 
 // Whether a child still is the fragment or nested array that has this fiber.
 export function isSameFragment(fiber: Fiber, nextChild: any): boolean {
+  if (
+    fiber.tag !== Fragment ||
+    typeof nextChild !== 'object' ||
+    nextChild === null
+  ) {
+    return false;
+  }
+  if (isArray(nextChild)) {
+    return fiber.key === null;
+  }
+  const element: any = nextChild;
   return (
-    fiber.tag === Fragment &&
-    typeof nextChild === 'object' &&
-    nextChild !== null &&
-    (isArray(nextChild)
-      ? fiber.key === null
-      : nextChild.$$typeof === REACT_ELEMENT_TYPE &&
-        nextChild.type === REACT_FRAGMENT_TYPE &&
-        nextChild.key === fiber.key &&
-        nextChild.props.ref === undefined)
+    element.$$typeof === REACT_ELEMENT_TYPE &&
+    element.type === REACT_FRAGMENT_TYPE &&
+    element.key === fiber.key &&
+    element.props.ref === undefined
   );
 }
 
@@ -775,11 +781,12 @@ export function takeOutdatedUpdates(
   if (outdated === null) {
     return null;
   }
+  const outdatedChildren: Map<Fiber, any> = outdated;
   const remaining: DirectUpdates = [];
   for (let i = 0; i < updates.length; i += DirectUpdateLength) {
     const fiber: Fiber = updates[i];
     const child = getChildOf(permanentParent, fiber);
-    if (!outdated.has(child)) {
+    if (!outdatedChildren.has(child)) {
       for (let j = i; j < i + DirectUpdateLength; j++) {
         remaining.push(updates[j]);
       }
@@ -787,7 +794,7 @@ export function takeOutdatedUpdates(
     }
     if (fiber === child) {
       // If something in it changed, it's always in the list itself.
-      outdated.set(child, updates[i + 1]);
+      outdatedChildren.set(child, updates[i + 1]);
     }
     if (updates[i + 2] !== null) {
       fiber.alternate = updates[i + 2];
@@ -798,7 +805,7 @@ export function takeOutdatedUpdates(
   } else {
     clearDirectUpdates(workInProgress);
   }
-  return outdated;
+  return outdatedChildren;
 }
 
 // The child that something in the list is in.

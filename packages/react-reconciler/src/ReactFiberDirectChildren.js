@@ -112,7 +112,7 @@ function getHostContextInside(
   }
   let context = getHostContext();
   while (types.length > 0) {
-    context = getChildHostContext(context, types.pop());
+    context = getChildHostContext(context, types.pop() as any);
   }
   return context;
 }
