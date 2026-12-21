@@ -83,6 +83,65 @@ describe('ReactDOMFiber', () => {
     expect(container.textContent).toEqual('10');
   });
 
+  // @gate enableOptimisticKey
+  it('prefers an exact key over an earlier optimistic key when a list becomes a single element', async () => {
+    function Row({name}) {
+      const [initialName] = React.useState(name);
+      return <span>{initialName}</span>;
+    }
+
+    expect(React.optimisticKey).toBeDefined();
+    await act(() => {
+      root.render([
+        <Row key={React.optimisticKey} name="pending" />,
+        <Row key="saved" name="saved" />,
+      ]);
+    });
+    const savedNode = container.lastChild;
+
+    await act(() => {
+      root.render(<Row key="saved" name="updated" />);
+    });
+    expect(container.textContent).toBe('saved');
+    expect(container.firstChild).toBe(savedNode);
+  });
+
+  // @gate enableOptimisticKey
+  it('does not move an optimistic child from index one to a single element', async () => {
+    expect(React.optimisticKey).toBeDefined();
+    async function check(first) {
+      await act(() => {
+        root.render([first, <input key={React.optimisticKey} />]);
+      });
+      const pending = container.lastChild;
+      pending.value = 'pending draft';
+
+      await act(() => {
+        root.render(<input key="new" />);
+      });
+      expect(container.firstChild.value).toBe('');
+      expect(container.firstChild).not.toBe(pending);
+    }
+
+    await check(<input key="first" />);
+    // A leading null still puts the optimistic input at index one.
+    await check(null);
+  });
+
+  // @gate enableOptimisticKey
+  it('reuses the optimistic child at index zero when no key matches', async () => {
+    expect(React.optimisticKey).toBeDefined();
+    await act(() => {
+      root.render([<input key={React.optimisticKey} />, <input key="saved" />]);
+    });
+    const pending = container.firstChild;
+
+    await act(() => {
+      root.render(<input key="new" />);
+    });
+    expect(container.firstChild).toBe(pending);
+  });
+
   it('should call an effect after mount/update (replacing render callback pattern)', async () => {
     function Component() {
       React.useEffect(() => {
