@@ -29,13 +29,11 @@ export const FIXTURE_ENTRYPOINT = {
 import { useState } from "react";
 
 function Component() {
-  const [count, setCount] = useState(0);
+  const count = 0;
   handleClick;
   const el = <button>{count}</button>;
 
-  function handleClick() {
-    setCount(1);
-  }
+  function handleClick() {}
 
   return el;
 }

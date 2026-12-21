@@ -34,10 +34,8 @@ import { useCallback, useState } from "react";
 
 function Component() {
   const [count, setCount] = useState(0);
-  const [, setUnused] = useState(0);
-  const onClick = () => {
-    setUnused(count);
-  };
+
+  const onClick = () => {};
 
   const getCount = useCallback(() => count, [onClick]);
   if (count === 0) {
