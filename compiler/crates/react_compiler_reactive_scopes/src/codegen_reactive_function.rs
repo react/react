@@ -2916,6 +2916,7 @@ fn codegen_object_expression(
                         let mut reactive_fn_mut = reactive_fn;
                         prune_unused_labels(&mut reactive_fn_mut, cx.env)?;
                         prune_unused_lvalues(&mut reactive_fn_mut, cx.env);
+                        prune_hoisted_contexts(&mut reactive_fn_mut, cx.env)?;
 
                         let mut inner_cx = Context::new(
                             cx.env,

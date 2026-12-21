@@ -76,6 +76,10 @@ fn find_scopes_to_merge(func: &HirFunction, env: &Environment) -> DisjointSet<Sc
 ///
 /// Corresponds to TS `alignObjectMethodScopes(fn: HIRFunction): void`.
 pub fn align_object_method_scopes(func: &mut HirFunction, env: &mut Environment) {
+    if !env.enable_memoization() {
+        // Without memoization (SSR mode), no reactive scopes are inferred
+        return;
+    }
     // Handle inner functions first (TS recurses before processing the outer function)
     for (_block_id, block) in &func.body.blocks {
         for &instr_id in &block.instructions {
