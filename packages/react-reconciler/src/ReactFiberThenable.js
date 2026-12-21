@@ -16,7 +16,7 @@ import type {
 } from 'shared/ReactTypes';
 
 import type {LazyComponent as LazyComponentType} from 'react/src/ReactLazy';
-import type {Fiber} from './ReactInternalTypes';
+import type {Fiber, FiberRoot} from './ReactInternalTypes';
 
 import {callLazyInitInDEV} from './ReactFiberCallUserSpace';
 
@@ -122,6 +122,17 @@ export function hasPotentialUseWarnings(): boolean {
 }
 export function clearUseWarnings() {
   lastSuspendedFiber = null;
+}
+// Only a render that continues or starts over is expected to call the same use().
+// After a commit, a component may have other props or state.
+export function clearUseWarningsOfRoot(root: FiberRoot): void {
+  let fiber = lastSuspendedFiber;
+  while (fiber !== null && fiber.return !== null) {
+    fiber = fiber.return;
+  }
+  if (fiber !== null && fiber.stateNode === root) {
+    clearUseWarnings();
+  }
 }
 
 export function trackUsedThenable<T>(

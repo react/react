@@ -404,6 +404,7 @@ import {
   isThenableResolved,
   hasPotentialUseWarnings,
   clearUseWarnings,
+  clearUseWarningsOfRoot,
 } from './ReactFiberThenable';
 import {schedulePostPaintCallback} from './ReactPostPaintCallback';
 import {
@@ -4119,6 +4120,9 @@ function commitRoot(
 ) {
   if (enableResumingInterruptedRenders) {
     root.finishedRender = null;
+  }
+  if (__DEV__ && enablePermanentTree && hasPotentialUseWarnings()) {
+    clearUseWarningsOfRoot(root);
   }
   trackChangesOfCommit(root, finishedWork);
 
