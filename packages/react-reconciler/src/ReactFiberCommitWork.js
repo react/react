@@ -262,6 +262,7 @@ import {
   commitHostSingletonRelease,
   resetInsertionPoints,
 } from './ReactFiberCommitHostEffects';
+import {hasDirectUpdates, needsHostUpdate} from './ReactFiberDirectUpdates';
 import {
   commitFragmentInstanceDeletionEffects,
   commitFragmentInstanceInsertionEffects,
@@ -2313,7 +2314,14 @@ function commitMutationEffectsOnFiber(
             const newProps = finishedWork.memoizedProps;
             const oldProps =
               current !== null ? current.memoizedProps : newProps;
-            commitHostUpdate(finishedWork, newProps, oldProps);
+            // It may only have the flag because of something inside of it.
+            if (
+              (flags & Update) !== NoFlags ||
+              !hasDirectUpdates(finishedWork) ||
+              needsHostUpdate(finishedWork.type, oldProps, newProps)
+            ) {
+              commitHostUpdate(finishedWork, newProps, oldProps);
+            }
           }
         }
 

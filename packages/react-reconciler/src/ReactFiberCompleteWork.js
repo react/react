@@ -74,6 +74,7 @@ import {
   ViewTransitionComponent,
   ActivityComponent,
 } from './ReactWorkTags';
+import {needsHostUpdate} from './ReactFiberDirectUpdates';
 import {NoMode, ProfileMode, SuspenseyImagesMode} from './ReactTypeOfMode';
 import {
   Placement,
@@ -495,6 +496,9 @@ function updateHostComponent(
     if (oldProps === newProps) {
       // In mutation mode, this is sufficient for a bailout because
       // we won't touch this node even if children changed.
+      return;
+    }
+    if (enablePermanentTree && !needsHostUpdate(type, oldProps, newProps)) {
       return;
     }
 

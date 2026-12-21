@@ -103,6 +103,21 @@ export function hasSameAttributes(prevProps: any, nextProps: any): boolean {
   return count === 0;
 }
 
+// If only the elements inside changed, there's nothing to do for the one around
+// them.
+export function needsHostUpdate(
+  type: any,
+  prevProps: any,
+  nextProps: any,
+): boolean {
+  return (
+    typeof prevProps.children !== 'object' ||
+    typeof nextProps.children !== 'object' ||
+    !canSkipUpdate(type) ||
+    !hasSameAttributes(prevProps, nextProps)
+  );
+}
+
 const Unchanged = 0;
 const UpdatedDirectly = 1;
 const NeedsFiber = 2;

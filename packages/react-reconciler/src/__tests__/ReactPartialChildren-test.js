@@ -67,6 +67,40 @@ describe('ReactPartialChildren', () => {
   });
 
   // @gate enablePermanentTree
+  it('does not update elements if only something inside of them changed', async () => {
+    const Count = ({count}) => <b prop={count} />;
+    function App() {
+      const [count, setCount] = useState(0);
+      set.count = setCount;
+      return (
+        <section hidden={false}>
+          <p>
+            <Count count={count} />
+          </p>
+          <p>
+            <i prop={count} />
+          </p>
+        </section>
+      );
+    }
+    const root = await render(<App />);
+    ReactNoop.startTrackingHostCounters();
+    await act(() => set.count(1));
+    // Only the ones with the count.
+    expect(ReactNoop.stopTrackingHostCounters().hostUpdateCounter).toBe(2);
+    expect(root).toMatchRenderedOutput(
+      <section>
+        <p>
+          <b prop={1} />
+        </p>
+        <p>
+          <i prop={1} />
+        </p>
+      </section>,
+    );
+  });
+
+  // @gate enablePermanentTree
   it('only skips elements with equal props if the renderer allows it', async () => {
     async function countUpdates(Type) {
       function App() {

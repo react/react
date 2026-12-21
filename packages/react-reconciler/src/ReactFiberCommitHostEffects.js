@@ -57,7 +57,11 @@ import {
   releaseSingletonInstance,
   isSingletonScope,
 } from './ReactFiberConfig';
-import {getDirectUpdates, hasDirectUpdates} from './ReactFiberDirectUpdates';
+import {
+  getDirectUpdates,
+  hasDirectUpdates,
+  needsHostUpdate,
+} from './ReactFiberDirectUpdates';
 import {
   getFirstChildInFinishedTree,
   getSiblingInFinishedTree,
@@ -149,7 +153,7 @@ export function commitHostUpdate(
 function commitDirectUpdate(leaf: Fiber, nextProps: any): void {
   if (leaf.tag === HostText) {
     commitHostTextUpdate(leaf, nextProps, leaf.memoizedProps);
-  } else {
+  } else if (needsHostUpdate(leaf.type, leaf.memoizedProps, nextProps)) {
     commitHostUpdate(leaf, nextProps, leaf.memoizedProps);
   }
   // There's no other fiber for this commit, and effects can look at the props.

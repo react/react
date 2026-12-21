@@ -73,7 +73,7 @@ import {
   hasPartialChildren,
   getOnlyChildWithWork,
 } from './ReactFiberPermanentFiber';
-import {PartialChildrenMode} from './ReactTypeOfMode';
+import {NeedsFiberMode, NoMode, PartialChildrenMode} from './ReactTypeOfMode';
 import {
   canHaveDirectUpdates,
   clearDirectUpdates,
@@ -2503,6 +2503,7 @@ export function reconcileChildrenInPlace(
       disconnectUnusedWork(child, workInProgress);
     } else if (
       mayHaveDirectUpdates &&
+      (child.mode & NeedsFiberMode) === NoMode &&
       child.ref === nextRef &&
       // The fiber has a copy of this.
       (!__DEV__ || nextChild._debugInfo == null) &&

@@ -208,7 +208,7 @@ This method is optional. If an update interrupts a render, React keeps what has 
 
 #### `canSkipUpdate(type)`
 
-This method is optional. If an element renders again and all of its props are the same as before, React calls `commitUpdate` for it anyway. Return `true` if your renderer has nothing to do then, so that React can skip it, and can update elements of this type with less work. Return `false` for a type that has to be reset in every render, like a controlled input in the DOM. If you leave it out, `commitUpdate` is always called.
+This method is optional. If an element renders again and all of its props are the same as before, or only the elements in its `children` changed, React calls `commitUpdate` for it anyway. Return `true` if your renderer has nothing to do then, so that React can skip it, and can update elements of this type with less work. Return `false` for a type that has to be reset in every render, like a controlled input in the DOM. If you leave it out, `commitUpdate` is always called.
 
 #### `getCurrentEventPriority`
 

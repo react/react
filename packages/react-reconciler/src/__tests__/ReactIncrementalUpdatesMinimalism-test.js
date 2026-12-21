@@ -135,8 +135,8 @@ describe('ReactIncrementalUpdatesMinimalism', () => {
       // Child > Leaf > span
       // Child > Leaf > span > b
       // Child > Leaf > span > #text
-      // The first `b` didn't change.
-      hostUpdateCounter: gate(flags => flags.enablePermanentTree) ? 3 : 4,
+      // With permanent fibers, only the text.
+      hostUpdateCounter: gate(flags => flags.enablePermanentTree) ? 1 : 4,
     });
 
     ReactNoop.startTrackingHostCounters();
@@ -152,8 +152,8 @@ describe('ReactIncrementalUpdatesMinimalism', () => {
       // Parent > section > div > hr
       // Parent > section > div > Leaf > span
       // Parent > section > div > Leaf > span > b
-      // With permanent fibers, only what's different from before.
-      hostUpdateCounter: gate(flags => flags.enablePermanentTree) ? 3 : 10,
+      // With permanent fibers, nothing, because it's all the same as before.
+      hostUpdateCounter: gate(flags => flags.enablePermanentTree) ? 0 : 10,
     });
   });
 });
