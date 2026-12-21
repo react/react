@@ -266,7 +266,6 @@ import {
   commitHostSingletonRelease,
   resetInsertionPoints,
 } from './ReactFiberCommitHostEffects';
-import {getPreviousProps} from './ReactFiberEarlyRender';
 import {
   findRemovedParent,
   forEachDirectUpdate,
@@ -3779,7 +3778,7 @@ function logEarlyRenders(parentFiber: Fiber, committedLanes: Lanes): void {
     }
     const startTime: number = work.actualStartTime as any;
     // It compares the props with those of the other fiber.
-    permanent.memoizedProps = getPreviousProps(work);
+    permanent.memoizedProps = work.memoizedProps;
     work.memoizedProps = nextProps;
     logComponentRender(
       work,

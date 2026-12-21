@@ -331,4 +331,65 @@ describe('ReactDOMReleasesMemory', () => {
     expect(container.textContent).toBe('firstfirst');
     expect(abandoned.map(isReachable)).toEqual([false, false, false]);
   });
+
+  // @gate enablePermanentTree
+  it('releases what a class rendered with before', async () => {
+    const {waitFor} = require('internal-test-utils');
+    let setData;
+    class Row extends React.Component {
+      render() {
+        Scheduler.log(this.props.data.name);
+        return <b title={this.props.data.name}>{this.props.data.name}</b>;
+      }
+    }
+    const Slow = () => {
+      Scheduler.log('Slow');
+      return null;
+    };
+    const objects = [0, 1, 2, 3, 4].map(i => ({name: 'data' + i}));
+    function App() {
+      const [data, _setData] = React.useState(objects[0]);
+      setData = _setData;
+      return (
+        <div>
+          <p>
+            <Row data={data} />
+          </p>
+          <Slow />
+          <Slow />
+        </div>
+      );
+    }
+    const root = ReactDOMClient.createRoot(container);
+    const update = async callback => {
+      await act(callback);
+      Scheduler.unstable_clearLog();
+    };
+    await update(() => root.render(<App />));
+    await update(() => setData(objects[1]));
+    await update(() => setData(objects[2]));
+    expect(container.textContent).toBe('data2');
+    expect(objects.map(isReachable)).toEqual([
+      false,
+      false,
+      true,
+      false,
+      false,
+    ]);
+
+    // And if a render is abandoned.
+    await update(async () => {
+      React.startTransition(() => setData(objects[3]));
+      await waitFor(['data3', 'Slow']);
+      ReactDOM.flushSync(() => setData(objects[2]));
+    });
+    await update(() => setData(objects[4]));
+    expect(objects.map(isReachable)).toEqual([
+      false,
+      false,
+      false,
+      false,
+      true,
+    ]);
+  });
 });

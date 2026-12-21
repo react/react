@@ -36,6 +36,7 @@ import {
   getEarlyRenderedProps,
   isEarlyRenderedType,
   needsFiberAfterRender,
+  releaseWork,
   renderEarly,
 } from './ReactFiberEarlyRender';
 import {NoLanes, includesSomeLane} from './ReactFiberLane';
@@ -228,7 +229,7 @@ function updateElement(
     fiber.mode &= ~NeedsFiberOnceMode;
     return NeedsFiber;
   }
-  let status;
+  let status: DirectUpdateStatus;
   if (!canUpdateRefDirectly(fiber, nextRef)) {
     status = AlwaysNeedsFiber;
   } else if (fiber.tag === HostComponent) {
@@ -601,7 +602,7 @@ function updateChildren(
       !isPausedRenderId(child.alternate.renderId)
     ) {
       // From a render that was abandoned. It would stay in memory.
-      child.alternate = null;
+      releaseWork(child);
     }
     let childStatus: DirectUpdateStatus = Unchanged;
     if (child.tag === HostText) {

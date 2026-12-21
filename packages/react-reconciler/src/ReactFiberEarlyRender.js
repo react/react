@@ -77,8 +77,6 @@ export type EarlyRender = {
   lanes: Lanes,
   // The number of the last change to anything when it rendered.
   change: number,
-  // For the performance track.
-  previousProps: any,
   // A class only has one place for this, so it says which fiber it belongs to.
   work: Fiber,
   // Whether shouldComponentUpdate returned false.
@@ -204,7 +202,6 @@ export function renderEarly(
     thenables: null,
     lanes: 0,
     change: lastChange,
-    previousProps: null,
     work,
     didBailOut: false,
   };
@@ -270,8 +267,18 @@ export function didBailOut(work: Fiber): boolean {
   return (getEarlyRender(work) as any).didBailOut;
 }
 
-export function getPreviousProps(work: Fiber): any {
-  return (getEarlyRender(work) as any).previousProps;
+// Nothing uses this work anymore. The instance of a class stays, so it has to forget it.
+export function releaseWork(permanent: Fiber): void {
+  const work = permanent.alternate;
+  permanent.alternate = null;
+  if (
+    work !== null &&
+    work.tag === ClassComponent &&
+    work.stateNode !== null &&
+    getEarlyRender(work) !== null
+  ) {
+    setEarlyRender(work, null);
+  }
 }
 
 export function hasEffectsOfRender(work: Fiber): boolean {
@@ -293,7 +300,6 @@ export function commitEarlyRender(
   parentWithFiber: Fiber | null,
 ): void {
   if (enableProfilerTimer && (work.mode & ProfileMode) !== NoMode) {
-    (getEarlyRender(work) as any).previousProps = permanent.memoizedProps;
     const difference =
       (work.selfBaseDuration as any) - (permanent.selfBaseDuration as any);
     permanent.actualDuration = work.actualDuration;
@@ -305,6 +311,9 @@ export function commitEarlyRender(
       (node as any).treeBaseDuration += difference;
       node = node.return;
     }
+  }
+  if (work.tag === ClassComponent) {
+    setEarlyRender(work, null);
   }
   permanent.type = work.type;
   permanent.memoizedState = work.memoizedState;

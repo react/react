@@ -92,7 +92,7 @@ import {
   unwrapTopLevelFragment,
   updateDirectly,
 } from './ReactFiberDirectUpdates';
-import {getEarlyRenderedWork} from './ReactFiberEarlyRender';
+import {getEarlyRenderedWork, releaseWork} from './ReactFiberEarlyRender';
 import {canSkipUpdate} from './ReactFiberConfig';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import is from 'shared/objectIs';
@@ -2199,7 +2199,7 @@ function disconnectUnusedWork(child: Fiber, workInProgress: Fiber): void {
       // Or a render that was abandoned. It would stay in memory.
       !isPausedRenderId(work.renderId))
   ) {
-    child.alternate = null;
+    releaseWork(child);
   }
 }
 
