@@ -45,7 +45,6 @@ import {
   enableSuspenseyImages,
   enableOptimisticKey,
 } from 'shared/ReactFeatureFlags';
-import {currentRenderId, markFiberOwner} from './ReactFiberPausedRender';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
 import {
   ClassComponent,
@@ -78,6 +77,7 @@ import {
 } from './ReactWorkTags';
 import {getComponentNameFromOwner} from 'react-reconciler/src/getComponentNameFromFiber';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
+import {currentRenderId, markFiberOwner} from './ReactFiberPausedRender';
 import {resolveTypeForHotReloading} from './ReactFiberHotReloading';
 import {NoLanes} from './ReactFiberLane';
 import {

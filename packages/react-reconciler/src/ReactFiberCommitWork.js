@@ -3772,13 +3772,18 @@ export function commitPassiveMountEffects(
 
 // The ones that rendered without being a part of the tree.
 function logEarlyRenders(parentFiber: Fiber, committedLanes: Lanes): void {
-  forEachDirectUpdate(parentFiber, (permanent, nextProps, work) => {
-    if (work === null || (work.mode & ProfileMode) === NoMode) {
+  forEachDirectUpdate(parentFiber, (permanent, previousProps, work) => {
+    if (
+      work === null ||
+      (work.mode & ProfileMode) === NoMode ||
+      (work.flags & PerformedWork) === NoFlags
+    ) {
       return;
     }
+    const nextProps = permanent.memoizedProps;
     const startTime: number = work.actualStartTime as any;
     // It compares the props with those of the other fiber.
-    permanent.memoizedProps = work.memoizedProps;
+    permanent.memoizedProps = previousProps;
     work.memoizedProps = nextProps;
     logComponentRender(
       work,
@@ -3788,6 +3793,7 @@ function logEarlyRenders(parentFiber: Fiber, committedLanes: Lanes): void {
       committedLanes,
     );
     permanent.memoizedProps = nextProps;
+    work.memoizedProps = previousProps;
   });
 }
 

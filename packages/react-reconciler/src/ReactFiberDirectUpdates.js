@@ -23,7 +23,6 @@ import {
   maySuspendCommit,
   shouldSetTextContent,
 } from './ReactFiberConfig';
-import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {
   canChangeChildrenDirectly,
   canRemoveDirectly,
@@ -115,8 +114,7 @@ export function canHaveDirectUpdates(parent: Fiber): boolean {
     case SimpleMemoComponent:
     case Fragment:
     case ContextProvider:
-      // DevTools wants to know about every element that changes.
-      return !isDevToolsPresent;
+      return true;
     default:
       return false;
   }
@@ -865,14 +863,21 @@ export function clearDirectUpdates(workInProgress: Fiber): void {
   }
 }
 
+// Once this has committed, it's the previous props instead of the next ones, and the
+// second fiber has the previous state. DevTools calls this too.
 export function forEachDirectUpdate(
   finishedWork: Fiber,
-  callback: (fiber: Fiber, nextProps: any, work: Fiber | null) => void,
+  callback: (
+    fiber: Fiber,
+    nextProps: any,
+    work: Fiber | null,
+    childChanges: ChildChanges | null,
+  ) => void,
 ): void {
   if (hasDirectUpdates(finishedWork)) {
     const list = getDirectUpdates(finishedWork);
     for (let i = 0; i < list.length; i += DirectUpdateLength) {
-      callback(list[i], list[i + 1], list[i + 2]);
+      callback(list[i], list[i + 1], list[i + 2], list[i + 3]);
     }
   }
 }

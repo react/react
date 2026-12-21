@@ -7,6 +7,7 @@
  * @flow
  */
 
+import type {ForEachDirectUpdate} from 'react-devtools-shared/src/backend/fiber/shared/DevToolsFiberCommittedTree';
 import type {
   DevToolsHook,
   WorkTagMap,
@@ -32,6 +33,7 @@ export type RendererInternals = {
   ReactTypeOfWork: WorkTagMap,
   ReactPriorityLevels: ReactPriorityLevelsType,
   currentDispatcherRef: CurrentDispatcherRef,
+  forEachDirectUpdate?: ForEachDirectUpdate,
 };
 
 // Profiling session state, shared between the hook (which records commits) and
@@ -82,6 +84,7 @@ function initializeRendererInternals(
     ReactTypeOfWork,
     ReactPriorityLevels,
     currentDispatcherRef: renderer.currentDispatcherRef,
+    forEachDirectUpdate: renderer.forEachDirectUpdate,
   });
 }
 

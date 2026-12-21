@@ -759,6 +759,77 @@ describe('ReactDOMEarlyRender', () => {
 
   // Applies random updates to random apps. After each, the page has to be the same
   // as if it was rendered from scratch.
+  // @gate enablePermanentTree
+  it('tells DevTools about what updated without a fiber', async () => {
+    const previousHook = global.__REACT_DEVTOOLS_GLOBAL_HOOK__;
+    const updates = [];
+    let renderer;
+    global.__REACT_DEVTOOLS_GLOBAL_HOOK__ = {
+      supportsFiber: true,
+      inject(internals) {
+        renderer = internals;
+        return 1;
+      },
+      onCommitFiberRoot(id, fiberRoot) {
+        const app = fiberRoot.current.child;
+        renderer.forEachDirectUpdate(app, (fiber, previousProps, previous) => {
+          updates.push([
+            typeof fiber.type === 'string' ? fiber.type : fiber.type.name,
+            previousProps.title,
+            fiber.memoizedProps.title,
+            previous === null ? null : previous.memoizedState.memoizedState,
+            previous === null ? null : fiber.memoizedState.memoizedState,
+          ]);
+        });
+      },
+      onCommitFiberUnmount() {},
+      onPostCommitFiberRoot() {},
+    };
+    try {
+      jest.resetModules();
+      React = require('react');
+      ReactDOMClient = require('react-dom/client');
+      act = require('internal-test-utils').act;
+      root = ReactDOMClient.createRoot(container);
+      const Component = ({title}) => {
+        const [first] = React.useState(title);
+        const latest = React.useRef(first);
+        return <b title={title}>{latest.current}</b>;
+      };
+      const Memoized = ({title}) => {
+        const upper = React.useMemo(() => title.toUpperCase(), [title]);
+        return <i title={upper} />;
+      };
+      await mount(
+        title => (
+          <p>
+            <Component title={title} />
+            <Memoized title={title} />
+          </p>
+        ),
+        'a',
+      );
+      expect(updates).toEqual([]);
+      await act(() => setApp('b'));
+      expect(updates).toEqual([
+        ['b', 'a', 'b', null, null],
+        ['Component', 'a', 'b', 'a', 'a'],
+        ['i', 'A', 'B', null, null],
+        ['Memoized', 'a', 'b', ['A', ['a']], ['B', ['b']]],
+        ['p', undefined, undefined, null, null],
+      ]);
+      expect(container.innerHTML).toBe(
+        '<p><b title="b">a</b><i title="B"></i></p>',
+      );
+    } finally {
+      if (previousHook === undefined) {
+        delete global.__REACT_DEVTOOLS_GLOBAL_HOOK__;
+      } else {
+        global.__REACT_DEVTOOLS_GLOBAL_HOOK__ = previousHook;
+      }
+    }
+  });
+
   it('updates random apps to what a new root renders', async () => {
     const Context = React.createContext(0);
     const Plain = ({node}) => create(node);

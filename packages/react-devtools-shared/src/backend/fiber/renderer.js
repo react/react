@@ -491,9 +491,12 @@ export function attach(
     wasWorkedOn,
     getLatestFiber,
     getPreviousFiber,
+    getPreviousVersion,
+    didChildrenChange,
+    getActualDuration,
     getFirstChild,
     getSibling,
-  } = createCommittedTree();
+  } = createCommittedTree(renderer.forEachDirectUpdate);
   // While a commit is reconciled, these have its fibers. After that, they get the
   // permanent ones, because the others won't be used again.
   const instancesOfCommit: Array<FiberInstance | FilteredFiberInstance> = [];
@@ -3734,7 +3737,8 @@ export function attach(
   ) {
     const id = fiberInstance.id;
     const fiber = fiberInstance.data;
-    const {actualDuration, treeBaseDuration} = fiber;
+    const {treeBaseDuration} = fiber;
+    const actualDuration = getActualDuration(fiber);
 
     fiberInstance.treeBaseDuration = treeBaseDuration || 0;
 
@@ -3768,13 +3772,13 @@ export function attach(
           // Note that this calculated self duration is not the same thing as the base duration.
           // The two are calculated differently (tree duration does not accumulate).
           let selfDuration = actualDuration;
-          let child = fiber.child;
+          let child = getFirstChild(fiber);
           while (child !== null) {
             if (wasWorkedOn(child)) {
               // Otherwise, that's from an earlier commit.
-              selfDuration -= child.actualDuration || 0;
+              selfDuration -= getActualDuration(child) || 0;
             }
-            child = child.sibling;
+            child = getSibling(child);
           }
 
           // If profiling is active, store durations for elements that were rendered during the commit.
@@ -4230,7 +4234,7 @@ export function attach(
           updateFlags |= updateFiberRecursively(
             fiberInstance,
             nextChild,
-            prevChild as any,
+            getPreviousVersion(prevChild as any, nextChild),
             traceNearestHostComponentUpdate,
           );
         } else if (prevChild !== null && shouldFilterFiber(nextChild)) {
@@ -4246,7 +4250,7 @@ export function attach(
           updateFlags |= updateFiberRecursively(
             null,
             nextChild,
-            prevChild,
+            getPreviousVersion(prevChild, nextChild),
             traceNearestHostComponentUpdate,
           );
         } else {
@@ -4785,7 +4789,7 @@ export function attach(
       } else {
         // Common case: Primary -> Primary.
         // This is the same code path as for non-Suspense fibers.
-        if (nextFiber.child !== prevFiber.child) {
+        if (didChildrenChange(prevFiber, nextFiber)) {
           updateFlags |= updateChildrenRecursively(
             getFirstChild(nextFiber),
             prevFiber.child,

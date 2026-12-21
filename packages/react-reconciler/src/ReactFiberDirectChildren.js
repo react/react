@@ -270,6 +270,16 @@ function detachTree(fiber: Fiber): void {
   detachFiberAfterEffects(fiber);
 }
 
+// DevTools looks at what was removed when it's told about the commit.
+const removedTrees: Array<Fiber> = [];
+
+// Called after everything has seen the commit.
+export function detachRemovedTrees(): void {
+  while (removedTrees.length > 0) {
+    detachTree(removedTrees.pop() as any);
+  }
+}
+
 export function commitChildChanges(parent: Fiber, changes: ChildChanges): void {
   // Both are in the order of the children, so this goes through them once.
   let previous: Fiber | null = null;
@@ -285,7 +295,7 @@ export function commitChildChanges(parent: Fiber, changes: ChildChanges): void {
     if (removed !== null) {
       child = removed.sibling;
       removeHostNodes(parent, removed);
-      detachTree(removed);
+      removedTrees.push(removed);
     }
     let next = child;
     if (added !== null) {

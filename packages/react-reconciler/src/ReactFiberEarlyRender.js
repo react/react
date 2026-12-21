@@ -254,7 +254,10 @@ export function renderEarly(
     work.actualDuration = work.selfBaseDuration = duration;
     excludeFromProfilerTimer(duration);
   }
-  work.flags |= PerformedWork;
+  if (!render.didBailOut) {
+    // React DevTools reads this flag.
+    work.flags |= PerformedWork;
+  }
   setEarlyRender(work, render);
   return work;
 }
@@ -293,7 +296,8 @@ export function needsFiberAfterRender(work: Fiber): boolean {
   );
 }
 
-// Moves the result to the permanent fiber. The other fields can't have changed.
+// Moves the result to the permanent fiber. The other fields can't have changed. This
+// fiber gets what was there before, because DevTools compares both.
 export function commitEarlyRender(
   permanent: Fiber,
   work: Fiber,
@@ -315,10 +319,17 @@ export function commitEarlyRender(
   if (work.tag === ClassComponent) {
     setEarlyRender(work, null);
   }
+  const {type, memoizedState, updateQueue, dependencies} = permanent;
   permanent.type = work.type;
   permanent.memoizedState = work.memoizedState;
   permanent.updateQueue = work.updateQueue;
   permanent.dependencies = work.dependencies;
+  permanent.flags = work.flags;
+  work.type = type;
+  work.memoizedProps = permanent.memoizedProps;
+  work.memoizedState = memoizedState;
+  work.updateQueue = updateQueue;
+  work.dependencies = dependencies;
 }
 
 // Called when the fiber begins after all.

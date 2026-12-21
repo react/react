@@ -18,6 +18,7 @@ import {
 } from 'shared/ReactFeatureFlags';
 
 import {clearDirectUpdates} from './ReactFiberDirectUpdates';
+import {detachRemovedTrees} from './ReactFiberDirectChildren';
 import {currentRootRenderLanes} from './ReactFiberPausedRender';
 import {
   hasPartialChildren,
@@ -276,6 +277,7 @@ export function settlePermanentTree(): void {
     const deep: Fiber = deepWork.pop() as any;
     settleChildren(deep, deep.child, deepPermanent, 0);
   }
+  detachRemovedTrees();
   const root: FiberRoot = permanent.stateNode;
   root.current = permanent;
 }

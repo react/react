@@ -19,6 +19,7 @@ import type {
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 
 import {
+  MemoComponent,
   ClassComponent,
   HostRoot,
   HostComponent,
@@ -28,7 +29,12 @@ import {
   HostPortal,
   DehydratedFragment,
 } from './ReactWorkTags';
-import {ContentReset, NoFlags, Placement} from './ReactFiberFlags';
+import {
+  PerformedWork,
+  ContentReset,
+  NoFlags,
+  Placement,
+} from './ReactFiberFlags';
 import {
   supportsMutation,
   supportsResources,
@@ -184,6 +190,9 @@ function commitDirectUpdate(
       safelyDetachRef(leaf, leaf.return);
     }
     commitEarlyRender(leaf, work, permanentParent);
+  } else if (leaf.tag === MemoComponent) {
+    // React DevTools reads this flag.
+    leaf.flags |= PerformedWork;
   }
   if (nextRef !== undefined) {
     leaf.ref = nextRef;
@@ -214,6 +223,7 @@ export function commitDirectUpdates(
         break;
       }
     }
+    const previousProps = updates[i].memoizedProps;
     commitDirectUpdate(
       updates[i],
       updates[i + 1],
@@ -223,6 +233,8 @@ export function commitDirectUpdates(
       isHidden,
       permanentParent,
     );
+    // Its next props are in the fiber now. DevTools compares them with these.
+    updates[i + 1] = previousProps;
     i += DirectUpdateLength;
   }
   return i;
