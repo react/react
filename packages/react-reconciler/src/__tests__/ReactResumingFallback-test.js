@@ -15,6 +15,7 @@ let ReactNoop;
 let Scheduler;
 let act;
 let assertLog;
+let waitFor;
 
 describe('ReactResumingFallback', () => {
   beforeEach(() => {
@@ -22,7 +23,54 @@ describe('ReactResumingFallback', () => {
     React = require('react');
     ReactNoop = require('react-noop-renderer');
     Scheduler = require('scheduler');
-    ({act, assertLog} = require('internal-test-utils'));
+    ({act, assertLog, waitFor} = require('internal-test-utils'));
+  });
+
+  it('checks a store again that something behind a fallback has read', async () => {
+    const isResuming = gate(flags => flags.enableResumingInterruptedRenders);
+    if (isResuming) {
+      // With this, a render that reveals a boundary isn't continued.
+      require('shared/ReactFeatureFlags').enableSuspenseThrottleConfig = false;
+    }
+    let value = 0;
+    const subscribe = () => () => {};
+    const seen = [];
+    let resolve;
+    const data = new Promise(_resolve => (resolve = _resolve));
+    function Reader() {
+      const current = React.useSyncExternalStore(subscribe, () => value);
+      Scheduler.log('Reader');
+      React.useLayoutEffect(() => {
+        seen.push(current);
+      });
+      return current;
+    }
+    function Data() {
+      const result = React.use(data);
+      Scheduler.log('Data');
+      return result;
+    }
+    const reader = <Reader />;
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <React.Suspense fallback="loading">
+          {reader}
+          <Data />
+          <b />
+        </React.Suspense>,
+      ),
+    );
+    Scheduler.unstable_clearLog();
+    expect(root).toMatchRenderedOutput('loading');
+    await act(async () => {
+      resolve('data');
+      await waitFor([...(isResuming ? [] : ['Reader']), 'Data']);
+      // The reader was kept. Nothing has subscribed yet, so only React can notice.
+      value = 1;
+    });
+    Scheduler.unstable_clearLog();
+    expect(seen).toEqual([1]);
   });
 
   it('keeps what mounted next to something that suspended', async () => {

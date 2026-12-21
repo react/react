@@ -56,6 +56,7 @@ import {
   PlacementDEV,
   ScheduleRetry,
   ShouldCapture,
+  StoreConsistency,
 } from './ReactFiberFlags';
 import {
   DeferredLane,
@@ -1015,6 +1016,10 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
       node.updateQueue = null;
     }
     if (
+    if ((node.flags & StoreConsistency) !== NoFlags) {
+      // The store can still change before this commits.
+      current.didReadStore = true;
+    }
       hasNewData ||
       kept.notStarted.has(node) ||
       hasDifferentContext(node) ||
