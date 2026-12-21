@@ -1866,6 +1866,47 @@ describe('ReactAsyncActions', () => {
         <span>b-B</span>
       </div>,
     );
+
+    // Move the confirmed item and put a new item in its old position.
+    // The confirmed item's state should follow its permanent key.
+    // The new item should mount with fresh state.
+    const C = {
+      id: 'c',
+      text: 'C',
+    };
+
+    await act(() => {
+      root.render(<App items={[B, C]} />);
+    });
+
+    expect(root).toMatchRenderedOutput(
+      <div>
+        <span>b-B</span>
+        <span>C-C</span>
+      </div>,
+    );
+  });
+
+  // @gate enableOptimisticKey
+  it('stops matching an iterable child by position after optimisticKey is replaced', async () => {
+    function Item({text}) {
+      const [initialText] = useState(text);
+      return initialText;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(new Set([<Item key={React.optimisticKey} text="pending" />]));
+    });
+    await act(() => {
+      root.render(new Set([<Item key="b" text="B" />]));
+    });
+    expect(root).toMatchRenderedOutput('pending');
+
+    await act(() => {
+      root.render(new Set([<Item key="c" text="C" />]));
+    });
+    expect(root).toMatchRenderedOutput('C');
   });
 
   it('useOptimistic keeps an update that did not change the state when the render that applied it was thrown away', async () => {
