@@ -2439,6 +2439,27 @@ function compareWithProps(child: Fiber, nextProps: any): 0 | 1 | 2 {
   }
 }
 
+// If a child was added to the end of a long list or removed from it, comparing the
+// others first would be for nothing. Finding that out is a lot faster.
+const LONG_LIST = 32;
+
+function hasChildrenInSamePlaces(
+  firstChild: Fiber | null,
+  nextChildren: Array<any>,
+): boolean {
+  let child = firstChild;
+  for (let i = 0; i < nextChildren.length; i++) {
+    if (rendersNothing(nextChildren[i])) {
+      continue;
+    }
+    if (child === null || child.index !== i) {
+      return false;
+    }
+    child = child.sibling;
+  }
+  return child === null;
+}
+
 // If the children are the same nodes in the same order, only the ones that
 // changed have to be worked on, and the list can stay as it is. Returns false if
 // they aren't.
@@ -2454,10 +2475,16 @@ export function reconcileChildrenInPlace(
   }
   const isList = isArray(nextChildren);
   const count = isList ? nextChildren.length : 1;
+  if (
+    count > LONG_LIST &&
+    !hasChildrenInSamePlaces(current.child, nextChildren as any)
+  ) {
+    markStructureChanged(current);
+    return false;
+  }
   // Something in the children may read a context that changed.
   const mayHaveContextChange = hasChangedProvider();
-  const mayHaveDirectUpdates =
-    !mayHaveContextChange && canHaveDirectUpdates(workInProgress);
+  const mayHaveDirectUpdates = canHaveDirectUpdates(workInProgress);
   const firstChild = current.child;
   let previous: Fiber | null = null;
   let child = firstChild;
@@ -2529,7 +2556,14 @@ export function reconcileChildrenInPlace(
       (!__DEV__ || nextChild._debugInfo == null) &&
       // A component somewhere below may have work, even if its element is the same.
       !includesSomeLane(child.lanes | child.childLanes, lanes) &&
-      updateDirectly(workInProgress, child, nextProps, lanes, previous === null)
+      updateDirectly(
+        workInProgress,
+        child,
+        nextProps,
+        lanes,
+        previous === null,
+        mayHaveContextChange,
+      )
     ) {
       disconnectUnusedWork(child, workInProgress);
     } else {

@@ -178,8 +178,20 @@ export function rendersNothing(children: mixed): boolean {
 // fiber. Otherwise, a component has to wait, so that they render in order.
 let renderLanes: Lanes = NoLanes;
 let canRenderNow = true;
+// Whether a context above has a different value than before.
+let didContextChange = false;
 // The permanent fiber of the one that keeps the list.
 let ownerOfList: Fiber = null as any;
+
+// If something has the same props as before, there's nothing to do for it. But
+// something in it may read a context that changed. The normal way to render it
+// finds that out.
+function getStatusOfUnchanged(fiber: Fiber): DirectUpdateStatus {
+  return didContextChange &&
+    (fiber.child !== null || fiber.dependencies !== null)
+    ? NeedsFiber
+    : Unchanged;
+}
 
 // Compares an element with its permanent fiber, and adds what changed to the list.
 // The caller has made sure that it has the same type, key and ref.
@@ -190,7 +202,7 @@ function updateElement(
 ): DirectUpdateStatus {
   const prevProps: any = fiber.memoizedProps;
   if (prevProps === nextProps) {
-    return Unchanged;
+    return getStatusOfUnchanged(fiber);
   }
   if ((fiber.mode & NeedsFiberMode) !== NoMode) {
     return AlwaysNeedsFiber;
@@ -254,6 +266,8 @@ function updateChangedElement(
     }
     didChildrenChange = status === UpdatedDirectly;
     childChanges = lastChildChanges;
+  } else if (getStatusOfUnchanged(fiber) !== Unchanged) {
+    return NeedsFiber;
   }
   // If something below it changed, it needs the next props as well. Otherwise, it
   // would look unchanged if the previous ones are rendered again.
@@ -285,7 +299,7 @@ function updateComponent(
     return NeedsFiber;
   }
   if (fiber.tag === SimpleMemoComponent && shallowEqual(prevProps, nextProps)) {
-    return Unchanged;
+    return getStatusOfUnchanged(fiber);
   }
   const work = renderEarly(fiber, nextProps, renderLanes, canRenderNow);
   if (work === null) {
@@ -522,9 +536,11 @@ export function updateDirectly(
   nextProps: any,
   lanes: Lanes,
   isBeforeFibers: boolean,
+  mayHaveContextChange: boolean,
 ): boolean {
   renderLanes = lanes;
   canRenderNow = isBeforeFibers;
+  didContextChange = mayHaveContextChange;
   ownerOfList = workInProgress.alternate as any;
   const isFirst = !hasDirectUpdates(workInProgress);
   const updates = isFirst ? unusedList : getDirectUpdates(workInProgress);

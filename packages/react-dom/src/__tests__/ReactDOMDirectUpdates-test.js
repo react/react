@@ -83,6 +83,51 @@ describe('ReactDOMDirectUpdates', () => {
     );
   });
 
+  it('finds what reads a context that changed, also below what did not', async () => {
+    const Context = React.createContext(null);
+    let renders = 0;
+    const Reader = () => {
+      renders++;
+      return <i>{React.useContext(Context).value}</i>;
+    };
+    const Wrapper = ({children}) => <article>{children}</article>;
+    const Memo = React.memo(() => (
+      <u>
+        <Reader />
+      </u>
+    ));
+    // The same objects in every render.
+    const same = (
+      <section>
+        <b>
+          <Reader />
+        </b>
+      </section>
+    );
+    const sameWithoutReader = <em>nothing</em>;
+    const App = ({value}) => (
+      <Context value={{value}}>
+        <div title={value}>
+          <Wrapper>{same}</Wrapper>
+          <span>{same}</span>
+          <Memo />
+          {sameWithoutReader}
+          <Wrapper>
+            <Reader />
+            {value}
+          </Wrapper>
+        </div>
+      </Context>
+    );
+    for (let i = 0; i < 4; i++) {
+      renders = 0;
+      await render(<App value={i} />);
+      expect(container.textContent).toBe(`${i}${i}${i}nothing${i}${i}`);
+      expect(container.firstChild.title).toBe(String(i));
+      expect(renders).toBe(4);
+    }
+  });
+
   it('adds and removes elements inside of elements', async () => {
     const App = ({value, show}) => (
       <div title={value}>
