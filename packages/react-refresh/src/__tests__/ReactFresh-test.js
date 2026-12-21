@@ -4706,6 +4706,40 @@ describe('ReactFresh', () => {
     }
   });
 
+  it('updates what waits behind a fallback', async () => {
+    if (__DEV__) {
+      let resolve;
+      const data = new Promise(_resolve => (resolve = _resolve));
+      const FirstHello = prepare(() => {
+        function Hello() {
+          return <b>old</b>;
+        }
+        $RefreshReg$(Hello, 'Hello');
+        return Hello;
+      });
+      const Data = () => <i>{React.use(data)}</i>;
+      const hello = <FirstHello />;
+      await act(() =>
+        root.render(
+          <React.Suspense fallback="loading">
+            {hello}
+            <Data />
+          </React.Suspense>,
+        ),
+      );
+      expect(container.textContent).toBe('loading');
+      await patch(() => {
+        function Hello() {
+          return <b>new</b>;
+        }
+        $RefreshReg$(Hello, 'Hello');
+        return Hello;
+      });
+      await act(() => resolve(' data'));
+      expect(container.textContent).toBe('new data');
+    }
+  });
+
   // This simulates the scenario in https://github.com/react/react/issues/20100
   it('does not block DevTools when an unsupported legacy renderer is injected', () => {
     if (__DEV__) {

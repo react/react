@@ -919,7 +919,12 @@ type KeptBehindFallback = {
 };
 
 // By the permanent fiber of the boundary.
-const keptBehindFallback: WeakMap<Fiber, KeptBehindFallback> = new WeakMap();
+let keptBehindFallback: WeakMap<Fiber, KeptBehindFallback> = new WeakMap();
+
+// Fast Refresh can't find the old versions of components in there.
+export function discardKeptBehindFallbacks(): void {
+  keptBehindFallback = new WeakMap();
+}
 
 function keepBehindFallbacks(render: PausedRender, isDeferred: boolean): void {
   const {behindFallback, incomplete, notStarted} = render;
@@ -1011,15 +1016,15 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
     if (kept.incomplete.has(node)) {
       incomplete.add(node);
     }
+    if ((node.flags & StoreConsistency) !== NoFlags) {
+      // The store can still change before this commits.
+      current.didReadStore = true;
+    }
     const hasNewData = isShowingFallback(node) && !isWaiting(node);
     if (hasNewData) {
       node.updateQueue = null;
     }
     if (
-    if ((node.flags & StoreConsistency) !== NoFlags) {
-      // The store can still change before this commits.
-      current.didReadStore = true;
-    }
       hasNewData ||
       kept.notStarted.has(node) ||
       hasDifferentContext(node) ||
