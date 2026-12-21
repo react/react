@@ -869,6 +869,14 @@ function rendersTheSame(child: Fiber, nextProps: any, nextRef: any): boolean {
   return false;
 }
 
+export function isKeptFiber(workInProgress: Fiber): boolean {
+  return (
+    enableResumingInterruptedRenders &&
+    keptFibers.size !== 0 &&
+    keptFibers.has(workInProgress)
+  );
+}
+
 export function hasChildToReuse(current: Fiber): boolean {
   return (
     enableResumingInterruptedRenders &&

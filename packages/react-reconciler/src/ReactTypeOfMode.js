@@ -34,8 +34,12 @@ export const NeedsFiberMode = /*               */ 0b100000000;
 // was compared already, so what's in it doesn't have to be compared again, or
 // something in it was added, removed or moved the last time.
 export const NeedsFiberOnceMode = /*          */ 0b1000000000;
+// It's only in the list because another child was added, removed or moved. There's
+// nothing to do for this one, so it isn't visited.
+export const UnchangedMode = /*               */ 0b10000000000;
 export const ModesOfOneFiber: TypeOfMode =
   PartialChildrenMode |
   HasViewTransitionMode |
   NeedsFiberMode |
-  NeedsFiberOnceMode;
+  NeedsFiberOnceMode |
+  UnchangedMode;
