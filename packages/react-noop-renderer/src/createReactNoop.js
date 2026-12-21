@@ -324,6 +324,9 @@ function createReactNoop(
     if (type === 'errorInBeginPhase') {
       throw new Error('Error in host config.');
     }
+    if (props.hasTextNode) {
+      return false;
+    }
     return (
       typeof props.children === 'string' ||
       typeof props.children === 'number' ||

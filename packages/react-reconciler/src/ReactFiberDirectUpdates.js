@@ -164,7 +164,11 @@ function updateChangedElement(
   const prevChildren = prevProps.children;
   const nextChildren = nextProps.children;
   let didChildrenChange = false;
-  if (isText(prevChildren) !== isText(nextChildren)) {
+  if (
+    isText(prevChildren) !== isText(nextChildren) ||
+    shouldSetTextContent(fiber.type, prevProps) !==
+      shouldSetTextContent(fiber.type, nextProps)
+  ) {
     return NeedsFiber;
   }
   if (

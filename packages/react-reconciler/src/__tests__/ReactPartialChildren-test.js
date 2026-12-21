@@ -44,6 +44,28 @@ describe('ReactPartialChildren', () => {
     return root;
   }
 
+  it('creates a text node if the renderer stops setting the text itself', async () => {
+    function App() {
+      const [hasTextNode, setHasTextNode] = useState(false);
+      set.hasTextNode = setHasTextNode;
+      return (
+        <section>
+          <p hasTextNode={hasTextNode}>same</p>
+        </section>
+      );
+    }
+    const root = await render(<App />);
+    const getParagraph = () => root.getChildren()[0].children[0];
+    expect(getParagraph().text).toBe('same');
+    expect(getParagraph().children).toEqual([]);
+    await act(() => set.hasTextNode(true));
+    expect(getParagraph().text).toBe(null);
+    expect(getParagraph().children.map(child => child.text)).toEqual(['same']);
+    await act(() => set.hasTextNode(false));
+    expect(getParagraph().text).toBe('same');
+    expect(getParagraph().children).toEqual([]);
+  });
+
   // @gate enablePermanentTree
   it('only skips elements with equal props if the renderer allows it', async () => {
     async function countUpdates(Type) {
