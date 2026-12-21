@@ -36,7 +36,11 @@ import {
   getSiblingInFinishedTree,
   hasPartialChildren,
 } from './ReactFiberPermanentFiber';
-import {forEachDirectUpdate, hasDirectUpdates} from './ReactFiberDirectUpdates';
+import {
+  forEachDirectUpdate,
+  hasDirectUpdates,
+  takeOutdatedUpdates,
+} from './ReactFiberDirectUpdates';
 import {
   ForceSuspenseFallback,
   hasSuspenseListContext,
@@ -156,7 +160,7 @@ type SuspenseBoundaryCheckpoint = {
   primaryChildFields: {[string]: any},
 };
 
-let lastChange: number = 0;
+export let lastChange: number = 0;
 let lastRenderId: number = 0;
 
 // The render in progress.
@@ -722,6 +726,11 @@ function markOutdatedReadsInTree(
     if (readsChangedContext(node, changedContexts) || readsChangedStore(node)) {
       markChanged(root, node);
     }
+    forEachDirectUpdate(node, (fiber, nextProps, work) => {
+      if (work !== null && readsChangedContext(work, changedContexts)) {
+        markChanged(root, fiber);
+      }
+    });
     if (includeShared) {
       let child = getFirstChildInFinishedTree(node);
       while (child !== null) {
@@ -858,6 +867,38 @@ function rendersTheSame(child: Fiber, nextProps: any, nextRef: any): boolean {
     return (compare !== null ? compare : shallowEqual)(prevProps, nextProps);
   }
   return false;
+}
+
+export function hasChildToReuse(current: Fiber): boolean {
+  return (
+    enableResumingInterruptedRenders &&
+    childrenToReuse.size !== 0 &&
+    childrenToReuse.has(current)
+  );
+}
+
+// Whether something that a component rendered with has changed since. That's only
+// possible if the render was paused in between.
+export function isRenderOutdated(
+  current: Fiber,
+  work: Fiber,
+  since: number,
+): boolean {
+  const root = currentRoot;
+  if (
+    !enableResumingInterruptedRenders ||
+    root === null ||
+    since === lastChange
+  ) {
+    return false;
+  }
+  const changes =
+    root.changedNodes !== null ? root.changedNodes.get(current) : undefined;
+  return (
+    (changes !== undefined && changes.self > since) ||
+    hasDifferentContext(work) ||
+    readsChangedStore(work)
+  );
 }
 
 // Returns the fiber of a child that was kept, if it would render the same with
@@ -1176,6 +1217,26 @@ function canAddChildrenWithWork(
   );
 }
 
+// The children of the node that continues that were updated without a fiber, but need
+// one now, because something in them changed or has an update.
+export let outdatedChildren: Map<Fiber, any> | null = null;
+
+function findOutdatedChildren(
+  root: FiberRoot,
+  workInProgress: Fiber,
+  since: number,
+  renderLanes: Lanes,
+): Map<Fiber, any> | null {
+  return takeOutdatedUpdates(workInProgress, fiber => {
+    const changes =
+      root.changedNodes !== null ? root.changedNodes.get(fiber) : undefined;
+    return (
+      (changes !== undefined && changes.self > since) ||
+      includesSomeLane(fiber.lanes | fiber.childLanes, renderLanes)
+    );
+  });
+}
+
 export const RenderNormally = 0;
 export const AlreadyComplete = 1;
 export const ContinueWithChildren = 2;
@@ -1281,15 +1342,21 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
   if (
     !canContinueInside(workInProgress) ||
     hasUnmountedInstance(workInProgress) ||
-    // Something in an element that was updated without a fiber may need one now.
-    hasDirectUpdates(workInProgress) ||
-    ((isShared || hasPartialChildren(workInProgress)) &&
+    ((isShared ||
+      hasPartialChildren(workInProgress) ||
+      hasDirectUpdates(workInProgress)) &&
       !canAddChildrenWithWork(workInProgress, resumed.entangledLanes))
   ) {
     collectChildrenToReuse(workInProgress);
     renderedAt.set(workInProgress, lastChange);
     return RenderFromCurrent;
   }
+  outdatedChildren = findOutdatedChildren(
+    root,
+    workInProgress,
+    since,
+    resumed.entangledLanes,
+  );
   if (isShared) {
     child = null;
   }

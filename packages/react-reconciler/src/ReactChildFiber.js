@@ -76,7 +76,7 @@ import {
 import {NeedsFiberMode, NoMode, PartialChildrenMode} from './ReactTypeOfMode';
 import {
   canHaveDirectUpdates,
-  clearDirectUpdates,
+  discardDirectUpdates,
   hasSameAttributes,
   isText,
   rendersNothing,
@@ -86,6 +86,7 @@ import {
   unwrapTopLevelFragment,
   updateDirectly,
 } from './ReactFiberDirectUpdates';
+import {getEarlyRenderedWork} from './ReactFiberEarlyRender';
 import {canSkipUpdate} from './ReactFiberConfig';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import is from 'shared/objectIs';
@@ -441,6 +442,7 @@ type ChildReconciler = (
 // What was kept from before the render was interrupted, or a new fiber to work on.
 function reuseOrCreateWork(current: Fiber, pendingProps: any): Fiber {
   return (
+    getEarlyRenderedWork(current, pendingProps) ||
     reuseChild(current, pendingProps) ||
     createWorkInProgress(current, pendingProps)
   );
@@ -2156,9 +2158,14 @@ function cloneChildrenWithWork(
   current: Fiber,
   workInProgress: Fiber,
   renderLanes: Lanes,
+  // Children that also have to be worked on, with their next props.
+  outdatedChildren: Map<Fiber, any> | null,
 ): boolean {
   const isShared = workInProgress.child === current.child;
-  const only = isShared ? getOnlyChildWithWork(current) : null;
+  const only =
+    isShared && outdatedChildren === null
+      ? getOnlyChildWithWork(current)
+      : null;
   if (
     only !== null &&
     includesSomeLane(only.lanes | only.childLanes, renderLanes)
@@ -2179,6 +2186,9 @@ function cloneChildrenWithWork(
     if (nextKept !== null && nextKept.alternate === child) {
       work = nextKept;
       nextKept = nextKept.sibling;
+    } else if (outdatedChildren !== null && outdatedChildren.has(child)) {
+      work = reuseOrCreateWork(child, outdatedChildren.get(child));
+      work.return = workInProgress;
     } else if (includesSomeLane(child.lanes | child.childLanes, renderLanes)) {
       work = reuseOrCreateWork(child, child.pendingProps);
       work.return = workInProgress;
@@ -2208,6 +2218,7 @@ function cloneChildrenWithWork(
 export function addChildrenWithWork(
   workInProgress: Fiber,
   renderLanes: Lanes,
+  outdatedChildren: Map<Fiber, any> | null,
 ): void {
   const current = workInProgress.alternate;
   if (
@@ -2216,7 +2227,12 @@ export function addChildrenWithWork(
     (workInProgress.child === current.child ||
       hasPartialChildren(workInProgress))
   ) {
-    cloneChildrenWithWork(current, workInProgress, renderLanes);
+    cloneChildrenWithWork(
+      current,
+      workInProgress,
+      renderLanes,
+      outdatedChildren,
+    );
   }
 }
 
@@ -2239,7 +2255,7 @@ export function cloneChildFibers(
     canRenderPartialChildren(current, renderLanes) &&
     !hasChangedProvider() &&
     !needsToRemountChild(workInProgress) &&
-    cloneChildrenWithWork(current, workInProgress, renderLanes)
+    cloneChildrenWithWork(current, workInProgress, renderLanes, null)
   ) {
     return;
   }
@@ -2513,7 +2529,7 @@ export function reconcileChildrenInPlace(
       (!__DEV__ || nextChild._debugInfo == null) &&
       // A component somewhere below may have work, even if its element is the same.
       !includesSomeLane(child.lanes | child.childLanes, lanes) &&
-      updateDirectly(workInProgress, child, nextProps)
+      updateDirectly(workInProgress, child, nextProps, lanes, previous === null)
     ) {
       disconnectUnusedWork(child, workInProgress);
     } else {
@@ -2543,7 +2559,7 @@ export function reconcileChildrenInPlace(
   if (i < count || child !== null) {
     // Something was added, removed or moved.
     workInProgress.child = firstChild;
-    clearDirectUpdates(workInProgress);
+    discardDirectUpdates(workInProgress);
     markStructureChanged(current);
     return false;
   }

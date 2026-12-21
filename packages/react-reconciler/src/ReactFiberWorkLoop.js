@@ -440,6 +440,7 @@ import {
   discardPausedRenders,
   getResumedWorkStatus,
   resumedRender,
+  outdatedChildren,
   markCaptured,
   markThrew,
   markUnwound,
@@ -448,6 +449,8 @@ import {
   startRender,
   keepMemoCache,
 } from './ReactFiberPausedRender';
+import {discardDirectUpdates} from './ReactFiberDirectUpdates';
+import {getEarlyRenderedWork} from './ReactFiberEarlyRender';
 
 const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
 
@@ -2989,6 +2992,7 @@ function renderRootSync(
 // The work loop is an extremely hot path. Tell Closure not to inline it.
 /** @noinline */
 function workLoopSync() {
+  isRenderingConcurrently = false;
   // Perform work without checking if we need to yield between fiber.
   while (workInProgress !== null) {
     performUnitOfWork(workInProgress);
@@ -3274,8 +3278,16 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
   }
 }
 
+// Whether the current work loop stops when the browser has something to do.
+let isRenderingConcurrently = false;
+
+export function shouldPauseRender(): boolean {
+  return isRenderingConcurrently && shouldYield();
+}
+
 /** @noinline */
 function workLoopConcurrent(nonIdle: boolean) {
+  isRenderingConcurrently = true;
   // We yield every other "frame" when rendering Transition or Retries. Those are blocking
   // revealing new content. The purpose of this yield is not to avoid the overhead of yielding,
   // which is very low, but rather to intentionally block any frequently occurring other main
@@ -3293,6 +3305,7 @@ function workLoopConcurrent(nonIdle: boolean) {
 
 /** @noinline */
 function workLoopConcurrentByScheduler() {
+  isRenderingConcurrently = true;
   // Perform work until Scheduler asks us to yield
   while (workInProgress !== null && !shouldYield()) {
     // $FlowFixMe[incompatible-type] flow doesn't know that shouldYield() is side-effect free
@@ -3308,7 +3321,7 @@ function performUnitOfWork(unitOfWork: Fiber): void {
         return;
       case ContinueWithChildren:
         pushResumedWork(unitOfWork, entangledRenderLanes);
-        addChildrenWithWork(unitOfWork, entangledRenderLanes);
+        addChildrenWithWork(unitOfWork, entangledRenderLanes, outdatedChildren);
         if (
           unitOfWork.child !== null &&
           // Otherwise it shares its children with the permanent fiber.
@@ -3624,8 +3637,17 @@ function panicOnRootError(root: FiberRoot, error: mixed) {
 }
 
 function beginAgain(unitOfWork: Fiber): void {
+  const current = unitOfWork.alternate;
+  if (
+    current !== null &&
+    getEarlyRenderedWork(current, unitOfWork.pendingProps) === unitOfWork
+  ) {
+    // It only rendered, and didn't begin yet.
+    return;
+  }
   const {flags, key, stateNode: instance} = unitOfWork;
   keepMemoCache(unitOfWork);
+  discardDirectUpdates(unitOfWork);
   resetWorkInProgress(unitOfWork, entangledRenderLanes);
   // The parent set these, and may not render again.
   unitOfWork.flags |= flags & PlacementDEV;

@@ -1451,7 +1451,10 @@ describe('ReactResuming', () => {
 
     it('keeps the order of updates to the same state', async () => {
       const {root, add} = await setup();
-      startTransition(() => add('A', '1'));
+      startTransition(() => {
+        add('A', '1');
+        add('B', '1');
+      });
       await waitFor(['A:1 ']);
       ReactNoop.flushSync(() => add('A', '2'));
       startTransition(() => add('A', '3'));
@@ -1460,7 +1463,7 @@ describe('ReactResuming', () => {
       expect(root).toMatchRenderedOutput('[]A:24 B: C: ');
       await act(() => {});
       Scheduler.unstable_clearLog();
-      expect(root).toMatchRenderedOutput('[]A:1234 B: C: ');
+      expect(root).toMatchRenderedOutput('[]A:1234 B:1 C: ');
     });
 
     it('finishes several transitions that interrupt each other', async () => {

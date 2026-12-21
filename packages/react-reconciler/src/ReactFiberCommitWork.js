@@ -262,7 +262,11 @@ import {
   commitHostSingletonRelease,
   resetInsertionPoints,
 } from './ReactFiberCommitHostEffects';
-import {hasDirectUpdates, needsHostUpdate} from './ReactFiberDirectUpdates';
+import {
+  forEachDirectUpdate,
+  hasDirectUpdates,
+  needsHostUpdate,
+} from './ReactFiberDirectUpdates';
 import {
   commitFragmentInstanceDeletionEffects,
   commitFragmentInstanceInsertionEffects,
@@ -3708,6 +3712,27 @@ export function commitPassiveMountEffects(
   );
 }
 
+// The ones that rendered without being a part of the tree.
+function logEarlyRenders(parentFiber: Fiber, committedLanes: Lanes): void {
+  forEachDirectUpdate(parentFiber, (permanent, nextProps, work) => {
+    if (work === null || (work.mode & ProfileMode) === NoMode) {
+      return;
+    }
+    const startTime: number = work.actualStartTime as any;
+    // It compares the props with those of the other fiber.
+    permanent.memoizedProps = work.stateNode.previousProps;
+    work.memoizedProps = nextProps;
+    logComponentRender(
+      work,
+      startTime,
+      startTime + (work.actualDuration as any as number),
+      inHydratedSubtree,
+      committedLanes,
+    );
+    permanent.memoizedProps = nextProps;
+  });
+}
+
 function recursivelyTraversePassiveMountEffects(
   root: FiberRoot,
   parentFiber: Fiber,
@@ -3731,6 +3756,9 @@ function recursivelyTraversePassiveMountEffects(
       (parentFiber.alternate === null ||
         parentFiber.alternate.child !== parentFiber.child))
   ) {
+    if (enableProfilerTimer && enableComponentPerformanceTrack) {
+      logEarlyRenders(parentFiber, committedLanes);
+    }
     let child = parentFiber.child;
     while (child !== null) {
       if (enableProfilerTimer && enableComponentPerformanceTrack) {

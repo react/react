@@ -141,6 +141,7 @@ import {
 import {markDidReadStore, getKeptMemoCache} from './ReactFiberPausedRender';
 import {now} from './Scheduler';
 import {
+  getThenablesFromState,
   trackUsedThenable,
   checkIfUseWrappedInTryCatch,
   checkIfUseWasUsedBefore,
@@ -881,6 +882,25 @@ export function TransitionAwareHostComponent(): TransitionStatus {
   }
 
   return nextState;
+}
+
+// If a component suspended, these are what it waits for, and what it used before.
+export function getThenablesUsedBeforeThrow(): Array<Thenable<any>> {
+  return thenableState !== null
+    ? getThenablesFromState(thenableState).slice()
+    : [];
+}
+
+// A component that already suspended has to wait for the last of these. So it waits
+// before it's called again. It then uses the same ones in the same order.
+export function waitForThenables(
+  Component: (p: any, arg: any) => any,
+  thenables: Array<Thenable<any>>,
+): (p: any, arg: any) => any {
+  return (props, secondArg) => {
+    thenables.forEach(useThenable);
+    return Component(props, secondArg);
+  };
 }
 
 export function checkDidRenderIdHook(): boolean {

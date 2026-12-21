@@ -8,11 +8,13 @@
  */
 
 import type {Fiber} from './ReactInternalTypes';
+import type {Lanes} from './ReactFiberLane';
 
 import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import hasOwnProperty from 'shared/hasOwnProperty';
 import isArray from 'shared/isArray';
 import is from 'shared/objectIs';
+import shallowEqual from 'shared/shallowEqual';
 import {REACT_ELEMENT_TYPE, REACT_FRAGMENT_TYPE} from 'shared/ReactSymbols';
 
 import {
@@ -21,6 +23,14 @@ import {
   shouldSetTextContent,
 } from './ReactFiberConfig';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
+import {
+  canRenderEarly,
+  getEarlyRenderedChildren,
+  isEarlyRenderedType,
+  needsFiberAfterRender,
+  renderEarly,
+} from './ReactFiberEarlyRender';
+import {NoLanes, includesSomeLane} from './ReactFiberLane';
 import {HostUpdate, NoFlags} from './ReactFiberFlags';
 import {NeedsFiberMode, NeedsFiberOnceMode, NoMode} from './ReactTypeOfMode';
 import {
@@ -38,10 +48,13 @@ import {
 // nothing to work on. All that a render has to remember is the next props of the
 // ones that changed. So instead of creating fibers for them, it compares them
 // with the permanent ones, and keeps a list on the nearest fiber that it does
-// work on. That one updates them when it commits.
+// work on. That one updates them when it commits. Components in between are
+// rendered on the way, see ReactFiberEarlyRender.
 
-// The permanent fiber of an element or text, followed by its next props.
+// The permanent fiber, its next props, and if it's a component, the fiber that it
+// was rendered with.
 type DirectUpdates = Array<any>;
+export const DirectUpdateLength = 3;
 
 // Function components have no instance, and the others no update queue.
 function isStoredOnInstance(fiber: Fiber): boolean {
@@ -155,6 +168,11 @@ export function rendersNothing(children: mixed): boolean {
   );
 }
 
+// The lanes of the current render, and whether no child before this one needs a
+// fiber. Otherwise, a component has to wait, so that they render in order.
+let renderLanes: Lanes = NoLanes;
+let canRenderNow = true;
+
 // Compares an element with its permanent fiber, and adds what changed to the list.
 // The caller has made sure that it has the same type, key and ref.
 function updateElement(
@@ -174,9 +192,11 @@ function updateElement(
     return NeedsFiber;
   }
   const status =
-    fiber.tag === Fragment
-      ? updateFragment(fiber, nextProps, updates)
-      : updateChangedElement(fiber, prevProps, nextProps, updates);
+    fiber.tag === HostComponent
+      ? updateChangedElement(fiber, prevProps, nextProps, updates)
+      : fiber.tag === Fragment
+        ? updateFragment(fiber, nextProps, updates)
+        : updateComponent(fiber, prevProps, nextProps, updates);
   if (status === AlwaysNeedsFiber) {
     fiber.mode |= NeedsFiberMode;
   } else if (status === NeedsFiber) {
@@ -236,10 +256,42 @@ function updateChangedElement(
     if (maySuspendCommit(fiber.type, nextProps)) {
       return AlwaysNeedsFiber;
     }
-    updates.push(fiber, nextProps);
+    updates.push(fiber, nextProps, null);
     return UpdatedDirectly;
   }
   return Unchanged;
+}
+
+function updateComponent(
+  fiber: Fiber,
+  prevProps: any,
+  nextProps: any,
+  updates: DirectUpdates,
+): DirectUpdateStatus {
+  if (!canRenderEarly(fiber)) {
+    return AlwaysNeedsFiber;
+  }
+  if (includesSomeLane(fiber.lanes | fiber.childLanes, renderLanes)) {
+    return NeedsFiber;
+  }
+  if (fiber.tag === SimpleMemoComponent && shallowEqual(prevProps, nextProps)) {
+    return Unchanged;
+  }
+  const work = renderEarly(fiber, nextProps, renderLanes, canRenderNow);
+  if (work === null) {
+    return NeedsFiber;
+  }
+  if (needsFiberAfterRender(work)) {
+    return NeedsFiber;
+  }
+  const status = updateChildren(fiber, getEarlyRenderedChildren(work), updates);
+  if (status > UpdatedDirectly) {
+    return status;
+  }
+  // It isn't a part of the tree.
+  fiber.alternate = null;
+  updates.push(fiber, work.pendingProps, work);
+  return UpdatedDirectly;
 }
 
 // Its props are its children.
@@ -253,7 +305,7 @@ function updateFragment(
   }
   const status = updateChildren(fiber, nextChildren, updates);
   if (status === UpdatedDirectly) {
-    updates.push(fiber, nextChildren);
+    updates.push(fiber, nextChildren, null);
   }
   return status;
 }
@@ -316,10 +368,10 @@ function updateChildren(
       // eslint-disable-next-line react-internal/safe-string-coercion
       const nextText = '' + nextChild;
       if (child.memoizedProps !== nextText) {
-        updates.push(child, nextText);
+        updates.push(child, nextText, null);
         childStatus = UpdatedDirectly;
       }
-    } else if (child.tag === HostComponent) {
+    } else if (child.tag === HostComponent || isEarlyRenderedType(child)) {
       if (
         typeof nextChild !== 'object' ||
         nextChild.$$typeof !== REACT_ELEMENT_TYPE ||
@@ -392,7 +444,11 @@ export function updateDirectly(
   workInProgress: Fiber,
   child: Fiber,
   nextProps: any,
+  lanes: Lanes,
+  isBeforeFibers: boolean,
 ): boolean {
+  renderLanes = lanes;
+  canRenderNow = isBeforeFibers;
   const isFirst = !hasDirectUpdates(workInProgress);
   const updates = isFirst ? unusedList : getDirectUpdates(workInProgress);
   if (isFirst && updates.length !== 0) {
@@ -403,13 +459,18 @@ export function updateDirectly(
   let status: DirectUpdateStatus = NeedsFiber;
   if (child.tag === HostText) {
     status = UpdatedDirectly;
-    updates.push(child, nextProps);
-  } else if (child.tag === HostComponent || child.tag === Fragment) {
+    updates.push(child, nextProps, null);
+  } else if (
+    child.tag === HostComponent ||
+    child.tag === Fragment ||
+    isEarlyRenderedType(child)
+  ) {
     status = updateElement(child, nextProps, updates);
     // This one gets its fiber right away.
     child.mode &= ~NeedsFiberOnceMode;
   }
   if (status > UpdatedDirectly) {
+    keepEarlyRenders(updates, length);
     updates.length = length;
     return false;
   }
@@ -421,6 +482,77 @@ export function updateDirectly(
   return true;
 }
 
+// The components in the list are compared again, but they don't have to render again.
+function keepEarlyRenders(updates: DirectUpdates, start: number): void {
+  for (let i = start; i < updates.length; i += DirectUpdateLength) {
+    const work: Fiber | null = updates[i + 2];
+    if (work !== null) {
+      updates[i].alternate = work;
+    }
+  }
+}
+
+// Removes what's outdated from the list. Returns the children that need a fiber for
+// that, with their next props, or null if there are none. The others stay updated.
+export function takeOutdatedUpdates(
+  workInProgress: Fiber,
+  isOutdated: (fiber: Fiber) => boolean,
+): Map<Fiber, any> | null {
+  if (!hasDirectUpdates(workInProgress)) {
+    return null;
+  }
+  const permanentParent = workInProgress.alternate;
+  const updates = getDirectUpdates(workInProgress);
+  let outdated: Map<Fiber, any> | null = null;
+  for (let i = 0; i < updates.length; i += DirectUpdateLength) {
+    if (isOutdated(updates[i])) {
+      outdated = outdated || new Map();
+      outdated.set(getChildOf(permanentParent, updates[i]), null);
+    }
+  }
+  if (outdated === null) {
+    return null;
+  }
+  const remaining: DirectUpdates = [];
+  for (let i = 0; i < updates.length; i += DirectUpdateLength) {
+    const fiber: Fiber = updates[i];
+    const child = getChildOf(permanentParent, fiber);
+    if (!outdated.has(child)) {
+      remaining.push(fiber, updates[i + 1], updates[i + 2]);
+      continue;
+    }
+    if (fiber === child) {
+      // If something in it changed, it's always in the list itself.
+      outdated.set(child, updates[i + 1]);
+    }
+    if (updates[i + 2] !== null) {
+      fiber.alternate = updates[i + 2];
+    }
+  }
+  if (remaining.length > 0) {
+    setDirectUpdates(workInProgress, remaining);
+  } else {
+    clearDirectUpdates(workInProgress);
+  }
+  return outdated;
+}
+
+// The child that something in the list is in.
+export function getChildOf(permanentParent: Fiber | null, fiber: Fiber): Fiber {
+  let child = fiber;
+  while (child.return !== null && child.return !== permanentParent) {
+    child = child.return;
+  }
+  return child;
+}
+
+export function discardDirectUpdates(workInProgress: Fiber): void {
+  if (hasDirectUpdates(workInProgress)) {
+    keepEarlyRenders(getDirectUpdates(workInProgress), 0);
+    clearDirectUpdates(workInProgress);
+  }
+}
+
 export function clearDirectUpdates(workInProgress: Fiber): void {
   if (hasDirectUpdates(workInProgress)) {
     setDirectUpdates(workInProgress, null);
@@ -430,12 +562,12 @@ export function clearDirectUpdates(workInProgress: Fiber): void {
 
 export function forEachDirectUpdate(
   finishedWork: Fiber,
-  callback: (fiber: Fiber, nextProps: any) => void,
+  callback: (fiber: Fiber, nextProps: any, work: Fiber | null) => void,
 ): void {
   if (hasDirectUpdates(finishedWork)) {
     const list = getDirectUpdates(finishedWork);
-    for (let i = 0; i < list.length; i += 2) {
-      callback(list[i], list[i + 1]);
+    for (let i = 0; i < list.length; i += DirectUpdateLength) {
+      callback(list[i], list[i + 1], list[i + 2]);
     }
   }
 }

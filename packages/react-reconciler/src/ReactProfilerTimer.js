@@ -595,6 +595,17 @@ export function startProfilerTimer(fiber: Fiber): void {
   }
 }
 
+export function getProfilerTime(): number {
+  return now();
+}
+
+// Something else rendered while this timer was running, and has its own duration.
+export function excludeFromProfilerTimer(duration: number): void {
+  if (enableProfilerTimer && profilerStartTime >= 0) {
+    profilerStartTime += duration;
+  }
+}
+
 export function stopProfilerTimerIfRunning(fiber: Fiber): void {
   if (!enableProfilerTimer) {
     return;

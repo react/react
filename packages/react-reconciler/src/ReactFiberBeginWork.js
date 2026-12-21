@@ -158,7 +158,11 @@ import {
   pickArbitraryLane,
 } from './ReactFiberLane';
 import {PartialChildrenMode, StrictLegacyMode} from './ReactTypeOfMode';
-import {clearDirectUpdates} from './ReactFiberDirectUpdates';
+import {
+  discardDirectUpdates,
+  markStructureChanged,
+} from './ReactFiberDirectUpdates';
+import {hasEffectsOfRender, takeEarlyRender} from './ReactFiberEarlyRender';
 import {
   shouldSetTextContent,
   isSuspenseInstancePending,
@@ -226,6 +230,7 @@ import {
 } from './ReactFiberNewContext';
 import {
   renderWithHooks,
+  waitForThenables,
   checkDidRenderIdHook,
   bailoutHooks,
   replaySuspendedComponentWithHooks,
@@ -348,7 +353,7 @@ export function reconcileChildren(
   renderLanes: Lanes,
 ) {
   if (enablePermanentTree) {
-    clearDirectUpdates(workInProgress);
+    discardDirectUpdates(workInProgress);
     if (nextChildren === null && current !== null && current.child === null) {
       // There's nothing to compare, for example in an element with only text.
       workInProgress.child = null;
@@ -1496,6 +1501,36 @@ function markRef(current: Fiber | null, workInProgress: Fiber) {
   }
 }
 
+export function renderFunctionComponent(
+  current: null | Fiber,
+  workInProgress: Fiber,
+  Component: any,
+  nextProps: any,
+  renderLanes: Lanes,
+): any {
+  let context;
+  if (!disableLegacyContext && !disableLegacyContextForFunctionComponents) {
+    const unmaskedContext = getUnmaskedContext(workInProgress, Component, true);
+    context = getMaskedContext(workInProgress, unmaskedContext);
+  }
+  prepareToReadContext(workInProgress, renderLanes);
+  if (enableSchedulingProfiler) {
+    markComponentRenderStarted(workInProgress);
+  }
+  const nextChildren = renderWithHooks(
+    current,
+    workInProgress,
+    Component,
+    nextProps,
+    context,
+    renderLanes,
+  );
+  if (enableSchedulingProfiler) {
+    markComponentRenderStopped();
+  }
+  return nextChildren;
+}
+
 function updateFunctionComponent(
   current: null | Fiber,
   workInProgress: Fiber,
@@ -1555,42 +1590,29 @@ function updateFunctionComponent(
     }
   }
 
-  let context;
-  if (!disableLegacyContext && !disableLegacyContextForFunctionComponents) {
-    const unmaskedContext = getUnmaskedContext(workInProgress, Component, true);
-    context = getMaskedContext(workInProgress, unmaskedContext);
-  }
-
+  const early = takeEarlyRender(workInProgress);
   let nextChildren;
-  let hasId;
-  prepareToReadContext(workInProgress, renderLanes);
-  if (enableSchedulingProfiler) {
-    markComponentRenderStarted(workInProgress);
-  }
-  if (__DEV__) {
-    nextChildren = renderWithHooks(
-      current,
-      workInProgress,
-      Component,
-      nextProps,
-      context,
-      renderLanes,
-    );
-    hasId = checkDidRenderIdHook();
+  if (early !== null && early.didThrow) {
+    throw early.error;
+  } else if (early !== null && early.thenables === null) {
+    nextChildren = early.children;
+    workInProgress.lanes = early.lanes;
+    if (hasEffectsOfRender(workInProgress)) {
+      // It probably has one the next time as well.
+      markStructureChanged(workInProgress.alternate as any);
+    }
   } else {
-    nextChildren = renderWithHooks(
+    nextChildren = renderFunctionComponent(
       current,
       workInProgress,
-      Component,
+      early !== null && early.thenables !== null
+        ? waitForThenables(Component, early.thenables)
+        : Component,
       nextProps,
-      context,
       renderLanes,
     );
-    hasId = checkDidRenderIdHook();
   }
-  if (enableSchedulingProfiler) {
-    markComponentRenderStopped();
-  }
+  const hasId = checkDidRenderIdHook();
 
   if (current !== null && !didReceiveUpdate) {
     bailoutHooks(current, workInProgress, renderLanes);

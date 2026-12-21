@@ -1,0 +1,749 @@
+/**
+ * Copyright (c) Meta Platforms, Inc. and affiliates.
+ *
+ * This source code is licensed under the MIT license found in the
+ * LICENSE file in the root directory of this source tree.
+ *
+ * @emails react-core
+ */
+
+'use strict';
+
+let React;
+let ReactDOM;
+let ReactDOMClient;
+let Scheduler;
+let act;
+let assertLog;
+let waitFor;
+let waitForAll;
+
+// A component renders while its parent compares its children. Its fiber only becomes
+// a part of the tree if there's more to do than to update elements and its state. See
+// ReactFiberEarlyRender.
+describe('ReactDOMEarlyRender', () => {
+  jest.setTimeout(600000);
+
+  let container;
+  let root;
+  let setApp;
+
+  beforeEach(() => {
+    jest.resetModules();
+    React = require('react');
+    ReactDOM = require('react-dom');
+    ReactDOMClient = require('react-dom/client');
+    Scheduler = require('scheduler');
+    ({act, assertLog, waitFor, waitForAll} = require('internal-test-utils'));
+    container = document.createElement('div');
+    root = ReactDOMClient.createRoot(container);
+  });
+
+  // Renders what the function returns for a value that `setApp` changes.
+  async function mount(render, initial) {
+    function App() {
+      const [value, setValue] = React.useState(initial);
+      setApp = setValue;
+      return render(value);
+    }
+    await act(() => root.render(<App />));
+  }
+
+  it('updates elements inside of nested components', async () => {
+    const Inner = ({value}) => (
+      <b title={value}>
+        {value}
+        <i>same</i>
+      </b>
+    );
+    const Outer = ({value}) => (
+      <p>
+        <Inner value={value} />
+      </p>
+    );
+    await mount(value => <Outer value={value} />, 'a');
+    const inner = container.querySelector('b');
+    await act(() => setApp('b'));
+    await act(() => setApp('c'));
+    expect(container.innerHTML).toBe('<p><b title="c">c<i>same</i></b></p>');
+    expect(container.querySelector('b')).toBe(inner);
+  });
+
+  it('updates a component that returns something else', async () => {
+    const outputs = {
+      nothing: null,
+      text: 'text',
+      number: 1,
+      element: <b>element</b>,
+      other: <i>other</i>,
+      list: [<b key="1">1</b>, <i key="2">2</i>],
+      reversed: [<i key="2">2</i>, <b key="1">1</b>],
+      fragment: (
+        <>
+          <b>1</b>
+          <i>2</i>
+        </>
+      ),
+      keyed: <React.Fragment key="a">keyed</React.Fragment>,
+    };
+    const Output = ({name}) => {
+      Scheduler.log(name);
+      return outputs[name];
+    };
+    await mount(name => {
+      return (
+        <div>
+          <Output name={name} />
+          <u />
+        </div>
+      );
+    }, 'nothing');
+    assertLog(['nothing']);
+    const names = Object.keys(outputs);
+    let current = 'nothing';
+    const update = async name => {
+      const isSame = name === current;
+      current = name;
+      await act(() => setApp(name));
+      // It's not called again if it turns out to need a fiber.
+      assertLog(isSame ? [] : [name]);
+      const expected = document.createElement('div');
+      const other = ReactDOMClient.createRoot(expected);
+      await act(() => other.render(outputs[name]));
+      expect(container.innerHTML).toBe(
+        '<div>' + expected.innerHTML + '<u></u></div>',
+      );
+    };
+    for (let i = 0; i < names.length; i++) {
+      for (let j = 0; j < names.length; j++) {
+        await update(names[i]);
+        await update(names[j]);
+      }
+    }
+  });
+
+  it('renders a component that starts to use a hook', async () => {
+    const Context = React.createContext('default');
+    const promise = Promise.resolve('data');
+    let setState;
+    const hooks = {
+      none: () => 'none',
+      state: () => {
+        const [state, setValue] = React.useState('state');
+        setState = setValue;
+        return state;
+      },
+      context: () => React.useContext(Context),
+      use: () => React.use(Context),
+      promise: () => React.use(promise),
+      caught: () => {
+        try {
+          return React.useContext(Context);
+        } catch {
+          return 'wrong';
+        }
+      },
+    };
+    const expected = {
+      none: 'none',
+      state: 'state',
+      context: 'value',
+      use: 'value',
+      promise: 'data',
+      caught: 'value',
+    };
+    for (const name in hooks) {
+      // One for each, because using different hooks isn't allowed.
+      const Component = ({isUsing}) => (
+        <b>{isUsing ? hooks[name]() : 'before'}</b>
+      );
+      await mount(isUsing => {
+        return (
+          <Context value="value">
+            <p>
+              <Component isUsing={isUsing} />
+            </p>
+          </Context>
+        );
+      }, false);
+      expect(container.textContent).toBe('before');
+      if (__DEV__ && name !== 'none') {
+        // It warns that the hooks changed. That's not what this is about.
+        jest.spyOn(console, 'error').mockImplementation(() => {});
+      }
+      await act(() => setApp(true));
+      expect(container.textContent).toBe(expected[name]);
+      if (name === 'state') {
+        await act(() => setState('changed'));
+        expect(container.textContent).toBe('changed');
+      }
+      if (__DEV__ && name !== 'none') {
+        console.error.mockRestore();
+      }
+      await act(() => root.render(null));
+    }
+  });
+
+  it('suspends with several promises', async () => {
+    const resolvers = {};
+    const cache = {};
+    const read = name => {
+      if (cache[name] === undefined) {
+        cache[name] = new Promise(resolve => (resolvers[name] = resolve));
+      }
+      return React.use(cache[name]);
+    };
+    const Component = ({names}) => {
+      Scheduler.log(names.join(' '));
+      return <b>{names.map(read).join(' ')}</b>;
+    };
+    const change = async callback => {
+      await act(callback);
+      return Scheduler.unstable_clearLog();
+    };
+    await mount(names => {
+      return (
+        <React.Suspense fallback="Loading">
+          <p>
+            <Component names={names} />
+          </p>
+        </React.Suspense>
+      );
+    }, []);
+    assertLog(['']);
+    // The second time is after the fallback is shown.
+    expect(await change(() => setApp(['a']))).toEqual(['a', 'a']);
+    expect(container.textContent).toBe('Loading');
+    await change(() => resolvers.a('A'));
+    expect(container.textContent).toBe('A');
+    // The first one is there already, and the others aren't.
+    await change(() => setApp(['a', 'b', 'c']));
+    expect(container.textContent).toBe('ALoading');
+    await change(() => resolvers.b('B'));
+    expect(container.textContent).toBe('ALoading');
+    await change(() => resolvers.c('C'));
+    expect(container.textContent).toBe('A B C');
+    expect(await change(() => setApp(['c', 'a']))).toEqual(['c a']);
+    expect(container.textContent).toBe('C A');
+    // This one doesn't show the fallback. It continues where it stopped, and then
+    // each promise has to be the one that was used in that place before.
+    cache.d = Promise.resolve('D');
+    await change(() => React.startTransition(() => setApp(['a', 'd'])));
+    expect(container.textContent).toBe('A D');
+  });
+
+  it('shows the error of a component in the nearest boundary', async () => {
+    class Boundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        return this.state.error !== null
+          ? this.state.error.message
+          : this.props.children;
+      }
+    }
+    const Component = ({value}) => {
+      if (value === 'throw') {
+        throw new Error('Oops');
+      }
+      return <b>{value}</b>;
+    };
+    await mount(value => {
+      return (
+        <div>
+          <Boundary>
+            <p>
+              <Component value={value} />
+            </p>
+          </Boundary>
+          <p>
+            <Component value={value === 'throw' ? 'outside' : value} />
+          </p>
+        </div>
+      );
+    }, 'a');
+    await act(() => setApp('b'));
+    expect(container.textContent).toBe('bb');
+    await act(() => setApp('throw'));
+    expect(container.textContent).toBe('Oopsoutside');
+  });
+
+  it('does not call a memoized component if its props are the same', async () => {
+    const Memo = React.memo(({value}) => {
+      Scheduler.log('Memo ' + value);
+      return <b>{value}</b>;
+    });
+    const Outer = ({value}) => (
+      <p title={value}>
+        <Memo value={value > 1 ? 'big' : 'small'} />
+      </p>
+    );
+    await mount(value => <Outer value={value} />, 0);
+    assertLog(['Memo small']);
+    await act(() => setApp(1));
+    assertLog([]);
+    await act(() => setApp(2));
+    assertLog(['Memo big']);
+    await act(() => setApp(3));
+    assertLog([]);
+    expect(container.innerHTML).toBe('<p title="3"><b>big</b></p>');
+  });
+
+  it('keeps the state of a component inside of one without hooks', async () => {
+    let setCount;
+    const Counter = ({value}) => {
+      const [count, setValue] = React.useState(0);
+      setCount = setValue;
+      return <b>{value + count}</b>;
+    };
+    const Outer = ({value}) => (
+      <p title={value}>
+        <Counter value={value} />
+      </p>
+    );
+    await mount(value => <Outer value={value} />, 'a');
+    await act(() => setCount(1));
+    await act(() => setApp('b'));
+    expect(container.innerHTML).toBe('<p title="b"><b>b1</b></p>');
+    await act(() => {
+      setApp('c');
+      setCount(2);
+    });
+    expect(container.innerHTML).toBe('<p title="c"><b>c2</b></p>');
+  });
+
+  it('keeps the state of a component that only updates elements', async () => {
+    const set = {};
+    const renders = [];
+    const Counter = ({name, value}) => {
+      const [count, setCount] = React.useState(0);
+      const [log, dispatch] = React.useReducer((all, x) => all + x, '');
+      const ref = React.useRef(0);
+      const memo = React.useMemo(() => ({value}), [value]);
+      const callback = React.useCallback(() => value, [value]);
+      ref.current++;
+      set[name] = {setCount, dispatch};
+      renders.push(name);
+      return (
+        <b title={memo.value}>
+          {name}:{count}
+          {log}:{callback()}
+        </b>
+      );
+    };
+    await mount(value => {
+      return (
+        <div>
+          <Counter name="a" value={value} />
+          <p>
+            <Counter name="b" value={value} />
+          </p>
+        </div>
+      );
+    }, 0);
+    const setValue = setApp;
+    await act(() => setValue(1));
+    // Its queues still work after its state moved.
+    await act(() => {
+      set.b.setCount(c => c + 1);
+      set.b.dispatch('x');
+    });
+    expect(container.textContent).toBe('a:0:1b:1x:1');
+    await act(() => setValue(2));
+    await act(() => {
+      setValue(3);
+      set.a.setCount(c => c + 5);
+      set.b.dispatch('y');
+    });
+    expect(container.textContent).toBe('a:5:3b:1xy:3');
+    expect(container.querySelectorAll('b')[1].title).toBe('3');
+    // Setting the same state renders it at most once more, before it bails out.
+    renders.length = 0;
+    await act(() => set.a.setCount(5));
+    expect(renders).not.toContain('b');
+    expect(renders.length).toBeLessThan(2);
+    // An update that isn't in the lanes of a render stays in the queue.
+    React.startTransition(() => set.b.setCount(c => c + 10));
+    ReactDOM.flushSync(() => setValue(4));
+    expect(container.textContent).toBe('a:5:4b:1xy:4');
+    await waitForAll([]);
+    expect(container.textContent).toBe('a:5:4b:11xy:4');
+  });
+
+  it('runs effects if they have new dependencies', async () => {
+    const log = [];
+    const Effects = ({value, dependency}) => {
+      React.useInsertionEffect(() => {
+        log.push('insertion ' + dependency);
+        return () => log.push('cleanup insertion ' + dependency);
+      }, [dependency]);
+      React.useLayoutEffect(() => {
+        log.push('layout ' + dependency);
+        return () => log.push('cleanup layout ' + dependency);
+      }, [dependency]);
+      React.useEffect(() => {
+        log.push('passive ' + dependency);
+        return () => log.push('cleanup passive ' + dependency);
+      }, [dependency]);
+      return <b>{value}</b>;
+    };
+    await mount(value => {
+      return value === null ? null : (
+        <p>
+          <Effects value={value} dependency={Math.floor(value / 2)} />
+        </p>
+      );
+    }, 0);
+    expect(log.splice(0)).toEqual(['insertion 0', 'layout 0', 'passive 0']);
+    await act(() => setApp(1));
+    expect(container.textContent).toBe('1');
+    expect(log.splice(0)).toEqual([]);
+    await act(() => setApp(2));
+    expect(container.textContent).toBe('2');
+    expect(log.splice(0)).toEqual([
+      'cleanup insertion 0',
+      'insertion 1',
+      'cleanup layout 0',
+      'layout 1',
+      'cleanup passive 0',
+      'passive 1',
+    ]);
+    await act(() => setApp(3));
+    expect(container.textContent).toBe('3');
+    expect(log.splice(0)).toEqual([]);
+    // The ones from the last render that had some are still there to clean up.
+    await act(() => setApp(null));
+    expect(log.splice(0)).toEqual([
+      'cleanup insertion 1',
+      'cleanup layout 1',
+      'cleanup passive 1',
+    ]);
+  });
+
+  it('reads contexts and stores', async () => {
+    const Context = React.createContext('default');
+    let data = 'store 0';
+    const listeners = new Set();
+    const subscribe = listener => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    };
+    const Reader = ({value}) => {
+      const context = React.useContext(Context);
+      const stored = React.useSyncExternalStore(subscribe, () => data);
+      return <b>{[value, context, stored].join()}</b>;
+    };
+    let setContext;
+    const Provider = ({children}) => {
+      const [context, _setContext] = React.useState('context 0');
+      setContext = _setContext;
+      return <Context value={context}>{children}</Context>;
+    };
+    await mount(value => {
+      return (
+        <Provider>
+          <p>
+            <Reader value={value} />
+          </p>
+        </Provider>
+      );
+    }, 0);
+    for (let i = 0; i < 2; i++) {
+      const isTransition = i === 1;
+      const update = callback =>
+        act(() =>
+          isTransition ? React.startTransition(callback) : callback(),
+        );
+      await update(() => setApp(isTransition ? 2 : 1));
+      const value = isTransition ? 2 : 1;
+      expect(container.textContent).toContain(value + ',');
+      await update(() => setContext('context ' + value));
+      expect(container.textContent).toContain(',context ' + value);
+      await act(() => {
+        data = 'store ' + value;
+        listeners.forEach(listener => listener());
+      });
+      expect(container.textContent).toBe(
+        `${value},context ${value},store ${value}`,
+      );
+    }
+    await act(() => root.unmount());
+    expect(listeners.size).toBe(0);
+  });
+
+  it('keeps what the React Compiler memoized', async () => {
+    const {c: useMemoCache} = require('react/compiler-runtime');
+    let created = 0;
+    const Compiled = ({value, same}) => {
+      const cache = useMemoCache(2);
+      let child;
+      if (cache[0] !== same) {
+        created++;
+        child = <i>{same}</i>;
+        cache[0] = same;
+        cache[1] = child;
+      } else {
+        child = cache[1];
+      }
+      return (
+        <b>
+          {value}
+          {child}
+        </b>
+      );
+    };
+    await mount(value => {
+      return (
+        <p>
+          <Compiled value={value} same="same" />
+        </p>
+      );
+    }, 0);
+    for (let i = 1; i < 4; i++) {
+      await act(() => setApp(i));
+      expect(container.textContent).toBe(i + 'same');
+    }
+    expect(created).toBe(1);
+  });
+
+  it('can pause between components', async () => {
+    const Row = ({value, index}) => {
+      Scheduler.log(value + index);
+      return <b>{value + index}</b>;
+    };
+    await mount(value => {
+      return (
+        <p>
+          {[0, 1, 2, 3, 4].map(index => (
+            <Row key={index} index={index} value={value} />
+          ))}
+        </p>
+      );
+    }, 'a');
+    assertLog(['a0', 'a1', 'a2', 'a3', 'a4']);
+    React.startTransition(() => setApp('b'));
+    await waitFor(['b0', 'b1']);
+    expect(container.textContent).toBe('a0a1a2a3a4');
+    // The ones before the pause aren't called again.
+    await waitForAll(['b2', 'b3', 'b4']);
+    expect(container.textContent).toBe('b0b1b2b3b4');
+  });
+
+  it('does not call a component again if one next to it needs a fiber', async () => {
+    const Named = ({name}) => {
+      Scheduler.log(name);
+      return <b>{name}</b>;
+    };
+    const Changing = ({value}) => {
+      Scheduler.log('Changing');
+      return value % 2 === 0 ? <i>{value}</i> : <u>{value}</u>;
+    };
+    await mount(value => {
+      return (
+        <div>
+          <p>
+            <Named name={'first' + value} />
+            <Named name={'second' + value} />
+            <Changing value={value} />
+          </p>
+          <Named name={'last' + value} />
+        </div>
+      );
+    }, 0);
+    assertLog(['first0', 'second0', 'Changing', 'last0']);
+    for (let i = 1; i < 4; i++) {
+      await act(() => setApp(i));
+      // The order may be different, but it's once for each.
+      expect(Scheduler.unstable_clearLog().sort()).toEqual(
+        ['Changing', 'first' + i, 'last' + i, 'second' + i].sort(),
+      );
+      expect(container.textContent).toBe(`first${i}second${i}${i}last${i}`);
+    }
+  });
+
+  it('does not call a component again if the children around it moved', async () => {
+    const Named = ({name}) => {
+      Scheduler.log(name);
+      return <b>{name}</b>;
+    };
+    await mount(value => {
+      return (
+        <p>
+          <Named name={'first' + value} />
+          {value % 2 === 0 ? <i /> : null}
+          <Named name={'last' + value} />
+        </p>
+      );
+    }, 0);
+    assertLog(['first0', 'last0']);
+    await act(() => setApp(1));
+    assertLog(['first1', 'last1']);
+    await act(() => setApp(2));
+    assertLog(['first2', 'last2']);
+    expect(container.innerHTML).toBe('<p><b>first2</b><i></i><b>last2</b></p>');
+  });
+
+  // Applies random updates to random apps. After each, the page has to be the same
+  // as if it was rendered from scratch.
+  it('updates random apps to what a new root renders', async () => {
+    const Context = React.createContext(0);
+    const Plain = ({node}) => create(node);
+    const Memo = React.memo(({node}) => create(node));
+    const WithHook = ({node}) => {
+      const first = React.useMemo(() => node.text, [node.text]);
+      return [first, <section key="a">{create(node)}</section>];
+    };
+    const WithContext = ({node}) => [
+      React.useContext(Context),
+      <section key="a">{create(node)}</section>,
+    ];
+    const WithEffects = ({node}) => {
+      const [previous, setPrevious] = React.useState(node.text);
+      React.useEffect(() => setPrevious(node.text), [node.text]);
+      React.useLayoutEffect(() => {}, [node.isOdd]);
+      return (
+        <section title={previous}>
+          {create(node)}
+          {previous}
+        </section>
+      );
+    };
+    const WithDerivedState = ({node}) => {
+      const [text, setText] = React.useState(node.text);
+      if (text !== node.text) {
+        setText(node.text);
+      }
+      const id = React.useId();
+      return (
+        <div data-has-id={id !== ''}>
+          {text}
+          {create(node)}
+        </div>
+      );
+    };
+    const types = [
+      'div',
+      'section',
+      'article',
+      Plain,
+      Plain,
+      Memo,
+      WithHook,
+      WithContext,
+      WithEffects,
+      WithDerivedState,
+    ];
+
+    function create(node) {
+      const children = node.children.map(toElement);
+      switch (node.shape) {
+        case 0:
+          return <>{children}</>;
+        case 1:
+          return children.length > 0 ? children : node.text;
+        case 2:
+          return children.length > 0 ? children[0] : null;
+        default:
+          return React.createElement(
+            'div',
+            {title: node.text},
+            node.text,
+            ...children,
+            node.isOdd ? <u>{node.text}</u> : null,
+          );
+      }
+    }
+
+    function toElement(node) {
+      const Type = types[node.type];
+      return typeof Type === 'string' ? (
+        <Type key={node.key} title={node.text}>
+          {node.children.length > 0 ? node.children.map(toElement) : node.text}
+        </Type>
+      ) : (
+        <Type key={node.key} node={node} />
+      );
+    }
+
+    const seeds = +(process.env.EARLY_RENDER_SEEDS || 30);
+    for (let seed = 1; seed <= seeds; seed++) {
+      let state = seed;
+      const random = max => {
+        state = (state * 48271) % 2147483647;
+        return state % max;
+      };
+      let nextKey = 0;
+      const createNode = depth => ({
+        key: nextKey++,
+        type: random(types.length),
+        shape: random(6),
+        isOdd: random(2) === 0,
+        text: 't' + random(4),
+        children:
+          depth > 4
+            ? []
+            : Array.from({length: random(4)}, () => createNode(depth + 1)),
+      });
+      // Returns a new tree. Some nodes stay the same object.
+      const change = (node, depth) => {
+        if (random(4) === 0) {
+          return node;
+        }
+        const children = node.children.map(child => change(child, depth + 1));
+        switch (random(12)) {
+          case 0:
+            children.reverse();
+            break;
+          case 1:
+            children.pop();
+            break;
+          case 2:
+            children.push(createNode(depth + 1));
+            break;
+          default:
+            break;
+        }
+        return {
+          ...node,
+          shape: random(10) === 0 ? random(6) : node.shape,
+          isOdd: random(6) === 0 ? !node.isOdd : node.isOdd,
+          text: random(2) === 0 ? 't' + random(4) : node.text,
+          children,
+        };
+      };
+      const toApp = ({tree, context}) => (
+        <Context value={context}>
+          <main>{toElement(tree)}</main>
+        </Context>
+      );
+      let app = {tree: {...createNode(0), type: 3}, context: 0};
+      await mount(toApp, app);
+      for (let step = 0; step < 6; step++) {
+        app = {
+          tree: change(app.tree, 0),
+          context: random(5) === 0 ? app.context + 1 : app.context,
+        };
+        const next = app;
+        await act(() => {
+          if (random(2) === 0) {
+            React.startTransition(() => setApp(next));
+          } else {
+            setApp(next);
+          }
+        });
+        const expected = document.createElement('div');
+        const other = ReactDOMClient.createRoot(expected);
+        await act(() => other.render(toApp(next)));
+        if (container.innerHTML !== expected.innerHTML) {
+          throw new Error(
+            `Seed ${seed}, step ${step}:\n${container.innerHTML}\n${expected.innerHTML}`,
+          );
+        }
+        await act(() => other.unmount());
+      }
+      await act(() => root.render(null));
+    }
+  });
+});

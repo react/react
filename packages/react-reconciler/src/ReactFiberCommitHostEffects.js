@@ -58,10 +58,13 @@ import {
   isSingletonScope,
 } from './ReactFiberConfig';
 import {
+  DirectUpdateLength,
+  getChildOf,
   getDirectUpdates,
   hasDirectUpdates,
   needsHostUpdate,
 } from './ReactFiberDirectUpdates';
+import {commitEarlyRender} from './ReactFiberEarlyRender';
 import {
   getFirstChildInFinishedTree,
   getSiblingInFinishedTree,
@@ -150,7 +153,12 @@ export function commitHostUpdate(
   }
 }
 
-function commitDirectUpdate(leaf: Fiber, nextProps: any): void {
+function commitDirectUpdate(
+  leaf: Fiber,
+  nextProps: any,
+  work: Fiber | null,
+  permanentParent: Fiber | null,
+): void {
   if (leaf.tag === HostText) {
     commitHostTextUpdate(leaf, nextProps, leaf.memoizedProps);
   } else if (
@@ -158,6 +166,8 @@ function commitDirectUpdate(leaf: Fiber, nextProps: any): void {
     needsHostUpdate(leaf.type, leaf.memoizedProps, nextProps)
   ) {
     commitHostUpdate(leaf, nextProps, leaf.memoizedProps);
+  } else if (work !== null) {
+    commitEarlyRender(leaf, work, permanentParent);
   }
   // There's no other fiber for this commit, and effects can look at the props.
   leaf.pendingProps = nextProps;
@@ -179,16 +189,17 @@ export function commitDirectUpdates(
   let i = start;
   while (i < updates.length) {
     if (beforeIndex !== Infinity) {
-      let child: Fiber = updates[i];
-      while (child.return !== null && child.return !== permanentParent) {
-        child = child.return;
-      }
-      if (child.index >= beforeIndex) {
+      if (getChildOf(permanentParent, updates[i]).index >= beforeIndex) {
         break;
       }
     }
-    commitDirectUpdate(updates[i], updates[i + 1]);
-    i += 2;
+    commitDirectUpdate(
+      updates[i],
+      updates[i + 1],
+      updates[i + 2],
+      permanentParent,
+    );
+    i += DirectUpdateLength;
   }
   return i;
 }
