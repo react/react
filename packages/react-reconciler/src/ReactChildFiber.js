@@ -599,6 +599,10 @@ function createChildReconciler(
       ) {
         // Move based on index
         const existing = useFiber(current, element.props);
+        if (enableOptimisticKey) {
+          // If the old key was optimistic we need to now save the real one.
+          existing.key = element.key;
+        }
         coerceRef(existing, element);
         existing.return = returnFiber;
         if (__DEV__) {
