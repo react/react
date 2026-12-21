@@ -43,6 +43,47 @@ describe('ReactDOMDirectUpdates', () => {
 
   const render = element => act(() => root.render(element));
 
+  // @gate enablePermanentTree
+  it('does not compare first if the structure changed the last time', async () => {
+    const {jsx} = require('react/jsx-runtime');
+    let reads = 0;
+    const App = ({isOpen, text}) => {
+      const counted = jsx('i', {
+        get title() {
+          reads++;
+          return 'same';
+        },
+      });
+      return (
+        <div>
+          <section>
+            {counted}
+            {isOpen ? <b>open</b> : null}
+            {text}
+          </section>
+        </div>
+      );
+    };
+    const update = async props => {
+      reads = 0;
+      await render(<App {...props} />);
+      return reads;
+    };
+    await update({isOpen: false, text: 'a'});
+    // The first time, it only finds out after comparing it.
+    const first = await update({isOpen: true, text: 'a'});
+    const second = await update({isOpen: false, text: 'a'});
+    expect(second).toBeLessThan(first);
+    expect(await update({isOpen: true, text: 'a'})).toBe(second);
+    expect(container.textContent).toBe('opena');
+    // If only the text changes, it goes back to updating it without fibers.
+    await update({isOpen: true, text: 'b'});
+    const section = container.querySelector('section');
+    await update({isOpen: true, text: 'c'});
+    expect(container.textContent).toBe('openc');
+    expect(container.querySelector('section')).toBe(section);
+  });
+
   it('does not compare nested elements again at every level', async () => {
     const {jsx} = require('react/jsx-runtime');
     let reads = 0;

@@ -281,6 +281,21 @@ function updateChildren(
   return child === null ? status : NeedsFiber;
 }
 
+// Called if a child was added, removed or moved. That often happens in every update,
+// for example if something is shown every other time. So the next time, everything
+// around it gets a fiber without comparing what's in it first.
+export function markStructureChanged(permanentParent: Fiber): void {
+  let fiber: Fiber | null = permanentParent;
+  while (
+    fiber !== null &&
+    canHaveDirectUpdates(fiber) &&
+    (fiber.mode & (NeedsFiberMode | NeedsFiberOnceMode)) === NoMode
+  ) {
+    fiber.mode |= NeedsFiberOnceMode;
+    fiber = fiber.return;
+  }
+}
+
 // A list that isn't used is only cleared, so that this doesn't allocate for what
 // turns out to need a fiber.
 let unusedList: DirectUpdates = [];

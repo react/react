@@ -80,6 +80,7 @@ import {
   hasSameAttributes,
   isText,
   rendersNothing,
+  markStructureChanged,
   updateDirectly,
 } from './ReactFiberDirectUpdates';
 import {canSkipUpdate} from './ReactFiberConfig';
@@ -2540,6 +2541,7 @@ export function reconcileChildrenInPlace(
     // Something was added, removed or moved.
     workInProgress.child = firstChild;
     clearDirectUpdates(workInProgress);
+    markStructureChanged(current);
     return false;
   }
   // If nothing changed, it shares its children with the current fiber.
