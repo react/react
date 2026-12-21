@@ -323,9 +323,8 @@ describe('ReactResumingRegressions', () => {
     startTransition(() => setA(1));
     await waitFor(['A1']);
     ReactNoop.flushSync(() => setOrder('ba'));
-    await waitForAll(
-      gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['A1'],
-    );
+    // With one permanent tree, nothing else had to render, so it's finished.
+    await waitForAll(gate(flags => flags.enablePermanentTree) ? [] : ['A1']);
     expect(root).toMatchRenderedOutput(
       <>
         <span prop="b" />

@@ -17,7 +17,9 @@ export const alwaysThrottleRetries: boolean = __VARIANT__;
 export const disableLegacyContextForFunctionComponents: boolean = __VARIANT__;
 export const disableSchedulerTimeoutInWorkLoop: boolean = __VARIANT__;
 export const enableNoCloningMemoCache: boolean = __VARIANT__;
-export const enablePermanentTree: boolean = __VARIANT__;
+// Always on here, so that it's also tested without the next one. Other channels
+// test with both off.
+export const enablePermanentTree: boolean = true;
 export const enableResumingInterruptedRenders: boolean = __VARIANT__;
 export const enableObjectFiber: boolean = __VARIANT__;
 export const enableRetryLaneExpiration: boolean = __VARIANT__;
