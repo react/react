@@ -2396,8 +2396,7 @@ export function startViewTransition(
         }
       }
     };
-    transition.ready.then(readyCallback, handleError);
-    transition.finished.finally(() => {
+    const onFinished = () => {
       for (let i = 0; i < viewTransitionAnimations.length; i++) {
         // In Safari, we need to manually cancel all manually started animations
         // or it'll block or interfer with future transitions.
@@ -2413,7 +2412,9 @@ export function startViewTransition(
         finishedAnimation();
       }
       passiveCallback();
-    });
+    };
+    transition.ready.then(readyCallback, handleError);
+    transition.finished.then(onFinished, onFinished);
     return transition;
   } catch (x) {
     // We use the error as feature detection.
@@ -2841,8 +2842,7 @@ export function startGestureTransition(
         }
       }
     };
-    transition.ready.then(readyForAnimations, handleError);
-    transition.finished.finally(() => {
+    const onFinished = () => {
       for (let i = 0; i < viewTransitionAnimations.length; i++) {
         // In Safari, we need to manually cancel all manually started animations
         // or it'll block or interfer with future transitions.
@@ -2864,7 +2864,9 @@ export function startGestureTransition(
         // we cover cases when something else stops it early.
         finishedAnimation();
       }
-    });
+    };
+    transition.ready.then(readyForAnimations, handleError);
+    transition.finished.then(onFinished, onFinished);
     return transition;
   } catch (x) {
     // We use the error as feature detection.
@@ -2891,7 +2893,10 @@ export function addViewTransitionFinishedListener(
   transition: RunningViewTransition,
   callback: () => void,
 ) {
-  transition.finished.finally(callback);
+  const onFinished = () => {
+    callback();
+  };
+  transition.finished.then(onFinished, onFinished);
 }
 
 interface ViewTransitionPseudoElementType extends mixin$Animatable {

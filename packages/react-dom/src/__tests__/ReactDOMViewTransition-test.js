@@ -1989,6 +1989,170 @@ describe('ReactDOMViewTransition', () => {
           expect(errors[0].message).toBe(message);
         }
       });
+
+      // @gate enableViewTransition
+      it('does not produce an unhandled rejection when transition.finished rejects', async () => {
+        const error = new DOMException(
+          'Transition was aborted because of invalid state. Document hidden',
+          'InvalidStateError',
+        );
+        const cancelAnimation = jest.fn();
+        Element.prototype.getAnimations = function () {
+          return [
+            {
+              cancel: cancelAnimation,
+              effect: {
+                pseudoElement: '::view-transition-group(root)',
+                getKeyframes() {
+                  return [];
+                },
+              },
+            },
+          ];
+        };
+
+        let rejectFinished;
+        let callCount = 0;
+        const startViewTransitionSpy = jest.fn(({update}) => {
+          update();
+          callCount++;
+          if (callCount === 1) {
+            return {
+              ready: Promise.resolve(),
+              finished: new Promise((resolve, reject) => {
+                rejectFinished = reject;
+              }),
+              skipTransition() {},
+            };
+          }
+          return {
+            ready: Promise.resolve(),
+            finished: Promise.resolve(),
+            skipTransition() {},
+          };
+        });
+        document.startViewTransition = startViewTransitionSpy;
+
+        const onEnterCleanup = jest.fn();
+        const onEffect = jest.fn();
+        function App({show}) {
+          React.useEffect(() => {
+            onEffect(show);
+          }, [show]);
+          if (!show) {
+            return null;
+          }
+          return (
+            <ViewTransition onEnter={() => onEnterCleanup}>
+              <div>Hello</div>
+            </ViewTransition>
+          );
+        }
+
+        const root = ReactDOMClient.createRoot(container);
+        await act(() => {
+          root.render(<App show={false} />);
+        });
+        onEffect.mockClear();
+
+        await act(() => {
+          startTransition(() => {
+            root.render(<App show={true} />);
+          });
+        });
+        expect(startViewTransitionSpy).toHaveBeenCalledTimes(1);
+
+        await act(() => {
+          rejectFinished(error);
+        });
+
+        expect(cancelAnimation).toHaveBeenCalledTimes(1);
+        expect(onEffect).toHaveBeenCalledWith(true);
+        expect(onEnterCleanup).toHaveBeenCalledTimes(1);
+        expect(onEnterCleanup.mock.calls[0]).toEqual([]);
+
+        // A subsequent ViewTransition is not blocked by a stale __reactViewTransition.
+        await act(() => {
+          startTransition(() => {
+            root.render(<App show={false} />);
+          });
+        });
+        expect(startViewTransitionSpy).toHaveBeenCalledTimes(2);
+        expect(container.textContent).toBe('');
+      });
+
+      // @gate enableViewTransition && enableGestureTransition
+      it('does not produce an unhandled rejection when a gesture transition finished promise rejects', async () => {
+        const error = new DOMException(
+          'Transition was aborted because of invalid state. Document hidden',
+          'InvalidStateError',
+        );
+        const cancelAnimation = jest.fn();
+        Element.prototype.animate = function () {
+          return {
+            cancel: cancelAnimation,
+            pause() {},
+            finished: Promise.resolve(),
+          };
+        };
+
+        let rejectFinished;
+        const startViewTransitionSpy = jest.fn(({update}) => {
+          update();
+          return {
+            ready: Promise.resolve(),
+            finished: new Promise((resolve, reject) => {
+              rejectFinished = reject;
+            }),
+            skipTransition() {},
+          };
+        });
+        document.startViewTransition = startViewTransitionSpy;
+
+        const onGestureCleanup = jest.fn();
+        let setOptimisticShow;
+        function App() {
+          const [show, _setOptimisticShow] = React.useOptimistic(false);
+          setOptimisticShow = _setOptimisticShow;
+          return (
+            <Activity mode={show ? 'visible' : 'hidden'}>
+              <ViewTransition onGestureExit={() => onGestureCleanup}>
+                <div>Hello</div>
+              </ViewTransition>
+            </Activity>
+          );
+        }
+
+        const timeline = {
+          currentTime: 0,
+          animate() {},
+        };
+
+        const root = ReactDOMClient.createRoot(container);
+        await act(() => {
+          root.render(<App />);
+        });
+
+        let stopGesture;
+        await act(() => {
+          stopGesture = React.unstable_startGestureTransition(timeline, () => {
+            setOptimisticShow(true);
+          });
+        });
+        expect(startViewTransitionSpy).toHaveBeenCalledTimes(1);
+
+        await act(() => {
+          rejectFinished(error);
+        });
+
+        expect(cancelAnimation).toHaveBeenCalledTimes(1);
+        expect(onGestureCleanup).toHaveBeenCalledTimes(1);
+        expect(onGestureCleanup.mock.calls[0]).toEqual([]);
+
+        await act(() => {
+          stopGesture();
+        });
+      });
     });
 
     // @gate enableViewTransition
