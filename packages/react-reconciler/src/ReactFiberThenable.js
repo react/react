@@ -443,9 +443,10 @@ function areSameKeyPath(a: Fiber, b: Fiber): boolean {
   ) {
     return false;
   }
-  if (a.tag === HostRoot && a.stateNode !== b.stateNode) {
-    // These are both roots but they're different roots so they're not in the same tree.
-    return false;
+  if (a.tag === HostRoot) {
+    // If they're different roots, they're not in the same tree. A root can have
+    // another fiber in every render.
+    return a.stateNode === b.stateNode;
   }
   if (a.return === null || b.return === null) {
     return false;
