@@ -3086,7 +3086,19 @@ function updateDehydratedSuspenseComponent(
       // Flushing now would cause onRecoverableError to receive the same
       // failure on each retry.
 
-      workInProgress.child = current.child;
+      // Mount the fallback children so interactive elements (Cancel, Retry
+      // buttons) get event listeners attached. The DOM is already in place
+      // from the server, so hydration will attach listeners without
+      // re-inserting nodes or restarting CSS animations.
+      const nextPrimaryChildren = nextProps.children;
+      const nextFallbackChildren = nextProps.fallback;
+      const fallbackChildFragment = mountSuspenseFallbackChildren(
+        workInProgress,
+        nextPrimaryChildren,
+        nextFallbackChildren,
+        renderLanes,
+      );
+
       workInProgress.flags |= DidCapture;
       const nextState: SuspenseState = {
         dehydrated: suspenseState.dehydrated,
@@ -3097,7 +3109,7 @@ function updateDehydratedSuspenseComponent(
         keptServerFallback: true,
       };
       workInProgress.memoizedState = nextState;
-      return null;
+      return fallbackChildFragment;
     } else {
       // Suspended but we should no longer be in dehydrated mode.
       // Therefore we now have to render the fallback.
