@@ -114,6 +114,8 @@ function lazyInitializer<T>(payload: Payload<T>): T {
       return lazyInitializer(payload);
     }
     if (thenable.status === 'rejected') {
+      // Prevent unhandled rejection warnings on the underlying promise.
+      thenable.then(noop, noop);
       const error = thenable.reason;
       const rejected: RejectedPayload = payload as any;
       rejected._status = Rejected;
