@@ -3086,10 +3086,14 @@ function updateDehydratedSuspenseComponent(
       // Flushing now would cause onRecoverableError to receive the same
       // failure on each retry.
 
+      // Enter hydration mode so mountSuspenseFallbackChildren creates DOM
+      // nodes that are properly hydrated rather than detached. The DOM is
+      // already in place from the server, so hydration will attach event
+      // listeners without re-inserting nodes or restarting CSS animations.
+      enterHydrationState(workInProgress);
+
       // Mount the fallback children so interactive elements (Cancel, Retry
-      // buttons) get event listeners attached. The DOM is already in place
-      // from the server, so hydration will attach listeners without
-      // re-inserting nodes or restarting CSS animations.
+      // buttons) get event listeners attached.
       const nextPrimaryChildren = nextProps.children;
       const nextFallbackChildren = nextProps.fallback;
       const fallbackChildFragment = mountSuspenseFallbackChildren(
