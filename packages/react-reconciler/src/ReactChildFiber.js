@@ -81,6 +81,9 @@ import {
   isText,
   rendersNothing,
   markStructureChanged,
+  getChildrenOfFragment,
+  isSameFragment,
+  unwrapTopLevelFragment,
   updateDirectly,
 } from './ReactFiberDirectUpdates';
 import {canSkipUpdate} from './ReactFiberConfig';
@@ -2426,9 +2429,10 @@ function compareWithProps(child: Fiber, nextProps: any): 0 | 1 | 2 {
 export function reconcileChildrenInPlace(
   current: Fiber,
   workInProgress: Fiber,
-  nextChildren: any,
+  children: any,
   lanes: Lanes,
 ): boolean {
+  const nextChildren = unwrapTopLevelFragment(children);
   if (typeof nextChildren !== 'object' || nextChildren === null) {
     return false;
   }
@@ -2458,7 +2462,13 @@ export function reconcileChildrenInPlace(
     let isUnchanged;
     let didCompareProps = false;
     if (typeof nextChild === 'object') {
-      if (nextChild.$$typeof === REACT_ELEMENT_TYPE) {
+      if (child.ref === null && isSameFragment(child, nextChild)) {
+        nextProps = getChildrenOfFragment(nextChild);
+        isUnchanged =
+          child.memoizedProps === nextProps &&
+          !mayHaveContextChange &&
+          !includesSomeLane(child.lanes | child.childLanes, lanes);
+      } else if (nextChild.$$typeof === REACT_ELEMENT_TYPE) {
         if (
           child.key !== nextChild.key ||
           child.elementType !== nextChild.type ||
@@ -2478,13 +2488,6 @@ export function reconcileChildrenInPlace(
             : NeedsWork;
         isUnchanged = comparison === Unchanged;
         didCompareProps = comparison === HasDifferentProps;
-      } else if (
-        isArray(nextChild) &&
-        child.tag === Fragment &&
-        child.key === null
-      ) {
-        nextProps = nextChild;
-        isUnchanged = false;
       } else {
         break;
       }

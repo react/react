@@ -43,6 +43,46 @@ describe('ReactDOMDirectUpdates', () => {
 
   const render = element => act(() => root.render(element));
 
+  it('keeps the elements and state inside of fragments and nested lists', async () => {
+    const Counter = () => {
+      const [count, setCount] = React.useState(0);
+      return <button onClick={() => setCount(count + 1)}>{count}</button>;
+    };
+    const App = ({value, items}) => (
+      <div>
+        <h1>{value}</h1>
+        {items.map(item => (
+          <p key={item} title={value}>
+            {item}
+          </p>
+        ))}
+        <>
+          <b>{value}</b>
+          <React.Fragment key="a">
+            <i>{value}</i>
+            <Counter />
+          </React.Fragment>
+        </>
+        <>{0}</>
+      </div>
+    );
+    await render(<App value="a" items={[1, 2]} />);
+    const nodes = Array.from(container.querySelectorAll('*'));
+    await act(() => container.querySelector('button').click());
+    await render(<App value="b" items={[1, 2]} />);
+    await render(<App value="c" items={[1, 2]} />);
+    expect(container.innerHTML).toBe(
+      '<div><h1>c</h1><p title="c">1</p><p title="c">2</p>' +
+        '<b>c</b><i>c</i><button>1</button>0</div>',
+    );
+    expect(Array.from(container.querySelectorAll('*'))).toEqual(nodes);
+    await render(<App value="d" items={[2, 3]} />);
+    expect(container.innerHTML).toBe(
+      '<div><h1>d</h1><p title="d">2</p><p title="d">3</p>' +
+        '<b>d</b><i>d</i><button>1</button>0</div>',
+    );
+  });
+
   // @gate enablePermanentTree
   it('does not compare first if the structure changed the last time', async () => {
     const {jsx} = require('react/jsx-runtime');
@@ -364,6 +404,9 @@ describe('ReactDOMDirectUpdates', () => {
       if (roll > 8) {
         node.type = Object.keys(kinds)[random(4)];
         node.props = {value: random(3)};
+      } else if (roll === 8) {
+        node.type = random(2) === 0 ? 'fragment' : 'array';
+        node.props = {};
       }
       if (node.type !== 'input') {
         const count = random(4);
@@ -417,8 +460,14 @@ describe('ReactDOMDirectUpdates', () => {
       if (node.isStatic && node.element) {
         return node.element;
       }
-      const type = kinds[node.type] || node.type;
-      const props = {...node.props};
+      if (node.type === 'array') {
+        return node.children.map(toElement);
+      }
+      const type =
+        node.type === 'fragment'
+          ? React.Fragment
+          : kinds[node.type] || node.type;
+      const props = node.type === 'fragment' ? {} : {...node.props};
       if (node.key !== null) {
         props.key = node.key;
       }

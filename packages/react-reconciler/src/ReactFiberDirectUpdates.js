@@ -13,7 +13,7 @@ import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import hasOwnProperty from 'shared/hasOwnProperty';
 import isArray from 'shared/isArray';
 import is from 'shared/objectIs';
-import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
+import {REACT_ELEMENT_TYPE, REACT_FRAGMENT_TYPE} from 'shared/ReactSymbols';
 
 import {
   canSkipUpdate,
@@ -24,7 +24,9 @@ import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {HostUpdate, NoFlags} from './ReactFiberFlags';
 import {NeedsFiberMode, NeedsFiberOnceMode, NoMode} from './ReactTypeOfMode';
 import {
+  ContextProvider,
   ForwardRef,
+  Fragment,
   FunctionComponent,
   HostComponent,
   HostText,
@@ -41,21 +43,32 @@ import {
 // The permanent fiber of an element or text, followed by its next props.
 type DirectUpdates = Array<any>;
 
-// Host components have no update queue, and function components no instance.
+// Function components have no instance, and the others no update queue.
+function isStoredOnInstance(fiber: Fiber): boolean {
+  switch (fiber.tag) {
+    case FunctionComponent:
+    case ForwardRef:
+    case SimpleMemoComponent:
+      return true;
+    default:
+      return false;
+  }
+}
+
 export function getDirectUpdates(workInProgress: Fiber): DirectUpdates {
-  return workInProgress.tag === HostComponent
-    ? (workInProgress.updateQueue as any)
-    : workInProgress.stateNode;
+  return isStoredOnInstance(workInProgress)
+    ? workInProgress.stateNode
+    : (workInProgress.updateQueue as any);
 }
 
 function setDirectUpdates(
   workInProgress: Fiber,
   updates: DirectUpdates | null,
 ): void {
-  if (workInProgress.tag === HostComponent) {
-    workInProgress.updateQueue = updates;
-  } else {
+  if (isStoredOnInstance(workInProgress)) {
     workInProgress.stateNode = updates;
+  } else {
+    workInProgress.updateQueue = updates;
   }
 }
 
@@ -74,6 +87,8 @@ export function canHaveDirectUpdates(parent: Fiber): boolean {
     case FunctionComponent:
     case ForwardRef:
     case SimpleMemoComponent:
+    case Fragment:
+    case ContextProvider:
       // DevTools wants to know about every element that changes.
       return !isDevToolsPresent;
     default:
@@ -158,7 +173,10 @@ function updateElement(
     fiber.mode &= ~NeedsFiberOnceMode;
     return NeedsFiber;
   }
-  const status = updateChangedElement(fiber, prevProps, nextProps, updates);
+  const status =
+    fiber.tag === Fragment
+      ? updateFragment(fiber, nextProps, updates)
+      : updateChangedElement(fiber, prevProps, nextProps, updates);
   if (status === AlwaysNeedsFiber) {
     fiber.mode |= NeedsFiberMode;
   } else if (status === NeedsFiber) {
@@ -176,7 +194,6 @@ function updateChangedElement(
   updates: DirectUpdates,
 ): DirectUpdateStatus {
   if (
-    !canSkipUpdate(fiber.type) ||
     fiber.memoizedState !== null ||
     prevProps.dangerouslySetInnerHTML != null ||
     nextProps.dangerouslySetInnerHTML != null
@@ -210,7 +227,12 @@ function updateChangedElement(
   }
   // If something below it changed, it needs the next props as well. Otherwise, it
   // would look unchanged if the previous ones are rendered again.
-  if (didChildrenChange || !hasSameAttributes(prevProps, nextProps)) {
+  if (
+    didChildrenChange ||
+    // It does more than to update its attributes.
+    !canSkipUpdate(fiber.type) ||
+    !hasSameAttributes(prevProps, nextProps)
+  ) {
     if (maySuspendCommit(fiber.type, nextProps)) {
       return AlwaysNeedsFiber;
     }
@@ -220,11 +242,59 @@ function updateChangedElement(
   return Unchanged;
 }
 
-function updateChildren(
-  parent: Fiber,
+// Its props are its children.
+function updateFragment(
+  fiber: Fiber,
   nextChildren: any,
   updates: DirectUpdates,
 ): DirectUpdateStatus {
+  if (fiber.ref !== null) {
+    return AlwaysNeedsFiber;
+  }
+  const status = updateChildren(fiber, nextChildren, updates);
+  if (status === UpdatedDirectly) {
+    updates.push(fiber, nextChildren);
+  }
+  return status;
+}
+
+// Whether a child still is the fragment or nested array that has this fiber.
+export function isSameFragment(fiber: Fiber, nextChild: any): boolean {
+  return (
+    fiber.tag === Fragment &&
+    typeof nextChild === 'object' &&
+    nextChild !== null &&
+    (isArray(nextChild)
+      ? fiber.key === null
+      : nextChild.$$typeof === REACT_ELEMENT_TYPE &&
+        nextChild.type === REACT_FRAGMENT_TYPE &&
+        nextChild.key === fiber.key &&
+        nextChild.props.ref === undefined)
+  );
+}
+
+// If all that something returns is a fragment without a key, its children are the
+// children of the parent. They don't have a fiber in between.
+export function unwrapTopLevelFragment(children: any): any {
+  return typeof children === 'object' &&
+    children !== null &&
+    children.type === REACT_FRAGMENT_TYPE &&
+    children.key === null &&
+    children.props.ref === undefined
+    ? children.props.children
+    : children;
+}
+
+export function getChildrenOfFragment(nextChild: any): any {
+  return isArray(nextChild) ? nextChild : nextChild.props.children;
+}
+
+function updateChildren(
+  parent: Fiber,
+  children: any,
+  updates: DirectUpdates,
+): DirectUpdateStatus {
+  const nextChildren = unwrapTopLevelFragment(children);
   const isList = isArray(nextChildren);
   const count = isList ? nextChildren.length : 1;
   let status: DirectUpdateStatus = Unchanged;
@@ -267,6 +337,21 @@ function updateChildren(
         return AlwaysNeedsFiber;
       }
       childStatus = updateElement(child, nextChild.props, updates);
+      if (childStatus > UpdatedDirectly) {
+        return childStatus;
+      }
+    } else if (child.tag === Fragment) {
+      if (
+        !isSameFragment(child, nextChild) ||
+        (__DEV__ && nextChild._debugInfo != null)
+      ) {
+        return NeedsFiber;
+      }
+      childStatus = updateElement(
+        child,
+        getChildrenOfFragment(nextChild),
+        updates,
+      );
       if (childStatus > UpdatedDirectly) {
         return childStatus;
       }
@@ -319,7 +404,7 @@ export function updateDirectly(
   if (child.tag === HostText) {
     status = UpdatedDirectly;
     updates.push(child, nextProps);
-  } else if (child.tag === HostComponent) {
+  } else if (child.tag === HostComponent || child.tag === Fragment) {
     status = updateElement(child, nextProps, updates);
     // This one gets its fiber right away.
     child.mode &= ~NeedsFiberOnceMode;
