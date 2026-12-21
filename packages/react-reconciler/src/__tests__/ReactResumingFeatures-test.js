@@ -284,4 +284,192 @@ describe('ReactResumingFeatures', () => {
     await waitForAll([]);
     expect(root).toMatchRenderedOutput('done');
   });
+
+  describe('what is kept behind a fallback', () => {
+    function createData() {
+      let resolve;
+      const promise = new Promise(r => (resolve = r));
+      return {
+        Data: () => <i>{React.use(promise)}</i>,
+        resolve: () => resolve('data'),
+      };
+    }
+
+    it('is dropped if the boundary shows something else', async () => {
+      const {Data, resolve} = createData();
+      let created = 0;
+      const Stateful = React.memo(() => {
+        const [id] = React.useState(() => ++created);
+        return <b>{id}</b>;
+      });
+      const App = ({isOpen}) => (
+        <React.Suspense fallback="loading">
+          {isOpen ? (
+            <>
+              <Stateful />
+              <Data />
+            </>
+          ) : null}
+        </React.Suspense>
+      );
+      const root = ReactNoop.createRoot();
+      await act(() => root.render(<App isOpen={true} />));
+      await act(() => root.render(<App isOpen={false} />));
+      expect(root).toMatchRenderedOutput(null);
+      const before = created;
+      await act(() => resolve());
+      await act(() => root.render(<App isOpen={true} />));
+      // It was closed since, so this is a new one.
+      expect(created).toBe(before + 1);
+    });
+
+    it('is not shown with an update that it never got', async () => {
+      const {Data, resolve} = createData();
+      let store = 'old';
+      const listeners = new Set();
+      class Subscribed extends React.Component {
+        state = {value: store};
+        UNSAFE_componentWillMount() {
+          this.listener = () => this.setState({value: store});
+          listeners.add(this.listener);
+        }
+        componentDidMount() {
+          mounted.push(this.state.value);
+        }
+        render() {
+          return <b>{this.state.value}</b>;
+        }
+      }
+      const mounted = [];
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <React.Suspense fallback="loading">
+            <Subscribed />
+            <Data />
+          </React.Suspense>,
+        ),
+      );
+      if (__DEV__) {
+        // It says that an update to something that hasn't mounted is lost.
+        spyOnDev(console, 'error').mockImplementation(() => {});
+      }
+      await act(() => {
+        store = 'new';
+        listeners.forEach(listener => listener());
+      });
+      if (__DEV__) {
+        console.error.mockRestore();
+      }
+      await act(() => resolve());
+      expect(mounted).toEqual(['new']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <b>new</b>
+          <i>data</i>
+        </>,
+      );
+    });
+
+    it('renders again after an error', async () => {
+      const first = createData();
+      const second = createData();
+      let source = 'old';
+      let shouldThrow = false;
+      const Reads = () => <b>{source}</b>;
+      const Throws = () => {
+        if (shouldThrow) {
+          shouldThrow = false;
+          throw new Error('Changed while it rendered');
+        }
+        return null;
+      };
+      // It mounts once the data is there.
+      const First = () => (
+        <>
+          {first.Data()}
+          <Throws />
+        </>
+      );
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <>
+            <React.Suspense fallback="loading">
+              <First />
+            </React.Suspense>
+            <React.Suspense fallback="loading">
+              <Reads />
+              <second.Data />
+            </React.Suspense>
+          </>,
+        ),
+      );
+      // It says that it could recover.
+      const spy = jest.spyOn(console, 'error').mockImplementation(() => {});
+      await act(() => {
+        source = 'new';
+        shouldThrow = true;
+        first.resolve();
+        second.resolve();
+      });
+      spy.mockRestore();
+      expect(root).toMatchRenderedOutput(
+        <>
+          <i>data</i>
+          <b>new</b>
+          <i>data</i>
+        </>,
+      );
+    });
+
+    // @gate !disableLegacyContext
+    it('gets the legacy context from when it is shown', async () => {
+      const {Data, resolve} = createData();
+      let provider;
+      class Provider extends React.Component {
+        static childContextTypes = {theme: () => null};
+        state = {theme: 'light'};
+        getChildContext() {
+          return {theme: this.state.theme};
+        }
+        render() {
+          provider = this;
+          return this.props.children;
+        }
+      }
+      class Consumer extends React.Component {
+        static contextTypes = {theme: () => null};
+        render() {
+          return <b>{this.context.theme}</b>;
+        }
+      }
+      if (__DEV__) {
+        // Legacy context is deprecated.
+        spyOnDev(console, 'error').mockImplementation(() => {});
+      }
+      const root = ReactNoop.createRoot();
+      await act(() =>
+        root.render(
+          <Provider>
+            <React.Suspense fallback="loading">
+              <Consumer />
+              <Data />
+            </React.Suspense>
+          </Provider>,
+        ),
+      );
+      await act(() => provider.setState({theme: 'dark'}));
+      await act(() => resolve());
+      if (__DEV__) {
+        console.error.mockRestore();
+      }
+      expect(root).toMatchRenderedOutput(
+        <>
+          <b>dark</b>
+          <i>data</i>
+        </>,
+      );
+    });
+  });
 });

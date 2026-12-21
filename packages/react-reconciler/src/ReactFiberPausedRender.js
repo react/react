@@ -14,6 +14,7 @@ import type {Lane, Lanes} from './ReactFiberLane';
 import type {RetryQueue} from './ReactFiberSuspenseComponent';
 
 import {
+  disableLegacyContext,
   enablePermanentTree,
   enableProfilerTimer,
   enableResumingInterruptedRenders,
@@ -47,6 +48,7 @@ import {
   suspenseStackCursor,
 } from './ReactFiberSuspenseContext';
 import {findFirstSuspended} from './ReactFiberSuspenseComponent';
+import {getIsHydrating} from './ReactFiberHydrationContext';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import {readsChangedStore} from './ReactFiberStoreSnapshot';
 import {
@@ -473,6 +475,14 @@ function restoreFields(fiber: Fiber, fields: {[string]: any}): void {
   fiber.flags &= ~(DidCapture | ShouldCapture | ScheduleRetry | Incomplete);
 }
 
+function isDehydrated(boundary: Fiber | null): boolean {
+  return (
+    boundary !== null &&
+    boundary.memoizedState !== null &&
+    boundary.memoizedState.dehydrated !== null
+  );
+}
+
 // Called when a boundary has captured something, before it begins again.
 export function markCaptured(boundary: Fiber): void {
   if (!enableResumingInterruptedRenders) {
@@ -483,6 +493,7 @@ export function markCaptured(boundary: Fiber): void {
   if (
     boundary.tag === SuspenseComponent &&
     boundary.memoizedState === null &&
+    !isDehydrated(boundary.alternate) &&
     primaryChild !== null &&
     primaryChild.tag === OffscreenComponent &&
     primaryChild.child !== null &&
@@ -966,6 +977,11 @@ function reuseOnlyChildren(
 
 // If something suspends while it mounts, a boundary shows its fallback. When the
 // data is there, what's next to it doesn't have to mount again.
+//
+// It's dropped if the boundary commits something else, if there was an error, and by
+// Fast Refresh. It's never used to hydrate, or kept from a boundary that isn't hydrated
+// yet, because it has its own nodes. If something in it changed since, only that
+// renders again, see continueBehindFallback.
 type KeptBehindFallback = {
   isDeferred: boolean,
   firstChild: Fiber,
@@ -976,9 +992,15 @@ type KeptBehindFallback = {
 // By the permanent fiber of the boundary.
 let keptBehindFallback: WeakMap<Fiber, KeptBehindFallback> = new WeakMap();
 
-// Fast Refresh can't find the old versions of components in there.
-export function discardKeptBehindFallbacks(): void {
+export function discardAllBehindFallbacks(): void {
   keptBehindFallback = new WeakMap();
+}
+
+// Called when a boundary commits without its fallback.
+export function discardBehindFallback(boundary: Fiber): void {
+  if (enableResumingInterruptedRenders) {
+    keptBehindFallback.delete(getPermanentFiber(boundary));
+  }
 }
 
 function keepBehindFallbacks(render: PausedRender, isDeferred: boolean): void {
@@ -1015,6 +1037,23 @@ function hasDifferentContext(fiber: Fiber): boolean {
   return false;
 }
 
+// Nothing remembers which value it had.
+function usesLegacyContext(fiber: Fiber): boolean {
+  if (disableLegacyContext) {
+    return false;
+  }
+  switch (fiber.tag) {
+    case FunctionComponent:
+    case SimpleMemoComponent:
+    case ClassComponent:
+      return (
+        fiber.type.contextTypes != null || fiber.type.childContextTypes != null
+      );
+    default:
+      return false;
+  }
+}
+
 function isShowingFallback(fiber: Fiber): boolean {
   return fiber.tag === SuspenseComponent && fiber.memoizedState !== null;
 }
@@ -1042,7 +1081,7 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
     return;
   }
   keptBehindFallback.delete(boundary);
-  if (kept.isDeferred !== isCurrentRenderDeferred) {
+  if (kept.isDeferred !== isCurrentRenderDeferred || getIsHydrating()) {
     return;
   }
   const current = getAttempt();
@@ -1083,7 +1122,10 @@ function continueBehindFallback(boundary: Fiber, parent: Fiber): void {
       hasNewData ||
       kept.notStarted.has(node) ||
       hasDifferentContext(node) ||
-      readsChangedStore(node)
+      readsChangedStore(node) ||
+      // An update to something that never mounted has nowhere to go.
+      node.lanes !== NoLanes ||
+      usesLegacyContext(node)
     ) {
       notStarted.add(node);
       markParentsIncomplete(incomplete, node, kept.firstChild.return);

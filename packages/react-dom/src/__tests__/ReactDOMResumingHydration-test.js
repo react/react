@@ -150,4 +150,52 @@ describe('ReactDOMResumingHydration', () => {
     expect(container.textContent).toBe('1dark');
     expect(container.querySelector('b')).toBe(text);
   });
+
+  it('hydrates a boundary that a transition could not finish before', async () => {
+    let resolve;
+    let setPage;
+    const createApp = isServer => {
+      const loaded = isServer ? null : new Promise(r => (resolve = r));
+      const Page = ({page}) => {
+        if (!isServer) {
+          // Its code hasn't loaded yet.
+          React.use(loaded);
+        }
+        return <span>page {page}</span>;
+      };
+      const Header = React.memo(() => <p id={React.useId()}>header</p>);
+      return function App() {
+        const [page, _setPage] = React.useState('a');
+        setPage = _setPage;
+        return (
+          <div>
+            <React.Suspense fallback="loading">
+              <Header />
+              <h1>Hello, {'world'}</h1>
+              <Page page={page} />
+            </React.Suspense>
+          </div>
+        );
+      };
+    };
+    const ServerApp = createApp(true);
+    const ClientApp = createApp(false);
+    container.innerHTML = ReactDOMServer.renderToString(<ServerApp />);
+    const serverHTML = container.innerHTML;
+    const nodes = Array.from(container.querySelectorAll('div, p, h1, span'));
+    const errors = [];
+    ReactDOMClient.hydrateRoot(container, <ClientApp />, {
+      onRecoverableError: error => errors.push(error.message),
+    });
+    await waitForPaint([]);
+    // What's next to the page mounts, but there are nodes from the server for it.
+    await act(() => React.startTransition(() => setPage('b')));
+    expect(container.innerHTML).toBe(serverHTML);
+    await act(() => resolve());
+    expect(errors).toEqual([]);
+    expect(container.textContent).toBe('headerHello, worldpage b');
+    expect(Array.from(container.querySelectorAll('div, p, h1, span'))).toEqual(
+      nodes,
+    );
+  });
 });

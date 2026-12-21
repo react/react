@@ -20,7 +20,6 @@ import {
   discardUncommittedRenders,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
-import {discardKeptBehindFallbacks} from './ReactFiberPausedRender';
 import {updateContainerSync} from './ReactFiberReconciler';
 import {emptyContextObject} from './ReactFiberLegacyContext';
 import {SyncLane} from './ReactFiberLane';
@@ -195,7 +194,6 @@ export const scheduleRefresh: ScheduleRefresh = (
     flushPendingEffects();
     // They may contain old versions, which we can't find from the current tree.
     discardUncommittedRenders(root);
-    discardKeptBehindFallbacks();
     scheduleFibersWithFamiliesRecursively(
       root.current,
       updatedFamilies,

@@ -64,7 +64,10 @@ import {
   getPermanentFiber,
   getSiblingInFinishedTree,
 } from './ReactFiberPermanentFiber';
-import {markClassInstanceUsed} from './ReactFiberPausedRender';
+import {
+  discardBehindFallback,
+  markClassInstanceUsed,
+} from './ReactFiberPausedRender';
 import {
   FunctionComponent,
   ForwardRef,
@@ -2586,6 +2589,9 @@ function commitMutationEffectsOnFiber(
           current !== null &&
           (current.memoizedState as SuspenseState | null) !== null;
 
+        if (!isShowingFallback) {
+          discardBehindFallback(finishedWork);
+        }
         if (
           enableSuspenseThrottleConfig &&
           isShowingFallback &&

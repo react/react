@@ -441,6 +441,7 @@ import {
   getAttempt,
   trackChangesOfCommit,
   discardPausedRenders,
+  discardAllBehindFallbacks,
   getResumedWorkStatus,
   resumedRender,
   outdatedChildren,
@@ -2177,6 +2178,7 @@ export function discardUncommittedRenders(root: FiberRoot): void {
     }
     root.finishedRender = null;
     discardPausedRenders(root);
+    discardAllBehindFallbacks();
   }
 }
 
