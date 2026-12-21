@@ -1546,6 +1546,82 @@ describe('ReactUse', () => {
     expect(root).toMatchRenderedOutput('BAC');
   });
 
+  // @gate enableOptimisticKey
+  it('keeps the key that replaced optimisticKey when replaying a host component', async () => {
+    function Item({text}) {
+      const [initialText] = useState(text);
+      return initialText + '-' + text;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <div key={React.optimisticKey}>
+          <Item text="b" />
+        </div>,
+      );
+    });
+    expect(root).toMatchRenderedOutput(<div>b-b</div>);
+
+    // The promise suspends the div itself. Replay it with the new key.
+    await act(() => {
+      startTransition(() => {
+        root.render(<div key="b">{Promise.resolve(<Item text="B" />)}</div>);
+      });
+    });
+    expect(root).toMatchRenderedOutput(<div>b-B</div>);
+
+    await act(() => {
+      root.render(
+        <div key="c">
+          <Item text="C" />
+        </div>,
+      );
+    });
+    expect(root).toMatchRenderedOutput(<div>C-C</div>);
+  });
+
+  // @gate enableOptimisticKey
+  it('keeps the committed optimisticKey if a replayed update is abandoned', async () => {
+    const pending = new Promise(() => {});
+    function Item({text}) {
+      const [initialText] = useState(text);
+      if (text === 'B') {
+        Scheduler.log(initialText + '-' + text);
+        throw pending;
+      }
+      return initialText + '-' + text;
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(
+        <div key={React.optimisticKey}>
+          <Item text="b" />
+        </div>,
+      );
+    });
+
+    // The div replays, but its child suspends before B can commit.
+    await act(() => {
+      startTransition(() => {
+        root.render(<div key="b">{Promise.resolve(<Item text="B" />)}</div>);
+      });
+    });
+    assertLog(['b-B']);
+    expect(root).toMatchRenderedOutput(<div>b-b</div>);
+
+    // C should still be able to claim the optimistic state.
+    await act(() => {
+      root.render(
+        <div key="c">
+          <Item text="C" />
+        </div>,
+      );
+    });
+    expect(root).toMatchRenderedOutput(<div>b-C</div>);
+  });
+
   it('basic Context as node', async () => {
     const Context = React.createContext(null);
 
