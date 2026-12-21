@@ -15,6 +15,7 @@ let ReactDOMClient;
 let Scheduler;
 let act;
 let assertLog;
+let assertConsoleErrorDev;
 let waitFor;
 let waitForAll;
 
@@ -34,7 +35,13 @@ describe('ReactDOMEarlyRender', () => {
     ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     Scheduler = require('scheduler');
-    ({act, assertLog, waitFor, waitForAll} = require('internal-test-utils'));
+    ({
+      act,
+      assertLog,
+      assertConsoleErrorDev,
+      waitFor,
+      waitForAll,
+    } = require('internal-test-utils'));
     container = document.createElement('div');
     root = ReactDOMClient.createRoot(container);
   });
@@ -372,6 +379,171 @@ describe('ReactDOMEarlyRender', () => {
     expect(container.textContent).toBe('a:5:4b:11xy:4');
   });
 
+  it('names the component that updates another one while it renders', async () => {
+    let setOther;
+    const Other = () => {
+      const [count, setCount] = React.useState(0);
+      setOther = setCount;
+      return count;
+    };
+    let didUpdate = false;
+    const Culprit = ({value}) => {
+      if (value === 1 && !didUpdate) {
+        didUpdate = true;
+        setOther(1);
+      }
+      return <b>{value}</b>;
+    };
+    await mount(value => {
+      return (
+        <div>
+          <Other />
+          <p>
+            <Culprit value={value} />
+          </p>
+        </div>
+      );
+    }, 0);
+    await act(() => setApp(1));
+    assertConsoleErrorDev([
+      'Cannot update a component (`Other`) while rendering a different component ' +
+        '(`Culprit`). To locate the bad setState() call inside `Culprit`, ' +
+        'follow the stack trace as described in ' +
+        'https://react.dev/link/setstate-in-render\n' +
+        '    in **/ReactDOMEarlyRender-test.js:**:** (at **)\n' +
+        '    in App (at **)',
+    ]);
+    expect(container.textContent).toBe('11');
+  });
+
+  it('attaches and detaches inline refs in the same order as with fibers', async () => {
+    const log = [];
+    const ref = name => node => {
+      log.push((node === null ? '-' : '+') + name);
+    };
+    const refWithCleanup = name => () => {
+      log.push('+' + name);
+      return () => log.push('-' + name);
+    };
+    class Class extends React.Component {
+      render() {
+        return <i ref={ref('in class')}>{this.props.value}</i>;
+      }
+    }
+    const Effect = ({value}) => {
+      React.useLayoutEffect(() => {
+        log.push('layout');
+        return () => log.push('cleanup layout');
+      }, [value]);
+      return value;
+    };
+    const Forwarded = React.forwardRef(({value}, forwarded) => (
+      <u ref={forwarded}>{value}</u>
+    ));
+    const object = React.createRef();
+    await mount(value => {
+      return (
+        <div ref={ref('div')}>
+          <p ref={refWithCleanup('p')}>
+            <b ref={ref('b')}>{value}</b>
+          </p>
+          <Class ref={ref('class')} value={value} />
+          <Effect value={value} />
+          <Forwarded ref={ref('forwarded')} value={value} />
+          <em ref={value % 2 === 0 ? object : ref('em')} />
+        </div>
+      );
+    }, 0);
+    const attached = '+b +p +in class +class layout +forwarded' + ' EM +div';
+    expect(log.splice(0).join(' ')).toBe(attached.replace(' EM', ''));
+    expect(object.current).toBe(container.querySelector('em'));
+    for (let i = 1; i < 4; i++) {
+      await act(() => setApp(i));
+      const isObject = i % 2 === 0;
+      expect(log.splice(0).join(' ')).toBe(
+        [
+          '-b -p -in class -class cleanup layout -forwarded',
+          isObject ? '-em' : '',
+          '-div',
+          attached.replace(' EM', isObject ? '' : ' +em'),
+        ]
+          .filter(Boolean)
+          .join(' '),
+      );
+      expect(object.current).toBe(
+        isObject ? container.querySelector('em') : null,
+      );
+    }
+    await act(() => root.unmount());
+    expect(log.sort()).toEqual(
+      ['-b', '-class', '-div', '-em', '-forwarded', '-in class', '-p']
+        .concat('cleanup layout')
+        .sort(),
+    );
+  });
+
+  it('keeps the state and lifecycle of classes', async () => {
+    const log = [];
+    const instances = {};
+    class Counter extends React.Component {
+      state = {count: 0, derived: null};
+      static getDerivedStateFromProps(props) {
+        return {derived: 'd' + props.value};
+      }
+      render() {
+        instances[this.props.name] = this;
+        log.push('render ' + this.props.name);
+        return (
+          <b title={this.state.derived}>
+            {this.props.name}
+            {this.props.value}
+            {this.state.count}
+          </b>
+        );
+      }
+    }
+    class Pure extends React.PureComponent {
+      render() {
+        log.push('render pure');
+        return <i>{this.props.value}</i>;
+      }
+    }
+    class Updated extends React.Component {
+      componentDidUpdate(prevProps) {
+        log.push(`updated ${prevProps.value} ${this.props.value}`);
+      }
+      render() {
+        return this.props.value;
+      }
+    }
+    await mount(value => {
+      return (
+        <div>
+          <Counter name="a" value={value} />
+          <p>
+            <Counter name="b" value={value} />
+            <Pure value="same" />
+          </p>
+          <Updated value={value} />
+        </div>
+      );
+    }, 0);
+    log.length = 0;
+    await act(() => setApp(1));
+    expect(log.splice(0)).toEqual(['render a', 'render b', 'updated 0 1']);
+    await act(() => instances.b.setState(s => ({count: s.count + 1})));
+    expect(log.splice(0)).toEqual(['render b']);
+    await act(() => {
+      setApp(2);
+      instances.a.setState(s => ({count: s.count + 5}));
+    });
+    expect(log.splice(0)).toEqual(['render a', 'render b', 'updated 1 2']);
+    expect(container.innerHTML).toBe(
+      '<div><b title="d2">a25</b><p><b title="d2">b21</b><i>same</i></p>2</div>',
+    );
+    expect(instances.b.props.value).toBe(2);
+  });
+
   it('runs effects if they have new dependencies', async () => {
     const log = [];
     const Effects = ({value, dependency}) => {
@@ -623,6 +795,26 @@ describe('ReactDOMEarlyRender', () => {
         </div>
       );
     };
+    class Class extends React.Component {
+      state = {previous: null};
+      static getDerivedStateFromProps(props) {
+        return {previous: props.node.text};
+      }
+      render() {
+        return (
+          <div title={this.state.previous} ref={() => {}}>
+            {create(this.props.node)}
+          </div>
+        );
+      }
+    }
+    const Forwarded = React.forwardRef(({node}, ref) => (
+      <section ref={ref}>{create(node)}</section>
+    ));
+    const Compared = React.memo(
+      ({node}) => create(node),
+      (a, b) => a.node === b.node,
+    );
     const types = [
       'div',
       'section',
@@ -634,6 +826,9 @@ describe('ReactDOMEarlyRender', () => {
       WithContext,
       WithEffects,
       WithDerivedState,
+      Class,
+      Forwarded,
+      Compared,
     ];
 
     function create(node) {
@@ -663,7 +858,11 @@ describe('ReactDOMEarlyRender', () => {
           {node.children.length > 0 ? node.children.map(toElement) : node.text}
         </Type>
       ) : (
-        <Type key={node.key} node={node} />
+        <Type
+          key={node.key}
+          node={node}
+          ref={Type === Class || Type === Forwarded ? () => {} : undefined}
+        />
       );
     }
 

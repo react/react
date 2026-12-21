@@ -22,7 +22,12 @@ import shallowEqual from 'shared/shallowEqual';
 
 import {runWithFiberInDEV} from './ReactCurrentFiber';
 import {createWorkInProgress} from './ReactFiber';
-import {renderFunctionComponent} from './ReactFiberBeginWork';
+import {
+  ClassDidBailOut,
+  renderClassComponent,
+  renderForwardRef,
+  renderFunctionComponent,
+} from './ReactFiberBeginWork';
 import {NoFlags, PerformedWork, StaticMask} from './ReactFiberFlags';
 import {
   checkDidRenderIdHook,
@@ -44,7 +49,12 @@ import {
 import {shouldPauseRender} from './ReactFiberWorkLoop';
 import {excludeFromProfilerTimer, getProfilerTime} from './ReactProfilerTimer';
 import {NoMode, ProfileMode} from './ReactTypeOfMode';
-import {FunctionComponent, SimpleMemoComponent} from './ReactWorkTags';
+import {
+  ClassComponent,
+  ForwardRef,
+  FunctionComponent,
+  SimpleMemoComponent,
+} from './ReactWorkTags';
 
 // If a component only returns elements that changed, all that an update has to
 // remember is its next state. So it's rendered while the children of its parent are
@@ -69,21 +79,64 @@ export type EarlyRender = {
   change: number,
   // For the performance track.
   previousProps: any,
+  // A class only has one place for this, so it says which fiber it belongs to.
+  work: Fiber,
+  // Whether shouldComponentUpdate returned false.
+  didBailOut: boolean,
 };
 
 export function isEarlyRenderedType(fiber: Fiber): boolean {
-  return fiber.tag === FunctionComponent || fiber.tag === SimpleMemoComponent;
+  switch (fiber.tag) {
+    case FunctionComponent:
+    case SimpleMemoComponent:
+    case ForwardRef:
+    case ClassComponent:
+      return true;
+    default:
+      return false;
+  }
 }
 
 export function canRenderEarly(fiber: Fiber): boolean {
+  if (fiber.tag === ClassComponent) {
+    const instance = fiber.stateNode;
+    return (
+      (disableLegacyContext ||
+        (fiber.type.contextTypes == null &&
+          fiber.type.childContextTypes == null)) &&
+      // These can update the state while it renders.
+      typeof instance.componentWillReceiveProps !== 'function' &&
+      typeof instance.UNSAFE_componentWillReceiveProps !== 'function' &&
+      typeof instance.componentWillUpdate !== 'function' &&
+      typeof instance.UNSAFE_componentWillUpdate !== 'function'
+    );
+  }
   return (
+    fiber.tag === ForwardRef ||
     disableLegacyContext ||
     disableLegacyContextForFunctionComponents ||
     fiber.type.contextTypes == null
   );
 }
 
+function setEarlyRender(work: Fiber, render: EarlyRender | null): void {
+  if (work.tag === ClassComponent) {
+    work.stateNode.__reactInternalEarlyRender = render;
+  } else {
+    work.stateNode = render;
+  }
+}
+
 function getEarlyRender(work: Fiber): EarlyRender | null {
+  if (work.tag === ClassComponent) {
+    // It's null before the first render.
+    const instance = work.stateNode;
+    const renderOfInstance =
+      instance !== null ? instance.__reactInternalEarlyRender : null;
+    return renderOfInstance != null && renderOfInstance.work === work
+      ? renderOfInstance
+      : null;
+  }
   // It has a list of direct updates once it began.
   const render = work.stateNode;
   return render !== null && !Array.isArray(render) ? render : null;
@@ -112,10 +165,24 @@ export function getEarlyRenderedWork(
     : null;
 }
 
+// Returns the props that it was already rendered with, or null if it wasn't.
+export function getEarlyRenderedProps(current: Fiber): any {
+  const work = current.alternate;
+  if (
+    !isEarlyRenderedType(current) ||
+    work === null ||
+    getEarlyRenderedWork(current, work.pendingProps) === null
+  ) {
+    return null;
+  }
+  return work.pendingProps;
+}
+
 // Returns null if it can't render yet.
 export function renderEarly(
   current: Fiber,
   nextProps: any,
+  nextRef: any,
   renderLanes: Lanes,
   canRenderNow: boolean,
 ): Fiber | null {
@@ -129,6 +196,7 @@ export function renderEarly(
   const work = createWorkInProgress(current, nextProps);
   // For component stacks. It gets the real one if it needs its fiber.
   work.return = current.return;
+  work.ref = nextRef;
   const render: EarlyRender = {
     children: null,
     didThrow: false,
@@ -137,28 +205,35 @@ export function renderEarly(
     lanes: 0,
     change: lastChange,
     previousProps: null,
+    work,
+    didBailOut: false,
   };
   const isProfiling =
     enableProfilerTimer && (work.mode & ProfileMode) !== NoMode;
   const startTime = isProfiling ? getProfilerTime() : 0;
+  const renderComponent =
+    work.tag === ClassComponent
+      ? renderClassComponent
+      : work.tag === ForwardRef
+        ? renderForwardRef
+        : renderFunctionComponent;
   try {
-    render.children = __DEV__
+    const children = __DEV__
       ? runWithFiberInDEV(
           work,
-          renderFunctionComponent,
+          renderComponent,
           current,
           work,
           work.type,
           nextProps,
           renderLanes,
         )
-      : renderFunctionComponent(
-          current,
-          work,
-          work.type,
-          nextProps,
-          renderLanes,
-        );
+      : renderComponent(current, work, work.type, nextProps, renderLanes);
+    if (children === ClassDidBailOut) {
+      render.didBailOut = true;
+    } else {
+      render.children = children;
+    }
     render.lanes = work.lanes;
   } catch (thrownValue) {
     if (thrownValue === SuspenseException) {
@@ -183,12 +258,20 @@ export function renderEarly(
     excludeFromProfilerTimer(duration);
   }
   work.flags |= PerformedWork;
-  work.stateNode = render;
+  setEarlyRender(work, render);
   return work;
 }
 
 export function getEarlyRenderedChildren(work: Fiber): any {
-  return (work.stateNode as EarlyRender).children;
+  return (getEarlyRender(work) as any).children;
+}
+
+export function didBailOut(work: Fiber): boolean {
+  return (getEarlyRender(work) as any).didBailOut;
+}
+
+export function getPreviousProps(work: Fiber): any {
+  return (getEarlyRender(work) as any).previousProps;
 }
 
 export function hasEffectsOfRender(work: Fiber): boolean {
@@ -197,7 +280,7 @@ export function hasEffectsOfRender(work: Fiber): boolean {
 
 // Whether there's more to do than to move its state.
 export function needsFiberAfterRender(work: Fiber): boolean {
-  const render: EarlyRender = work.stateNode;
+  const render: EarlyRender = getEarlyRender(work) as any;
   return (
     render.didThrow || render.thenables !== null || hasEffectsOfRender(work)
   );
@@ -210,7 +293,7 @@ export function commitEarlyRender(
   parentWithFiber: Fiber | null,
 ): void {
   if (enableProfilerTimer && (work.mode & ProfileMode) !== NoMode) {
-    (work.stateNode as EarlyRender).previousProps = permanent.memoizedProps;
+    (getEarlyRender(work) as any).previousProps = permanent.memoizedProps;
     const difference =
       (work.selfBaseDuration as any) - (permanent.selfBaseDuration as any);
     permanent.actualDuration = work.actualDuration;
@@ -236,7 +319,7 @@ export function takeEarlyRender(workInProgress: Fiber): EarlyRender | null {
   }
   const render = getEarlyRender(workInProgress);
   if (render !== null) {
-    workInProgress.stateNode = null;
+    setEarlyRender(workInProgress, null);
   }
   return render;
 }

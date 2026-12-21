@@ -2596,7 +2596,6 @@ export function reconcileChildrenInPlace(
     } else if (
       mayHaveDirectUpdates &&
       (child.mode & NeedsFiberMode) === NoMode &&
-      child.ref === nextRef &&
       // The fiber has a copy of this.
       (!__DEV__ || nextChild._debugInfo == null) &&
       // It, or something in it, may have been finished before a pause.
@@ -2607,9 +2606,11 @@ export function reconcileChildrenInPlace(
         workInProgress,
         child,
         nextProps,
+        nextRef,
         lanes,
         previous === null,
         mayHaveContextChange,
+        didCompareProps,
       )
     ) {
       disconnectUnusedWork(child, workInProgress);

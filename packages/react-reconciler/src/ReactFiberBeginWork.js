@@ -164,6 +164,7 @@ import {
   markStructureChanged,
 } from './ReactFiberDirectUpdates';
 import {hasEffectsOfRender, takeEarlyRender} from './ReactFiberEarlyRender';
+import type {EarlyRender} from './ReactFiberEarlyRender';
 import {
   shouldSetTextContent,
   isSuspenseInstancePending,
@@ -446,13 +447,14 @@ function forceUnmountCurrentAndReconcile(
   );
 }
 
-function updateForwardRef(
+export function renderForwardRef(
   current: Fiber | null,
   workInProgress: Fiber,
   Component: any,
   nextProps: any,
   renderLanes: Lanes,
-) {
+  thenables?: Array<Thenable<any>> | null,
+): any {
   // TODO: current can be non-null here even if the component
   // hasn't yet mounted. This happens after the first render suspends.
   // We'll need to figure out if this is fine or can cause issues.
@@ -495,16 +497,33 @@ function updateForwardRef(
   const nextChildren = renderWithHooks(
     current,
     workInProgress,
-    render,
+    thenables != null ? waitForThenables(render, thenables) : render,
     propsWithoutRef,
     ref,
     renderLanes,
   );
-  const hasId = checkDidRenderIdHook();
-
   if (enableSchedulingProfiler) {
     markComponentRenderStopped();
   }
+  return nextChildren;
+}
+
+function updateForwardRef(
+  current: Fiber | null,
+  workInProgress: Fiber,
+  Component: any,
+  nextProps: any,
+  renderLanes: Lanes,
+) {
+  const nextChildren = renderOrTakeEarly(
+    current,
+    workInProgress,
+    Component,
+    nextProps,
+    renderLanes,
+    renderForwardRef,
+  );
+  const hasId = checkDidRenderIdHook();
 
   if (current !== null && !didReceiveUpdate) {
     bailoutHooks(current, workInProgress, renderLanes);
@@ -1514,12 +1533,55 @@ function markRef(current: Fiber | null, workInProgress: Fiber) {
   }
 }
 
+// If the component was already rendered when its parent compared it, that's the result.
+function renderOrTakeEarly(
+  current: null | Fiber,
+  workInProgress: Fiber,
+  Component: any,
+  nextProps: any,
+  renderLanes: Lanes,
+  render: (
+    current: null | Fiber,
+    workInProgress: Fiber,
+    Component: any,
+    nextProps: any,
+    renderLanes: Lanes,
+    thenables: Array<Thenable<any>> | null,
+  ) => any,
+): any {
+  const early = takeEarlyRender(workInProgress);
+  if (early === null || early.thenables !== null) {
+    return render(
+      current,
+      workInProgress,
+      Component,
+      nextProps,
+      renderLanes,
+      early !== null ? early.thenables : null,
+    );
+  }
+  finishEarlyRender(workInProgress, early);
+  return early.children;
+}
+
+function finishEarlyRender(workInProgress: Fiber, early: EarlyRender): void {
+  if (early.didThrow) {
+    throw early.error;
+  }
+  workInProgress.lanes = early.lanes;
+  if (hasEffectsOfRender(workInProgress)) {
+    // It probably has one the next time as well.
+    markStructureChanged(workInProgress.alternate as any);
+  }
+}
+
 export function renderFunctionComponent(
   current: null | Fiber,
   workInProgress: Fiber,
   Component: any,
   nextProps: any,
   renderLanes: Lanes,
+  thenables?: Array<Thenable<any>> | null,
 ): any {
   let context;
   if (!disableLegacyContext && !disableLegacyContextForFunctionComponents) {
@@ -1533,7 +1595,7 @@ export function renderFunctionComponent(
   const nextChildren = renderWithHooks(
     current,
     workInProgress,
-    Component,
+    thenables != null ? waitForThenables(Component, thenables) : Component,
     nextProps,
     context,
     renderLanes,
@@ -1603,28 +1665,14 @@ function updateFunctionComponent(
     }
   }
 
-  const early = takeEarlyRender(workInProgress);
-  let nextChildren;
-  if (early !== null && early.didThrow) {
-    throw early.error;
-  } else if (early !== null && early.thenables === null) {
-    nextChildren = early.children;
-    workInProgress.lanes = early.lanes;
-    if (hasEffectsOfRender(workInProgress)) {
-      // It probably has one the next time as well.
-      markStructureChanged(workInProgress.alternate as any);
-    }
-  } else {
-    nextChildren = renderFunctionComponent(
-      current,
-      workInProgress,
-      early !== null && early.thenables !== null
-        ? waitForThenables(Component, early.thenables)
-        : Component,
-      nextProps,
-      renderLanes,
-    );
-  }
+  const nextChildren = renderOrTakeEarly(
+    current,
+    workInProgress,
+    Component,
+    nextProps,
+    renderLanes,
+    renderFunctionComponent,
+  );
   const hasId = checkDidRenderIdHook();
 
   if (current !== null && !didReceiveUpdate) {
@@ -1748,6 +1796,19 @@ function updateClassComponent(
   } else {
     hasContext = false;
   }
+  const early = takeEarlyRender(workInProgress);
+  if (early !== null) {
+    finishEarlyRender(workInProgress, early);
+    return finishClassComponent(
+      current,
+      workInProgress,
+      Component,
+      !early.didBailOut,
+      hasContext,
+      renderLanes,
+      early,
+    );
+  }
   prepareToReadContext(workInProgress, renderLanes);
 
   const instance = workInProgress.stateNode;
@@ -1781,10 +1842,17 @@ function updateClassComponent(
     shouldUpdate,
     hasContext,
     renderLanes,
+    null,
   );
+  if (__DEV__ && shouldUpdate) {
+    warnIfPropsWereReassigned(workInProgress, nextProps);
+  }
+  return nextUnitOfWork;
+}
+
+function warnIfPropsWereReassigned(workInProgress: Fiber, nextProps: any) {
   if (__DEV__) {
-    const inst = workInProgress.stateNode;
-    if (shouldUpdate && inst.props !== nextProps) {
+    if (workInProgress.stateNode.props !== nextProps) {
       if (!didWarnAboutReassigningProps) {
         console.error(
           'It looks like %s is reassigning its own `this.props` while rendering. ' +
@@ -1795,7 +1863,62 @@ function updateClassComponent(
       didWarnAboutReassigningProps = true;
     }
   }
-  return nextUnitOfWork;
+}
+
+export const ClassDidBailOut: mixed = {};
+
+// Only for updates. Returns ClassDidBailOut if it doesn't have to render.
+export function renderClassComponent(
+  current: Fiber,
+  workInProgress: Fiber,
+  Component: any,
+  unresolvedProps: any,
+  renderLanes: Lanes,
+): any {
+  const nextProps = resolveClassComponentProps(Component, unresolvedProps);
+  prepareToReadContext(workInProgress, renderLanes);
+  if (
+    !updateClassInstance(
+      current,
+      workInProgress,
+      Component,
+      nextProps,
+      renderLanes,
+    )
+  ) {
+    return ClassDidBailOut;
+  }
+  const instance = workInProgress.stateNode;
+  const nextChildren = callRender(workInProgress, instance);
+  workInProgress.memoizedState = instance.state;
+  if (__DEV__) {
+    warnIfPropsWereReassigned(workInProgress, nextProps);
+  }
+  return nextChildren;
+}
+
+function callRender(workInProgress: Fiber, instance: any): any {
+  let nextChildren;
+  if (enableSchedulingProfiler) {
+    markComponentRenderStarted(workInProgress);
+  }
+  if (__DEV__) {
+    nextChildren = callRenderInDEV(instance);
+    if (workInProgress.mode & StrictLegacyMode) {
+      setIsStrictModeForDevtools(true);
+      try {
+        callRenderInDEV(instance);
+      } finally {
+        setIsStrictModeForDevtools(false);
+      }
+    }
+  } else {
+    nextChildren = instance.render();
+  }
+  if (enableSchedulingProfiler) {
+    markComponentRenderStopped();
+  }
+  return nextChildren;
 }
 
 function finishClassComponent(
@@ -1805,6 +1928,7 @@ function finishClassComponent(
   shouldUpdate: boolean,
   hasContext: boolean,
   renderLanes: Lanes,
+  early: EarlyRender | null,
 ) {
   // Refs should update even if shouldComponentUpdate returns false
   markRef(current, workInProgress);
@@ -1842,25 +1966,8 @@ function finishClassComponent(
       stopProfilerTimerIfRunning(workInProgress);
     }
   } else {
-    if (enableSchedulingProfiler) {
-      markComponentRenderStarted(workInProgress);
-    }
-    if (__DEV__) {
-      nextChildren = callRenderInDEV(instance);
-      if (workInProgress.mode & StrictLegacyMode) {
-        setIsStrictModeForDevtools(true);
-        try {
-          callRenderInDEV(instance);
-        } finally {
-          setIsStrictModeForDevtools(false);
-        }
-      }
-    } else {
-      nextChildren = instance.render();
-    }
-    if (enableSchedulingProfiler) {
-      markComponentRenderStopped();
-    }
+    nextChildren =
+      early !== null ? early.children : callRender(workInProgress, instance);
   }
 
   // React DevTools reads this flag.

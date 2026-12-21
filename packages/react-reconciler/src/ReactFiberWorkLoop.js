@@ -369,6 +369,7 @@ import {
 import getComponentNameFromFiber from 'react-reconciler/src/getComponentNameFromFiber';
 import ReactStrictModeWarnings from './ReactStrictModeWarnings';
 import {
+  current as currentDebugFiber,
   isRendering as ReactCurrentDebugFiberIsRenderingInDEV,
   resetCurrentFiber,
   runWithFiberInDEV,
@@ -452,7 +453,7 @@ import {
   isKeptFiber,
 } from './ReactFiberPausedRender';
 import {discardDirectUpdates} from './ReactFiberDirectUpdates';
-import {getEarlyRenderedWork} from './ReactFiberEarlyRender';
+import {getEarlyRenderedWork, takeEarlyRender} from './ReactFiberEarlyRender';
 
 const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
 
@@ -3671,6 +3672,8 @@ function beginAgain(unitOfWork: Fiber): void {
     // It only rendered, and didn't begin yet.
     return;
   }
+  // Something changed since.
+  takeEarlyRender(unitOfWork);
   const {flags, key, stateNode: instance} = unitOfWork;
   keepMemoCache(unitOfWork);
   discardDirectUpdates(unitOfWork);
@@ -5881,7 +5884,9 @@ function warnAboutRenderPhaseUpdatesInDEV(fiber: Fiber) {
         case ForwardRef:
         case SimpleMemoComponent: {
           const renderingComponentName =
-            (workInProgress && getComponentNameFromFiber(workInProgress)) ||
+            // It isn't always the one that the work loop is at.
+            (currentDebugFiber &&
+              getComponentNameFromFiber(currentDebugFiber)) ||
             'Unknown';
           // Dedupe by the rendering component because it's the one that needs to be fixed.
           const dedupeKey = renderingComponentName;

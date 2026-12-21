@@ -19,6 +19,7 @@ import type {
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 
 import {
+  ClassComponent,
   HostRoot,
   HostComponent,
   HostHoistable,
@@ -66,6 +67,7 @@ import {
 } from './ReactFiberDirectUpdates';
 import type {ChildChanges} from './ReactFiberDirectChildren';
 import {commitChildChanges} from './ReactFiberDirectChildren';
+import {safelyAttachRef, safelyDetachRef} from './ReactFiberCommitEffects';
 import {commitEarlyRender} from './ReactFiberEarlyRender';
 import {
   getFirstChildInFinishedTree,
@@ -160,6 +162,8 @@ function commitDirectUpdate(
   nextProps: any,
   work: Fiber | null,
   childChanges: ChildChanges | null,
+  nextRef: any,
+  isHidden: boolean,
   permanentParent: Fiber | null,
 ): void {
   if (leaf.tag === HostText) {
@@ -168,11 +172,20 @@ function commitDirectUpdate(
     if (childChanges !== null) {
       commitChildChanges(leaf, childChanges);
     }
+    if (nextRef !== undefined && !isHidden) {
+      safelyDetachRef(leaf, leaf.return);
+    }
     if (needsHostUpdate(leaf.type, leaf.memoizedProps, nextProps)) {
       commitHostUpdate(leaf, nextProps, leaf.memoizedProps);
     }
   } else if (work !== null) {
+    if (leaf.tag === ClassComponent && nextRef !== undefined && !isHidden) {
+      safelyDetachRef(leaf, leaf.return);
+    }
     commitEarlyRender(leaf, work, permanentParent);
+  }
+  if (nextRef !== undefined) {
+    leaf.ref = nextRef;
   }
   // There's no other fiber for this commit, and effects can look at the props.
   leaf.pendingProps = nextProps;
@@ -185,6 +198,8 @@ export function commitDirectUpdates(
   finishedWork: Fiber,
   start: number,
   beforeIndex: number,
+  // Then its refs are detached already.
+  isHidden: boolean,
 ): number {
   if (!hasDirectUpdates(finishedWork)) {
     return start;
@@ -203,6 +218,8 @@ export function commitDirectUpdates(
       updates[i + 1],
       updates[i + 2],
       updates[i + 3],
+      updates[i + 4],
+      isHidden,
       permanentParent,
     );
     i += DirectUpdateLength;
@@ -462,6 +479,33 @@ function insertOrAppendPlacementNodeIntoContainer(
     );
     child = getSiblingInFinishedTree(child, node);
   }
+}
+
+// Attaches the refs of everything in the list that comes before a child.
+export function attachDirectRefs(
+  finishedWork: Fiber,
+  start: number,
+  beforeIndex: number,
+): number {
+  const updates = getDirectUpdates(finishedWork);
+  const permanentParent = finishedWork.alternate;
+  let i = start;
+  for (; i < updates.length; i += DirectUpdateLength) {
+    const leaf: Fiber = updates[i];
+    if (
+      beforeIndex !== Infinity &&
+      getChildOf(permanentParent, leaf).index >= beforeIndex
+    ) {
+      break;
+    }
+    if (
+      updates[i + 4] !== undefined &&
+      (leaf.tag === HostComponent || leaf.tag === ClassComponent)
+    ) {
+      safelyAttachRef(leaf, leaf.return);
+    }
+  }
+  return i;
 }
 
 // Inserts a new child of an element that has no fiber in this commit.

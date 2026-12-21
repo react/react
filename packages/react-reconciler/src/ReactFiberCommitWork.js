@@ -244,6 +244,7 @@ import {
   commitHostMount,
   commitHostHydratedInstance,
   commitHostUpdate,
+  attachDirectRefs,
   commitDirectUpdates,
   commitHostTextUpdate,
   commitHostResetTextContent,
@@ -262,7 +263,9 @@ import {
   commitHostSingletonRelease,
   resetInsertionPoints,
 } from './ReactFiberCommitHostEffects';
+import {getPreviousProps} from './ReactFiberEarlyRender';
 import {
+  findRemovedParent,
   forEachDirectUpdate,
   hasDirectUpdates,
   needsHostUpdate,
@@ -367,6 +370,9 @@ export function commitBeforeMutationEffects(
 ): void {
   focusedInstanceHandle = prepareForCommit(root.containerInfo);
   shouldFireAfterActiveInstanceBlur = false;
+  if (enableCreateEventHandleAPI && enablePermanentTree) {
+    checkIfFocusedIsRemovedDirectly(firstChild.renderId);
+  }
 
   const isViewTransitionEligible =
     enableViewTransition &&
@@ -575,6 +581,31 @@ function commitBeforeMutationEffectsOnFiber(
         );
       }
     }
+  }
+}
+
+// Elements that are removed without a fiber aren't in the deletions of their parent.
+function checkIfFocusedIsRemovedDirectly(finishedRenderId: number): void {
+  if (focusedInstanceHandle === null) {
+    return;
+  }
+  const focused = getPermanentFiber(focusedInstanceHandle);
+  let parent: Fiber | null = focused.return;
+  while (parent !== null) {
+    const work = parent.alternate;
+    if (
+      work !== null &&
+      work.renderId === finishedRenderId &&
+      hasDirectUpdates(work)
+    ) {
+      const removed = findRemovedParent(work, focused);
+      if (removed !== null) {
+        shouldFireAfterActiveInstanceBlur = true;
+        beforeActiveInstanceBlur(removed);
+        return;
+      }
+    }
+    parent = parent.return;
   }
 }
 
@@ -2073,13 +2104,23 @@ function recursivelyTraverseMutationEffects(
     let child = parentFiber.child;
     while (child !== null) {
       if ((child.flags | child.subtreeFlags) & MutationMask) {
-        committed = commitDirectUpdates(parentFiber, committed, child.index);
+        committed = commitDirectUpdates(
+          parentFiber,
+          committed,
+          child.index,
+          offscreenSubtreeWasHidden,
+        );
       }
       commitMutationEffectsOnFiber(child, root, lanes);
       child = child.sibling;
     }
   }
-  commitDirectUpdates(parentFiber, committed, Infinity);
+  commitDirectUpdates(
+    parentFiber,
+    committed,
+    Infinity,
+    offscreenSubtreeWasHidden,
+  );
 }
 
 let currentHoistableRoot: HoistableRoot | null = null;
@@ -3079,13 +3120,25 @@ function recursivelyTraverseLayoutEffects(
   parentFiber: Fiber,
   lanes: Lanes,
 ) {
+  // The ones before a child are attached before it, like for all siblings.
+  const hasRefs =
+    enablePermanentTree &&
+    (parentFiber.flags & Callback) !== NoFlags &&
+    hasDirectUpdates(parentFiber);
+  let attached = 0;
   if (parentFiber.subtreeFlags & LayoutMask) {
     let child = parentFiber.child;
     while (child !== null) {
+      if (hasRefs) {
+        attached = attachDirectRefs(parentFiber, attached, child.index);
+      }
       const current = child.alternate;
       commitLayoutEffectOnFiber(root, current, child, lanes);
       child = child.sibling;
     }
+  }
+  if (hasRefs) {
+    attachDirectRefs(parentFiber, attached, Infinity);
   }
 }
 
@@ -3720,7 +3773,7 @@ function logEarlyRenders(parentFiber: Fiber, committedLanes: Lanes): void {
     }
     const startTime: number = work.actualStartTime as any;
     // It compares the props with those of the other fiber.
-    permanent.memoizedProps = work.stateNode.previousProps;
+    permanent.memoizedProps = getPreviousProps(work);
     work.memoizedProps = nextProps;
     logComponentRender(
       work,
