@@ -67,6 +67,7 @@ type Props = {
   right?: null | number,
   top?: null | number,
   src?: string,
+  hasTextNode?: boolean,
   ...
 };
 type CreateRootOptions = {
