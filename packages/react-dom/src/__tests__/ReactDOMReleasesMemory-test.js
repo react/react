@@ -341,6 +341,49 @@ describe('ReactDOMReleasesMemory', () => {
     expect(abandoned.map(isReachable)).toEqual([false, false, false]);
   });
 
+  // What the reconciler keeps in its own variables can't be found from the container.
+  it('releases elements that were created before a sibling needed a fiber', async () => {
+    require('v8').setFlagsFromString('--expose_gc');
+    const collectGarbage = require('vm').runInNewContext('gc');
+    const {setImmediate} = require('timers');
+    const created = [];
+    const createElement = document.createElement;
+    document.createElement = function (...args) {
+      const node = createElement.apply(this, args);
+      created.push(new WeakRef(node));
+      return node;
+    };
+    let setOpen;
+    try {
+      const App = () => {
+        const [isOpen, _setOpen] = React.useState(false);
+        setOpen = _setOpen;
+        return (
+          <p>
+            {isOpen ? <b>first</b> : null}
+            {/* Another key needs a fiber. */}
+            <i key={isOpen ? 'open' : 'closed'}>second</i>
+          </p>
+        );
+      };
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+      await act(() => setOpen(true));
+      expect(container.innerHTML).toBe('<p><b>first</b><i>second</i></p>');
+      await act(() => root.unmount());
+    } finally {
+      delete document.createElement;
+      setOpen = null;
+    }
+    // Weak references are kept until the current task is done.
+    for (let i = 0; i < 5; i++) {
+      await new Promise(resolve => setImmediate(resolve));
+      collectGarbage();
+    }
+    const kept = created.map(ref => ref.deref()).filter(Boolean);
+    expect(kept.map(node => node.outerHTML)).toEqual([]);
+  });
+
   // @gate enablePermanentTree
   it('releases what a class rendered with before', async () => {
     const {waitFor} = require('internal-test-utils');

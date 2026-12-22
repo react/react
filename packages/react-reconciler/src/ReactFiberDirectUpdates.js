@@ -890,10 +890,17 @@ export function markStructureChanged(permanentParent: Fiber): void {
 // turns out to need a fiber. Making it shorter would give its memory back.
 let unusedList: DirectUpdates = [];
 
-export function clearUnusedList(): void {
+// Called when a commit is done. These are only for comparing, but what they point to would
+// stay in memory until the next update, even if its root is gone.
+export function releaseComparedFibers(): void {
   if (unusedList.length !== 0) {
     unusedList = [];
   }
+  if (addedFibers.length !== 0) {
+    addedFibers = [];
+  }
+  lastChildChanges = null;
+  ownerOfList = null as any;
 }
 
 // If a child is an element or text that can be updated without a fiber, adds that
@@ -940,7 +947,10 @@ export function updateDirectly(
   }
   if (status > UpdatedDirectly) {
     keepEarlyRenders(updates, length, endOfUpdates);
-    addedFibers.forEach(keepMounts);
+    if (addedFibers.length !== 0) {
+      addedFibers.forEach(keepMounts);
+      addedFibers = [];
+    }
     if (!isFirst && updates.length !== length) {
       updates.length = length;
     }
