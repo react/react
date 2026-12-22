@@ -304,6 +304,77 @@ describe('ReactDOMDirectUpdates', () => {
     );
   });
 
+  describe('if a promise is next to something that an update adds', () => {
+    const createResolved = value => {
+      const promise = Promise.resolve(value);
+      promise.status = 'fulfilled';
+      promise.value = value;
+      return promise;
+    };
+
+    async function expectSecond(Added, expected) {
+      const second = createResolved('second');
+      class ErrorBoundary extends React.Component {
+        state = {didCatch: false};
+        static getDerivedStateFromError() {
+          return {didCatch: true};
+        }
+        render() {
+          return this.state.didCatch ? 'caught' : this.props.children;
+        }
+      }
+      let setShow;
+      function App() {
+        const [show, _setShow] = React.useState(false);
+        setShow = _setShow;
+        return (
+          <section>
+            <div>
+              <ErrorBoundary>
+                <React.Suspense fallback="inner">
+                  <p>{show ? <Added /> : null}</p>
+                </React.Suspense>
+              </ErrorBoundary>
+            </div>
+            {second}
+          </section>
+        );
+      }
+      await render(
+        <React.Suspense fallback="outer">
+          <App />
+        </React.Suspense>,
+      );
+      await act(() => ReactDOM.flushSync(() => setShow(true)));
+      expect(container.innerHTML).toBe(expected);
+    }
+
+    it('does not wait for the one that suspended', async () => {
+      const pending = new Promise(() => {});
+      await expectSecond(
+        () => pending,
+        '<section><div><p style="display: none;"></p>inner</div>second</section>',
+      );
+    });
+
+    it('does not show the value of the one before', async () => {
+      const first = createResolved('first');
+      const pending = new Promise(() => {});
+      await expectSecond(
+        () => [first, pending],
+        '<section><div><p style="display: none;"></p>inner</div>second</section>',
+      );
+    });
+
+    it('does not mix them up if there was an error', async () => {
+      const first = createResolved('first');
+      await expectSecond(
+        () => [first, {invalid: true}],
+        '<section><div>caught</div>second</section>',
+      );
+    });
+  });
+
   it('handles events on elements that an update added', async () => {
     const log = [];
     const App = ({isOpen, value}) => (

@@ -17,7 +17,10 @@ import {enableProfilerTimer} from 'shared/ReactFeatureFlags';
 import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 
 import {runWithFiberInDEV} from './ReactCurrentFiber';
-import {mountChildFibers} from './ReactChildFiber';
+import {
+  mountChildFibers,
+  resetChildReconcilerOnUnwind,
+} from './ReactChildFiber';
 import {isText} from './ReactFiberDirectUpdates';
 import {createFiberFromElement, createFiberFromText} from './ReactFiber';
 import {
@@ -420,6 +423,9 @@ export function createDirectly(
     // It throws again when it renders with a fiber.
   }
   if (!didMount) {
+    // It may still have the promises that it unwrapped, for a next attempt. But the one
+    // that comes next is for something else.
+    resetChildReconcilerOnUnwind();
     keepMounts(fiber);
     return null;
   }
