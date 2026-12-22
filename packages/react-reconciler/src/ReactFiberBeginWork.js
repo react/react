@@ -1569,9 +1569,10 @@ function finishEarlyRender(workInProgress: Fiber, early: EarlyRender): void {
     throw early.error;
   }
   workInProgress.lanes = early.lanes;
-  if (needsFiberForEffects(workInProgress)) {
+  const current = workInProgress.alternate;
+  if (current !== null && needsFiberForEffects(workInProgress)) {
     // It probably has one the next time as well.
-    markStructureChanged(workInProgress.alternate as any);
+    markStructureChanged(current);
   }
 }
 

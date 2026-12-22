@@ -74,6 +74,7 @@ import {
   ViewTransitionComponent,
   ActivityComponent,
 } from './ReactWorkTags';
+import {getDurationOfChanges} from './ReactFiberDirectChildren';
 import {forEachDirectUpdate, needsHostUpdate} from './ReactFiberDirectUpdates';
 import {NoMode, ProfileMode, SuspenseyImagesMode} from './ReactTypeOfMode';
 import {
@@ -891,7 +892,14 @@ function bubbleDurationsOfPartialChildren(
     child = child.sibling;
   }
   // Components that rendered without being a part of the tree.
-  forEachDirectUpdate(completedWork, (permanent, nextProps, earlyWork) => {
+  forEachDirectUpdate(completedWork, (permanent, _, earlyWork, changes) => {
+    if (changes !== null) {
+      treeBaseDuration += getDurationOfChanges(changes);
+      for (let i = 1; i < changes.length; i += 2) {
+        const added = changes[i];
+        actualDuration += added !== null ? (added.actualDuration as any) : 0;
+      }
+    }
     if (earlyWork !== null) {
       actualDuration += earlyWork.actualDuration as any;
       treeBaseDuration +=

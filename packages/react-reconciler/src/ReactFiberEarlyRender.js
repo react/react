@@ -10,6 +10,9 @@
 import type {Thenable} from 'shared/ReactTypes';
 import type {Fiber} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
+import type {ReactElement} from 'shared/ReactElementType';
+import type {TypeOfMode} from './ReactTypeOfMode';
+import {NoLanes} from './ReactFiberLane';
 
 import {
   disableLegacyContext,
@@ -29,6 +32,7 @@ import {
   renderFunctionComponent,
 } from './ReactFiberBeginWork';
 import {
+  NeedsPropagation,
   NoFlags,
   Passive,
   PerformedWork,
@@ -185,25 +189,11 @@ export function getEarlyRenderedProps(current: Fiber): any {
   return work.pendingProps;
 }
 
-// Returns null if it can't render yet.
-export function renderEarly(
-  current: Fiber,
-  nextProps: any,
-  nextRef: any,
+function renderWork(
+  current: Fiber | null,
+  work: Fiber,
   renderLanes: Lanes,
-  canRenderNow: boolean,
-): Fiber | null {
-  const existing = getEarlyRenderedWork(current, nextProps);
-  if (existing !== null) {
-    return existing;
-  }
-  if (!canRenderNow || hasChildToReuse(current) || shouldPauseRender()) {
-    return null;
-  }
-  const work = createWorkInProgress(current, nextProps);
-  // For component stacks. It gets the real one if it needs its fiber.
-  work.return = current.return;
-  work.ref = nextRef;
+): EarlyRender {
   const render: EarlyRender = {
     children: null,
     didThrow: false,
@@ -231,10 +221,16 @@ export function renderEarly(
           current,
           work,
           work.type,
-          nextProps,
+          work.pendingProps,
           renderLanes,
         )
-      : renderComponent(current, work, work.type, nextProps, renderLanes);
+      : renderComponent(
+          current,
+          work,
+          work.type,
+          work.pendingProps,
+          renderLanes,
+        );
     if (children === ClassDidBailOut) {
       render.didBailOut = true;
     } else {
@@ -268,6 +264,121 @@ export function renderEarly(
     work.flags |= PerformedWork;
   }
   setEarlyRender(work, render);
+  return render;
+}
+
+// Renders a component that an update adds. Returns null if there's more to do than to
+// create what it returned.
+export function mountEarly(
+  fiber: Fiber,
+  renderLanes: Lanes,
+): EarlyRender | null {
+  if (shouldPauseRender() || (__DEV__ && needsMountWarning(fiber.type))) {
+    return null;
+  }
+  const render = renderWork(null, fiber, renderLanes);
+  return render.didThrow ||
+    render.thenables !== null ||
+    render.lanes !== NoLanes ||
+    (fiber.flags & ~(PerformedWork | NeedsPropagation)) !== NoFlags
+    ? null
+    : render;
+}
+
+// The normal way to mount a function component warns about these.
+function needsMountWarning(type: any): boolean {
+  return (
+    type.contextTypes != null ||
+    type.childContextTypes != null ||
+    type.contextType != null ||
+    typeof type.getDerivedStateFromProps === 'function' ||
+    (type.prototype != null && typeof type.prototype.render === 'function')
+  );
+}
+
+// If something that was added needs a fiber after all, its components don't have to
+// render again. These are the ones that did, by their props. Each element has its own,
+// but it can be used more than once.
+const mountedEarly: Map<any, Array<Fiber>> = new Map();
+let mountedEarlyId = 0;
+
+export function keepMounts(fiber: Fiber): void {
+  if (mountedEarlyId !== currentRenderId) {
+    mountedEarly.clear();
+    mountedEarlyId = currentRenderId;
+  }
+  if (fiber.tag === FunctionComponent && getEarlyRender(fiber) !== null) {
+    const props = fiber.pendingProps;
+    const fibers = mountedEarly.get(props);
+    if (fibers === undefined) {
+      mountedEarly.set(props, [fiber]);
+    } else {
+      fibers.push(fiber);
+    }
+  }
+  let child = fiber.child;
+  while (child !== null) {
+    keepMounts(child);
+    child = child.sibling;
+  }
+}
+
+export function forgetMounts(): void {
+  mountedEarly.clear();
+}
+
+export function takeMount(
+  element: ReactElement,
+  mode: TypeOfMode,
+  lanes: Lanes,
+): Fiber | null {
+  if (mountedEarly.size === 0 || mountedEarlyId !== currentRenderId) {
+    return null;
+  }
+  const fibers = mountedEarly.get(element.props);
+  const fiber = fibers !== undefined ? fibers.shift() : undefined;
+  if (fiber === undefined || fiber.elementType !== element.type) {
+    return null;
+  }
+  const render = getEarlyRender(fiber);
+  if (
+    render === null ||
+    render.change !== lastChange ||
+    fiber.key !== element.key
+  ) {
+    return null;
+  }
+  fiber.mode = mode;
+  fiber.lanes = lanes;
+  fiber.child = fiber.sibling = null;
+  fiber.index = 0;
+  if (enableProfilerTimer && (mode & ProfileMode) !== NoMode) {
+    // Without what's inside of it, because that's added again.
+    fiber.actualDuration = fiber.selfBaseDuration;
+  }
+  return fiber;
+}
+
+// Returns null if it can't render yet.
+export function renderEarly(
+  current: Fiber,
+  nextProps: any,
+  nextRef: any,
+  renderLanes: Lanes,
+  canRenderNow: boolean,
+): Fiber | null {
+  const existing = getEarlyRenderedWork(current, nextProps);
+  if (existing !== null) {
+    return existing;
+  }
+  if (!canRenderNow || hasChildToReuse(current) || shouldPauseRender()) {
+    return null;
+  }
+  const work = createWorkInProgress(current, nextProps);
+  // For component stacks. It gets the real one if it needs its fiber.
+  work.return = current.return;
+  work.ref = nextRef;
+  renderWork(current, work, renderLanes);
   return work;
 }
 
@@ -318,21 +429,19 @@ function releaseWorkInside(parent: Fiber, abandonedId: number): void {
   }
 }
 
-// Hooks have their effects in a list that doesn't need a fiber in the tree. The parent
-// runs them in the same phases and order, see commitDirectUpdates.
+// Effects and componentDidUpdate don't need a fiber in the tree. The parent runs them in
+// the same phases and order, see commitDirectUpdates.
 export function needsFiberForEffects(work: Fiber): boolean {
-  const flags = work.flags & ~(StaticMask | PerformedWork);
+  // If something in it has to look for a context that changed, it has a fiber anyway.
+  // So it doesn't matter whether this one read a context.
+  const flags = work.flags & ~(StaticMask | PerformedWork | NeedsPropagation);
   if (flags === NoFlags) {
     return false;
   }
   return (
-    work.tag === ClassComponent ||
     (flags & ~(Update | Passive)) !== NoFlags ||
     // The fibers around it have to know if it has effects for the first time.
-    (work.flags & StaticMask) !==
-      ((work.alternate as any).flags & StaticMask) ||
-    // These change before everything else that commits.
-    (work.updateQueue as any).events !== null
+    (work.flags & StaticMask) !== ((work.alternate as any).flags & StaticMask)
   );
 }
 

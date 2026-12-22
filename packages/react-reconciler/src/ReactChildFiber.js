@@ -8,6 +8,7 @@
  */
 
 import type {ReactElement} from 'shared/ReactElementType';
+import type {TypeOfMode} from './ReactTypeOfMode';
 import type {
   ReactPortal,
   Thenable,
@@ -92,7 +93,11 @@ import {
   unwrapTopLevelFragment,
   updateDirectly,
 } from './ReactFiberDirectUpdates';
-import {getEarlyRenderedWork, releaseWork} from './ReactFiberEarlyRender';
+import {
+  getEarlyRenderedWork,
+  releaseWork,
+  takeMount,
+} from './ReactFiberEarlyRender';
 import {canSkipUpdate} from './ReactFiberConfig';
 import {hasChangedProvider} from './ReactFiberNewContext';
 import is from 'shared/objectIs';
@@ -451,6 +456,18 @@ type ChildReconciler = (
 ) => Fiber | null;
 
 // What was kept from before the render was interrupted, or a new fiber to work on.
+// A component may have rendered already, before its parent needed a fiber.
+function createOrTakeFiber(
+  element: ReactElement,
+  mode: TypeOfMode,
+  lanes: Lanes,
+): Fiber {
+  return (
+    (enablePermanentTree ? takeMount(element, mode, lanes) : null) ||
+    createFiberFromElement(element, mode, lanes)
+  );
+}
+
 function reuseOrCreateWork(current: Fiber, pendingProps: any): Fiber {
   return (
     getEarlyRenderedWork(current, pendingProps) ||
@@ -689,7 +706,7 @@ function createChildReconciler(
       }
     }
     // Insert
-    const created = createFiberFromElement(element, returnFiber.mode, lanes);
+    const created = createOrTakeFiber(element, returnFiber.mode, lanes);
     coerceRef(created, element);
     created.return = returnFiber;
     if (__DEV__) {
@@ -802,11 +819,7 @@ function createChildReconciler(
     if (typeof newChild === 'object' && newChild !== null) {
       switch (newChild.$$typeof) {
         case REACT_ELEMENT_TYPE: {
-          const created = createFiberFromElement(
-            newChild,
-            returnFiber.mode,
-            lanes,
-          );
+          const created = createOrTakeFiber(newChild, returnFiber.mode, lanes);
           coerceRef(created, newChild);
           created.return = returnFiber;
           if (__DEV__) {
@@ -1854,7 +1867,7 @@ function createChildReconciler(
       validateFragmentProps(element, created, returnFiber);
       return created;
     } else {
-      const created = createFiberFromElement(element, returnFiber.mode, lanes);
+      const created = createOrTakeFiber(element, returnFiber.mode, lanes);
       coerceRef(created, element);
       created.return = returnFiber;
       if (__DEV__) {

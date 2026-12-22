@@ -18,6 +18,7 @@ import type {
 } from './ReactFiberConfig';
 import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {Flags} from './ReactFiberFlags';
+import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
 
 import {
   MemoComponent,
@@ -31,6 +32,7 @@ import {
   DehydratedFragment,
 } from './ReactWorkTags';
 import {
+  Callback,
   PerformedWork,
   ContentReset,
   NoFlags,
@@ -77,6 +79,7 @@ import {
 import type {ChildChanges} from './ReactFiberDirectChildren';
 import {commitChildChanges} from './ReactFiberDirectChildren';
 import {
+  commitClassLayoutLifecycles,
   commitHookEffectListMount,
   commitHookEffectListUnmount,
   commitHookLayoutEffects,
@@ -217,7 +220,7 @@ function commitDirectUpdate(
     commitHostTextUpdate(leaf, nextProps, leaf.memoizedProps);
   } else if (leaf.tag === HostComponent) {
     if (childChanges !== null) {
-      commitChildChanges(leaf, childChanges);
+      commitChildChanges(leaf, childChanges, permanentParent);
     }
     if (nextRef !== undefined && !isHidden) {
       safelyDetachRef(leaf, leaf.return);
@@ -240,15 +243,52 @@ function commitDirectUpdate(
   // There's no other fiber for this commit, and effects can look at the props.
   leaf.pendingProps = nextProps;
   leaf.memoizedProps = nextProps;
-  if (work !== null && hasEffectsInPhase(work, Update)) {
-    commitEffectsOfHooks(leaf, commitHookMutationEffects);
+  if (
+    work !== null &&
+    leaf.tag !== ClassComponent &&
+    hasEffectsInPhase(work, Update)
+  ) {
+    commitEffects(leaf, work, commitHookMutationEffects);
   }
 }
 
-// Only hooks can have effects without a fiber. The flags are those of the fiber that
-// it rendered with.
+// The flags are those of the fiber that it rendered with.
 function hasEffectsInPhase(work: Fiber, flag: Flags): boolean {
-  return work.tag !== ClassComponent && (work.flags & flag) !== NoFlags;
+  return (work.flags & flag) !== NoFlags;
+}
+
+// Parents and siblings can call these in an effect, so they change before anything else.
+export function commitEffectEvents(finishedWork: Fiber): void {
+  const updateQueue: FunctionComponentUpdateQueue | null =
+    finishedWork.updateQueue as any;
+  const eventPayloads = updateQueue !== null ? updateQueue.events : null;
+  if (eventPayloads !== null) {
+    for (let i = 0; i < eventPayloads.length; i++) {
+      const {ref, nextImpl} = eventPayloads[i];
+      ref.impl = nextImpl;
+    }
+  }
+}
+
+// Called before the children of the finished work commit.
+export function commitDirectEffectEvents(finishedWork: Fiber): void {
+  if (
+    (finishedWork.flags & Callback) === NoFlags ||
+    !hasDirectUpdates(finishedWork)
+  ) {
+    return;
+  }
+  const updates = getDirectUpdates(finishedWork);
+  for (let i = 0; i < updates.length; i += DirectUpdateLength) {
+    const work: Fiber | null = updates[i + 2];
+    if (
+      work !== null &&
+      work.tag !== ClassComponent &&
+      hasEffectsInPhase(work, Update)
+    ) {
+      commitEffectEvents(work);
+    }
+  }
 }
 
 // The same as what the commit phases do for a component with a fiber.
@@ -267,8 +307,12 @@ export function commitHookMutationEffects(finishedWork: Fiber): void {
   );
 }
 
-function commitLayoutEffects(leaf: Fiber): void {
-  commitHookLayoutEffects(leaf, HookLayout | HookHasEffect);
+function commitLayoutEffects(leaf: Fiber, previous: Fiber): void {
+  if (leaf.tag === ClassComponent) {
+    commitClassLayoutLifecycles(leaf, previous);
+  } else {
+    commitHookLayoutEffects(leaf, HookLayout | HookHasEffect);
+  }
 }
 
 function commitPassiveUnmountEffects(leaf: Fiber): void {
@@ -283,23 +327,25 @@ function commitPassiveMountEffects(leaf: Fiber): void {
   commitHookPassiveMountEffects(leaf, HookPassive | HookHasEffect);
 }
 
-function commitEffectsOfHooks(
+function commitEffects(
   leaf: Fiber,
-  commitEffects: (leaf: Fiber) => void,
+  // It has the previous props and state once this commits.
+  previous: Fiber,
+  commit: (leaf: Fiber, previous: Fiber) => void,
 ): void {
   if (
     !enableProfilerTimer ||
     !enableProfilerCommitHooks ||
     (leaf.mode & ProfileMode) === NoMode
   ) {
-    commitEffects(leaf);
+    commit(leaf, previous);
     return;
   }
   const prevEffectStart = pushComponentEffectStart();
   const prevEffectDuration = pushComponentEffectDuration();
   const prevEffectErrors = pushComponentEffectErrors();
   const prevEffectDidSpawnUpdate = pushComponentEffectDidSpawnUpdate();
-  commitEffects(leaf);
+  commit(leaf, previous);
   if (
     enableComponentPerformanceTrack &&
     componentEffectStartTime >= 0 &&
@@ -630,15 +676,15 @@ export function commitDirectLayoutEffects(
     ) {
       break;
     }
+    const work: Fiber | null = updates[i + 2];
+    if (work !== null && hasEffectsInPhase(work, Update)) {
+      commitEffects(leaf, work, commitLayoutEffects);
+    }
     if (
       updates[i + 4] !== undefined &&
       (leaf.tag === HostComponent || leaf.tag === ClassComponent)
     ) {
       safelyAttachRef(leaf, leaf.return);
-    }
-    const work: Fiber | null = updates[i + 2];
-    if (work !== null && hasEffectsInPhase(work, Update)) {
-      commitEffectsOfHooks(leaf, commitLayoutEffects);
     }
   }
   return i;
@@ -663,8 +709,9 @@ export function commitDirectPassiveEffects(
     }
     const work: Fiber | null = updates[i + 2];
     if (work !== null && hasEffectsInPhase(work, Passive)) {
-      commitEffectsOfHooks(
+      commitEffects(
         leaf,
+        work,
         isUnmount ? commitPassiveUnmountEffects : commitPassiveMountEffects,
       );
     }

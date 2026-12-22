@@ -636,12 +636,33 @@ describe('ReactDOMEarlyRender', () => {
       return <i>{children}</i>;
     };
     class NeedsFiber extends React.Component {
+      getSnapshotBeforeUpdate() {
+        return null;
+      }
       componentDidUpdate() {}
       render() {
         return <u title={this.props.version}>{this.props.children}</u>;
       }
     }
-    const types = [Plain, Memoized, Forwarded, Reducer, NeedsFiber, 'span'];
+    class Class extends React.Component {
+      componentDidUpdate(previousProps) {
+        if (previousProps.version !== this.props.version) {
+          log.push('update ' + this.props.id);
+        }
+      }
+      render() {
+        return <em title={this.props.version}>{this.props.children}</em>;
+      }
+    }
+    const types = [
+      Plain,
+      Memoized,
+      Forwarded,
+      Reducer,
+      Class,
+      NeedsFiber,
+      'span',
+    ];
     let nextId = 0;
     const createNode = depth => ({
       id: nextId++,
@@ -671,7 +692,7 @@ describe('ReactDOMEarlyRender', () => {
       if (random(2) === 0) {
         node.version++;
         if (typeof node.type !== 'string' && node.type !== NeedsFiber) {
-          changed.push(node.id);
+          changed.push({id: node.id, isClass: node.type === Class});
         }
       }
       return changed;
@@ -689,16 +710,19 @@ describe('ReactDOMEarlyRender', () => {
         log = [];
         await act(() => setApp(j));
         const expected = [];
-        changed.forEach(id =>
+        const hooks = changed.filter(node => !node.isClass);
+        hooks.forEach(({id}) =>
           expected.push(
             'cleanup insertion ' + id,
             'insertion ' + id,
             'cleanup layout ' + id,
           ),
         );
-        changed.forEach(id => expected.push('layout ' + id));
-        changed.forEach(id => expected.push('cleanup passive ' + id));
-        changed.forEach(id => expected.push('passive ' + id));
+        changed.forEach(({id, isClass}) =>
+          expected.push((isClass ? 'update ' : 'layout ') + id),
+        );
+        hooks.forEach(({id}) => expected.push('cleanup passive ' + id));
+        hooks.forEach(({id}) => expected.push('passive ' + id));
         expect(log).toEqual(expected);
       }
       await act(() => root.unmount());
@@ -799,6 +823,222 @@ describe('ReactDOMEarlyRender', () => {
       'cleanup passive 2',
       'passive 3',
     ]);
+  });
+
+  it('calls componentDidUpdate with the previous props and state', async () => {
+    const log = [];
+    class Class extends React.Component {
+      state = {derived: null};
+      static getDerivedStateFromProps(props) {
+        return {derived: 'derived ' + props.value};
+      }
+      componentDidUpdate(previousProps, previousState) {
+        log.push([
+          previousProps.value,
+          previousState.derived,
+          this.props.value,
+          this.state.derived,
+          container.textContent,
+        ]);
+      }
+      render() {
+        return <b>{this.props.value}</b>;
+      }
+    }
+    const refs = [];
+    await mount(
+      value => (
+        <p>
+          <Class
+            value={value}
+            ref={instance => {
+              if (instance !== null) {
+                refs.push(log.length);
+              }
+            }}
+          />
+        </p>
+      ),
+      0,
+    );
+    await act(() => setApp(1));
+    await act(() => setApp(2));
+    expect(log).toEqual([
+      [0, 'derived 0', 1, 'derived 1', '1'],
+      [1, 'derived 1', 2, 'derived 2', '2'],
+    ]);
+    // It's attached after the lifecycle.
+    expect(refs).toEqual([0, 1, 2]);
+  });
+
+  it('updates effect events before the effects of what is next to it', async () => {
+    const log = [];
+    const Component = ({value, id}) => {
+      const onEvent = React.useEffectEvent(phase =>
+        log.push(phase + ' ' + id + value),
+      );
+      React.useLayoutEffect(() => {
+        onEvent('layout');
+        return () => onEvent('cleanup');
+      }, [value]);
+      return <b>{value}</b>;
+    };
+    await mount(
+      value => (
+        <p>
+          <Component id="a" value={value} />
+          <i>
+            <Component id="b" value={value} />
+          </i>
+        </p>
+      ),
+      0,
+    );
+    log.length = 0;
+    await act(() => setApp(1));
+    expect(log).toEqual(['cleanup a1', 'cleanup b1', 'layout a1', 'layout b1']);
+  });
+
+  it('adds elements with components inside of them', async () => {
+    let calls = 0;
+    const Text = ({text}) => {
+      calls++;
+      return text;
+    };
+    const Nested = ({value}) => (
+      <>
+        <i>{value}</i>
+        <Text text={'nested' + value} />
+      </>
+    );
+    await mount(
+      value => (
+        <div>
+          {value % 2 === 1 ? (
+            <p>
+              <Text text={'text' + value} />
+              <Nested value={value} />
+            </p>
+          ) : null}
+        </div>
+      ),
+      0,
+    );
+    await act(() => setApp(1));
+    expect(container.innerHTML).toBe('<div><p>text1<i>1</i>nested1</p></div>');
+    // It didn't start over.
+    expect(calls).toBe(2);
+    await act(() => setApp(2));
+    expect(container.innerHTML).toBe('<div></div>');
+  });
+
+  it('adds and removes components', async () => {
+    const Context = React.createContext('default');
+    let update;
+    const Child = ({value}) => {
+      const [count, setCount] = React.useState(() => {
+        Scheduler.log('init');
+        return 0;
+      });
+      update = setCount;
+      const context = React.useContext(Context);
+      return (
+        <b title={React.useMemo(() => value + 1, [value])}>
+          {context}
+          {count}
+        </b>
+      );
+    };
+    const Wrapper = ({value}) => (
+      <>
+        <i>{value}</i>
+        <Child value={value} />
+      </>
+    );
+    await mount(
+      ({value, isOpen}) => (
+        <Context value={'c' + value}>
+          <p>
+            {isOpen ? <Wrapper value={value} /> : null}
+            <u>{value}</u>
+          </p>
+        </Context>
+      ),
+      {value: 0, isOpen: false},
+    );
+    for (let value = 1; value < 4; value++) {
+      await act(() => setApp({value, isOpen: true}));
+      assertLog(['init']);
+      const html = count =>
+        `<p><i>${value}</i><b title="${value + 1}">c${value}${count}</b><u>${value}</u></p>`;
+      expect(container.innerHTML).toBe(html(0));
+      await act(() => update(5));
+      expect(container.innerHTML).toBe(html(5));
+      await act(() => setApp({value, isOpen: false}));
+      expect(container.innerHTML).toBe(`<p><u>${value}</u></p>`);
+    }
+  });
+
+  it('does not call an added component again if something in it needs a fiber', async () => {
+    const Plain = ({name, children}) => {
+      Scheduler.log(name);
+      return <b>{children}</b>;
+    };
+    const Effect = () => {
+      Scheduler.log('Effect');
+      React.useEffect(() => {
+        Scheduler.log('run');
+        return () => Scheduler.log('cleanup');
+      }, []);
+      const [state] = React.useState('state');
+      return state;
+    };
+    const same = <Plain name="same" />;
+    await mount(
+      isOpen => (
+        <p>
+          {isOpen ? (
+            <Plain name="outer">
+              {same}
+              {same}
+              <Plain name="inner">
+                <Effect />
+              </Plain>
+              <Plain name="last" />
+            </Plain>
+          ) : null}
+        </p>
+      ),
+      false,
+    );
+    await act(() => setApp(true));
+    expect(container.innerHTML).toBe(
+      '<p><b><b></b><b></b><b>state</b><b></b></b></p>',
+    );
+    assertLog(['outer', 'same', 'same', 'inner', 'Effect', 'last', 'run']);
+    await act(() => setApp(false));
+    expect(container.innerHTML).toBe('<p></p>');
+    assertLog(['cleanup']);
+  });
+
+  it('can pause while it adds components', async () => {
+    const Item = ({index}) => {
+      Scheduler.log(index);
+      return <b>{index}</b>;
+    };
+    const Page = () => (
+      <div>
+        {[0, 1, 2, 3].map(index => (
+          <Item key={index} index={index} />
+        ))}
+      </div>
+    );
+    await mount(isOpen => <main>{isOpen ? <Page /> : null}</main>, false);
+    React.startTransition(() => setApp(true));
+    await waitFor([0, 1]);
+    expect(container.innerHTML).toBe('<main></main>');
+    await waitForAll([2, 3]);
+    expect(container.textContent).toBe('0123');
   });
 
   it('reads contexts and stores', async () => {

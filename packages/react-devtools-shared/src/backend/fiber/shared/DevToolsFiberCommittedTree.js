@@ -157,9 +157,15 @@ export function createCommittedTree(
       (permanent, previousProps, previousFiber, childChanges) => {
         didUpdate = true;
         const durationInside = durations.get(permanent);
-        const actualDuration =
+        let actualDuration =
           (durationInside || 0) +
           (previousFiber !== null ? previousFiber.actualDuration || 0 : 0);
+        if (childChanges !== null) {
+          for (let i = 1; i < childChanges.length; i += 2) {
+            const added = childChanges[i];
+            actualDuration += added !== null ? added.actualDuration || 0 : 0;
+          }
+        }
         let previous = previousFiber;
         if (previous === null) {
           // It has everything that didn't change.

@@ -34,6 +34,7 @@ import {
   getEarlyRenderedChildren,
   getEarlyRenderedProps,
   isEarlyRenderedType,
+  keepMounts,
   needsFiberAfterRender,
   releaseWork,
   renderEarly,
@@ -571,7 +572,14 @@ function updateChildren(
       if (__DEV__ && isList && needsKeyWarning(nextChildren, i)) {
         return NeedsFiber;
       }
-      const added = createDirectly(parent, nextChild, i, ownerOfList);
+      const added = createDirectly(
+        parent,
+        nextChild,
+        i,
+        ownerOfList,
+        renderLanes,
+        canRenderNow,
+      );
       if (added === null) {
         return NeedsFiber;
       }
@@ -590,7 +598,14 @@ function updateChildren(
       }
       const added = isEmpty
         ? null
-        : createDirectly(parent, nextChild, i, ownerOfList);
+        : createDirectly(
+            parent,
+            nextChild,
+            i,
+            ownerOfList,
+            renderLanes,
+            canRenderNow,
+          );
       if (!isEmpty && added === null) {
         return NeedsFiber;
       }
@@ -755,8 +770,7 @@ export function updateDirectly(
   }
   for (let i = length; i < updates.length; i += DirectUpdateLength) {
     const work: Fiber | null = updates[i + 2];
-    const flags =
-      work !== null && work.tag !== ClassComponent ? work.flags : NoFlags;
+    const flags = work !== null ? work.flags : NoFlags;
     if (updates[i + 4] !== undefined || (flags & Update) !== NoFlags) {
       // The layout phase attaches the ref and runs the effects. None of the types that
       // have a list use this flag for something else.
@@ -774,6 +788,15 @@ function keepEarlyRenders(updates: DirectUpdates, start: number): void {
     const work: Fiber | null = updates[i + 2];
     if (work !== null) {
       updates[i].alternate = work;
+    }
+    const childChanges: ChildChanges | null = updates[i + 3];
+    if (childChanges !== null) {
+      for (let j = 1; j < childChanges.length; j += 2) {
+        const added = childChanges[j];
+        if (added !== null) {
+          keepMounts(added);
+        }
+      }
     }
   }
 }

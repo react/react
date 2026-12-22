@@ -35,9 +35,11 @@ describe('updates without fibers', () => {
   const {render} = getVersionedRenderImplementation();
 
   function mount(create) {
+    set = null;
     function App() {
       const [value, setValue] = React.useState(0);
-      set = setValue;
+      // DevTools calls this again to look at its hooks, and those don't update it.
+      set = set || setValue;
       return create(value);
     }
     utils.act(() => render(<App />));
@@ -125,6 +127,39 @@ describe('updates without fibers', () => {
     expect(rendered.Class.state).toEqual(['derived']);
     expect(rendered.App.actual).toBe(111);
     expect(rendered.App.self).toBe(0);
+  });
+
+  // @reactVersion >= 18.0
+  it('shows components that were added and how long they took', () => {
+    const Leaf = () => {
+      Scheduler.unstable_advanceTime(1);
+      return <i>leaf</i>;
+    };
+    const Added = () => {
+      Scheduler.unstable_advanceTime(10);
+      return (
+        <b>
+          <Leaf />
+        </b>
+      );
+    };
+    const Row = ({value}) => {
+      Scheduler.unstable_advanceTime(100);
+      return <p>{value % 2 === 1 ? <Added /> : null}</p>;
+    };
+    mount(value => <Row value={value} />);
+    const before = printStore(store);
+    expect(before).not.toContain('<Added>');
+    const rendered = profile(() => set(1));
+    expect(printStore(store)).toContain('<Added>');
+    expect(printStore(store)).toContain('<Leaf>');
+    expect(rendered.Row.actual).toBe(111);
+    expect(rendered.Row.self).toBe(100);
+    expect(rendered.Added.actual).toBe(11);
+    expect(rendered.Added.self).toBe(10);
+    expect(rendered.Leaf.actual).toBe(1);
+    utils.act(() => set(2));
+    expect(printStore(store)).toBe(before);
   });
 
   // @reactVersion >= 18.0

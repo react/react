@@ -10,7 +10,9 @@
 import type {Fiber} from './ReactInternalTypes';
 import type {Container, HostContext, Instance} from './ReactFiberConfig';
 import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
+import type {Lanes} from './ReactFiberLane';
 
+import {enableProfilerTimer} from 'shared/ReactFeatureFlags';
 import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 
 import {runWithFiberInDEV} from './ReactCurrentFiber';
@@ -34,7 +36,9 @@ import {
 } from './ReactFiberConfig';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
 import {getHostContext, getRootHostContainer} from './ReactFiberHostContext';
+import {forgetMounts, keepMounts, mountEarly} from './ReactFiberEarlyRender';
 import {NoLanes} from './ReactFiberLane';
+import {NoMode, ProfileMode} from './ReactTypeOfMode';
 import {
   Fragment,
   FunctionComponent,
@@ -44,7 +48,8 @@ import {
 } from './ReactWorkTags';
 
 // Things like `{isOpen ? <b>open</b> : null}` add or remove an element in an update.
-// If it's only made of elements and text, that's all there is to do. So it doesn't
+// If it's only made of elements, text and components without effects, that's all there
+// is to do. So it doesn't
 // need fibers for the elements around it. The new ones are created while comparing,
 // and added to the permanent tree and the page when that commits.
 
@@ -120,7 +125,7 @@ function getHostContextInside(
 function appendToInstance(instance: Instance, node: Fiber | null): void {
   let child = node;
   while (child !== null) {
-    if (child.tag === Fragment) {
+    if (child.tag === Fragment || child.tag === FunctionComponent) {
       appendToInstance(instance, child.child);
     } else {
       appendInitialChild(instance, child.stateNode);
@@ -135,6 +140,30 @@ function mount(
   fiber: Fiber,
   hostContext: HostContext,
   container: Container,
+  renderLanes: Lanes,
+): boolean {
+  if (!mountNode(fiber, hostContext, container, renderLanes)) {
+    return false;
+  }
+  if (enableProfilerTimer && (fiber.mode & ProfileMode) !== NoMode) {
+    const ownDuration =
+      fiber.tag === FunctionComponent ? (fiber.selfBaseDuration as any) : 0;
+    let duration = ownDuration;
+    let child = fiber.child;
+    while (child !== null) {
+      duration += child.actualDuration as any;
+      child = child.sibling;
+    }
+    fiber.actualDuration = fiber.treeBaseDuration = duration;
+  }
+  return true;
+}
+
+function mountNode(
+  fiber: Fiber,
+  hostContext: HostContext,
+  container: Container,
+  renderLanes: Lanes,
 ): boolean {
   const props = fiber.pendingProps;
   fiber.memoizedProps = props;
@@ -152,7 +181,20 @@ function mount(
       );
       return true;
     case Fragment:
-      return mountChildren(fiber, props, hostContext, container);
+      return mountChildren(fiber, props, hostContext, container, renderLanes);
+    case FunctionComponent: {
+      const render = mountEarly(fiber, renderLanes);
+      return (
+        render !== null &&
+        mountChildren(
+          fiber,
+          render.children,
+          hostContext,
+          container,
+          renderLanes,
+        )
+      );
+    }
     case HostComponent: {
       const type = fiber.type;
       if (
@@ -166,6 +208,7 @@ function mount(
             props.children,
             getChildHostContext(hostContext, type),
             container,
+            renderLanes,
           ))
       ) {
         return false;
@@ -192,14 +235,22 @@ function mountChildren(
   children: any,
   hostContext: HostContext,
   container: Container,
+  renderLanes: Lanes,
 ): boolean {
   let child = mountChildFibers(fiber, null, children, NoLanes);
   fiber.child = child;
   while (child !== null) {
     if (
       !(__DEV__
-        ? runWithFiberInDEV(child, mount, child, hostContext, container)
-        : mount(child, hostContext, container))
+        ? runWithFiberInDEV(
+            child,
+            mount,
+            child,
+            hostContext,
+            container,
+            renderLanes,
+          )
+        : mount(child, hostContext, container, renderLanes))
     ) {
       return false;
     }
@@ -214,6 +265,9 @@ export function createDirectly(
   nextChild: any,
   index: number,
   parentWithFiber: Fiber,
+  renderLanes: Lanes,
+  // Components have to wait if one before them does, so that they render in order.
+  canRenderNow: boolean,
 ): Fiber | null {
   let fiber;
   if (typeof nextChild !== 'object') {
@@ -222,7 +276,7 @@ export function createDirectly(
     fiber = createFiberFromText('' + nextChild, parent.mode, NoLanes);
   } else if (
     nextChild.$$typeof === REACT_ELEMENT_TYPE &&
-    typeof nextChild.type === 'string' &&
+    (typeof nextChild.type === 'string' || canRenderNow) &&
     nextChild.props.ref === undefined &&
     (!__DEV__ || nextChild._debugInfo == null)
   ) {
@@ -234,17 +288,37 @@ export function createDirectly(
   fiber.index = index;
   const hostContext = getHostContextInside(parent, parentWithFiber);
   const container = getRootHostContainer();
+  let didMount = false;
   try {
-    return (
-      __DEV__
-        ? runWithFiberInDEV(fiber, mount, fiber, hostContext, container)
-        : mount(fiber, hostContext, container)
-    )
-      ? fiber
-      : null;
+    didMount = __DEV__
+      ? runWithFiberInDEV(
+          fiber,
+          mount,
+          fiber,
+          hostContext,
+          container,
+          renderLanes,
+        )
+      : mount(fiber, hostContext, container, renderLanes);
   } catch {
     // It throws again when it renders with a fiber.
+  }
+  if (!didMount) {
+    keepMounts(fiber);
     return null;
+  }
+  return fiber;
+}
+
+// What it rendered with isn't needed anymore.
+function finishMount(fiber: Fiber): void {
+  if (fiber.tag === FunctionComponent) {
+    fiber.stateNode = null;
+  }
+  let child = fiber.child;
+  while (child !== null) {
+    finishMount(child);
+    child = child.sibling;
   }
 }
 
@@ -275,12 +349,30 @@ const removedTrees: Array<Fiber> = [];
 
 // Called after everything has seen the commit.
 export function detachRemovedTrees(): void {
+  forgetMounts();
   while (removedTrees.length > 0) {
     detachTree(removedTrees.pop() as any);
   }
 }
 
-export function commitChildChanges(parent: Fiber, changes: ChildChanges): void {
+// How much longer it takes to render everything with these changes.
+export function getDurationOfChanges(changes: ChildChanges): number {
+  let duration = 0;
+  for (let i = 0; i < changes.length; i++) {
+    const fiber = changes[i];
+    if (fiber !== null) {
+      const ownDuration: number = fiber.treeBaseDuration as any;
+      duration += i % 2 === 0 ? -ownDuration : ownDuration;
+    }
+  }
+  return duration;
+}
+
+export function commitChildChanges(
+  parent: Fiber,
+  changes: ChildChanges,
+  parentWithFiber: Fiber | null,
+): void {
   // Both are in the order of the children, so this goes through them once.
   let previous: Fiber | null = null;
   let child = parent.child;
@@ -313,9 +405,18 @@ export function commitChildChanges(parent: Fiber, changes: ChildChanges): void {
       previous = added;
     }
   }
+  if (enableProfilerTimer && (parent.mode & ProfileMode) !== NoMode) {
+    const difference = getDurationOfChanges(changes);
+    let node: Fiber | null = parent;
+    while (node !== null && node !== parentWithFiber) {
+      (node as any).treeBaseDuration += difference;
+      node = node.return;
+    }
+  }
   for (let i = 1; i < changes.length; i += 2) {
     const added = changes[i];
     if (added !== null) {
+      finishMount(added);
       insertDirectly(added, parent);
       added.flags &= ~Placement;
     }
