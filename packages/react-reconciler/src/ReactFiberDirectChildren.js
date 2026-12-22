@@ -18,6 +18,7 @@ import {REACT_ELEMENT_TYPE} from 'shared/ReactSymbols';
 
 import {runWithFiberInDEV} from './ReactCurrentFiber';
 import {mountChildFibers} from './ReactChildFiber';
+import {isText} from './ReactFiberDirectUpdates';
 import {createFiberFromElement, createFiberFromText} from './ReactFiber';
 import {
   commitMutationEffectsOfMount,
@@ -383,8 +384,7 @@ export function createDirectly(
   canRenderNow: boolean,
 ): Fiber | null {
   let fiber;
-  if (typeof nextChild !== 'object') {
-    // It's a string or a number.
+  if (isText(nextChild)) {
     // eslint-disable-next-line react-internal/safe-string-coercion
     fiber = createFiberFromText('' + nextChild, parent.mode, NoLanes);
   } else if (

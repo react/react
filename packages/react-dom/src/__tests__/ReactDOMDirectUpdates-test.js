@@ -252,6 +252,58 @@ describe('ReactDOMDirectUpdates', () => {
     ]);
   });
 
+  it('ignores functions and symbols that an update adds', async () => {
+    const {assertConsoleErrorDev} = require('internal-test-utils');
+    const App = ({replaced, added}) => (
+      <div>
+        <p>{replaced}</p>
+        <section>
+          <i />
+          {added}
+        </section>
+      </div>
+    );
+    function fn() {}
+    await render(<App replaced={<b />} added={null} />);
+    await render(<App replaced={fn} added={fn} />);
+    assertConsoleErrorDev([
+      'Functions are not valid as a React child. This may happen if you return fn ' +
+        'instead of <fn /> from render. Or maybe you meant to call this function ' +
+        'rather than return it.\n' +
+        '  <p>{fn}</p>\n' +
+        '    in p (at **)\n' +
+        '    in App (at **)',
+      'Functions are not valid as a React child. This may happen if you return fn ' +
+        'instead of <fn /> from render. Or maybe you meant to call this function ' +
+        'rather than return it.\n' +
+        '  <section>{fn}</section>\n' +
+        '    in section (at **)\n' +
+        '    in App (at **)',
+    ]);
+    const expected = '<div><p></p><section><i></i></section></div>';
+    expect(container.innerHTML).toBe(expected);
+
+    await render(<App replaced={<b />} added={null} />);
+    await render(<App replaced={Symbol('a')} added={Symbol('b')} />);
+    assertConsoleErrorDev([
+      'Symbols are not valid as a React child.\n' +
+        '  <p>Symbol(a)</p>\n' +
+        '    in p (at **)\n' +
+        '    in App (at **)',
+      'Symbols are not valid as a React child.\n' +
+        '  <section>Symbol(b)</section>\n' +
+        '    in section (at **)\n' +
+        '    in App (at **)',
+    ]);
+    expect(container.innerHTML).toBe(expected);
+
+    await render(<App replaced={<b />} added={null} />);
+    await render(<App replaced={0} added={BigInt(1)} />);
+    expect(container.innerHTML).toBe(
+      '<div><p>0</p><section><i></i>1</section></div>',
+    );
+  });
+
   it('handles events on elements that an update added', async () => {
     const log = [];
     const App = ({isOpen, value}) => (
