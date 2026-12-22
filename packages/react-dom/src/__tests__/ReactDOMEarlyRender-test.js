@@ -1594,6 +1594,83 @@ describe('ReactDOMEarlyRender', () => {
     expect(container.innerHTML).toBe('<div title="1"><b>1</b></div>');
   });
 
+  it('continues with the next props if another transition updated something inside', async () => {
+    let setInner;
+    let setShared;
+    let setUrgent;
+    const Inner = () => {
+      const [state, setState] = React.useState(0);
+      setInner = setState;
+      return <i>{state}</i>;
+    };
+    // The transition that waits removes what the other one updates.
+    const Outer = ({value}) => (
+      <b title={value}>
+        {value === 0 ? (
+          <p>
+            <Inner />
+          </p>
+        ) : null}
+        <s>{value}</s>
+      </b>
+    );
+    // Both transitions update this, so they have to commit together.
+    const Shared = () => {
+      const [state, setState] = React.useState(0);
+      setShared = setState;
+      return <u>{state}</u>;
+    };
+    const Urgent = () => {
+      const [state, setState] = React.useState(0);
+      setUrgent = setState;
+      return <em>{state}</em>;
+    };
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    const Data = ({value}) => {
+      if (value === 1) {
+        React.use(promise);
+      }
+      return null;
+    };
+    const Page = ({value}) => (
+      <>
+        <Outer value={value} />
+        <Shared />
+      </>
+    );
+    await mount(
+      value => (
+        <>
+          <Page value={value} />
+          <Urgent />
+          <Data value={value} />
+        </>
+      ),
+      0,
+    );
+    await act(() => {
+      React.startTransition(() => {
+        setApp(1);
+        setShared(1);
+      });
+    });
+    await act(() => {
+      React.startTransition(() => {
+        setInner(1);
+        setShared(2);
+      });
+    });
+    await act(() => setUrgent(1));
+    expect(container.innerHTML).toBe(
+      '<b title="0"><p><i>0</i></p><s>0</s></b><u>0</u><em>1</em>',
+    );
+    await act(() => resolve());
+    expect(container.innerHTML).toBe(
+      '<b title="1"><s>1</s></b><u>2</u><em>1</em>',
+    );
+  });
+
   it('continues to add portals and other nodes with their own instance', async () => {
     const recovered = [];
     container = document.createElement('div');

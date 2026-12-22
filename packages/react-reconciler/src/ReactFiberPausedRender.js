@@ -1375,8 +1375,11 @@ export function getKeptMemoCache(
     : undefined;
 }
 
-// Called for each unit of work.
-export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
+// Called for each unit of work. The lanes can be others than when it was paused.
+export function getResumedWorkStatus(
+  workInProgress: Fiber,
+  renderLanes: Lanes,
+): 0 | 1 | 2 | 3 {
   const root = currentRoot;
   const resumed = resumedRender;
   if (resumed === null || root === null) {
@@ -1424,7 +1427,7 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     ((isShared ||
       hasPartialChildren(workInProgress) ||
       hasDirectUpdates(workInProgress)) &&
-      !canAddChildrenWithWork(workInProgress, resumed.entangledLanes))
+      !canAddChildrenWithWork(workInProgress, renderLanes))
   ) {
     collectChildrenToReuse(workInProgress);
     renderedAt.set(workInProgress, lastChange);
@@ -1434,7 +1437,7 @@ export function getResumedWorkStatus(workInProgress: Fiber): 0 | 1 | 2 | 3 {
     root,
     workInProgress,
     since,
-    resumed.entangledLanes,
+    renderLanes,
   );
   if (isShared) {
     child = null;
