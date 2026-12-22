@@ -294,7 +294,13 @@ if (process.env.NODE_ENV === 'development') {
   const rootDir = path.resolve(__dirname, '../');
 
   app.post('/debug-channel/register', function (req, res) {
-    res.set('Access-Control-Allow-Origin', 'http://localhost:3000');
+    const origin = req.get('Origin');
+    if (
+      origin === 'http://localhost:3000' ||
+      origin === 'http://127.0.0.1:3000'
+    ) {
+      res.set('Access-Control-Allow-Origin', origin);
+    }
     const requestId = crypto.randomUUID();
     issuedDebugRequestIds.add(requestId);
     res.json({requestId});
