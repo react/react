@@ -46,7 +46,7 @@ export type PerformanceAttribution = {
   transitionId: string | void,
 };
 
-function createReactMetadata(
+function createReactPerformanceMetadata(
   attribution: PerformanceAttribution,
   kind: ReactPerformanceMetadata['kind'],
   outcome: ReactPerformanceMetadata['outcome'],
@@ -155,7 +155,7 @@ export function logComponentRender(
               trackGroup: COMPONENTS_TRACK,
               properties,
             },
-            react: createReactMetadata(
+            react: createReactPerformanceMetadata(
               attribution,
               'component',
               'completed',
@@ -219,7 +219,12 @@ export function logComponentAborted(
             tooltipText: entryName + ' Aborted',
             properties,
           },
-          react: createReactMetadata(attribution, 'component', 'aborted', env),
+          react: createReactPerformanceMetadata(
+            attribution,
+            'component',
+            'aborted',
+            env,
+          ),
         },
       });
       performance.clearMeasures(measureName);
@@ -281,7 +286,12 @@ export function logComponentErrored(
             tooltipText: entryName + ' Errored',
             properties,
           },
-          react: createReactMetadata(attribution, 'component', 'errored', env),
+          react: createReactPerformanceMetadata(
+            attribution,
+            'component',
+            'errored',
+            env,
+          ),
         },
       });
       performance.clearMeasures(measureName);
@@ -445,7 +455,7 @@ export function logComponentAwaitAborted(
               properties,
               tooltipText,
             },
-            react: createReactMetadata(
+            react: createReactPerformanceMetadata(
               attribution,
               'await',
               'aborted',
@@ -509,7 +519,7 @@ export function logComponentAwaitErrored(
               properties,
               tooltipText,
             },
-            react: createReactMetadata(
+            react: createReactPerformanceMetadata(
               attribution,
               'await',
               'errored',
@@ -578,7 +588,7 @@ export function logComponentAwait(
               properties,
               tooltipText,
             },
-            react: createReactMetadata(
+            react: createReactPerformanceMetadata(
               attribution,
               'await',
               'completed',
