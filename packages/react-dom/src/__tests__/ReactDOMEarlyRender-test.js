@@ -1671,6 +1671,85 @@ describe('ReactDOMEarlyRender', () => {
     );
   });
 
+  // Two transitions that have to commit together, because both update `Shared`. The first
+  // one waits for data, and the second one updates `Inner`, which the first one rendered
+  // around already.
+  async function updateInsideOfWaitingTransition(renderPage, expected) {
+    let setInner;
+    let setShared;
+    const Inner = () => {
+      const [state, setState] = React.useState(0);
+      setInner = setState;
+      return <i>{state}</i>;
+    };
+    const Shared = ({renderMore}) => {
+      const [state, setState] = React.useState(0);
+      setShared = setState;
+      React.useLayoutEffect(() => {
+        Scheduler.log('commit ' + container.textContent);
+      }, [state]);
+      return (
+        <>
+          <u>{state}</u>
+          {renderMore && renderMore(state)}
+        </>
+      );
+    };
+    let resolve;
+    const promise = new Promise(r => (resolve = r));
+    const Data = ({value}) => {
+      if (value === 1) {
+        React.use(promise);
+      }
+      return null;
+    };
+    const Page = ({value}) => renderPage({value, Inner, Shared, Data});
+    await mount(value => <Page value={value} />, 0);
+    assertLog(['commit 000']);
+    await act(() => {
+      React.startTransition(() => {
+        setApp(1);
+        setShared(1);
+      });
+    });
+    await act(() => {
+      React.startTransition(() => {
+        setInner(1);
+        setShared(2);
+      });
+    });
+    assertLog([]);
+    await act(() => resolve());
+    assertLog(['commit ' + expected]);
+  }
+
+  it('commits an update inside of a component that renders the same together with its transition', async () => {
+    let Outer = null;
+    await updateInsideOfWaitingTransition(({value, Inner, Shared, Data}) => {
+      Outer =
+        Outer ||
+        class extends React.PureComponent {
+          render() {
+            return (
+              <p>
+                <Inner />
+              </p>
+            );
+          }
+        };
+      return (
+        <>
+          <b title={value}>
+            <s>{value}</s>
+            <Outer />
+          </b>
+          <Shared />
+          <Data value={value} />
+        </>
+      );
+    }, '112');
+  });
+
   it('continues to add portals and other nodes with their own instance', async () => {
     const recovered = [];
     container = document.createElement('div');
