@@ -6900,6 +6900,125 @@ const tests = {
     },
     {
       code: normalizeIndent`
+        function Profile({ userId }) {
+          const [id, setId] = useState(null);
+          useEffect((() => {
+            setId(userId);
+          }));
+        }
+      `,
+      errors: [
+        {
+          message:
+            `React Hook useEffect contains a call to 'setId'. ` +
+            `Without a list of dependencies, this can lead to an infinite chain of updates. ` +
+            `To fix this, pass [userId] as a second argument to the useEffect Hook.`,
+          suggestions: [
+            {
+              desc: 'Add dependencies array: [userId]',
+              output: normalizeIndent`
+                function Profile({ userId }) {
+                  const [id, setId] = useState(null);
+                  useEffect((() => {
+                    setId(userId);
+                  }), [userId]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function Profile({ userId }) {
+          const [id, setId] = useState(null);
+          useLayoutEffect(
+            ((function update() {
+              setId(userId);
+            })),
+          );
+        }
+      `,
+      errors: [
+        {
+          message:
+            `React Hook useLayoutEffect contains a call to 'setId'. ` +
+            `Without a list of dependencies, this can lead to an infinite chain of updates. ` +
+            `To fix this, pass [userId] as a second argument to the useLayoutEffect Hook.`,
+          suggestions: [
+            {
+              desc: 'Add dependencies array: [userId]',
+              output: normalizeIndent`
+                function Profile({ userId }) {
+                  const [id, setId] = useState(null);
+                  useLayoutEffect(
+                    ((function update() {
+                      setId(userId);
+                    })), [userId],
+                  );
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function Profile({ userId }) {
+          const [id, setId] = useState(null);
+          useEffect(() => {
+            setId(userId);
+          }, undefined);
+        }
+      `,
+      errors: [
+        {
+          message:
+            `React Hook useEffect contains a call to 'setId'. ` +
+            `Without a list of dependencies, this can lead to an infinite chain of updates. ` +
+            `To fix this, pass [userId] as a second argument to the useEffect Hook.`,
+          suggestions: [
+            {
+              desc: 'Add dependencies array: [userId]',
+              output: normalizeIndent`
+                function Profile({ userId }) {
+                  const [id, setId] = useState(null);
+                  useEffect(() => {
+                    setId(userId);
+                  }, [userId]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function Profile({ id, other }) {
+          const [, setId] = useState(0);
+          const undefined = [other];
+          useEffect((() => {
+            setId(id);
+          }), undefined);
+        }
+      `,
+      options: [{enableDangerousAutofixThisMayCauseInfiniteLoops: true}],
+      output: null,
+      errors: [
+        {
+          message:
+            `React Hook useEffect contains a call to 'setId'. ` +
+            `Without a list of dependencies, this can lead to an infinite chain of updates. ` +
+            `To fix this, pass [id] as a second argument to the useEffect Hook.`,
+          suggestions: undefined,
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
         function Hello({ prop1, prop2 }) {
           const [state, setState] = useState(0);
           useEffect(() => {
@@ -8078,6 +8197,37 @@ const testsTypescript = {
     },
   ],
   invalid: [
+    {
+      code: normalizeIndent`
+        function Profile({ userId }) {
+          const [id, setId] = useState(null);
+          useEffect(((() => {
+            setId(userId);
+          }) as React.EffectCallback));
+        }
+      `,
+      errors: [
+        {
+          message:
+            `React Hook useEffect contains a call to 'setId'. ` +
+            `Without a list of dependencies, this can lead to an infinite chain of updates. ` +
+            `To fix this, pass [userId] as a second argument to the useEffect Hook.`,
+          suggestions: [
+            {
+              desc: 'Add dependencies array: [userId]',
+              output: normalizeIndent`
+                function Profile({ userId }) {
+                  const [id, setId] = useState(null);
+                  useEffect(((() => {
+                    setId(userId);
+                  }) as React.EffectCallback), [userId]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
     {
       // `local` is still non-constant, despite the cast.
       code: normalizeIndent`
