@@ -55,6 +55,7 @@ const React = require('react');
 const {
   buildServerActionManifest,
   resolveServerActionFromManifest,
+  getServerActionIdFromFormData,
 } = require('./resolveServerAction');
 
 const activeDebugChannels =
@@ -65,6 +66,21 @@ const issuedDebugRequestIds =
 const serverActionManifestPromise = buildServerActionManifest(
   path.resolve(__dirname, '../src/actions.js')
 );
+
+async function rejectUnknownServerAction(res, reference) {
+  const action =
+    reference != null
+      ? resolveServerActionFromManifest(
+          await serverActionManifestPromise,
+          reference
+        )
+      : null;
+  if (action == null) {
+    res.status(400).end('Invalid action');
+    return null;
+  }
+  return action;
+}
 
 function filterStackFrame(sourceURL, functionName) {
   return (
@@ -219,15 +235,11 @@ app.post('/', bodyParser.text(), async function (req, res) {
   const serverReference = req.get('rsc-action');
   if (serverReference) {
     // This is the client-side case
-    const action = resolveServerActionFromManifest(
-      await serverActionManifestPromise,
-      serverReference
-    );
+    const action = await rejectUnknownServerAction(res, serverReference);
     // Validate that this is actually a function we intended to expose and
     // not the client trying to invoke arbitrary functions. In a real app,
     // you'd have a manifest verifying this before even importing it.
     if (action == null) {
-      res.status(400).end('Invalid action');
       return;
     }
     if (action.$$typeof !== Symbol.for('react.server.reference')) {
@@ -263,6 +275,14 @@ app.post('/', bodyParser.text(), async function (req, res) {
       duplex: 'half',
     });
     const formData = await fakeRequest.formData();
+    if (
+      (await rejectUnknownServerAction(
+        res,
+        getServerActionIdFromFormData(formData)
+      )) == null
+    ) {
+      return;
+    }
     const action = await decodeAction(formData);
     try {
       // Wait for any mutations
