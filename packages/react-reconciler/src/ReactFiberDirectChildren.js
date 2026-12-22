@@ -40,11 +40,17 @@ import {forgetMounts, keepMounts, mountEarly} from './ReactFiberEarlyRender';
 import {NoLanes} from './ReactFiberLane';
 import {NoMode, ProfileMode} from './ReactTypeOfMode';
 import {
+  ClassComponent,
+  ContextProvider,
+  ForwardRef,
   Fragment,
   FunctionComponent,
   HostComponent,
   HostText,
+  MemoComponent,
+  OffscreenComponent,
   SimpleMemoComponent,
+  SuspenseComponent,
 } from './ReactWorkTags';
 
 // Things like `{isOpen ? <b>open</b> : null}` add or remove an element in an update.
@@ -57,9 +63,34 @@ import {
 // removed, or null, and the one that was added, or null.
 export type ChildChanges = Array<Fiber | null>;
 
-export function canChangeChildrenDirectly(parent: Fiber): boolean {
-  // For the others, the DOM parent and the siblings can be further up.
-  return parent.tag === HostComponent;
+// The element that has the DOM nodes of these children. It has to be inside of the one
+// with the list. Everything in there is in the permanent tree, so that's where to find
+// what comes after them. Further up, this commit may have changed it.
+export function getHostParentInList(
+  parent: Fiber,
+  parentWithFiber: Fiber | null,
+): Fiber | null {
+  let node: Fiber | null = parent;
+  while (node !== null && node !== parentWithFiber) {
+    switch (node.tag) {
+      case HostComponent:
+        return node;
+      case FunctionComponent:
+      case SimpleMemoComponent:
+      case MemoComponent:
+      case ForwardRef:
+      case ClassComponent:
+      case Fragment:
+      case ContextProvider:
+      case SuspenseComponent:
+      case OffscreenComponent:
+        node = node.return;
+        break;
+      default:
+        return null;
+    }
+  }
+  return null;
 }
 
 function hasEffects(fiber: Fiber): boolean {
@@ -322,14 +353,14 @@ function finishMount(fiber: Fiber): void {
   }
 }
 
-function removeHostNodes(parent: Fiber, fiber: Fiber): void {
+function removeHostNodes(parent: Fiber, fiber: Fiber, hostParent: Fiber): void {
   if (fiber.tag === HostComponent || fiber.tag === HostText) {
-    commitHostRemoveChild(fiber, parent, parent.stateNode, fiber.stateNode);
+    commitHostRemoveChild(fiber, parent, hostParent.stateNode, fiber.stateNode);
     return;
   }
   let child = fiber.child;
   while (child !== null) {
-    removeHostNodes(parent, child);
+    removeHostNodes(parent, child, hostParent);
     child = child.sibling;
   }
 }
@@ -373,6 +404,7 @@ export function commitChildChanges(
   changes: ChildChanges,
   parentWithFiber: Fiber | null,
 ): void {
+  const hostParent: Fiber = getHostParentInList(parent, parentWithFiber) as any;
   // Both are in the order of the children, so this goes through them once.
   let previous: Fiber | null = null;
   let child = parent.child;
@@ -386,7 +418,7 @@ export function commitChildChanges(
     }
     if (removed !== null) {
       child = removed.sibling;
-      removeHostNodes(parent, removed);
+      removeHostNodes(parent, removed, hostParent);
       removedTrees.push(removed);
     }
     let next = child;
@@ -417,7 +449,7 @@ export function commitChildChanges(
     const added = changes[i];
     if (added !== null) {
       finishMount(added);
-      insertDirectly(added, parent);
+      insertDirectly(added, parent, hostParent);
       added.flags &= ~Placement;
     }
   }

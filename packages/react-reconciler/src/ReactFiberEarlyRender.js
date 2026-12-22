@@ -12,6 +12,7 @@ import type {Fiber} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
 import type {ReactElement} from 'shared/ReactElementType';
 import type {TypeOfMode} from './ReactTypeOfMode';
+import type {Hook} from './ReactFiberHooks';
 import {NoLanes} from './ReactFiberLane';
 
 import {
@@ -88,6 +89,8 @@ export type EarlyRender = {
   thenables: Array<Thenable<any>> | null,
   // The lanes of updates that it skipped.
   lanes: Lanes,
+  // The lanes that it has only because it updated itself while it rendered.
+  ownLanes: Lanes,
   // The number of the last change to anything when it rendered.
   change: number,
   // A class only has one place for this, so it says which fiber it belongs to.
@@ -195,12 +198,14 @@ function renderWork(
   work: Fiber,
   renderLanes: Lanes,
 ): EarlyRender {
+  const previousLanes = current !== null ? current.lanes : NoLanes;
   const render: EarlyRender = {
     children: null,
     didThrow: false,
     error: null,
     thenables: null,
     lanes: 0,
+    ownLanes: 0,
     change: lastChange,
     work,
     didBailOut: false,
@@ -238,6 +243,9 @@ function renderWork(
       render.children = children;
     }
     render.lanes = work.lanes;
+    if (current !== null) {
+      render.ownLanes = current.lanes & ~previousLanes;
+    }
   } catch (thrownValue) {
     if (thrownValue === SuspenseException) {
       // The fiber waits for the same one.
@@ -439,11 +447,7 @@ export function needsFiberForEffects(work: Fiber): boolean {
   if (flags === NoFlags) {
     return false;
   }
-  return (
-    (flags & ~(Update | Passive)) !== NoFlags ||
-    // The fibers around it have to know if it has effects for the first time.
-    (work.flags & StaticMask) !== ((work.alternate as any).flags & StaticMask)
-  );
+  return (flags & ~(Update | Passive)) !== NoFlags;
 }
 
 // Whether there's more to do than to move its state.
@@ -452,6 +456,18 @@ export function needsFiberAfterRender(work: Fiber): boolean {
   return (
     render.didThrow || render.thenables !== null || needsFiberForEffects(work)
   );
+}
+
+// Another update can have arrived since, with the same lanes.
+function hasPendingUpdate(firstHook: Hook | null): boolean {
+  let hook = firstHook;
+  while (hook !== null) {
+    if (hook.queue != null && hook.queue.pending != null) {
+      return true;
+    }
+    hook = hook.next;
+  }
+  return false;
 }
 
 // Moves the result to the permanent fiber. The other fields can't have changed. This
@@ -473,6 +489,10 @@ export function commitEarlyRender(
       (node as any).treeBaseDuration += difference;
       node = node.return;
     }
+  }
+  const ownLanes = (getEarlyRender(work) as any).ownLanes;
+  if (ownLanes !== NoLanes && !hasPendingUpdate(permanent.memoizedState)) {
+    permanent.lanes &= ~ownLanes;
   }
   if (work.tag === ClassComponent) {
     setEarlyRender(work, null);

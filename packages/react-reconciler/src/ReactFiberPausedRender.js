@@ -370,8 +370,14 @@ export function trackChangesOfCommit(
     }
     if (hasDirectUpdates(finished)) {
       getNodeChanges(root, permanent).below = change;
-      forEachDirectUpdate(finished, leaf => {
+      forEachDirectUpdate(finished, (leaf, nextProps) => {
         getNodeChanges(root, leaf).self = change;
+        if (
+          leaf.tag === ContextProvider &&
+          !is(leaf.memoizedProps.value, nextProps.value)
+        ) {
+          markContextChanged(pausedRenders, leaf.type);
+        }
       });
     }
     if (finished.child !== permanent.child) {

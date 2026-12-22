@@ -17,7 +17,7 @@ import {
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
 
-import {clearDirectUpdates} from './ReactFiberDirectUpdates';
+import {clearDirectUpdates, clearUnusedList} from './ReactFiberDirectUpdates';
 import {detachRemovedTrees} from './ReactFiberDirectChildren';
 import {currentRootRenderLanes} from './ReactFiberPausedRender';
 import {
@@ -278,6 +278,7 @@ export function settlePermanentTree(): void {
     settleChildren(deep, deep.child, deepPermanent, 0);
   }
   detachRemovedTrees();
+  clearUnusedList();
   const root: FiberRoot = permanent.stateNode;
   root.current = permanent;
 }

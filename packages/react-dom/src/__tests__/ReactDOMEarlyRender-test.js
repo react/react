@@ -1021,6 +1021,231 @@ describe('ReactDOMEarlyRender', () => {
     assertLog(['cleanup']);
   });
 
+  it('changes what a component returns next to other nodes', async () => {
+    const Toggle = ({show, name}) => (show ? <b title={name}>{name}</b> : null);
+    const Switch = ({value}) =>
+      value % 3 === 0 ? <i>i</i> : value % 3 === 1 ? 'text' : <u>u</u>;
+    const Many = ({value}) => (
+      <>
+        {value % 2 === 1 ? <Toggle show={true} name="odd" /> : null}
+        <Toggle show={value % 4 > 1} name="half" />
+        {value > 4 ? 'big' : null}
+      </>
+    );
+    const html = value =>
+      '<div>' +
+      (value % 2 === 1 ? '<b title="first">first</b>' : '') +
+      ['<i>i</i>', 'text', '<u>u</u>'][value % 3] +
+      '<p>same</p>' +
+      (value % 2 === 1 ? '<b title="odd">odd</b>' : '') +
+      (value % 4 > 1 ? '<b title="half">half</b>' : '') +
+      (value > 4 ? 'big' : '') +
+      (value % 2 === 1 ? '<b title="last">last</b>' : '') +
+      '</div>';
+    await mount(
+      value => (
+        <div>
+          <Toggle show={value % 2 === 1} name="first" />
+          <Switch value={value} />
+          <p>same</p>
+          <Many value={value} />
+          <Toggle show={value % 2 === 1} name="last" />
+        </div>
+      ),
+      0,
+    );
+    const same = container.querySelector('p');
+    const values = [1, 2, 3, 4, 5, 6, 7, 5, 2, 0, 3, 1];
+    for (let i = 0; i < values.length; i++) {
+      await act(() => setApp(values[i]));
+      expect(container.innerHTML).toBe(html(values[i]));
+      expect(container.querySelector('p')).toBe(same);
+    }
+  });
+
+  it('attaches and detaches refs that are added and removed', async () => {
+    const log = [];
+    const ref = name => node =>
+      log.push(name + (node === null ? ' detached' : ' ' + node.nodeName));
+    const element = ref('element');
+    let mode = 'visible';
+    let setMode;
+    const Hidden = ({children}) => {
+      [mode, setMode] = React.useState('visible');
+      return <React.Activity mode={mode}>{children}</React.Activity>;
+    };
+    await mount(
+      value => (
+        <Hidden>
+          <p>
+            <b ref={value % 2 === 1 ? element : null}>{value}</b>
+          </p>
+        </Hidden>
+      ),
+      0,
+    );
+    expect(log.splice(0)).toEqual([]);
+    await act(() => setApp(1));
+    expect(log.splice(0)).toEqual(['element B']);
+    // Everything around it knows that there's one now.
+    await act(() => setMode('hidden'));
+    expect(log.splice(0)).toEqual(['element detached']);
+    await act(() => setMode('visible'));
+    expect(log.splice(0)).toEqual(['element B']);
+    await act(() => setApp(2));
+    expect(log.splice(0)).toEqual(['element detached']);
+    await act(() => setApp(3));
+    expect(log.splice(0)).toEqual(['element B']);
+    await act(() => root.unmount());
+    expect(log.splice(0)).toEqual(['element detached']);
+  });
+
+  it('keeps updates to a component that updates itself while it renders', async () => {
+    let update;
+    const Derived = ({value}) => {
+      const [previous, setPrevious] = React.useState(value);
+      const [count, setCount] = React.useState(0);
+      update = setCount;
+      if (previous !== value) {
+        setPrevious(value);
+      }
+      return (
+        <b title={previous}>
+          {value} {count}
+        </b>
+      );
+    };
+    await mount(
+      value => (
+        <p>
+          <Derived value={value} />
+        </p>
+      ),
+      0,
+    );
+    for (let value = 1; value < 5; value++) {
+      await act(() => {
+        setApp(value);
+        update(count => count + 1);
+      });
+      expect(container.innerHTML).toBe(
+        `<p><b title="${value}">${value} ${value * 2 - 1}</b></p>`,
+      );
+      await act(() => update(count => count + 1));
+      expect(container.innerHTML).toBe(
+        `<p><b title="${value}">${value} ${value * 2}</b></p>`,
+      );
+    }
+  });
+
+  it('updates through context providers inside of elements', async () => {
+    const Context = React.createContext('default');
+    let update;
+    const Reader = () => {
+      const [count, setCount] = React.useState(0);
+      update = setCount;
+      return (
+        <b>
+          {React.useContext(Context)} {count}
+        </b>
+      );
+    };
+    const Memoized = React.memo(() => <Reader />);
+    const same = <Reader />;
+    await mount(
+      ({outer, inner}) => (
+        <Context value={outer}>
+          <p>
+            <Reader />
+            <Context value={inner}>
+              <Reader />
+              <i>
+                <Memoized />
+              </i>
+              {same}
+            </Context>
+            <Reader />
+          </p>
+        </Context>
+      ),
+      {outer: 0, inner: 0},
+    );
+    const values = [
+      [0, 1],
+      [1, 1],
+      [2, 2],
+      [2, 2],
+      [2, 3],
+    ];
+    for (let i = 0; i < values.length; i++) {
+      const [outer, inner] = values[i];
+      await act(() => setApp({outer, inner}));
+      const read = value => '<b>' + value + ' 0</b>';
+      expect(container.innerHTML).toBe(
+        '<p>' +
+          read(outer) +
+          read(inner) +
+          '<i>' +
+          read(inner) +
+          '</i>' +
+          read(inner) +
+          read(outer) +
+          '</p>',
+      );
+    }
+    await act(() => update(1));
+    expect(container.querySelector('p').lastChild.textContent).toBe('2 1');
+  });
+
+  it('shows the fallback of a boundary inside of elements', async () => {
+    const promises = new Map();
+    const Content = ({value}) => {
+      const [first] = React.useState(value);
+      if (value === 2) {
+        if (!promises.has(value)) {
+          let resolve;
+          const promise = new Promise(r => (resolve = r));
+          promises.set(value, {promise, resolve});
+        }
+        React.use(promises.get(value).promise);
+      }
+      return (
+        <b title={first}>
+          {value}
+          {value % 2 === 1 ? <u>odd</u> : null}
+        </b>
+      );
+    };
+    await mount(
+      value => (
+        <p>
+          <i>{value}</i>
+          <React.Suspense fallback={<s>{'loading ' + value}</s>}>
+            <Content value={value} />
+          </React.Suspense>
+        </p>
+      ),
+      0,
+    );
+    expect(container.innerHTML).toBe('<p><i>0</i><b title="0">0</b></p>');
+    await act(() => setApp(1));
+    expect(container.innerHTML).toBe(
+      '<p><i>1</i><b title="0">1<u>odd</u></b></p>',
+    );
+    await act(() => setApp(2));
+    expect(container.querySelector('i').textContent).toBe('2');
+    expect(container.querySelector('s').textContent).toBe('loading 2');
+    expect(container.querySelector('b').style.display).toBe('none');
+    await act(() => promises.get(2).resolve());
+    expect(container.innerHTML).toBe(
+      '<p><i>2</i><b title="0" style="">2</b></p>',
+    );
+    await act(() => setApp(3));
+    expect(container.innerHTML).toBe(
+      '<p><i>3</i><b title="0" style="">3<u>odd</u></b></p>',
+    );
+  });
+
   it('can pause while it adds components', async () => {
     const Item = ({index}) => {
       Scheduler.log(index);

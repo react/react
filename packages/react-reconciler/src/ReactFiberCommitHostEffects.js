@@ -30,6 +30,7 @@ import {
   HostText,
   HostPortal,
   DehydratedFragment,
+  SuspenseComponent,
 } from './ReactWorkTags';
 import {
   Callback,
@@ -71,6 +72,7 @@ import {
 } from './ReactFiberConfig';
 import {
   DirectUpdateLength,
+  getAddedStaticFlags,
   getChildOf,
   getDirectUpdates,
   hasDirectUpdates,
@@ -118,6 +120,7 @@ import {
   enableProfilerTimer,
 } from 'shared/ReactFeatureFlags';
 import {commitEarlyRender} from './ReactFiberEarlyRender';
+import {discardBehindFallback} from './ReactFiberPausedRender';
 import {
   getFirstChildInFinishedTree,
   getPermanentFiber,
@@ -216,12 +219,21 @@ function commitDirectUpdate(
   isHidden: boolean,
   permanentParent: Fiber | null,
 ): void {
+  const addedFlags = getAddedStaticFlags(leaf, work, nextRef);
+  if (addedFlags !== NoFlags) {
+    leaf.flags |= addedFlags;
+    let parent = leaf.return;
+    while (parent !== null && parent !== permanentParent) {
+      parent.subtreeFlags |= addedFlags;
+      parent = parent.return;
+    }
+  }
+  if (childChanges !== null) {
+    commitChildChanges(leaf, childChanges, permanentParent);
+  }
   if (leaf.tag === HostText) {
     commitHostTextUpdate(leaf, nextProps, leaf.memoizedProps);
   } else if (leaf.tag === HostComponent) {
-    if (childChanges !== null) {
-      commitChildChanges(leaf, childChanges, permanentParent);
-    }
     if (nextRef !== undefined && !isHidden) {
       safelyDetachRef(leaf, leaf.return);
     }
@@ -233,6 +245,8 @@ function commitDirectUpdate(
       safelyDetachRef(leaf, leaf.return);
     }
     commitEarlyRender(leaf, work, permanentParent);
+  } else if (leaf.tag === SuspenseComponent) {
+    discardBehindFallback(leaf);
   } else if (leaf.tag === MemoComponent) {
     // React DevTools reads this flag.
     leaf.flags |= PerformedWork;
@@ -720,12 +734,16 @@ export function commitDirectPassiveEffects(
 }
 
 // Inserts a new child of an element that has no fiber in this commit.
-export function insertDirectly(fiber: Fiber, parent: Fiber): void {
+export function insertDirectly(
+  fiber: Fiber,
+  parent: Fiber,
+  hostParent: Fiber,
+): void {
   try {
     insertOrAppendPlacementNode(
       fiber,
       getHostSibling(fiber),
-      parent.stateNode,
+      hostParent.stateNode,
       null,
     );
   } catch (error) {
