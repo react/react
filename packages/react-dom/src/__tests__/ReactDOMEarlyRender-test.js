@@ -1750,6 +1750,39 @@ describe('ReactDOMEarlyRender', () => {
     }, '112');
   });
 
+  it('commits an update inside of a boundary that suspended together with its transition', async () => {
+    let Outer = null;
+    await updateInsideOfWaitingTransition(({value, Inner, Shared, Data}) => {
+      Outer =
+        Outer ||
+        (props => (
+          <p>
+            <s>{props.value}</s>
+            <Inner />
+          </p>
+        ));
+      return (
+        <>
+          <Shared
+            renderMore={state =>
+              // If a new boundary suspends first, what's next to `Data` below is left
+              // for later.
+              state === 2 && (
+                <React.Suspense fallback="loading">
+                  <Data value={1} />
+                </React.Suspense>
+              )
+            }
+          />
+          <React.Suspense fallback="loading">
+            <Data value={value} />
+            <Outer value={value} />
+          </React.Suspense>
+        </>
+      );
+    }, '211');
+  });
+
   it('continues to add portals and other nodes with their own instance', async () => {
     const recovered = [];
     container = document.createElement('div');

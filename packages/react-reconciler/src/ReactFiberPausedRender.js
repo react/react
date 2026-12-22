@@ -1335,7 +1335,18 @@ function markRenderedNow(
       changes !== undefined &&
       (changes.self > resumed.startedAt || changes.below > resumed.startedAt)
     ) {
-      resumed.renderedAt.set(workInProgress, lastChange);
+      const {renderedAt} = resumed;
+      const lastRendered = renderedAt.get(workInProgress) || resumed.startedAt;
+      // It may begin again because something in it suspended. The number isn't true for
+      // the children that it didn't get to.
+      let child = workInProgress.child;
+      while (child !== null && child.renderId === workInProgress.renderId) {
+        if (!renderedAt.has(child)) {
+          renderedAt.set(child, lastRendered);
+        }
+        child = child.sibling;
+      }
+      renderedAt.set(workInProgress, lastChange);
     }
   }
 }
