@@ -152,6 +152,10 @@ function setEarlyRender(work: Fiber, render: EarlyRender | null): void {
 }
 
 function getEarlyRender(work: Fiber): EarlyRender | null {
+  if (!isEarlyRenderedType(work)) {
+    // It keeps something else there, like the container of a portal.
+    return null;
+  }
   if (work.tag === ClassComponent) {
     // It's null before the first render.
     const instance = work.stateNode;
@@ -361,7 +365,7 @@ export function keepMounts(fiber: Fiber): void {
     mountedEarly.clear();
     mountedEarlyId = currentRenderId;
   }
-  if (isEarlyRenderedType(fiber) && getEarlyRender(fiber) !== null) {
+  if (getEarlyRender(fiber) !== null) {
     const props = fiber.pendingProps;
     const fibers = mountedEarly.get(props);
     if (fibers === undefined) {

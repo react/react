@@ -1594,6 +1594,61 @@ describe('ReactDOMEarlyRender', () => {
     expect(container.innerHTML).toBe('<div title="1"><b>1</b></div>');
   });
 
+  it('continues to add portals and other nodes with their own instance', async () => {
+    const recovered = [];
+    container = document.createElement('div');
+    root = ReactDOMClient.createRoot(container, {
+      onRecoverableError: error => recovered.push(error.cause || error),
+    });
+    const portalContainer = document.createElement('div');
+    const Transition = React.ViewTransition || React.Fragment;
+    let setUrgent;
+    const Urgent = () => {
+      const [state, setState] = React.useState(0);
+      setUrgent = setState;
+      return <b>{state}</b>;
+    };
+    const Later = ({name}) => {
+      Scheduler.log(name);
+      return null;
+    };
+    const onRender = jest.fn();
+    await mount(
+      isShown => (
+        <>
+          <Urgent />
+          {isShown && <Later key="1" name="first" />}
+          {isShown && <Later key="2" name="second" />}
+          {isShown &&
+            ReactDOM.createPortal(<i>portal</i>, portalContainer, 'portal')}
+          {isShown && (
+            <React.Profiler key="3" id="profiler" onRender={onRender}>
+              <i>profiler</i>
+            </React.Profiler>
+          )}
+          {isShown && (
+            <Transition key="4">
+              <i>transition</i>
+            </Transition>
+          )}
+        </>
+      ),
+      false,
+    );
+    React.startTransition(() => setApp(true));
+    await waitFor(['first']);
+    ReactDOM.flushSync(() => setUrgent(1));
+    expect(container.innerHTML).toBe('<b>1</b>');
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['second']
+        : ['first', 'second'],
+    );
+    expect(recovered).toEqual([]);
+    expect(portalContainer.innerHTML).toBe('<i>portal</i>');
+    expect(container.textContent).toBe('1profilertransition');
+  });
+
   it('does not call a component again if one next to it needs a fiber', async () => {
     const Named = ({name}) => {
       Scheduler.log(name);
