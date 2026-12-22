@@ -292,9 +292,10 @@ class LRUCache<K, T> {
     const entry: [K, T] = this.#values[idx] as [K, T];
 
     const len = this.#values.length;
-    for (let i = 0; i < Math.min(idx, len - 1); i++) {
-      this.#values[(this.#headIdx + i + 1) % len] =
-        this.#values[(this.#headIdx + i) % len];
+    const distance = (idx - this.#headIdx + len) % len;
+    for (let i = distance; i > 0; i--) {
+      this.#values[(this.#headIdx + i) % len] =
+        this.#values[(this.#headIdx + i - 1) % len];
     }
     this.#values[this.#headIdx] = entry;
     return entry[1];
