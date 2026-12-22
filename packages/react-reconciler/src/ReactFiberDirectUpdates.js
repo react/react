@@ -11,7 +11,7 @@ import type {ReactContext} from 'shared/ReactTypes';
 import type {Flags} from './ReactFiberFlags';
 import type {Fiber} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
-import type {ChildChanges} from './ReactFiberDirectChildren';
+import type {ChildChanges, RemovalKind} from './ReactFiberDirectChildren';
 
 import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import hasOwnProperty from 'shared/hasOwnProperty';
@@ -26,9 +26,13 @@ import {
   shouldSetTextContent,
 } from './ReactFiberConfig';
 import {
-  canRemoveDirectly,
+  CanRemoveWithEffects,
+  CannotRemove,
   createDirectly,
+  getFlagsOfTree,
   getHostParentInList,
+  getRemovalKind,
+  haveEffects,
 } from './ReactFiberDirectChildren';
 import {
   canRenderEarly,
@@ -50,6 +54,8 @@ import {
   HostUpdate,
   NoFlags,
   Passive,
+  PassiveStatic,
+  Ref,
   RefStatic,
   StaticMask,
   Update,
@@ -213,6 +219,11 @@ let didContextChange = false;
 let ownerOfList: Fiber = null as any;
 // Where the next one goes in the list.
 let endOfUpdates: number = 0;
+// What the one with the list needs for these. The layout phase attaches refs and runs
+// effects if it has Callback, because none of the types that have a list use that for
+// something else. The static flags are only those that something has for the first time.
+let flagsOfUpdates: Flags = NoFlags;
+let staticFlagsOfUpdates: Flags = NoFlags;
 
 // If something has the same props as before, there's nothing to do for it. But
 // something in it may read a context that changed. The normal way to render it
@@ -304,7 +315,26 @@ function pushUpdate(
   updates[endOfUpdates++] = nextProps;
   updates[endOfUpdates++] = work;
   updates[endOfUpdates++] = childChanges;
-  updates[endOfUpdates++] = fiber.ref !== nextRef ? nextRef : undefined;
+  if (fiber.ref !== nextRef) {
+    updates[endOfUpdates++] = nextRef;
+    flagsOfUpdates |= Callback;
+    if (nextRef !== null) {
+      staticFlagsOfUpdates |= RefStatic & ~fiber.flags;
+    }
+  } else {
+    updates[endOfUpdates++] = undefined;
+  }
+  if (work !== null) {
+    const flags = work.flags;
+    if ((flags & Update) !== NoFlags) {
+      flagsOfUpdates |= Callback;
+    }
+    flagsOfUpdates |= flags & Passive;
+    staticFlagsOfUpdates |= flags & StaticMask & ~fiber.flags;
+  }
+  if (childChanges !== null) {
+    markChildChanges(childChanges);
+  }
 }
 
 function updateChangedElement(
@@ -397,7 +427,7 @@ function updateComponent(
   if (needsFiberAfterRender(work)) {
     return NeedsFiber;
   }
-  let status = Unchanged;
+  let status: DirectUpdateStatus = Unchanged;
   let childChanges: ChildChanges | null = null;
   if (didBailOut(work)) {
     status = getStatusOfUnchanged(fiber);
@@ -648,6 +678,9 @@ function updateChildren(
   let status: DirectUpdateStatus = Unchanged;
   let child = parent.child;
   let changes: ChildChanges | null = null;
+  const start = endOfUpdates;
+  let removedWithEffects = false;
+  let endBeforeAdded = -1;
   for (let i = 0; i < count; i++) {
     const nextChild = isList ? nextChildren[i] : nextChildren;
     const isEmpty = rendersNothing(nextChild) || nextChild === '';
@@ -667,16 +700,12 @@ function updateChildren(
       if (__DEV__ && isList && needsKeyWarning(nextChildren, i)) {
         return NeedsFiber;
       }
-      const added = createDirectly(
-        parent,
-        nextChild,
-        i,
-        ownerOfList,
-        renderLanes,
-        canRenderNow,
-      );
+      const added = create(parent, nextChild, i);
       if (added === null) {
         return NeedsFiber;
+      }
+      if (endBeforeAdded === -1 && hasMountEffects(added)) {
+        endBeforeAdded = endOfUpdates;
       }
       changes = changes || [];
       changes.push(null, added);
@@ -684,25 +713,20 @@ function updateChildren(
       continue;
     }
     if (isEmpty || isReplaced(child, nextChild)) {
-      if (
-        child.key !== null ||
-        !canChangeChildrenDirectly(parent) ||
-        !canRemoveDirectly(child)
-      ) {
+      const kind: RemovalKind =
+        child.key === null && canChangeChildrenDirectly(parent)
+          ? getRemovalKind(child)
+          : CannotRemove;
+      if (kind === CannotRemove) {
         return NeedsFiber;
       }
-      const added = isEmpty
-        ? null
-        : createDirectly(
-            parent,
-            nextChild,
-            i,
-            ownerOfList,
-            renderLanes,
-            canRenderNow,
-          );
+      removedWithEffects = removedWithEffects || kind === CanRemoveWithEffects;
+      const added = isEmpty ? null : create(parent, nextChild, i);
       if (!isEmpty && added === null) {
         return NeedsFiber;
+      }
+      if (added !== null && endBeforeAdded === -1 && hasMountEffects(added)) {
+        endBeforeAdded = endOfUpdates;
       }
       changes = changes || [];
       changes.push(child, added);
@@ -785,16 +809,66 @@ function updateChildren(
   }
   // All of the next ones are there already, so what's left was removed.
   while (child !== null) {
-    if (!canChangeChildrenDirectly(parent) || !canRemoveDirectly(child)) {
+    const kind: RemovalKind = canChangeChildrenDirectly(parent)
+      ? getRemovalKind(child)
+      : CannotRemove;
+    if (kind === CannotRemove) {
       return NeedsFiber;
     }
+    removedWithEffects = removedWithEffects || kind === CanRemoveWithEffects;
     changes = changes || [];
     changes.push(child, null);
     status = UpdatedDirectly;
     child = child.sibling;
   }
+  if (
+    // Effects of what's removed run before all others in the parent, and those of what's
+    // added in between. But the list has the parent after all of them.
+    (removedWithEffects && hasEffectsInList(updates, start)) ||
+    (endBeforeAdded !== -1 && hasEffectsInList(updates, endBeforeAdded))
+  ) {
+    return NeedsFiber;
+  }
   lastChildChanges = changes;
   return status;
+}
+
+// What was added since the last child of the parent began. If that needs a fiber, these
+// are created again, but their components don't have to render again.
+let addedFibers: Array<Fiber> = [];
+
+function create(parent: Fiber, nextChild: any, index: number): Fiber | null {
+  const added = createDirectly(
+    parent,
+    nextChild,
+    index,
+    ownerOfList,
+    renderLanes,
+    canRenderNow,
+  );
+  if (added !== null) {
+    addedFibers.push(added);
+  }
+  return added;
+}
+
+function hasMountEffects(added: Fiber): boolean {
+  return (getFlagsOfTree(added) & (Update | Passive | Ref)) !== NoFlags;
+}
+
+function hasEffectsInList(updates: DirectUpdates, start: number): boolean {
+  for (let i = start; i < endOfUpdates; i += DirectUpdateLength) {
+    const work: Fiber | null = updates[i + 2];
+    const childChanges: ChildChanges | null = updates[i + 3];
+    if (
+      updates[i + 4] !== undefined ||
+      (work !== null && (work.flags & (Update | Passive)) !== NoFlags) ||
+      (childChanges !== null && haveEffects(childChanges))
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 // Called if a child was added, removed or moved. That often happens in every update,
@@ -844,6 +918,10 @@ export function updateDirectly(
   const updates = isFirst ? unusedList : getDirectUpdates(workInProgress);
   const length = isFirst ? 0 : updates.length;
   endOfUpdates = length;
+  flagsOfUpdates = staticFlagsOfUpdates = NoFlags;
+  if (addedFibers.length !== 0) {
+    addedFibers = [];
+  }
   let status: DirectUpdateStatus = NeedsFiber;
   if (child.tag === HostText) {
     status = UpdatedDirectly;
@@ -862,6 +940,7 @@ export function updateDirectly(
   }
   if (status > UpdatedDirectly) {
     keepEarlyRenders(updates, length, endOfUpdates);
+    addedFibers.forEach(keepMounts);
     if (!isFirst && updates.length !== length) {
       updates.length = length;
     }
@@ -875,24 +954,34 @@ export function updateDirectly(
     workInProgress.flags |= HostUpdate;
     unusedList = [];
   }
-  for (let i = length; i < endOfUpdates; i += DirectUpdateLength) {
-    const work: Fiber | null = updates[i + 2];
-    const flags = work !== null ? work.flags : NoFlags;
-    if (updates[i + 4] !== undefined || (flags & Update) !== NoFlags) {
-      // The layout phase attaches the ref and runs the effects. None of the types that
-      // have a list use this flag for something else.
-      workInProgress.flags |= Callback;
-    }
-    // Something below has one of these for the first time.
-    workInProgress.subtreeFlags |= getAddedStaticFlags(
-      updates[i],
-      work,
-      updates[i + 4],
-    );
-    // If this has a list with nothing to run for this phase, it only checks that.
-    workInProgress.flags |= flags & Passive;
+  if (flagsOfUpdates !== NoFlags) {
+    workInProgress.flags |= flagsOfUpdates;
+  }
+  if (staticFlagsOfUpdates !== NoFlags) {
+    workInProgress.subtreeFlags |= staticFlagsOfUpdates;
   }
   return true;
+}
+
+function markChildChanges(changes: ChildChanges): void {
+  for (let i = 0; i < changes.length; i++) {
+    const fiber = changes[i];
+    if (fiber === null) {
+      continue;
+    }
+    const flags = getFlagsOfTree(fiber);
+    if (i % 2 === 0) {
+      if ((flags & PassiveStatic) !== NoFlags) {
+        flagsOfUpdates |= Passive;
+      }
+    } else {
+      if ((flags & (Update | Ref)) !== NoFlags) {
+        flagsOfUpdates |= Callback;
+      }
+      flagsOfUpdates |= flags & Passive;
+      staticFlagsOfUpdates |= flags & StaticMask;
+    }
+  }
 }
 
 // These say what has to be done when something is hidden or unmounted. So everything
@@ -902,7 +991,7 @@ export function getAddedStaticFlags(
   work: Fiber | null,
   nextRef: any,
 ): Flags {
-  let flags = work !== null ? work.flags & StaticMask : NoFlags;
+  let flags: Flags = work !== null ? work.flags & StaticMask : NoFlags;
   if (nextRef != null) {
     flags |= RefStatic;
   }

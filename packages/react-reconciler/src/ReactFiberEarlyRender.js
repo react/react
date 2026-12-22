@@ -25,7 +25,8 @@ import {
 import shallowEqual from 'shared/shallowEqual';
 
 import {runWithFiberInDEV} from './ReactCurrentFiber';
-import {createWorkInProgress} from './ReactFiber';
+import {createWorkInProgress, isSimpleFunctionComponent} from './ReactFiber';
+import {resolveTypeForHotReloading} from './ReactFiberHotReloading';
 import {
   ClassDidBailOut,
   renderClassComponent,
@@ -59,7 +60,7 @@ import {
 } from './ReactFiberThenable';
 import {shouldPauseRender} from './ReactFiberWorkLoop';
 import {excludeFromProfilerTimer, getProfilerTime} from './ReactProfilerTimer';
-import {NoMode, ProfileMode} from './ReactTypeOfMode';
+import {NoMode, ProfileMode, StrictEffectsMode} from './ReactTypeOfMode';
 import {
   ClassComponent,
   ForwardRef,
@@ -111,13 +112,18 @@ export function isEarlyRenderedType(fiber: Fiber): boolean {
   }
 }
 
+function isLegacyContextUser(type: any): boolean {
+  return (
+    !disableLegacyContext &&
+    (type.contextTypes != null || type.childContextTypes != null)
+  );
+}
+
 export function canRenderEarly(fiber: Fiber): boolean {
   if (fiber.tag === ClassComponent) {
     const instance = fiber.stateNode;
     return (
-      (disableLegacyContext ||
-        (fiber.type.contextTypes == null &&
-          fiber.type.childContextTypes == null)) &&
+      !isLegacyContextUser(fiber.type) &&
       // These can update the state while it renders.
       typeof instance.componentWillReceiveProps !== 'function' &&
       typeof instance.UNSAFE_componentWillReceiveProps !== 'function' &&
@@ -135,6 +141,10 @@ export function canRenderEarly(fiber: Fiber): boolean {
 
 function setEarlyRender(work: Fiber, render: EarlyRender | null): void {
   if (work.tag === ClassComponent) {
+    if (work.stateNode === null) {
+      // Its constructor threw, so there's nothing to keep.
+      return;
+    }
     work.stateNode.__reactInternalEarlyRender = render;
   } else {
     work.stateNode = render;
@@ -193,8 +203,8 @@ export function getEarlyRenderedProps(current: Fiber): any {
 }
 
 function renderWork(
-  // It's null for a component that's added. Those are never classes.
-  current: any,
+  // It's null for a component that's added.
+  current: Fiber | null,
   work: Fiber,
   renderLanes: Lanes,
 ): EarlyRender {
@@ -282,16 +292,51 @@ export function mountEarly(
   fiber: Fiber,
   renderLanes: Lanes,
 ): EarlyRender | null {
-  if (shouldPauseRender() || (__DEV__ && needsMountWarning(fiber.type))) {
+  const existing = getEarlyRender(fiber);
+  if (existing !== null) {
+    return isMountComplete(fiber, existing) ? existing : null;
+  }
+  fiber.flags = NoFlags;
+  let type = fiber.type;
+  if (fiber.tag === ClassComponent && isLegacyContextUser(type)) {
     return null;
   }
+  if (fiber.tag === MemoComponent) {
+    if (type.compare !== null || !isSimpleFunctionComponent(type.type)) {
+      return null;
+    }
+    type = type.type;
+  }
+  if (
+    shouldPauseRender() ||
+    (__DEV__ &&
+      fiber.tag !== ForwardRef &&
+      fiber.tag !== ClassComponent &&
+      needsMountWarning(type))
+  ) {
+    return null;
+  }
+  if (fiber.tag === MemoComponent) {
+    // The same as when it mounts with a fiber.
+    fiber.tag = SimpleMemoComponent;
+    fiber.type = __DEV__ ? resolveTypeForHotReloading(type) : type;
+  }
   const render = renderWork(null, fiber, renderLanes);
-  return render.didThrow ||
+  return isMountComplete(fiber, render) ? render : null;
+}
+
+// Whether all that's left is to create what it returned.
+function isMountComplete(fiber: Fiber, render: EarlyRender): boolean {
+  return !(
+    render.didThrow ||
     render.thenables !== null ||
     render.lanes !== NoLanes ||
-    (fiber.flags & ~(PerformedWork | NeedsPropagation)) !== NoFlags
-    ? null
-    : render;
+    needsFiberForEffects(fiber) ||
+    // Those run twice when they mount.
+    (__DEV__ &&
+      (fiber.mode & StrictEffectsMode) !== NoMode &&
+      (fiber.flags & (Update | Passive)) !== NoFlags)
+  );
 }
 
 // The normal way to mount a function component warns about these.
@@ -316,12 +361,12 @@ export function keepMounts(fiber: Fiber): void {
     mountedEarly.clear();
     mountedEarlyId = currentRenderId;
   }
-  if (fiber.tag === FunctionComponent && getEarlyRender(fiber) !== null) {
+  if (isEarlyRenderedType(fiber) && getEarlyRender(fiber) !== null) {
     const props = fiber.pendingProps;
     const fibers = mountedEarly.get(props);
     if (fibers === undefined) {
       mountedEarly.set(props, [fiber]);
-    } else {
+    } else if (!fibers.includes(fiber)) {
       fibers.push(fiber);
     }
   }
@@ -329,6 +374,13 @@ export function keepMounts(fiber: Fiber): void {
   while (child !== null) {
     keepMounts(child);
     child = child.sibling;
+  }
+}
+
+// What it rendered with isn't needed anymore.
+export function finishEarlyMount(fiber: Fiber): void {
+  if (isEarlyRenderedType(fiber)) {
+    setEarlyRender(fiber, null);
   }
 }
 
@@ -490,9 +542,11 @@ export function commitEarlyRender(
       node = node.return;
     }
   }
-  const ownLanes = (getEarlyRender(work) as any).ownLanes;
-  if (ownLanes !== NoLanes && !hasPendingUpdate(permanent.memoizedState)) {
-    permanent.lanes &= ~ownLanes;
+  if (permanent.lanes !== NoLanes) {
+    const ownLanes = (getEarlyRender(work) as any).ownLanes;
+    if (ownLanes !== NoLanes && !hasPendingUpdate(permanent.memoizedState)) {
+      permanent.lanes &= ~ownLanes;
+    }
   }
   if (work.tag === ClassComponent) {
     setEarlyRender(work, null);

@@ -1870,7 +1870,7 @@ export const ClassDidBailOut: mixed = {};
 
 // Only for updates. Returns ClassDidBailOut if it doesn't have to render.
 export function renderClassComponent(
-  current: Fiber,
+  current: Fiber | null,
   workInProgress: Fiber,
   Component: any,
   unresolvedProps: any,
@@ -1878,7 +1878,10 @@ export function renderClassComponent(
 ): any {
   const nextProps = resolveClassComponentProps(Component, unresolvedProps);
   prepareToReadContext(workInProgress, renderLanes);
-  if (
+  if (current === null) {
+    constructClassInstance(workInProgress, Component, nextProps);
+    mountClassInstance(workInProgress, Component, nextProps, renderLanes);
+  } else if (
     !updateClassInstance(
       current,
       workInProgress,

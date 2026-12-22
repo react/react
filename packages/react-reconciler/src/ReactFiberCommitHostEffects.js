@@ -38,7 +38,9 @@ import {
   ContentReset,
   NoFlags,
   Passive,
+  PassiveStatic,
   Placement,
+  Ref,
   Update,
 } from './ReactFiberFlags';
 import {
@@ -79,7 +81,8 @@ import {
   needsHostUpdate,
 } from './ReactFiberDirectUpdates';
 import type {ChildChanges} from './ReactFiberDirectChildren';
-import {commitChildChanges} from './ReactFiberDirectChildren';
+import {commitChildChanges, getFlagsOfTree} from './ReactFiberDirectChildren';
+import {commitPassiveEffectsOfDirectDeletion} from './ReactFiberCommitWork';
 import {
   commitClassLayoutLifecycles,
   commitHookEffectListMount,
@@ -219,7 +222,10 @@ function commitDirectUpdate(
   isHidden: boolean,
   permanentParent: Fiber | null,
 ): void {
-  const addedFlags = getAddedStaticFlags(leaf, work, nextRef);
+  const addedFlags =
+    work !== null || nextRef !== undefined
+      ? getAddedStaticFlags(leaf, work, nextRef)
+      : NoFlags;
   if (addedFlags !== NoFlags) {
     leaf.flags |= addedFlags;
     let parent = leaf.return;
@@ -321,7 +327,7 @@ export function commitHookMutationEffects(finishedWork: Fiber): void {
   );
 }
 
-function commitLayoutEffects(leaf: Fiber, previous: Fiber): void {
+function commitLayoutEffects(leaf: Fiber, previous: Fiber | null): void {
   if (leaf.tag === ClassComponent) {
     commitClassLayoutLifecycles(leaf, previous);
   } else {
@@ -343,9 +349,9 @@ function commitPassiveMountEffects(leaf: Fiber): void {
 
 function commitEffects(
   leaf: Fiber,
-  // It has the previous props and state once this commits.
-  previous: Fiber,
-  commit: (leaf: Fiber, previous: Fiber) => void,
+  // It has the previous props and state once this commits. It's null for a mount.
+  previous: Fiber | null,
+  commit: (leaf: Fiber, previous: Fiber | null) => void,
 ): void {
   if (
     !enableProfilerTimer ||
@@ -672,6 +678,72 @@ function insertOrAppendPlacementNodeIntoContainer(
   }
 }
 
+// Calls back for everything that was added, with children before their parents.
+function forEachMounted(
+  fiber: Fiber,
+  flags: Flags,
+  callback: (fiber: Fiber) => void,
+): void {
+  if ((fiber.subtreeFlags & flags) !== NoFlags) {
+    let child = fiber.child;
+    while (child !== null) {
+      forEachMounted(child, flags, callback);
+      child = child.sibling;
+    }
+  }
+  if ((fiber.flags & flags) !== NoFlags) {
+    callback(fiber);
+  }
+}
+
+export function commitMutationEffectsOfMount(added: Fiber): void {
+  forEachMounted(added, Update, fiber => {
+    if (fiber.tag !== ClassComponent) {
+      commitEffects(fiber, null, commitHookMutationEffects);
+    }
+  });
+}
+
+function commitLayoutEffectsOfMount(fiber: Fiber): void {
+  if ((fiber.flags & Update) !== NoFlags) {
+    commitEffects(fiber, null, commitLayoutEffects);
+  }
+  if ((fiber.flags & Ref) !== NoFlags) {
+    safelyAttachRef(fiber, fiber.return);
+  }
+}
+
+function commitPassiveEffectsOfMount(fiber: Fiber): void {
+  commitEffects(fiber, null, commitPassiveMountEffects);
+}
+
+function commitLayoutEffectsOfChanges(changes: ChildChanges): void {
+  for (let i = 1; i < changes.length; i += 2) {
+    const added = changes[i];
+    if (added !== null) {
+      forEachMounted(added, Update | Ref, commitLayoutEffectsOfMount);
+    }
+  }
+}
+
+function commitPassiveEffectsOfChanges(
+  changes: ChildChanges,
+  parent: Fiber,
+  isUnmount: boolean,
+): void {
+  for (let i = isUnmount ? 0 : 1; i < changes.length; i += 2) {
+    const fiber = changes[i];
+    if (fiber === null) {
+      continue;
+    }
+    if (!isUnmount) {
+      forEachMounted(fiber, Passive, commitPassiveEffectsOfMount);
+    } else if ((getFlagsOfTree(fiber) & PassiveStatic) !== NoFlags) {
+      commitPassiveEffectsOfDirectDeletion(fiber, parent);
+    }
+  }
+}
+
 // Attaches the refs and runs the layout effects of everything in the list that comes
 // before a child.
 export function commitDirectLayoutEffects(
@@ -689,6 +761,9 @@ export function commitDirectLayoutEffects(
       getChildOf(permanentParent, leaf).index >= beforeIndex
     ) {
       break;
+    }
+    if (updates[i + 3] !== null) {
+      commitLayoutEffectsOfChanges(updates[i + 3]);
     }
     const work: Fiber | null = updates[i + 2];
     if (work !== null && hasEffectsInPhase(work, Update)) {
@@ -720,6 +795,9 @@ export function commitDirectPassiveEffects(
       getChildOf(permanentParent, leaf).index >= beforeIndex
     ) {
       break;
+    }
+    if (updates[i + 3] !== null) {
+      commitPassiveEffectsOfChanges(updates[i + 3], leaf, isUnmount);
     }
     const work: Fiber | null = updates[i + 2];
     if (work !== null && hasEffectsInPhase(work, Passive)) {

@@ -1246,6 +1246,135 @@ describe('ReactDOMEarlyRender', () => {
     );
   });
 
+  // An element with a key can have moved, so adding or removing it always takes the normal
+  // way. The effects and the page have to be the same as without keys.
+  it('adds and removes components with effects in the same order as with keys', async () => {
+    let log = [];
+    const useEffects = (id, version) => {
+      React.useInsertionEffect(() => {
+        log.push('insertion ' + id);
+        return () => log.push('cleanup insertion ' + id);
+      }, [version]);
+      React.useLayoutEffect(() => {
+        log.push('layout ' + id);
+        return () => log.push('cleanup layout ' + id);
+      }, [version]);
+      React.useEffect(() => {
+        log.push('passive ' + id);
+        return () => log.push('cleanup passive ' + id);
+      }, [version]);
+    };
+    const Effects = ({id, version, children}) => {
+      log.push('render ' + id);
+      useEffects(id, version);
+      return <b title={version}>{children}</b>;
+    };
+    const Memoized = React.memo(Effects);
+    const Forwarded = React.forwardRef(({id, version, children}, ref) => {
+      log.push('render ' + id);
+      useEffects(id, version);
+      return children;
+    });
+    const Plain = ({id, version, children}) => {
+      log.push('render ' + id);
+      return children;
+    };
+    class Class extends React.Component {
+      componentDidMount() {
+        log.push('mount ' + this.props.id);
+      }
+      componentDidUpdate() {
+        log.push('update ' + this.props.id);
+      }
+      componentWillUnmount() {
+        log.push('unmount ' + this.props.id);
+      }
+      render() {
+        log.push('render ' + this.props.id);
+        return <u>{this.props.children}</u>;
+      }
+    }
+    const types = [Effects, Memoized, Forwarded, Plain, Class, 'i', 'i'];
+    const refs = new Map();
+    const getRef = id => {
+      if (!refs.has(id)) {
+        refs.set(id, node =>
+          log.push((node === null ? 'detach ' : 'attach ') + id),
+        );
+      }
+      return refs.get(id);
+    };
+    const run = async (seed, withKeys) => {
+      const random = n => {
+        seed = (seed * 48271) % 2147483647;
+        return seed % n;
+      };
+      let nextId = 0;
+      const createNode = depth => ({
+        id: nextId++,
+        type: types[random(types.length)],
+        hasRef: random(3) === 0,
+        isVisible: random(3) !== 0,
+        version: 0,
+        children: Array.from({length: depth === 0 ? 0 : random(4)}, () =>
+          createNode(depth - 1),
+        ),
+      });
+      const toElement = (node, index) => {
+        if (!node.isVisible) {
+          return null;
+        }
+        const {type, id, version} = node;
+        const props =
+          type === 'i'
+            ? {title: version, ref: node.hasRef ? getRef(id) : undefined}
+            : type === Class && node.hasRef
+              ? {id, version, ref: getRef(id)}
+              : {id, version};
+        if (withKeys) {
+          props.key = index;
+        }
+        const children = node.children.map(toElement);
+        // Without an array around them, they don't need keys.
+        return React.createElement(
+          type,
+          props,
+          React.createElement('s', {title: id}, ...children, 'x'),
+        );
+      };
+      const update = node => {
+        if (random(4) === 0) {
+          node.isVisible = !node.isVisible;
+        }
+        if (random(3) === 0) {
+          node.version++;
+        }
+        node.children.forEach(update);
+      };
+      container = document.createElement('div');
+      root = ReactDOMClient.createRoot(container);
+      const nodes = [createNode(3), createNode(3), createNode(3)];
+      const results = [];
+      log = [];
+      const app = () =>
+        React.createElement('div', null, ...nodes.map(toElement));
+      await mount(app, 0);
+      for (let i = 1; i < 8; i++) {
+        nodes.forEach(update);
+        await act(() => setApp(i));
+        results.push(container.innerHTML, log);
+        log = [];
+      }
+      await act(() => root.unmount());
+      results.push(log);
+      return results;
+    };
+    for (let seed = 1; seed <= 40; seed++) {
+      const expected = await run(seed, true);
+      expect(await run(seed, false)).toEqual(expected);
+    }
+  });
+
   it('can pause while it adds components', async () => {
     const Item = ({index}) => {
       Scheduler.log(index);

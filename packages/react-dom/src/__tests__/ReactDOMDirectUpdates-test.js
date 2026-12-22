@@ -329,8 +329,6 @@ describe('ReactDOMDirectUpdates', () => {
   it('does not compare first if the structure changed the last time', async () => {
     const {jsx} = require('react/jsx-runtime');
     let reads = 0;
-    // So that it needs a fiber.
-    const ref = () => {};
     const App = ({isOpen, text}) => {
       const counted = jsx('i', {
         get title() {
@@ -342,7 +340,8 @@ describe('ReactDOMDirectUpdates', () => {
         <div>
           <section>
             {counted}
-            {isOpen ? <b ref={ref}>open</b> : null}
+            {/* With a key, it needs a fiber. */}
+            {isOpen ? <b key="open">open</b> : null}
             {text}
           </section>
         </div>

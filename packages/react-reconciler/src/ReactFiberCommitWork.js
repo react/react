@@ -2067,6 +2067,19 @@ function isSuspenseBoundaryBeingHidden(
   return false;
 }
 
+// For something that was removed without a fiber around it.
+export function commitDirectDeletion(removed: Fiber, parent: Fiber): void {
+  commitDeletionEffects(inProgressRoot as any, parent, removed);
+}
+
+export function commitPassiveEffectsOfDirectDeletion(
+  removed: Fiber,
+  parent: Fiber,
+): void {
+  nextEffect = removed;
+  commitPassiveUnmountEffectsInsideOfDeletedTree_begin(removed, parent);
+}
+
 export function commitMutationEffects(
   root: FiberRoot,
   finishedWork: Fiber,
