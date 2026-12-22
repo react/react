@@ -926,28 +926,34 @@ function bubbleProperties(completedWork: Fiber) {
       // were worked on.
       let lanes = current.childLanes;
       let flags = current.subtreeFlags & StaticMask;
-      if (isPartial) {
-        lanes = removeLanes(lanes, renderLanesOfCompletedWork);
-        if (lanes !== NoLanes) {
-          // Usually there's nothing else. If there is, find out what it is from
-          // the children that weren't worked on.
-          lanes = NoLanes;
-          let child = current.child;
-          while (child !== null) {
-            const childWork = child.alternate;
-            if (
-              childWork === null ||
-              childWork.return !== completedWork ||
-              childWork.renderId !== completedWork.renderId
-            ) {
-              lanes = mergeLanes(
-                lanes,
-                mergeLanes(child.lanes, child.childLanes),
-              );
-            }
-            child = child.sibling;
+      if (
+        isPartial
+          ? // Usually there's nothing else.
+            removeLanes(lanes, renderLanesOfCompletedWork) !== NoLanes
+          : // An update to something that never mounted. None of the children has it.
+            includesSomeLane(lanes, renderLanesOfCompletedWork)
+      ) {
+        // Find out what's left from the children that weren't worked on.
+        lanes = NoLanes;
+        let child = current.child;
+        while (child !== null) {
+          const childWork = child.alternate;
+          if (
+            childWork === null ||
+            childWork.return !== completedWork ||
+            childWork.renderId !== completedWork.renderId
+          ) {
+            lanes = mergeLanes(
+              lanes,
+              mergeLanes(child.lanes, child.childLanes),
+            );
           }
+          child = child.sibling;
         }
+      } else if (isPartial) {
+        lanes = NoLanes;
+      }
+      if (isPartial) {
         let work = completedWork.child;
         while (work !== null) {
           lanes = mergeLanes(lanes, mergeLanes(work.lanes, work.childLanes));

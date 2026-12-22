@@ -1928,6 +1928,53 @@ describe('ReactIncrementalErrorHandling', () => {
     }
   });
 
+  it('ignores updates to a component that never mounted because of an error', async () => {
+    let setState;
+    function Broken() {
+      setState = React.useState(0)[1];
+      return <Throws />;
+    }
+    function Throws() {
+      throw new Error('Oops!');
+    }
+    function Text() {
+      Scheduler.log('Text');
+      return 'text';
+    }
+    const errors = [];
+    const root = ReactNoop.createRoot({
+      onUncaughtError: error => errors.push(error.message),
+    });
+    root.render(<Broken />);
+    await waitForAll([]);
+    expect(errors).toEqual(['Oops!']);
+
+    // This used to render forever, because nothing had the work that it scheduled.
+    setState(1);
+    assertConsoleErrorDev([
+      "Can't perform a React state update on a component that hasn't mounted yet. " +
+        'This indicates that you have a side-effect in your render function that ' +
+        'asynchronously tries to update the component. Move this work to useEffect ' +
+        'instead.\n' +
+        '    in Broken (at **)',
+    ]);
+    await waitForAll([]);
+    React.startTransition(() => setState(2));
+    await waitForAll([]);
+
+    // The same if there's something else on the page.
+    root.render(
+      <section>
+        <Text />
+      </section>,
+    );
+    await waitForAll(['Text']);
+    setState(3);
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput(<section>text</section>);
+    expect(errors).toEqual(['Oops!']);
+  });
+
   if (global.__PERSISTENT__) {
     it('regression test: should fatal if error is thrown at the root', async () => {
       const root = ReactNoop.createRoot();
