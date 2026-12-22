@@ -2069,6 +2069,120 @@ describe('ReactDOMViewTransition', () => {
       expect(start).toHaveBeenCalledTimes(0);
     });
 
+    // The view transitions that start after something was updated twice.
+    async function countStarts(render, update) {
+      const start = jest.fn(document.startViewTransition);
+      document.startViewTransition = start;
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(render()));
+      start.mockClear();
+      Scheduler.unstable_clearLog();
+      await update();
+      return start.mock.calls.length;
+    }
+
+    it('does not start a view transition if a boundary retries and is the same', async () => {
+      if (!gate(flags => flags.enableViewTransition)) {
+        return;
+      }
+      let setState;
+      let resolve;
+      const promise = new Promise(r => (resolve = r));
+      const Data = () => {
+        React.use(promise);
+        return null;
+      };
+      const Content = React.memo(({isWaiting}) => (
+        <ViewTransition>
+          <p>
+            <Suspense fallback="loading">
+              <i>
+                <u />
+              </i>
+              {isWaiting ? <Data /> : null}
+            </Suspense>
+          </p>
+        </ViewTransition>
+      ));
+      function App() {
+        const [state, _setState] = React.useState(0);
+        setState = _setState;
+        return <Content isWaiting={state === 1} version={state} />;
+      }
+      const count = await countStarts(
+        () => <App />,
+        async () => {
+          await act(() => setState(1));
+          expect(container.textContent).toBe('loading');
+          await act(() => setState(2));
+          // This one goes through the list.
+          await act(() => setState(3));
+          expect(container.textContent).toBe('');
+          document.startViewTransition.mockClear();
+          await act(() => resolve());
+        },
+      );
+      expect(count).toBe(0);
+    });
+
+    it('does not start a view transition for an update to what was removed', async () => {
+      if (!gate(flags => flags.enableViewTransition)) {
+        return;
+      }
+      let setShown;
+      let setRemoved;
+      const Removed = () => {
+        const [state, setState] = React.useState(0);
+        setRemoved = setState;
+        return <u title={state} />;
+      };
+      const Shown = () => {
+        const [shown, setState] = React.useState(true);
+        setShown = setState;
+        return <p>{shown ? <Removed /> : null}</p>;
+      };
+      const Later = () => {
+        Scheduler.log('Later');
+        return null;
+      };
+      let setLater;
+      const Laters = () => {
+        const [state, setState] = React.useState(0);
+        setLater = setState;
+        return [
+          <Later key="1" state={state} />,
+          <Later key="2" state={state} />,
+        ];
+      };
+      const count = await countStarts(
+        () => (
+          <>
+            <section>
+              <Shown />
+              <div>
+                <ViewTransition>
+                  <i>same</i>
+                </ViewTransition>
+              </div>
+            </section>
+            <Laters />
+          </>
+        ),
+        async () => {
+          const {waitFor} = require('internal-test-utils');
+          startTransition(() => {
+            setRemoved(1);
+            setLater(1);
+          });
+          await waitFor(['Later']);
+          ReactDOM.flushSync(() => setShown(false));
+          Scheduler.unstable_flushAllWithoutAsserting();
+          Scheduler.unstable_clearLog();
+        },
+      );
+      expect(count).toBe(0);
+    });
+
     async function expectNameForEachElement(where) {
       if (!gate(flags => flags.enableViewTransition)) {
         return;

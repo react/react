@@ -131,6 +131,10 @@ export const CanRemoveWithEffects = 2;
 // Whether something can be removed without a fiber around it, and whether something has
 // to be told about it.
 export function getRemovalKind(fiber: Fiber): RemovalKind {
+  if ((fiber.lanes | fiber.childLanes) !== NoLanes) {
+    // Its parents have to forget these updates.
+    return CannotRemove;
+  }
   let kind: RemovalKind =
     fiber.ref !== null || (fiber.flags & StaticMask) !== NoFlags
       ? CanRemoveWithEffects
@@ -506,10 +510,11 @@ export function commitChildChanges(
     }
     if (removed !== null) {
       child = removed.sibling;
-      if (getRemovalKind(removed) === CanRemoveWithEffects) {
-        commitDirectDeletion(removed, parent);
-      } else {
+      if (getRemovalKind(removed) === CanRemove) {
         removeHostNodes(parent, removed, hostParent);
+      } else {
+        // It has effects, or got an update since it rendered.
+        commitDirectDeletion(removed, parent);
       }
       removedTrees.push(removed);
     }

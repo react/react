@@ -50,6 +50,7 @@ import {popProvider, pushProvider} from './ReactFiberNewContext';
 import {shouldSuspend} from './ReactFiberReconciler';
 import {
   currentRenderId,
+  hasViewTransitions,
   isPausedRenderId,
   mayAnimateMoves,
 } from './ReactFiberPausedRender';
@@ -407,8 +408,14 @@ function updateChangedElement(
     }
     return UpdatedDirectly;
   }
-  if (mayAnimateMoves) {
-    flagsOfUpdates |= HostUpdate;
+  if (hasViewTransitions) {
+    // It's not in the list, so this is the only chance to remember these. They're the
+    // same as the previous ones. But if they render again, it has to know that nothing
+    // rendered since, or that would count as an update.
+    fiber.pendingProps = fiber.memoizedProps = nextProps;
+    if (mayAnimateMoves) {
+      flagsOfUpdates |= HostUpdate;
+    }
   }
   return Unchanged;
 }

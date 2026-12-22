@@ -252,6 +252,41 @@ describe('ReactDOMDirectUpdates', () => {
     ]);
   });
 
+  it('runs the cleanup of something that was updated while it is removed', async () => {
+    const log = [];
+    let setSecond;
+    const First = () => {
+      React.useLayoutEffect(
+        () => () => {
+          log.push('first');
+          setSecond(1);
+        },
+        [],
+      );
+      return <i />;
+    };
+    const Second = () => {
+      const [state, setState] = React.useState(0);
+      setSecond = setState;
+      React.useLayoutEffect(() => () => log.push('second'), []);
+      React.useEffect(() => () => log.push('second passive'), []);
+      return <b ref={node => log.push(node ? 'attach' : 'detach')}>{state}</b>;
+    };
+    const App = ({isOpen}) => (
+      <div>
+        <p>
+          {isOpen ? <First /> : null}
+          {isOpen ? <Second /> : null}
+        </p>
+      </div>
+    );
+    await render(<App isOpen={true} />);
+    log.length = 0;
+    await render(<App isOpen={false} />);
+    expect(container.innerHTML).toBe('<div><p></p></div>');
+    expect(log).toEqual(['first', 'second', 'detach', 'second passive']);
+  });
+
   it('ignores functions and symbols that an update adds', async () => {
     const {assertConsoleErrorDev} = require('internal-test-utils');
     const App = ({replaced, added}) => (
