@@ -190,7 +190,8 @@ export function getEarlyRenderedProps(current: Fiber): any {
 }
 
 function renderWork(
-  current: Fiber | null,
+  // It's null for a component that's added. Those are never classes.
+  current: any,
   work: Fiber,
   renderLanes: Lanes,
 ): EarlyRender {
