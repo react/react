@@ -117,6 +117,33 @@ describe('ReactDOMServerIntegration', () => {
       });
     });
 
+    describe('object data property', function () {
+      itRenders('object data prop with string value', async render => {
+        const e = await render(<object data="movie.swf" />);
+        expect(e.getAttribute('data')).toBe('movie.swf');
+      });
+
+      itRenders('no object data prop with true value', async render => {
+        const e = await render(<object data={true} />, 1);
+        expect(e.hasAttribute('data')).toBe(false);
+      });
+
+      itRenders('no object data prop with false value', async render => {
+        const e = await render(<object data={false} />, 1);
+        expect(e.hasAttribute('data')).toBe(false);
+      });
+
+      itRenders('no object data prop with function value', async render => {
+        const e = await render(<object data={function () {}} />, 1);
+        expect(e.hasAttribute('data')).toBe(false);
+      });
+
+      itRenders('no object data prop with symbol value', async render => {
+        const e = await render(<object data={Symbol('foo')} />, 1);
+        expect(e.hasAttribute('data')).toBe(false);
+      });
+    });
+
     describe('boolean properties', function () {
       itRenders('boolean prop with true value', async render => {
         const e = await render(<div hidden={true} />);
