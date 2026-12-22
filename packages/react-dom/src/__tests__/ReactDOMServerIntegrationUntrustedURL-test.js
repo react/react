@@ -141,6 +141,12 @@ describe('ReactDOMServerIntegration - Untrusted URLs', () => {
     expect(e.src).toBe(EXPECTED_SAFE_URL);
   });
 
+  itRenders('a javascript protocol img src', async render => {
+    // Lazy so that the server doesn't emit a preload link before the img.
+    const e = await render(<img src="javascript:notfine" loading="lazy" />);
+    expect(e.getAttribute('src')).toBe(EXPECTED_SAFE_URL);
+  });
+
   itRenders('a javascript protocol frame src', async render => {
     if (render === clientCleanRender || render === clientRenderOnServerString) {
       // React does not hydrate framesets properly because the default hydration scope

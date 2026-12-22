@@ -920,28 +920,33 @@ export function commitMount(
       // only need to assign one. And Safari just never triggers a new load event which means this technique
       // is already a noop regardless of which properties are assigned. We should revisit if browsers update
       // this heuristic in the future.
-      if (newProps.src) {
-        const src = (newProps as any).src;
-        if (enableSrcObject && typeof src === 'object') {
-          // For object src, we can't just set the src again to the same blob URL because it might have
-          // already revoked if it loaded before this. However, we can create a new blob URL and set that.
-          // This is relatively cheap since the blob is already in memory but this might cause some
-          // duplicated work.
-          // TODO: We could maybe detect if load hasn't fired yet and if so reuse the URL.
-          try {
-            setSrcObject(domElement, type, src);
-            return;
-          } catch (x) {
-            // If URL.createObjectURL() errors, it was probably some other object type
-            // that should be toString:ed instead, so we just fall-through to the normal
-            // path.
-          }
+      const src = (newProps as any).src;
+      if (enableSrcObject && typeof src === 'object' && src !== null) {
+        // For object src, we can't just set the src again to the same blob URL because it might have
+        // already revoked if it loaded before this. However, we can create a new blob URL and set that.
+        // This is relatively cheap since the blob is already in memory but this might cause some
+        // duplicated work.
+        // TODO: We could maybe detect if load hasn't fired yet and if so reuse the URL.
+        try {
+          setSrcObject(domElement, type, src);
+          return;
+        } catch (x) {
+          // If URL.createObjectURL() errors, it was probably some other object type
+          // that should be toString:ed instead, so we just fall-through to the normal
+          // path.
         }
-        (domElement as any as HTMLImageElement).src = src;
-      } else if (newProps.srcSet) {
-        (domElement as any as HTMLImageElement).srcset = (
-          newProps as any
-        ).srcSet;
+      }
+      // Reassign what setInitialProperties wrote rather than the raw props, so that
+      // values it sanitized or dropped (javascript: URLs, booleans, functions,
+      // symbols) stay that way.
+      const srcAttribute = domElement.getAttribute('src');
+      if (srcAttribute != null) {
+        (domElement as any as HTMLImageElement).src = srcAttribute;
+      } else {
+        const srcSetAttribute = domElement.getAttribute('srcset');
+        if (srcSetAttribute != null) {
+          (domElement as any as HTMLImageElement).srcset = srcSetAttribute;
+        }
       }
       return;
     }
