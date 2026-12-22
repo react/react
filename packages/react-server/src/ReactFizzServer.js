@@ -1026,15 +1026,6 @@ function createRenderTask(
   legacyContext: LegacyContext,
   debugTask: null | ConsoleTask,
 ): RenderTask {
-  request.allPendingTasks++;
-  if (blockedBoundary === null) {
-    request.pendingRootTasks++;
-  } else {
-    blockedBoundary.pendingTasks++;
-  }
-  if (row !== null) {
-    row.pendingTasks++;
-  }
   const task: RenderTask = {
     replay: null,
     node,
@@ -1063,6 +1054,19 @@ function createRenderTask(
     task.debugTask = debugTask;
   }
   abortSet.add(task);
+  // Count the task only after the last call above. Tasks can be created with
+  // the stack nearly full, e.g. to retry after a stack overflow. If a call
+  // runs out of stack, the task must not be counted, or the request would
+  // wait for it forever.
+  request.allPendingTasks++;
+  if (blockedBoundary === null) {
+    request.pendingRootTasks++;
+  } else {
+    blockedBoundary.pendingTasks++;
+  }
+  if (row !== null) {
+    row.pendingTasks++;
+  }
   return task;
 }
 
@@ -1084,16 +1088,6 @@ function createReplayTask(
   legacyContext: LegacyContext,
   debugTask: null | ConsoleTask,
 ): ReplayTask {
-  request.allPendingTasks++;
-  if (blockedBoundary === null) {
-    request.pendingRootTasks++;
-  } else {
-    blockedBoundary.pendingTasks++;
-  }
-  if (row !== null) {
-    row.pendingTasks++;
-  }
-  replay.pendingTasks++;
   const task: ReplayTask = {
     replay,
     node,
@@ -1122,6 +1116,17 @@ function createReplayTask(
     task.debugTask = debugTask;
   }
   abortSet.add(task);
+  // Count the task only after the last call above. See createRenderTask.
+  request.allPendingTasks++;
+  if (blockedBoundary === null) {
+    request.pendingRootTasks++;
+  } else {
+    blockedBoundary.pendingTasks++;
+  }
+  if (row !== null) {
+    row.pendingTasks++;
+  }
+  replay.pendingTasks++;
   return task;
 }
 
@@ -4455,10 +4460,7 @@ function spawnNewSuspendedRenderTask(
     // Assume we are text embedded at the trailing edge
     true,
   );
-  segment.children.push(newSegment);
-  // Reset lastPushedText for current Segment since the new Segment "consumed" it
-  segment.lastPushedText = false;
-  return createRenderTask(
+  const newTask = createRenderTask(
     request,
     thenableState,
     task.node,
@@ -4477,6 +4479,13 @@ function spawnNewSuspendedRenderTask(
     !disableLegacyContext ? task.legacyContext : emptyContextObject,
     __DEV__ ? task.debugTask : null,
   );
+  // Add the segment only once the task that fills it exists, and without a
+  // call, which could run out of stack. See createRenderTask.
+  const children = segment.children;
+  children[children.length] = newSegment;
+  // Reset lastPushedText for current Segment since the new Segment "consumed" it
+  segment.lastPushedText = false;
+  return newTask;
 }
 
 function postponeNewSuspendedRenderTask(
@@ -4504,6 +4513,15 @@ function postponeNewSuspendedRenderTask(
     finishAbortedTask(postponedTask, request, request.fatalError);
   }
 }
+
+// Set while renderNode handles something its children threw, and cleared once
+// it has handled it. If it's still set when another renderNode catches a stack
+// overflow, the inner one ran out of stack while handling it. That can happen
+// because the inner one handles it with the stack nearly full. It can also stay
+// set if something else, like a Suspense boundary, handles an error that a
+// renderNode rethrew. Then the next stack overflow is retried from a node
+// higher up than needed, which is still correct.
+let isHandlingRenderNodeError: boolean = false;
 
 // This is a non-destructive form of rendering a node. If it suspends it spawns
 // a new task and restores the context of this task to what it was before.
@@ -4601,8 +4619,10 @@ function renderNode(
             thenableState,
           );
 
-          // Immediately schedule the task for retrying.
-          request.pingedTasks.push(newTask);
+          // Immediately schedule the task for retrying. The stack is still
+          // nearly full, so queue it without a call. See createRenderTask.
+          const pingedTasks = request.pingedTasks;
+          pingedTasks[pingedTasks.length] = newTask;
 
           // Restore the context. We assume that this will be restored by the inner
           // functions in case nothing throws so we don't use "finally" here.
@@ -4633,6 +4653,9 @@ function renderNode(
     try {
       return renderNodeDestructive(request, task, node, childIndex);
     } catch (thrownValue) {
+      // Set this first, so it stays set if we run out of stack below.
+      const didNestedHandlerFail = isHandlingRenderNodeError;
+      isHandlingRenderNodeError = true;
       resetHooksState();
 
       // Reset the write pointers to where we started.
@@ -4682,6 +4705,7 @@ function renderNode(
           }
           // Restore all active ReactContexts to what they were before.
           switchContext(previousContext);
+          isHandlingRenderNodeError = false;
           return;
         }
       } else if (
@@ -4720,6 +4744,7 @@ function renderNode(
           }
           // Restore all active ReactContexts to what they were before.
           switchContext(previousContext);
+          isHandlingRenderNodeError = false;
           return;
         }
         if (x.message === 'Maximum call stack size exceeded') {
@@ -4727,6 +4752,24 @@ function renderNode(
           // performance but it can lead to stack overflows in extremely deep trees.
           // We do have the ability to create a trampoile if this happens which makes
           // this kind of zero-cost.
+          if (didNestedHandlerFail) {
+            // A renderNode below ran out of stack while handling this, so
+            // the task is somewhere below it, and the segment was reset to
+            // where this node started. Retry from this node instead.
+            task.node = node;
+            task.childIndex = childIndex;
+            task.formatContext = previousFormatContext;
+            if (!disableLegacyContext) {
+              task.legacyContext = previousLegacyContext;
+            }
+            task.context = previousContext;
+            task.keyPath = previousKeyPath;
+            task.treeContext = previousTreeContext;
+            task.componentStack = previousComponentStack;
+            if (__DEV__) {
+              task.debugTask = previousDebugTask;
+            }
+          }
           const thenableState =
             thrownValue === SuspenseException
               ? getThenableStateAfterSuspending()
@@ -4738,8 +4781,10 @@ function renderNode(
             thenableState,
           );
 
-          // Immediately schedule the task for retrying.
-          request.pingedTasks.push(newTask);
+          // Immediately schedule the task for retrying. The stack is still
+          // nearly full, so queue it without a call. See createRenderTask.
+          const pingedTasks = request.pingedTasks;
+          pingedTasks[pingedTasks.length] = newTask;
 
           // Restore the context. We assume that this will be restored by the inner
           // functions in case nothing throws so we don't use "finally" here.
@@ -4756,6 +4801,7 @@ function renderNode(
           }
           // Restore all active ReactContexts to what they were before.
           switchContext(previousContext);
+          isHandlingRenderNodeError = false;
           return;
         }
       }
@@ -5625,6 +5671,8 @@ function retryRenderTask(
     finishedSegment(request, task.blockedBoundary, segment);
     finishedTask(request, task.blockedBoundary, task.row, segment);
   } catch (thrownValue: mixed) {
+    const didNestedHandlerFail = isHandlingRenderNodeError;
+    isHandlingRenderNodeError = false;
     resetHooksState();
 
     // Reset the write pointers to where we started.
@@ -5674,7 +5722,10 @@ function retryRenderTask(
       }
       if (
         x.message === 'Maximum call stack size exceeded' &&
-        task.node !== startNode
+        task.node !== startNode &&
+        // If a renderNode ran out of stack while handling this, the task is
+        // somewhere below it, and we can't resume it from there. It errors.
+        !didNestedHandlerFail
       ) {
         segment.status = PENDING;
         task.thenableState = null;
