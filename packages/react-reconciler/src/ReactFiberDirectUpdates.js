@@ -1057,6 +1057,10 @@ export function takeOutdatedUpdates(
   for (let i = 0; i < updates.length; i += DirectUpdateLength) {
     const fiber: Fiber = updates[i];
     const child = getChildOf(permanentParent, fiber);
+    if (child.return !== permanentParent) {
+      // It was removed since, or something around it was.
+      continue;
+    }
     if (!outdatedChildren.has(child)) {
       for (let j = i; j < i + DirectUpdateLength; j++) {
         remaining.push(updates[j]);

@@ -1504,6 +1504,56 @@ describe('ReactDOMEarlyRender', () => {
     expect(container.textContent).toBe('b0b1b2b3b4');
   });
 
+  it('continues a paused render after a component in it was removed', async () => {
+    let setRows;
+    const Row = ({value}) => {
+      const [state, setState] = React.useState('');
+      return (
+        <li>
+          <b>{value + state}</b>
+          <i onClick={setState} />
+        </li>
+      );
+    };
+    const Rows = React.memo(({value}) => {
+      const [rows, _setRows] = React.useState(['a', 'b']);
+      setRows = _setRows;
+      return rows.map(row => <Row key={row} value={row + value} />);
+    });
+    const Later = () => {
+      Scheduler.log('Later');
+      return null;
+    };
+    await mount(
+      value => (
+        <>
+          <div>
+            <ul>
+              <Rows value={value} />
+            </ul>
+          </div>
+          <p>{value === 0 ? <i>removed</i> : null}</p>
+          <p>{value === 0 ? null : <i>added</i>}</p>
+          <Later />
+          <Later />
+        </>
+      ),
+      0,
+    );
+    assertLog(['Later', 'Later']);
+    React.startTransition(() => setApp(1));
+    await waitFor(['Later']);
+    ReactDOM.flushSync(() => setRows(['b']));
+    assertLog([]);
+    expect(container.textContent).toBe('b0removed');
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Later']
+        : ['Later', 'Later'],
+    );
+    expect(container.textContent).toBe('b1added');
+  });
+
   it('does not call a component again if one next to it needs a fiber', async () => {
     const Named = ({name}) => {
       Scheduler.log(name);
