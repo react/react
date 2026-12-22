@@ -12,6 +12,7 @@ import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
 import type {Lane, Lanes} from './ReactFiberLane';
 import type {RetryQueue} from './ReactFiberSuspenseComponent';
+import type {OutdatedChildren} from './ReactFiberDirectUpdates';
 
 import {
   disableLegacyContext,
@@ -1297,14 +1298,14 @@ function canAddChildrenWithWork(
 
 // The children of the node that continues that were updated without a fiber, but need
 // one now, because something in them changed or has an update.
-export let outdatedChildren: Map<Fiber, any> | null = null;
+export let outdatedChildren: OutdatedChildren | null = null;
 
 function findOutdatedChildren(
   root: FiberRoot,
   workInProgress: Fiber,
   since: number,
   renderLanes: Lanes,
-): Map<Fiber, any> | null {
+): OutdatedChildren | null {
   return takeOutdatedUpdates(workInProgress, fiber => {
     const changes =
       root.changedNodes !== null ? root.changedNodes.get(fiber) : undefined;

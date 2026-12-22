@@ -1554,6 +1554,46 @@ describe('ReactDOMEarlyRender', () => {
     expect(container.textContent).toBe('b1added');
   });
 
+  it('attaches the next ref of an element after something in it was updated', async () => {
+    let setChild;
+    const Child = () => {
+      const [state, setState] = React.useState(0);
+      setChild = setState;
+      return <b>{state}</b>;
+    };
+    const Later = () => {
+      Scheduler.log('Later');
+      return null;
+    };
+    await mount(
+      value => (
+        <>
+          <div
+            title={value}
+            ref={node => {
+              Scheduler.log((node ? 'attach ' : 'detach ') + value);
+            }}>
+            <Child />
+          </div>
+          <Later />
+          <Later />
+        </>
+      ),
+      0,
+    );
+    assertLog(['Later', 'Later', 'attach 0']);
+    React.startTransition(() => setApp(1));
+    await waitFor(['Later']);
+    ReactDOM.flushSync(() => setChild(1));
+    assertLog([]);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Later', 'detach 0', 'attach 1']
+        : ['Later', 'Later', 'detach 0', 'attach 1'],
+    );
+    expect(container.innerHTML).toBe('<div title="1"><b>1</b></div>');
+  });
+
   it('does not call a component again if one next to it needs a fiber', async () => {
     const Named = ({name}) => {
       Scheduler.log(name);

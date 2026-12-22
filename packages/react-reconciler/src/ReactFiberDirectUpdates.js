@@ -1031,28 +1031,32 @@ function keepEarlyRenders(
   }
 }
 
+// The children of a node that need a fiber after all, with what they render next.
+export type OutdatedChildren = Map<Fiber, {props: any, ref: any}>;
+
 // Removes what's outdated from the list. Returns the children that need a fiber for
-// that, with their next props, or null if there are none. The others stay updated.
+// that, or null if there are none. The others stay updated.
 export function takeOutdatedUpdates(
   workInProgress: Fiber,
   isOutdated: (fiber: Fiber) => boolean,
-): Map<Fiber, any> | null {
+): OutdatedChildren | null {
   if (!hasDirectUpdates(workInProgress)) {
     return null;
   }
   const permanentParent = workInProgress.alternate;
   const updates = getDirectUpdates(workInProgress);
-  let outdated: Map<Fiber, any> | null = null;
+  let outdated: OutdatedChildren | null = null;
   for (let i = 0; i < updates.length; i += DirectUpdateLength) {
     if (isOutdated(updates[i])) {
       outdated = outdated || new Map();
-      outdated.set(getChildOf(permanentParent, updates[i]), null);
+      const child = getChildOf(permanentParent, updates[i]);
+      outdated.set(child, {props: child.memoizedProps, ref: child.ref});
     }
   }
   if (outdated === null) {
     return null;
   }
-  const outdatedChildren: Map<Fiber, any> = outdated;
+  const outdatedChildren: OutdatedChildren = outdated;
   const remaining: DirectUpdates = [];
   for (let i = 0; i < updates.length; i += DirectUpdateLength) {
     const fiber: Fiber = updates[i];
@@ -1061,7 +1065,8 @@ export function takeOutdatedUpdates(
       // It was removed since, or something around it was.
       continue;
     }
-    if (!outdatedChildren.has(child)) {
+    const next = outdatedChildren.get(child);
+    if (next === undefined) {
       for (let j = i; j < i + DirectUpdateLength; j++) {
         remaining.push(updates[j]);
       }
@@ -1069,7 +1074,10 @@ export function takeOutdatedUpdates(
     }
     if (fiber === child) {
       // If something in it changed, it's always in the list itself.
-      outdatedChildren.set(child, updates[i + 1]);
+      next.props = updates[i + 1];
+      if (updates[i + 4] !== undefined) {
+        next.ref = updates[i + 4];
+      }
     }
     if (updates[i + 2] !== null) {
       fiber.alternate = updates[i + 2];

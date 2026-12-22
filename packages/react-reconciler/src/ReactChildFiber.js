@@ -22,6 +22,7 @@ import type {
 import type {Fiber} from './ReactInternalTypes';
 import type {Lanes} from './ReactFiberLane';
 import type {ThenableState} from './ReactFiberThenable';
+import type {OutdatedChildren} from './ReactFiberDirectUpdates';
 
 import getComponentNameFromFiber from 'react-reconciler/src/getComponentNameFromFiber';
 import {
@@ -2222,8 +2223,8 @@ function cloneChildrenWithWork(
   current: Fiber,
   workInProgress: Fiber,
   renderLanes: Lanes,
-  // Children that also have to be worked on, with their next props.
-  outdatedChildren: Map<Fiber, any> | null,
+  // Children that also have to be worked on.
+  outdatedChildren: OutdatedChildren | null,
 ): boolean {
   const isShared = workInProgress.child === current.child;
   const only =
@@ -2247,11 +2248,14 @@ function cloneChildrenWithWork(
   let previous: Fiber | null = null;
   while (child !== null) {
     let work: Fiber | null = null;
+    const outdated =
+      outdatedChildren !== null ? outdatedChildren.get(child) : undefined;
     if (nextKept !== null && nextKept.alternate === child) {
       work = nextKept;
       nextKept = nextKept.sibling;
-    } else if (outdatedChildren !== null && outdatedChildren.has(child)) {
-      work = reuseOrCreateWork(child, outdatedChildren.get(child));
+    } else if (outdated !== undefined) {
+      work = reuseOrCreateWork(child, outdated.props);
+      work.ref = outdated.ref;
       work.return = workInProgress;
     } else if (includesSomeLane(child.lanes | child.childLanes, renderLanes)) {
       work = reuseOrCreateWork(child, child.pendingProps);
@@ -2282,7 +2286,7 @@ function cloneChildrenWithWork(
 export function addChildrenWithWork(
   workInProgress: Fiber,
   renderLanes: Lanes,
-  outdatedChildren: Map<Fiber, any> | null,
+  outdatedChildren: OutdatedChildren | null,
 ): void {
   const current = workInProgress.alternate;
   if (
