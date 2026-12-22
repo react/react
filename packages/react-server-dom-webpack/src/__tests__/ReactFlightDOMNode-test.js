@@ -3249,4 +3249,109 @@ describe('ReactFlightDOMNode', () => {
       AsyncLocalStorage.snapshot = snapshot;
     }
   });
+
+  describe('when the stack runs out while parsing a model', () => {
+    // Calls `fn` with only a little stack left, so that parsing a deep model
+    // inside `fn` runs out of stack. It recurses until the stack runs out,
+    // unwinds some frames and calls `fn` from there.
+    function callNearStackLimit(fn) {
+      let unwound = 0;
+      let called = false;
+      let result;
+      function recurse() {
+        try {
+          recurse();
+        } catch (x) {
+          if (called) {
+            throw x;
+          }
+          if (unwound < 800) {
+            unwound++;
+            throw x;
+          }
+          called = true;
+          result = fn();
+        }
+      }
+      recurse();
+      return result;
+    }
+
+    async function getDeepTreeResponse() {
+      function DeepTree() {
+        let element = <span>hi</span>;
+        for (let i = 0; i < 500; i++) {
+          element = <div>{element}</div>;
+        }
+        return element;
+      }
+
+      const {pendingResult} = await serverAct(async () => {
+        return {
+          pendingResult: ReactServerDOMStaticServer.prerenderToNodeStream(
+            <DeepTree />,
+            webpackMap,
+          ),
+        };
+      });
+      const {prelude} = await pendingResult;
+      const payload = await readResult(prelude);
+      const response = ReactServerDOMClient.createFromNodeStream(
+        Stream.Readable.from([payload]),
+        {
+          serverConsumerManifest: {
+            moduleMap: null,
+            moduleLoading: null,
+          },
+        },
+      );
+      // Let the stream deliver the payload so the model is parsed lazily, when
+      // it's first read.
+      await new Promise(resolve => require('timers').setImmediate(resolve));
+      // Wrapped so that awaiting this doesn't read the response.
+      return {response};
+    }
+
+    it('renders a model during SSR that was first read with too little stack to parse', async () => {
+      const {response} = await getDeepTreeResponse();
+
+      let didReadNearStackLimit = false;
+      function ClientRoot() {
+        if (didReadNearStackLimit) {
+          return use(response);
+        }
+        return callNearStackLimit(() => {
+          didReadNearStackLimit = true;
+          return use(response);
+        });
+      }
+
+      const errors = [];
+      const ssrStream = await serverAct(() =>
+        ReactDOMServer.renderToPipeableStream(
+          <div>
+            <ClientRoot />
+          </div>,
+          {
+            onError(error) {
+              errors.push(error.message);
+            },
+          },
+        ),
+      );
+      const result = await readResult(ssrStream);
+      expect(didReadNearStackLimit).toBe(true);
+      expect(errors).toEqual([]);
+      expect(result).toContain('<span>hi</span>');
+    });
+
+    it('resolves `then` callbacks after the stack runs out while parsing', async () => {
+      const {response} = await getDeepTreeResponse();
+
+      const value = await new Promise((resolve, reject) => {
+        callNearStackLimit(() => response.then(resolve, reject));
+      });
+      expect(value.type).toBe('div');
+    });
+  });
 });

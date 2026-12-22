@@ -332,7 +332,18 @@ function reactPromiseThen<T>(
   // might put us back into one of the other states.
   switch (chunk.status) {
     case RESOLVED_MODEL:
-      initializeModelChunk(chunk);
+      if (initializeModelChunkUnlessStackOverflow(chunk) !== null) {
+        // The stack ran out while parsing. Callers of `then` don't expect it
+        // to throw, so try again once the stack has unwound. If the parse
+        // runs out of stack there too, the chunk errors.
+        Promise.resolve().then(() => {
+          if (chunk.status === RESOLVED_MODEL) {
+            initializeModelChunk(chunk);
+          }
+          chunk.then(resolve, reject);
+        });
+        return;
+      }
       break;
     case RESOLVED_MODULE:
       initializeModuleChunk(chunk);
@@ -512,9 +523,14 @@ function readChunk<T>(chunk: SomeChunk<T>): T {
   // If we have resolved content, we try to initialize it first which
   // might put us back into one of the other states.
   switch (chunk.status) {
-    case RESOLVED_MODEL:
-      initializeModelChunk(chunk);
+    case RESOLVED_MODEL: {
+      const stackOverflow = initializeModelChunkUnlessStackOverflow(chunk);
+      if (stackOverflow !== null) {
+        // Rethrow so the reader can retry from a fresh stack.
+        throw stackOverflow;
+      }
       break;
+    }
     case RESOLVED_MODULE:
       initializeModuleChunk(chunk);
       break;
@@ -1332,6 +1348,34 @@ function completeChunkInitialization<T>(
     return;
   }
   initializeBlockedChunk(response, cyclicChunk, value, null);
+}
+
+// Initializes a model chunk. If the parse ran out of stack, the chunk goes back
+// to RESOLVED_MODEL so it can be parsed again on a fresh stack, and the stack
+// overflow error is returned. Otherwise returns null.
+function initializeModelChunkUnlessStackOverflow<T>(
+  chunk: ResolvedModelChunk<T>,
+): null | RangeError {
+  const resolvedModel = chunk.value;
+  const resolvedReason = chunk.reason;
+  initializeModelChunk(chunk);
+  const initializedChunk: SomeChunk<T> = chunk as any;
+  if (
+    initializedChunk.status === ERRORED &&
+    initializedChunk.reason instanceof RangeError &&
+    initializedChunk.reason.message === 'Maximum call stack size exceeded' &&
+    // Listeners added while the model was parsing would be lost if the chunk
+    // went back to RESOLVED_MODEL, so in that case it stays errored.
+    (initializedChunk as any).value === null
+  ) {
+    const error = initializedChunk.reason;
+    const resolvedChunk: ResolvedModelChunk<T> = chunk as any;
+    resolvedChunk.status = RESOLVED_MODEL;
+    resolvedChunk.value = resolvedModel;
+    resolvedChunk.reason = resolvedReason;
+    return error;
+  }
+  return null;
 }
 
 function initializeModelChunk<T>(chunk: ResolvedModelChunk<T>): void {
