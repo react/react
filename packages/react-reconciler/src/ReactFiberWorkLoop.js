@@ -297,6 +297,7 @@ import {
 } from './ReactFiberConcurrentUpdates';
 
 import {
+  resetDuration,
   resetToOwnDuration,
   blockingClampTime,
   blockingUpdateTime,
@@ -3680,7 +3681,7 @@ function beginAgain(unitOfWork: Fiber): void {
   }
   // Something changed since.
   takeEarlyRender(unitOfWork);
-  resetToOwnDuration(unitOfWork);
+  resetDuration(unitOfWork);
   const {flags, key, stateNode: instance} = unitOfWork;
   keepMemoCache(unitOfWork);
   discardDirectUpdates(unitOfWork);

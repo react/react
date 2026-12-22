@@ -616,6 +616,15 @@ export function resetToOwnDuration(fiber: Fiber): void {
   }
 }
 
+// What it rendered before the pause isn't used, so that time doesn't count.
+export function resetDuration(fiber: Fiber): void {
+  if (enableProfilerTimer && enableResumingInterruptedRenders) {
+    fiber.actualDuration = -0;
+    fiber.actualStartTime = -1.1;
+    ownDurations.delete(fiber);
+  }
+}
+
 export function getProfilerTime(): number {
   return now();
 }

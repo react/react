@@ -1033,6 +1033,55 @@ describe(`onRender`, () => {
       expect(call[5]).toBe(resumes ? 370 : 380); // commit time
     });
 
+    it('should not include an attempt that is thrown away', async () => {
+      const callback = jest.fn();
+
+      const Yield = ({renderTime}) => {
+        Scheduler.unstable_advanceTime(renderTime);
+        Scheduler.log('Yield:' + renderTime);
+        return null;
+      };
+
+      let setRenderTime;
+      const Component = () => {
+        const [renderTime, _setRenderTime] = React.useState(1);
+        setRenderTime = _setRenderTime;
+        Scheduler.unstable_advanceTime(renderTime);
+        Scheduler.log('Component:' + renderTime);
+        return <Yield renderTime={4} />;
+      };
+
+      const root = ReactNoop.createRoot();
+      root.render(
+        <React.Profiler id="test" onRender={callback}>
+          <Component />
+        </React.Profiler>,
+      );
+      await waitForAll(['Component:1', 'Yield:4']);
+      callback.mockClear();
+
+      // Render the component, but don't finish.
+      React.startTransition(() => setRenderTime(10));
+      await waitFor(['Component:10']);
+      expect(callback).toHaveBeenCalledTimes(0);
+
+      // Update the same component, so that it has to render again.
+      ReactNoop.flushSync(() => setRenderTime(renderTime => renderTime + 1));
+      assertLog(['Component:2', 'Yield:4']);
+      expect(callback).toHaveBeenCalledTimes(1);
+      expect(callback.mock.calls[0][2]).toBe(6); // actual time
+      callback.mockClear();
+
+      Scheduler.unstable_advanceTime(100);
+      const startTime = Scheduler.unstable_now();
+      await waitForAll(['Component:11', 'Yield:4']);
+      expect(callback).toHaveBeenCalledTimes(1);
+      const call = callback.mock.calls[0];
+      expect(call[2]).toBe(15); // actual time
+      expect(call[3]).toBe(15); // base time
+      expect(call[5]).toBe(startTime + 15); // commit time
+    });
+
     it('should accumulate actual time after an error handled by componentDidCatch()', async () => {
       const callback = jest.fn();
 
