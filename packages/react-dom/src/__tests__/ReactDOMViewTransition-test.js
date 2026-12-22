@@ -1981,6 +1981,94 @@ describe('ReactDOMViewTransition', () => {
       await expectSiblingsToAnimate('a deferred value');
     });
 
+    // In jsdom, these are empty. Then every element looks like it clips its content, and
+    // that's always animated.
+    function mockStyles() {
+      const spy = jest.spyOn(window, 'getComputedStyle').mockReturnValue({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+      return () => spy.mockRestore();
+    }
+
+    // @gate enableViewTransition
+    it('animates what renders the same if it moves', async () => {
+      const restoreStyles = mockStyles();
+      // Everything is below the text that comes before it.
+      Element.prototype.getBoundingClientRect = function () {
+        const range = document.createRange();
+        range.setStart(container, 0);
+        if (container.contains(this)) {
+          range.setEndBefore(this);
+        }
+        return new DOMRect(0, range.toString().length * 10, 100, 20);
+      };
+      const onUpdate = jest.fn();
+      const Content = () => (
+        <section>
+          <ViewTransition onUpdate={onUpdate}>
+            <i>
+              <u />
+            </i>
+          </ViewTransition>
+        </section>
+      );
+      let setText;
+      function App() {
+        const [text, _setText] = React.useState('short');
+        setText = _setText;
+        return (
+          <div>
+            <p>{text}</p>
+            <Content />
+          </div>
+        );
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+      await act(() => startTransition(() => setText('much longer')));
+      expect(container.textContent).toBe('much longer');
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      restoreStyles();
+    });
+
+    it('does not start a view transition if only the state of a component changed', async () => {
+      if (!gate(flags => flags.enableViewTransition)) {
+        // It never starts one then.
+        return;
+      }
+      const start = jest.fn(document.startViewTransition);
+      document.startViewTransition = start;
+      const Context = React.createContext(0);
+      const same = <i key="same">same</i>;
+      let setState;
+      function Outer() {
+        const [state, _setState] = React.useState(0);
+        setState = _setState;
+        Scheduler.log(state);
+        return [<Context key="context" value={state} />, same];
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <ViewTransition>
+            <p>
+              <Outer />
+            </p>
+          </ViewTransition>,
+        ),
+      );
+      assertLog([0]);
+      start.mockClear();
+      await act(() => startTransition(() => setState(1)));
+      assertLog([1]);
+      expect(start).toHaveBeenCalledTimes(0);
+    });
+
     async function expectNameForEachElement(where) {
       if (!gate(flags => flags.enableViewTransition)) {
         return;

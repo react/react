@@ -116,6 +116,7 @@ import {
   MaySuspendCommit,
   FormReset,
   Cloned,
+  DirectUpdate,
   PerformedWork,
   ForceClientRender,
   DidCapture,
@@ -380,7 +381,12 @@ export function commitBeforeMutationEffects(
 
   const isViewTransitionEligible =
     enableViewTransition &&
-    includesOnlyViewTransitionEligibleLanes(committedLanes);
+    includesOnlyViewTransitionEligibleLanes(committedLanes) &&
+    // If only the state of components changed, nothing on the page can move.
+    (!enablePermanentTree ||
+      ((firstChild.flags | firstChild.subtreeFlags) &
+        (MutationMask & ~DirectUpdate)) !==
+        NoFlags);
 
   nextEffect = firstChild;
   commitBeforeMutationEffects_begin(isViewTransitionEligible);

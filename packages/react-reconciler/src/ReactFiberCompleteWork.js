@@ -76,6 +76,7 @@ import {
 } from './ReactWorkTags';
 import {getDurationOfChanges} from './ReactFiberDirectChildren';
 import {forEachDirectUpdate, needsHostUpdate} from './ReactFiberDirectUpdates';
+import {mayAnimateMoves} from './ReactFiberPausedRender';
 import {NoMode, ProfileMode, SuspenseyImagesMode} from './ReactTypeOfMode';
 import {
   Placement,
@@ -502,7 +503,11 @@ function updateHostComponent(
       // we won't touch this node even if children changed.
       return;
     }
-    if (enablePermanentTree && !needsHostUpdate(type, oldProps, newProps)) {
+    if (
+      enablePermanentTree &&
+      !mayAnimateMoves &&
+      !needsHostUpdate(type, oldProps, newProps)
+    ) {
       return;
     }
 

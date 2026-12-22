@@ -48,9 +48,14 @@ import {
 import {NoLanes, includesSomeLane} from './ReactFiberLane';
 import {popProvider, pushProvider} from './ReactFiberNewContext';
 import {shouldSuspend} from './ReactFiberReconciler';
-import {currentRenderId, isPausedRenderId} from './ReactFiberPausedRender';
+import {
+  currentRenderId,
+  isPausedRenderId,
+  mayAnimateMoves,
+} from './ReactFiberPausedRender';
 import {
   Callback,
+  DirectUpdate,
   HostUpdate,
   NoFlags,
   Passive,
@@ -120,7 +125,7 @@ function setDirectUpdates(
 export function hasDirectUpdates(workInProgress: Fiber): boolean {
   return (
     enablePermanentTree &&
-    (workInProgress.flags & HostUpdate) !== NoFlags &&
+    (workInProgress.flags & DirectUpdate) !== NoFlags &&
     canHaveDirectUpdates(workInProgress) &&
     (getDirectUpdates(workInProgress) as DirectUpdates | null) !== null
   );
@@ -327,12 +332,13 @@ function pushUpdate(
   if (work !== null) {
     const flags = work.flags;
     if ((flags & Update) !== NoFlags) {
-      flagsOfUpdates |= Callback;
+      flagsOfUpdates |= Callback | HostUpdate;
     }
     flagsOfUpdates |= flags & Passive;
     staticFlagsOfUpdates |= flags & StaticMask & ~fiber.flags;
   }
   if (childChanges !== null) {
+    flagsOfUpdates |= HostUpdate;
     markChildChanges(childChanges);
   }
 }
@@ -393,7 +399,16 @@ function updateChangedElement(
       return AlwaysNeedsFiber;
     }
     pushUpdate(updates, fiber, nextProps, null, childChanges, nextRef);
+    if (
+      (flagsOfUpdates & HostUpdate) === NoFlags &&
+      (mayAnimateMoves || needsHostUpdate(fiber.type, prevProps, nextProps))
+    ) {
+      flagsOfUpdates |= HostUpdate;
+    }
     return UpdatedDirectly;
+  }
+  if (mayAnimateMoves) {
+    flagsOfUpdates |= HostUpdate;
   }
   return Unchanged;
 }
@@ -752,6 +767,7 @@ function updateChildren(
       const nextText = '' + nextChild;
       if (child.memoizedProps !== nextText) {
         pushUpdate(updates, child, nextText, null, null, null);
+        flagsOfUpdates |= HostUpdate;
         childStatus = UpdatedDirectly;
       }
     } else if (
@@ -933,6 +949,7 @@ export function updateDirectly(
   if (child.tag === HostText) {
     status = UpdatedDirectly;
     pushUpdate(updates, child, nextProps, null, null, null);
+    flagsOfUpdates |= HostUpdate;
   } else if (
     child.tag === HostComponent ||
     child.tag === Fragment ||
@@ -961,7 +978,7 @@ export function updateDirectly(
   }
   if (isFirst && status === UpdatedDirectly) {
     setDirectUpdates(workInProgress, updates);
-    workInProgress.flags |= HostUpdate;
+    workInProgress.flags |= DirectUpdate;
     unusedList = [];
   }
   if (flagsOfUpdates !== NoFlags) {
@@ -1141,7 +1158,7 @@ export function findRemovedParent(
 export function clearDirectUpdates(workInProgress: Fiber): void {
   if (hasDirectUpdates(workInProgress)) {
     setDirectUpdates(workInProgress, null);
-    workInProgress.flags &= ~(HostUpdate | Callback);
+    workInProgress.flags &= ~(DirectUpdate | HostUpdate | Callback);
   }
 }
 

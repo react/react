@@ -55,6 +55,9 @@ export const AffectedParentLayout = ContentReset;
 export const HostUpdate: number = enablePermanentTree
   ? ForceClientRender
   : Update;
+// It has a list of what it updates, see ReactFiberDirectUpdates. That can be only the
+// state of components, so this doesn't mean that anything on the page changes.
+export const DirectUpdate: number = enablePermanentTree ? Cloned : NoFlags;
 
 // Union of all commit flags (flags with the lifetime of a particular commit)
 export const HostEffectMask = /*               */ 0b0000000000000000111111111111111;
@@ -126,6 +129,7 @@ export const MutationMask: number =
   Placement |
   Update |
   HostUpdate |
+  DirectUpdate |
   ChildDeletion |
   ContentReset |
   Ref |
