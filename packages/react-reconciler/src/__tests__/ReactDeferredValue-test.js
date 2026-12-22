@@ -1457,4 +1457,29 @@ describe('ReactDeferredValue', () => {
     });
     expect(root).toMatchRenderedOutput('Deferred: 2A3B2');
   });
+
+  it('defers a value that comes from the parent', async () => {
+    let setQuery;
+    function App() {
+      const [query, _setQuery] = useState('a');
+      setQuery = _setQuery;
+      return (
+        <div>
+          <Results query={query} />
+        </div>
+      );
+    }
+    function Results({query}) {
+      return <Text text={useDeferredValue(query)} />;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['a']);
+    await act(() => setQuery('b'));
+    assertLog(['a', 'b']);
+    expect(root).toMatchRenderedOutput(<div>b</div>);
+    await act(() => setQuery('c'));
+    assertLog(['b', 'c']);
+    expect(root).toMatchRenderedOutput(<div>c</div>);
+  });
 });

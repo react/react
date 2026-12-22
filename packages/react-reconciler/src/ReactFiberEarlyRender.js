@@ -13,7 +13,7 @@ import type {Lanes} from './ReactFiberLane';
 import type {ReactElement} from 'shared/ReactElementType';
 import type {TypeOfMode} from './ReactTypeOfMode';
 import type {Hook} from './ReactFiberHooks';
-import {NoLanes} from './ReactFiberLane';
+import {NoLanes, removeLanes} from './ReactFiberLane';
 
 import {
   disableLegacyContext,
@@ -509,8 +509,14 @@ export function needsFiberForEffects(work: Fiber): boolean {
 // Whether there's more to do than to move its state.
 export function needsFiberAfterRender(work: Fiber): boolean {
   const render: EarlyRender = getEarlyRender(work) as any;
+  const current: Fiber = work.alternate as any;
   return (
-    render.didThrow || render.thenables !== null || needsFiberForEffects(work)
+    render.didThrow ||
+    render.thenables !== null ||
+    // useDeferredValue scheduled another render. The lane has to get to the parents.
+    // They know about the updates that it skipped already.
+    removeLanes(render.lanes, current.lanes) !== NoLanes ||
+    needsFiberForEffects(work)
   );
 }
 
