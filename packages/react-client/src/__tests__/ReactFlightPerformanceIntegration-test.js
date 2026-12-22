@@ -160,7 +160,7 @@ describe.each(['webpack', 'turbopack'])(
                   }),
                 );
               },
-              {transitionId: 'inner'},
+              {id: 'inner'},
             );
             ReactClient.startTransition(() => {
               responses.push(
@@ -175,7 +175,7 @@ describe.each(['webpack', 'turbopack'])(
               }),
             );
           },
-          {transitionId: 'outer'},
+          {id: 'outer'},
         );
         responses.push(
           client.createFromReadableStream(streams[4], {
@@ -229,7 +229,7 @@ describe.each(['webpack', 'turbopack'])(
               unstable_requestId: 'after-await',
             });
           },
-          {transitionId: 'transition'},
+          {id: 'transition'},
         );
       });
       const model = await serverAct(() => response);
@@ -277,7 +277,7 @@ describe.each(['webpack', 'turbopack'])(
               unstable_requestId: 'request',
             });
           },
-          {transitionId: 'hook-transition'},
+          {id: 'hook-transition'},
         );
       });
       const model = await serverAct(() => response);

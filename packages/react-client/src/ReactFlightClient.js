@@ -3506,7 +3506,7 @@ function ResponseInstance(
       'T' in ReactSharedInternals ? ReactSharedInternals.T : null;
     this._debugAttribution = {
       requestId: debugRequestId,
-      transitionId: transition !== null ? transition.transitionId : undefined,
+      transitionId: transition !== null ? transition.id : undefined,
     };
     this._debugFindSourceMapURL = findSourceMapURL;
     this._debugChannel = debugChannel;
