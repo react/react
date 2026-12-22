@@ -76,6 +76,7 @@ import {
 
 import {readTemporaryReference} from './ReactFlightTemporaryReferences';
 
+import type {PerformanceAttribution} from './ReactFlightPerformanceTrack';
 import {
   markAllTracksInOrder,
   logComponentRender,
@@ -449,8 +450,7 @@ type Response = {
   _debugRootOwner?: null | ReactComponentInfo, // DEV-only
   _debugRootStack?: null | Error, // DEV-only
   _debugRootTask?: null | ConsoleTask, // DEV-only
-  _debugRequestId: string | void, // DEV-only
-  _debugTransitionId: string | void, // DEV-only
+  _debugAttribution: PerformanceAttribution, // DEV-only
   _debugStartTime: number, // DEV-only
   _debugEndTime: null | number, // DEV-only
   _debugIOStarted: boolean, // DEV-only
@@ -3502,11 +3502,12 @@ function ResponseInstance(
     // and is not considered I/O required to load the stream.
     setTimeout(markIOStarted.bind(this), 0);
     this._debugEndTime = debugEndTime === undefined ? null : debugEndTime;
-    this._debugRequestId = debugRequestId;
     const transition =
       'T' in ReactSharedInternals ? ReactSharedInternals.T : null;
-    this._debugTransitionId =
-      transition !== null ? transition.transitionId : undefined;
+    this._debugAttribution = {
+      requestId: debugRequestId,
+      transitionId: transition !== null ? transition.transitionId : undefined,
+    };
     this._debugFindSourceMapURL = findSourceMapURL;
     this._debugChannel = debugChannel;
     this._blockedConsole = null;
@@ -5544,8 +5545,7 @@ function logComponentInfo(
       childrenEndTime,
       response._rootEnvironmentName,
       root.reason,
-      response._debugRequestId,
-      response._debugTransitionId,
+      response._debugAttribution,
     );
   } else {
     logComponentRender(
@@ -5555,8 +5555,7 @@ function logComponentInfo(
       componentEndTime,
       childrenEndTime,
       response._rootEnvironmentName,
-      response._debugRequestId,
-      response._debugTransitionId,
+      response._debugAttribution,
     );
   }
 }
@@ -5749,8 +5748,7 @@ function flushComponentPerformance(
                     endTime,
                     env,
                     thenable.value,
-                    response._debugRequestId,
-                    response._debugTransitionId,
+                    response._debugAttribution,
                   );
                   break;
                 case ERRORED:
@@ -5761,8 +5759,7 @@ function flushComponentPerformance(
                     endTime,
                     env,
                     thenable.reason,
-                    response._debugRequestId,
-                    response._debugTransitionId,
+                    response._debugAttribution,
                   );
                   break;
                 default:
@@ -5776,8 +5773,7 @@ function flushComponentPerformance(
                     endTime,
                     env,
                     undefined,
-                    response._debugRequestId,
-                    response._debugTransitionId,
+                    response._debugAttribution,
                   );
                   break;
               }
@@ -5789,8 +5785,7 @@ function flushComponentPerformance(
                 endTime,
                 env,
                 undefined,
-                response._debugRequestId,
-                response._debugTransitionId,
+                response._debugAttribution,
               );
             }
           }
@@ -5815,8 +5810,7 @@ function flushComponentPerformance(
               componentEndTime,
               childrenEndTime,
               env,
-              response._debugRequestId,
-              response._debugTransitionId,
+              response._debugAttribution,
             );
             componentEndTime = time; // The end time of previous component is the start time of the next.
             // Track the root most component of the result for deduping logging.
@@ -5842,8 +5836,7 @@ function flushComponentPerformance(
               time,
               endTime,
               env,
-              response._debugRequestId,
-              response._debugTransitionId,
+              response._debugAttribution,
             );
           }
         }
