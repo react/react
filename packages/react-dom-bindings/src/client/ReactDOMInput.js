@@ -246,14 +246,6 @@ export function initInput(
   if (value != null || defaultValue != null) {
     const isButton = type === 'submit' || type === 'reset';
 
-    // Avoid setting value attribute on submit/reset inputs as it overrides the
-    // default value provided by the browser. See: #12872
-    if (isButton && (value === undefined || value === null)) {
-      // We track the value just in case it changes type later on.
-      track(element as any);
-      return;
-    }
-
     const defaultValueStr =
       defaultValue != null ? toString(getToStringValue(defaultValue)) : '';
     const initialValue =
