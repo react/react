@@ -553,6 +553,49 @@ describe('ReactFlightDOMReply', () => {
     expect(await response.result).toBe(fn);
   });
 
+  it('can pass an empty byte stream as a reply', async () => {
+    const stream = new ReadableStream({
+      type: 'bytes',
+      start(controller) {
+        controller.close();
+      },
+    });
+
+    const body = await ReactServerDOMClient.encodeReply(stream);
+    expect(
+      Array.from(body.values()).filter(value => typeof value !== 'string'),
+    ).toEqual([]);
+
+    const result = await ReactServerDOMServer.decodeReply(
+      body,
+      webpackServerMap,
+    );
+    expect(await result.getReader().read()).toEqual({
+      value: undefined,
+      done: true,
+    });
+  });
+
+  it('preserves byte stream data across multiple BYOB reads', async () => {
+    const expected = Array.from({length: 4097}, (_, i) => i % 256);
+    const stream = new ReadableStream({
+      type: 'bytes',
+      start(controller) {
+        controller.enqueue(new Uint8Array(expected));
+        controller.close();
+      },
+    });
+
+    const body = await ReactServerDOMClient.encodeReply(stream);
+    const blobs = Array.from(body.values()).filter(
+      value => typeof value !== 'string',
+    );
+    expect(blobs).toHaveLength(1);
+    expect(new Uint8Array(await arrayBuffer(blobs[0]))).toEqual(
+      new Uint8Array(expected),
+    );
+  });
+
   it('should supports streaming ReadableStream with objects', async () => {
     let controller1;
     let controller2;
