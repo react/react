@@ -239,6 +239,17 @@ class State {
     });
   }
 
+  declareScope(scope: ReactiveScope): void {
+    if (!this.scopes.has(scope.id)) {
+      this.scopes.set(scope.id, {
+        dependencies: [...scope.dependencies].map(
+          dep => dep.identifier.declarationId,
+        ),
+        seen: false,
+      });
+    }
+  }
+
   /*
    * Associates the identifier with its scope, if there is one and it is active for the given instruction id:
    * - Records the scope and its dependencies
@@ -251,16 +262,7 @@ class State {
   ): void {
     const scope = getPlaceScope(id, place);
     if (scope !== null) {
-      let node = this.scopes.get(scope.id);
-      if (node === undefined) {
-        node = {
-          dependencies: [...scope.dependencies].map(
-            dep => dep.identifier.declarationId,
-          ),
-          seen: false,
-        };
-        this.scopes.set(scope.id, node);
-      }
+      this.declareScope(scope);
       const identifierNode = this.identifiers.get(identifier);
       CompilerError.invariant(identifierNode !== undefined, {
         reason: 'Expected identifier to be initialized',
@@ -986,6 +988,8 @@ class CollectDependenciesVisitor extends ReactiveFunctionVisitor<
     scope: ReactiveScopeBlock,
     scopes: Array<ReactiveScope>,
   ): void {
+    this.state.declareScope(scope.scope);
+
     /*
      * If a scope reassigns any variables, set the chain of active scopes as a dependency
      * of those variables. This ensures that if the variable escapes that we treat the
