@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<8b0306c035c6d75f69967ba9b61956e0>>
+ * @generated SignedSource<<26a1b41064a1d4eb0399c2517d60f169>>
  */
 
 /*
@@ -1817,6 +1817,7 @@ __DEV__ &&
           set = descriptor.set;
         Object.defineProperty(node, valueField, {
           configurable: !0,
+          enumerable: descriptor.enumerable,
           get: function () {
             return get.call(this);
           },
@@ -1825,9 +1826,6 @@ __DEV__ &&
             currentValue = "" + value;
             set.call(this, value);
           }
-        });
-        Object.defineProperty(node, valueField, {
-          enumerable: descriptor.enumerable
         });
         return {
           getValue: function () {
@@ -32006,11 +32004,11 @@ __DEV__ &&
     };
     (function () {
       var isomorphicReactPackageVersion = React.version;
-      if ("19.3.0-native-fb-b8346a23-20261219" !== isomorphicReactPackageVersion)
+      if ("19.3.0-native-fb-dafdbf65-20261223" !== isomorphicReactPackageVersion)
         throw Error(
           'Incompatible React versions: The "react" and "react-dom" packages must have the exact same version. Instead got:\n  - react:      ' +
             (isomorphicReactPackageVersion +
-              "\n  - react-dom:  19.3.0-native-fb-b8346a23-20261219\nLearn more: https://react.dev/warnings/version-mismatch")
+              "\n  - react-dom:  19.3.0-native-fb-dafdbf65-20261223\nLearn more: https://react.dev/warnings/version-mismatch")
         );
     })();
     ("function" === typeof Map &&
@@ -32047,10 +32045,10 @@ __DEV__ &&
       !(function () {
         var internals = {
           bundleType: 1,
-          version: "19.3.0-native-fb-b8346a23-20261219",
+          version: "19.3.0-native-fb-dafdbf65-20261223",
           rendererPackageName: "react-dom",
           currentDispatcherRef: ReactSharedInternals,
-          reconcilerVersion: "19.3.0-native-fb-b8346a23-20261219"
+          reconcilerVersion: "19.3.0-native-fb-dafdbf65-20261223"
         };
         internals.overrideHookState = overrideHookState;
         internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -32198,5 +32196,5 @@ __DEV__ &&
       listenToAllSupportedEvents(container);
       return new ReactDOMHydrationRoot(initialChildren);
     };
-    exports.version = "19.3.0-native-fb-b8346a23-20261219";
+    exports.version = "19.3.0-native-fb-dafdbf65-20261223";
   })();

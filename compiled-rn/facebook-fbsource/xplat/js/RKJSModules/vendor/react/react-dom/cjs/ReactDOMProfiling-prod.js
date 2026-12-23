@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<e9fdac99e4f85dd34e5b5351a12f484f>>
+ * @generated SignedSource<<c5754cc8c357c960ea73d624ff633b11>>
  */
 
 /*
@@ -1294,6 +1294,7 @@ function trackValueOnNode(node, valueField, currentValue) {
       set = descriptor.set;
     Object.defineProperty(node, valueField, {
       configurable: !0,
+      enumerable: descriptor.enumerable,
       get: function () {
         return get.call(this);
       },
@@ -1301,9 +1302,6 @@ function trackValueOnNode(node, valueField, currentValue) {
         currentValue = "" + value;
         set.call(this, value);
       }
-    });
-    Object.defineProperty(node, valueField, {
-      enumerable: descriptor.enumerable
     });
     return {
       getValue: function () {
@@ -19317,14 +19315,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2103 = React.version;
 if (
-  "19.3.0-native-fb-b8346a23-20261219" !==
+  "19.3.0-native-fb-dafdbf65-20261223" !==
   isomorphicReactPackageVersion$jscomp$inline_2103
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2103,
-      "19.3.0-native-fb-b8346a23-20261219"
+      "19.3.0-native-fb-dafdbf65-20261223"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -19346,10 +19344,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2675 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-b8346a23-20261219",
+  version: "19.3.0-native-fb-dafdbf65-20261223",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-b8346a23-20261219"
+  reconcilerVersion: "19.3.0-native-fb-dafdbf65-20261223"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2676 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -19626,4 +19624,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-native-fb-b8346a23-20261219";
+exports.version = "19.3.0-native-fb-dafdbf65-20261223";

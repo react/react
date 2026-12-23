@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<b87683d36f69a37ee6ad5658a67b61e5>>
+ * @generated SignedSource<<0e13e84ea4e5637da822edc812316696>>
  */
 
 "use strict";
@@ -11464,10 +11464,10 @@ function wrapFiber(fiber) {
 }
 var internals$jscomp$inline_1294 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-b8346a23-20261219",
+  version: "19.3.0-native-fb-dafdbf65-20261223",
   rendererPackageName: "react-test-renderer",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-b8346a23-20261219",
+  reconcilerVersion: "19.3.0-native-fb-dafdbf65-20261223",
   getLaneLabelMap: function () {
     for (
       var map = new Map(), lane = 1, index$143 = 0;
@@ -11610,4 +11610,4 @@ exports.create = function (element, options) {
 exports.unstable_batchedUpdates = function (fn, a) {
   return fn(a);
 };
-exports.version = "19.3.0-native-fb-b8346a23-20261219";
+exports.version = "19.3.0-native-fb-dafdbf65-20261223";

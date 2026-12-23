@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<e3cf852d029267b2a5e620d42f57798c>>
+ * @generated SignedSource<<5c31c9cca76346f417c50eafb81b525c>>
  */
 
 /*
@@ -1376,6 +1376,7 @@ function trackValueOnNode(node, valueField, currentValue) {
       set = descriptor.set;
     Object.defineProperty(node, valueField, {
       configurable: !0,
+      enumerable: descriptor.enumerable,
       get: function () {
         return get.call(this);
       },
@@ -1383,9 +1384,6 @@ function trackValueOnNode(node, valueField, currentValue) {
         currentValue = "" + value;
         set.call(this, value);
       }
-    });
-    Object.defineProperty(node, valueField, {
-      enumerable: descriptor.enumerable
     });
     return {
       getValue: function () {
@@ -21448,14 +21446,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2457 = React.version;
 if (
-  "19.3.0-native-fb-b8346a23-20261219" !==
+  "19.3.0-native-fb-dafdbf65-20261223" !==
   isomorphicReactPackageVersion$jscomp$inline_2457
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2457,
-      "19.3.0-native-fb-b8346a23-20261219"
+      "19.3.0-native-fb-dafdbf65-20261223"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -21477,10 +21475,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2464 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-b8346a23-20261219",
+  version: "19.3.0-native-fb-dafdbf65-20261223",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-b8346a23-20261219",
+  reconcilerVersion: "19.3.0-native-fb-dafdbf65-20261223",
   getLaneLabelMap: function () {
     for (
       var map = new Map(), lane = 1, index$333 = 0;
@@ -21773,7 +21771,7 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-native-fb-b8346a23-20261219";
+exports.version = "19.3.0-native-fb-dafdbf65-20261223";
 "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
   "function" ===
     typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<2b1c2f01b5b3dc1523e3c4d968270483>>
+ * @generated SignedSource<<3d0eb0b6ef7f16fe3c817938819ffba4>>
  */
 
 /*
@@ -1371,6 +1371,7 @@ function trackValueOnNode(node, valueField, currentValue) {
       set = descriptor.set;
     Object.defineProperty(node, valueField, {
       configurable: !0,
+      enumerable: descriptor.enumerable,
       get: function () {
         return get.call(this);
       },
@@ -1378,9 +1379,6 @@ function trackValueOnNode(node, valueField, currentValue) {
         currentValue = "" + value;
         set.call(this, value);
       }
-    });
-    Object.defineProperty(node, valueField, {
-      enumerable: descriptor.enumerable
     });
     return {
       getValue: function () {
@@ -21427,14 +21425,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2456 = React.version;
 if (
-  "19.3.0-native-fb-b8346a23-20261219" !==
+  "19.3.0-native-fb-dafdbf65-20261223" !==
   isomorphicReactPackageVersion$jscomp$inline_2456
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2456,
-      "19.3.0-native-fb-b8346a23-20261219"
+      "19.3.0-native-fb-dafdbf65-20261223"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -21456,10 +21454,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2463 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-b8346a23-20261219",
+  version: "19.3.0-native-fb-dafdbf65-20261223",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-b8346a23-20261219",
+  reconcilerVersion: "19.3.0-native-fb-dafdbf65-20261223",
   getLaneLabelMap: function () {
     for (
       var map = new Map(), lane = 1, index$333 = 0;
@@ -21580,4 +21578,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-b8346a23-20261219";
+exports.version = "19.3.0-native-fb-dafdbf65-20261223";
