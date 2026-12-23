@@ -10,6 +10,7 @@
 // A host can re-export these defaults from ReactFeatureFlagsDynamic and
 // override individual flags with explicit named exports.
 export const disableClientCache: boolean = false;
+export const enableHostSiblingCache: boolean = true;
 export const enableAsyncIterableChildren: boolean = true;
 export const enableFlightWeakThenables: boolean = true;
 export const enableFlightTee: boolean = true;
