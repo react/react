@@ -19,6 +19,7 @@ import * as dynamicFlags from 'ReactNativeInternalFeatureFlags';
 export const {
   alwaysThrottleRetries,
   enableObjectFiber,
+  enableCachedParentContextWalk,
   passChildrenWhenCloningPersistedNodes,
   enableConditionalUseWarning,
 } = dynamicFlags;
