@@ -76,6 +76,7 @@ function trackValueOnNode(
   const {get, set} = descriptor;
   Object.defineProperty(node, valueField, {
     configurable: true,
+    enumerable: descriptor.enumerable,
     // $FlowFixMe[missing-this-annot]
     get: function () {
       return get.call(this);
@@ -90,14 +91,6 @@ function trackValueOnNode(
       set.call(this, value);
     },
   });
-  // We could've passed this the first time
-  // but it triggers a bug in IE11 and Edge 14/15.
-  // Calling defineProperty() again should be equivalent.
-  // https://github.com/react/react/issues/11768
-  Object.defineProperty(node, valueField, {
-    enumerable: descriptor.enumerable,
-  });
-
   const tracker = {
     getValue() {
       return currentValue;
