@@ -16,6 +16,7 @@ use react_compiler_hir::environment::Environment;
 use react_compiler_hir::environment::OutputMode;
 use react_compiler_hir::environment_config::EnvironmentConfig;
 use react_compiler_lowering::FunctionNode;
+use react_compiler_reactive_scopes::ShadowedGlobals;
 use rustc_hash::{FxBuildHasher, FxHashMap};
 
 use super::compile_result::CodegenFunction;
@@ -62,7 +63,12 @@ pub fn compile_fn(
     let scope_id = scope_info
         .resolve_scope_for_node(func.node_id())
         .unwrap_or(scope_info.program_scope);
-    let is_symbol_shadowed = scope_info.is_global_shadowed(scope_id, "Symbol");
+    let shadowed_globals = ShadowedGlobals {
+        symbol: scope_info.is_global_shadowed(scope_id, "Symbol"),
+        undefined: scope_info.is_global_shadowed(scope_id, "undefined"),
+        nan: scope_info.is_global_shadowed(scope_id, "NaN"),
+        infinity: scope_info.is_global_shadowed(scope_id, "Infinity"),
+    };
 
     context.timing.start("lower");
     let mut hir = react_compiler_lowering::lower(func, fn_name, scope_info, &mut env)?;
@@ -934,7 +940,7 @@ pub fn compile_fn(
     react_compiler_reactive_scopes::propagate_early_returns(
         &mut reactive_fn,
         &mut env,
-        is_symbol_shadowed,
+        shadowed_globals.symbol,
     );
     context.timing.stop();
 
@@ -1063,7 +1069,7 @@ pub fn compile_fn(
         &mut env,
         unique_identifiers,
         fbt_operands,
-        is_symbol_shadowed,
+        shadowed_globals,
     )?;
     context.timing.stop();
 
@@ -1120,9 +1126,20 @@ pub fn compile_fn(
         _ => None,
     }
     .unwrap_or(scope_info.program_scope);
-    let is_symbol_shadowed_in_parent = scope_info
-        .get_binding(outlined_parent_scope, "Symbol")
-        .is_some();
+    let shadowed_globals_in_parent = ShadowedGlobals {
+        symbol: scope_info
+            .get_binding(outlined_parent_scope, "Symbol")
+            .is_some(),
+        undefined: scope_info
+            .get_binding(outlined_parent_scope, "undefined")
+            .is_some(),
+        nan: scope_info
+            .get_binding(outlined_parent_scope, "NaN")
+            .is_some(),
+        infinity: scope_info
+            .get_binding(outlined_parent_scope, "Infinity")
+            .is_some(),
+    };
     let mut compiled_outlined: Vec<OutlinedFunction> = Vec::new();
     for o in codegen_result.outlined {
         let outlined_codegen = CodegenFunction {
@@ -1149,7 +1166,7 @@ pub fn compile_fn(
                 mode,
                 env_config,
                 context,
-                is_symbol_shadowed_in_parent,
+                shadowed_globals_in_parent,
             ) {
                 Ok(compiled) => {
                     compiled_outlined.push(OutlinedFunction {
@@ -1203,7 +1220,7 @@ pub fn compile_outlined_fn(
     mode: CompilerOutputMode,
     env_config: &EnvironmentConfig,
     context: &mut ProgramContext,
-    is_symbol_shadowed_in_parent: bool,
+    shadowed_globals_in_parent: ShadowedGlobals,
 ) -> Result<CodegenFunction, CompilerError> {
     let mut env = Environment::with_config(env_config.clone());
     env.fn_type = fn_type;
@@ -1231,8 +1248,16 @@ pub fn compile_outlined_fn(
 
     // Build scope info without changing the identifiers' source offsets.
     let scope_info = build_outlined_scope_info(&mut outlined_decl);
-    let is_symbol_shadowed = is_symbol_shadowed_in_parent
-        || scope_info.is_global_shadowed(scope_info.program_scope, "Symbol");
+    let shadowed_globals = ShadowedGlobals {
+        symbol: shadowed_globals_in_parent.symbol
+            || scope_info.is_global_shadowed(scope_info.program_scope, "Symbol"),
+        undefined: shadowed_globals_in_parent.undefined
+            || scope_info.is_global_shadowed(scope_info.program_scope, "undefined"),
+        nan: shadowed_globals_in_parent.nan
+            || scope_info.is_global_shadowed(scope_info.program_scope, "NaN"),
+        infinity: shadowed_globals_in_parent.infinity
+            || scope_info.is_global_shadowed(scope_info.program_scope, "Infinity"),
+    };
 
     let func_node = react_compiler_lowering::FunctionNode::FunctionDeclaration(&outlined_decl);
     let mut hir = react_compiler_lowering::lower(&func_node, fn_name, &scope_info, &mut env)?;
@@ -1241,7 +1266,7 @@ pub fn compile_outlined_fn(
         return Err(env.take_invariant_errors());
     }
 
-    run_pipeline_passes(&mut hir, &mut env, context, is_symbol_shadowed)
+    run_pipeline_passes(&mut hir, &mut env, context, shadowed_globals)
 }
 
 /// Build a ScopeInfo for an outlined function declaration by assigning unique
@@ -1673,7 +1698,7 @@ fn run_pipeline_passes(
     hir: &mut react_compiler_hir::HirFunction,
     env: &mut Environment,
     context: &mut ProgramContext,
-    is_symbol_shadowed: bool,
+    shadowed_globals: ShadowedGlobals,
 ) -> Result<CodegenFunction, CompilerError> {
     react_compiler_optimization::prune_maybe_throws(hir, &mut env.functions)?;
 
@@ -1801,7 +1826,7 @@ fn run_pipeline_passes(
     react_compiler_reactive_scopes::propagate_early_returns(
         &mut reactive_fn,
         env,
-        is_symbol_shadowed,
+        shadowed_globals.symbol,
     );
     react_compiler_reactive_scopes::prune_unused_lvalues(&mut reactive_fn, env);
     react_compiler_reactive_scopes::promote_used_temporaries(&mut reactive_fn, env);
@@ -1830,7 +1855,7 @@ fn run_pipeline_passes(
         env,
         unique_identifiers,
         fbt_operands,
-        is_symbol_shadowed,
+        shadowed_globals,
     )?;
 
     Ok(CodegenFunction {
@@ -1959,7 +1984,9 @@ mod tests {
     use react_compiler_hir::ReactFunctionType;
     use serde_json::{Value, json};
 
-    use super::{CodegenFunction, CompilerOutputMode, EnvironmentConfig, ProgramContext};
+    use super::{
+        CodegenFunction, CompilerOutputMode, EnvironmentConfig, ProgramContext, ShadowedGlobals,
+    };
     use super::{build_outlined_scope_info, compile_outlined_fn};
 
     fn outlined_jsx(start: Option<u32>, end: Option<u32>) -> CodegenFunction {
@@ -2285,7 +2312,7 @@ mod tests {
                 CompilerOutputMode::Client,
                 &EnvironmentConfig::default(),
                 &mut context,
-                false,
+                ShadowedGlobals::default(),
             )
             .expect("outlined JSX compilation succeeds");
 
