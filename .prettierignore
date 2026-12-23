@@ -27,7 +27,6 @@ compiler/packages/babel-plugin-react-compiler/src/__tests__/fixtures/compiler/me
 # preserves minimized production input; formatting changes the reduced repro shape.
 compiler/packages/babel-plugin-react-compiler/src/__tests__/fixtures/compiler/todo-round3_promote_used_temps.js
 
-compiler/crates
 compiler/target
 compiler/apps/playground/public
 
