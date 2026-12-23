@@ -1204,6 +1204,92 @@ describe('ReactDOMInput', () => {
     expect(node.hasAttribute('value')).toBe(false);
   });
 
+  describe.each(['submit', 'reset'])('input type="%s"', type => {
+    it('sets name on mount and updates it with a defaultValue', async () => {
+      await act(() => {
+        root.render(<input type={type} defaultValue="Save" name="action" />);
+      });
+      const node = container.firstChild;
+      expect(node.name).toBe('action');
+      expect(node.value).toBe('Save');
+
+      await act(() => {
+        root.render(<input type={type} defaultValue="Save" name="intent" />);
+      });
+      expect(node.name).toBe('intent');
+      expect(node.value).toBe('Save');
+    });
+
+    // A missing value attribute and value="" both give us node.defaultValue === '',
+    // but the browser only supplies default button text when the attribute is missing.
+    it('keeps an empty value when only className changes', async () => {
+      await act(() => {
+        root.render(
+          <input type={type} name="action" defaultValue="" className="foo" />,
+        );
+      });
+      const node = container.firstChild;
+      expect(node.getAttribute('value')).toBe('');
+      expect(node.name).toBe('action');
+
+      await act(() => {
+        root.render(
+          <input type={type} name="action" defaultValue="" className="bar" />,
+        );
+      });
+      expect(node.className).toBe('bar');
+      expect(node.getAttribute('value')).toBe('');
+      expect(node.name).toBe('action');
+    });
+
+    it('keeps an empty value when className changes after hydration', async () => {
+      const div = document.createElement('div');
+      const input = <input type={type} defaultValue="" className="foo" />;
+      div.innerHTML = ReactDOMServer.renderToString(input);
+      const node = div.firstChild;
+      expect(node.getAttribute('value')).toBe('');
+
+      let hydratedRoot;
+      await act(() => {
+        hydratedRoot = ReactDOMClient.hydrateRoot(div, input);
+      });
+      expect(div.firstChild).toBe(node);
+      expect(node.getAttribute('value')).toBe('');
+
+      await act(() => {
+        hydratedRoot.render(
+          <input type={type} defaultValue="" className="bar" />,
+        );
+      });
+      expect(node.className).toBe('bar');
+      expect(node.getAttribute('value')).toBe('');
+    });
+
+    it('adds, clears, and removes defaultValue', async () => {
+      await act(() => root.render(<input type={type} />));
+      const node = container.firstChild;
+      expect(node.getAttribute('value')).toBe(null);
+
+      await act(() => root.render(<input type={type} defaultValue="Save" />));
+      expect(node.getAttribute('value')).toBe('Save');
+
+      await act(() => root.render(<input type={type} defaultValue="" />));
+      expect(node.getAttribute('value')).toBe('');
+
+      await act(() => root.render(<input type={type} />));
+      expect(node.getAttribute('value')).toBe(null);
+    });
+
+    it('adds an empty defaultValue after mount', async () => {
+      await act(() => root.render(<input type={type} />));
+      const node = container.firstChild;
+      expect(node.getAttribute('value')).toBe(null);
+
+      await act(() => root.render(<input type={type} defaultValue="" />));
+      expect(node.getAttribute('value')).toBe('');
+    });
+  });
+
   it('should remove the value attribute on submit inputs when value is updated to undefined', async () => {
     const stub = <input type="submit" value="foo" onChange={emptyFunction} />;
     await act(() => {
