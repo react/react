@@ -62,6 +62,7 @@ import {
   DefaultEventPriority,
   IdleEventPriority,
 } from 'react-reconciler/src/ReactEventPriorities';
+import {enableHydrationChangeEvent} from 'shared/ReactFeatureFlags';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {isRootDehydrated} from 'react-reconciler/src/ReactFiberShellHydration';
 
@@ -154,6 +155,12 @@ function dispatchContinuousEvent(
   }
 }
 
+let hydratingEvent: null | AnyNativeEvent = null;
+
+export function getHydratingEvent(): null | AnyNativeEvent {
+  return hydratingEvent;
+}
+
 export function dispatchEvent(
   domEventName: DOMEventName,
   eventSystemFlags: EventSystemFlags,
@@ -200,7 +207,17 @@ export function dispatchEvent(
     while (blockedOn !== null) {
       const fiber = getInstanceFromNode(blockedOn);
       if (fiber !== null) {
-        attemptSynchronousHydration(fiber);
+        if (enableHydrationChangeEvent) {
+          const previousEvent = hydratingEvent;
+          hydratingEvent = nativeEvent;
+          try {
+            attemptSynchronousHydration(fiber);
+          } finally {
+            hydratingEvent = previousEvent;
+          }
+        } else {
+          attemptSynchronousHydration(fiber);
+        }
       }
       const nextBlockedOn = findInstanceBlockingEvent(nativeEvent);
       if (nextBlockedOn === null) {

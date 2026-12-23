@@ -12,7 +12,10 @@ import {getCurrentFiberOwnerNameInDevOrNull} from 'react-reconciler/src/ReactCur
 
 import {getToStringValue, toString} from './ToStringValue';
 import isArray from 'shared/isArray';
-import {queueChangeEvent} from '../events/ReactDOMEventReplaying';
+import {
+  hasPendingChange,
+  queueChangeEvent,
+} from '../events/ReactDOMEventReplaying';
 
 let didWarnValueDefaultValue;
 
@@ -220,7 +223,7 @@ export function updateSelect(
 ) {
   const node: HTMLSelectElement = element as any;
 
-  if (value != null) {
+  if (value != null && !hasPendingChange(node)) {
     updateOptions(node, !!multiple, value, false);
   } else if (!!wasMultiple !== !!multiple) {
     // For simplicity, reapply `defaultValue` if `multiple` is toggled.
@@ -237,7 +240,7 @@ export function restoreControlledSelectState(element: Element, props: Object) {
   const node: HTMLSelectElement = element as any;
   const value = props.value;
 
-  if (value != null) {
+  if (value != null && !hasPendingChange(node)) {
     updateOptions(node, !!props.multiple, value, false);
   }
 }

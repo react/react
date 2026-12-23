@@ -21,7 +21,10 @@ import {checkAttributeStringCoercion} from 'shared/CheckStringCoercion';
 
 import type {ToStringValue} from './ToStringValue';
 import escapeSelectorAttributeValueInsideDoubleQuotes from './escapeSelectorAttributeValueInsideDoubleQuotes';
-import {queueChangeEvent} from '../events/ReactDOMEventReplaying';
+import {
+  hasPendingChange,
+  queueChangeEvent,
+} from '../events/ReactDOMEventReplaying';
 
 let didWarnValueDefaultValue = false;
 let didWarnCheckedDefaultChecked = false;
@@ -97,6 +100,8 @@ export function updateInput(
 ) {
   const node: HTMLInputElement = element as any;
 
+  const pendingChange = hasPendingChange(node);
+
   // Temporarily disconnect the input from any radio buttons.
   // Changing the type or name as the same time as changing the checked value
   // needs to be atomically applied. We can only ensure that by disconnecting
@@ -117,7 +122,7 @@ export function updateInput(
     node.removeAttribute('type');
   }
 
-  if (value != null) {
+  if (value != null && !pendingChange) {
     if (type === 'number') {
       if (
         // "" == 0, so a cleared field wouldn't otherwise be restored to 0.
@@ -195,7 +200,7 @@ export function updateInput(
     }
   }
 
-  if (checked != null) {
+  if (checked != null && !pendingChange) {
     // Important to set this even if it's not a change in order to update input
     // value tracking with radio buttons
     // TODO: Should really update input value tracking for the whole radio

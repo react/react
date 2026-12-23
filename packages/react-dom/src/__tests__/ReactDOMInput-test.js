@@ -1472,6 +1472,224 @@ describe('ReactDOMInput', () => {
     assertInputTrackingIsCurrent(container);
   });
 
+  // @gate enableHydrationChangeEvent
+  it('should preserve other edits while replaying a change during hydration', async () => {
+    function App() {
+      const [name, setName] = React.useState({first: '', last: ''});
+      return (
+        <>
+          <input
+            value={name.first}
+            onChange={e => {
+              Scheduler.log(e.target.value);
+              setName({...name, first: e.target.value});
+            }}
+          />
+          <input
+            value={name.last}
+            onChange={e => {
+              Scheduler.log(e.target.value);
+              setName({...name, last: e.target.value});
+            }}
+          />
+        </>
+      );
+    }
+    const form = document.createElement('form');
+    container.appendChild(form);
+    form.innerHTML = ReactDOMServer.renderToString(<App />);
+    const [first, last] = form.querySelectorAll('input');
+    first.value = 'Ada';
+    last.value = 'Lovelace';
+
+    await act(() => {
+      root = ReactDOMClient.hydrateRoot(form, <App />);
+    });
+    assertLog(['Ada', 'Lovelace']);
+    await act(() => root.render(<App />));
+    expect(first.value).toBe('Ada');
+    expect(last.value).toBe('Lovelace');
+    assertInputTrackingIsCurrent(form);
+  });
+
+  // @gate enableHydrationChangeEvent
+  it('should preserve pending edits to different controls in one form', async () => {
+    function App() {
+      const [text, setText] = React.useState('');
+      const [note, setNote] = React.useState('');
+      const [choice, setChoice] = React.useState('A');
+      const [radio, setRadio] = React.useState('A');
+      return (
+        <>
+          <input value={text} onChange={e => setText(e.target.value)} />
+          <textarea value={note} onChange={e => setNote(e.target.value)} />
+          <select value={choice} onChange={e => setChoice(e.target.value)}>
+            <option>A</option>
+            <option>B</option>
+          </select>
+          {['A', 'B'].map(value => (
+            <input
+              key={value}
+              type="radio"
+              name="group"
+              checked={radio === value}
+              onChange={() => setRadio(value)}
+            />
+          ))}
+        </>
+      );
+    }
+    const form = document.createElement('form');
+    container.appendChild(form);
+    form.innerHTML = ReactDOMServer.renderToString(<App />);
+    const [input, textarea, select, a, b] = form.children;
+    input.value = 'first';
+    textarea.value = 'second';
+    select.value = 'B';
+    b.click();
+
+    await act(() => {
+      root = ReactDOMClient.hydrateRoot(form, <App />);
+    });
+    await act(() => root.render(<App />));
+    expect(input.value).toBe('first');
+    expect(textarea.value).toBe('second');
+    expect(select.value).toBe('B');
+    expect(a.checked).toBe(false);
+    expect(b.checked).toBe(true);
+  });
+
+  // @gate enableHydrationChangeEvent
+  it('should preserve the radio selection that hydrates a form with a pending edit', async () => {
+    function App() {
+      const [name, setName] = React.useState('');
+      const [choice, setChoice] = React.useState('A');
+      return (
+        <>
+          <input value={name} onChange={e => setName(e.target.value)} />
+          {['A', 'B'].map(value => (
+            <input
+              key={value}
+              type="radio"
+              name="group"
+              checked={choice === value}
+              onClick={() => Scheduler.log('click ' + value)}
+              onChange={() => {
+                Scheduler.log('change ' + value);
+                setChoice(value);
+              }}
+            />
+          ))}
+        </>
+      );
+    }
+    const form = document.createElement('form');
+    container.appendChild(form);
+    form.innerHTML = ReactDOMServer.renderToString(<App />);
+    const [input, a, b] = form.children;
+    input.value = 'Ada';
+
+    await act(() => {
+      root = ReactDOMClient.hydrateRoot(form, <App />);
+      // The click hydrates the form. Replaying the text edit must not
+      // re-check A before the click reaches B.
+      b.click();
+    });
+    assertLog(['click B', 'change B']);
+    await act(() => root.render(<App />));
+    expect(input.value).toBe('Ada');
+    expect(a.checked).toBe(false);
+    expect(b.checked).toBe(true);
+    assertInputTrackingIsCurrent(form);
+  });
+
+  // @gate enableHydrationChangeEvent
+  it('should replay a checkbox click without toggling it twice', async () => {
+    function App() {
+      const [checked, setChecked] = React.useState(false);
+      return (
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={e => {
+            Scheduler.log(e.target.checked);
+            setChecked(e.target.checked);
+          }}
+          onInput={e => Scheduler.log('input')}
+        />
+      );
+    }
+    const form = document.createElement('form');
+    container.appendChild(form);
+    form.innerHTML = ReactDOMServer.renderToString(<App />);
+    const input = form.firstChild;
+    input.click();
+    expect(input.checked).toBe(true);
+
+    // jsdom doesn't have PointerEvent. A click needs to activate the
+    // checkbox the way a browser's PointerEvent does.
+    const hasPointerEvent = 'PointerEvent' in window;
+    if (!hasPointerEvent) {
+      window.PointerEvent = MouseEvent;
+    }
+    try {
+      await act(() => {
+        root = ReactDOMClient.hydrateRoot(form, <App />);
+      });
+    } finally {
+      if (!hasPointerEvent) {
+        delete window.PointerEvent;
+      }
+    }
+    assertLog([true, 'input']);
+    await act(() => root.render(<App />));
+    expect(input.checked).toBe(true);
+    assertInputTrackingIsCurrent(form);
+  });
+
+  it('should handle a click that hydrates a checkbox only once', async () => {
+    const field = (
+      <input
+        type="checkbox"
+        onClick={() => Scheduler.log('click')}
+        onChange={e => Scheduler.log(e.target.checked)}
+      />
+    );
+    const form = document.createElement('form');
+    container.appendChild(form);
+    form.innerHTML = ReactDOMServer.renderToString(field);
+
+    await act(() => {
+      ReactDOMClient.hydrateRoot(form, field);
+      form.firstChild.click();
+    });
+    if (gate(flags => flags.enableHydrationChangeEvent)) {
+      assertLog(['click', true]);
+    } else {
+      assertLog(['click']);
+    }
+    expect(form.firstChild.checked).toBe(true);
+  });
+
+  it('should ignore browser defaults when replaying changes', async () => {
+    const fields = (
+      <>
+        <input type="range" />
+        <input type="color" defaultValue="#FF0000" />
+      </>
+    );
+    const form = document.createElement('form');
+    container.appendChild(form);
+    form.innerHTML = ReactDOMServer.renderToString(fields);
+    const log = [];
+    form.addEventListener('change', e => log.push(e.target.value));
+    await act(() => {
+      ReactDOMClient.hydrateRoot(form, fields);
+    });
+    expect(log).toEqual([]);
+    assertInputTrackingIsCurrent(form);
+  });
+
   it('should hydrate controlled radio buttons', async () => {
     function App() {
       const [current, setCurrent] = React.useState('a');
