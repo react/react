@@ -497,6 +497,17 @@ impl Environment {
                     if let Some(ty) = self.globals.get(imported) {
                         return Ok(Some(ty.clone()));
                     }
+                    if module.eq_ignore_ascii_case("react") {
+                        if let Some(react_global) = self.globals.get("React") {
+                            if let Some(react_export) = Self::get_property_type_from_shapes(
+                                &self.shapes,
+                                react_global,
+                                imported,
+                            ) {
+                                return Ok(Some(react_export));
+                            }
+                        }
+                    }
                     if is_hook_name(imported) || is_hook_name(name) {
                         return Ok(Some(self.get_custom_hook_type()));
                     }
@@ -540,6 +551,11 @@ impl Environment {
                 let is_default = matches!(binding, NonLocalBinding::ImportDefault { .. });
 
                 if self.is_known_react_module(module) {
+                    if module.eq_ignore_ascii_case("react") {
+                        if let Some(react_global) = self.globals.get("React") {
+                            return Ok(Some(react_global.clone()));
+                        }
+                    }
                     if let Some(ty) = self.globals.get(name) {
                         return Ok(Some(ty.clone()));
                     }
