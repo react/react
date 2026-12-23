@@ -3250,4 +3250,57 @@ describe('ReactFlightDOMNode', () => {
       AsyncLocalStorage.snapshot = snapshot;
     }
   });
+
+  // Resolves to the names of the refs that are still alive after a GC.
+  async function getRetained(refs) {
+    // Get a handle on the garbage collector without running the test with --expose-gc.
+    const v8 = require('v8');
+    const vm = require('vm');
+    v8.setFlagsFromString('--expose-gc');
+    const gc = vm.runInNewContext('gc');
+    v8.setFlagsFromString('--no-expose-gc');
+    const {setImmediate: realSetImmediate} = require('timers');
+    for (let i = 0; i < 10; i++) {
+      await new Promise(resolve => realSetImmediate(resolve));
+      gc();
+    }
+    return Object.keys(refs).filter(name => refs[name].deref() !== undefined);
+  }
+
+  function createTrackedCallback(refs, name) {
+    const owned = {name};
+    refs[name] = new WeakRef(owned);
+    return () => {
+      owned.called = true;
+    };
+  }
+
+  it('does not retain the callbacks of a finished render through its async context', async () => {
+    const {AsyncLocalStorage} = require('async_hooks');
+    const getCached = ReactServer.cache(() => ({}));
+    let runInRenderContext;
+    let cachedDuringRender;
+    function App() {
+      // Captures the async context like a timer started during the render would.
+      runInRenderContext = AsyncLocalStorage.snapshot();
+      cachedDuringRender = getCached();
+      return 'hello world';
+    }
+
+    const refs = {};
+    const readable = new Stream.PassThrough(streamOptions);
+    const result = readResult(readable);
+    await serverAct(() => {
+      ReactServerDOMServer.renderToPipeableStream(
+        ReactServer.createElement(App),
+        webpackMap,
+        {onError: createTrackedCallback(refs, 'onError')},
+      ).pipe(readable);
+    });
+
+    expect(await result).toContain('hello world');
+    expect(await getRetained(refs)).toEqual([]);
+    // Work that runs after the render can still read its cache.
+    expect(runInRenderContext(getCached)).toBe(cachedDuringRender);
+  });
 });

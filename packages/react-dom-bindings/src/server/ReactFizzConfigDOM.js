@@ -7227,6 +7227,7 @@ export function emitEarlyPreloads(
       // Even if onHeaders throws we don't want to call this again so
       // we drop the headers state from this point onwards.
       renderState.headers = null;
+      renderState.onHeaders = undefined;
 
       let linkHeader = headers.preconnects;
       if (headers.fontPreloads) {
