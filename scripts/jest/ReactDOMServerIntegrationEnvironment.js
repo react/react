@@ -1,5 +1,6 @@
 'use strict';
 
+const {runInContext} = require('node:vm');
 const ReactJSDOMEnvironment = require('./ReactJSDOMEnvironment');
 const {TestEnvironment: NodeEnvironment} = require('jest-environment-node');
 
@@ -9,6 +10,15 @@ const {TestEnvironment: NodeEnvironment} = require('jest-environment-node');
 class ReactDOMServerIntegrationEnvironment extends NodeEnvironment {
   constructor(config, context) {
     super(config, context);
+
+    // At the stack limit, reading __DEV__ through Jest's global proxy can
+    // throw a ReferenceError and prevent Fizz from recognizing a stack
+    // overflow. A lexical binding avoids the proxy. Keep this in sync with
+    // setupEnvironment.js.
+    runInContext(
+      "const __DEV__ = process.env.NODE_ENV === 'development';",
+      this.getVmContext()
+    );
 
     this.domEnvironment = new ReactJSDOMEnvironment(config, context);
 

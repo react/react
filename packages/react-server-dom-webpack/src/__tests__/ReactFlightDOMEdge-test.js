@@ -3292,14 +3292,19 @@ describe('ReactFlightDOMEdge', () => {
       serverConsumerManifest: {moduleMap: null, moduleLoading: null},
     });
     if (ArrayBuffer.prototype.hasOwnProperty('detached')) {
-      await expect(result).rejects.toThrow(
-        "The argument 'chunk' must not be backed by a SharedArrayBuffer.",
+      // Depending on the Node patch release, either the byteLength getter or
+      // the stream controller rejects the SharedArrayBuffer.
+      const error = await Promise.resolve(result).then(
+        () => null,
+        reason => reason,
       );
-      assertConsoleErrorDev([
-        "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer." +
-          ' Received Uint8Array(10000) [\n' +
-          '    in <stack>',
-      ]);
+      expect(error).toMatchObject({name: 'TypeError'});
+      const message = error.message.split('\n')[0];
+      expect([
+        'Method get ArrayBuffer.prototype.byteLength called on incompatible receiver [object SharedArrayBuffer]',
+        "The argument 'chunk' must not be backed by a SharedArrayBuffer. Received Uint8Array(10000) [",
+      ]).toContain(message);
+      assertConsoleErrorDev(['TypeError: ' + message + '\n    in <stack>']);
     } else {
       const {bytes: transportedBytes} = await result;
       expect(transportedBytes).toEqual(new Uint8Array(LARGE).fill(3));

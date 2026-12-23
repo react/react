@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  # https://github.com/actions/stale/tree/v9/?tab=readme-ov-file#recommended-permissions
+  # https://github.com/actions/stale/tree/v11.0.0/?tab=readme-ov-file#recommended-permissions
   issues: write
   pull-requests: write
 
@@ -18,7 +18,7 @@ jobs:
   stale:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/stale@v9
+      - uses: actions/stale@4391f3da665fdf50b6810c1a66712fb9ba21aa93 # v11.0.0
         with:
           # --- Issues & PRs ---
           # Number of days of inactivity before an issue or PR becomes stale
