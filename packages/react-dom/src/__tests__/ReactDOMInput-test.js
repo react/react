@@ -1236,6 +1236,34 @@ describe('ReactDOMInput', () => {
 
   // A missing value attribute and value="" both give us node.defaultValue === '',
   // but the browser only supplies default button text when the attribute is missing.
+  it('preserves the submit button text when only className changes', async () => {
+    await act(() => {
+      root.render(<input type="submit" defaultValue="" className="foo" />);
+    });
+    const node = container.firstChild;
+    const initialValue = node.getAttribute('value');
+
+    await act(() => {
+      root.render(<input type="submit" defaultValue="" className="bar" />);
+    });
+    expect(node.className).toBe('bar');
+    expect(node.getAttribute('value')).toBe(initialValue);
+  });
+
+  it('preserves the reset button text when only className changes', async () => {
+    await act(() => {
+      root.render(<input type="reset" defaultValue="" className="foo" />);
+    });
+    const node = container.firstChild;
+    const initialValue = node.getAttribute('value');
+
+    await act(() => {
+      root.render(<input type="reset" defaultValue="" className="bar" />);
+    });
+    expect(node.className).toBe('bar');
+    expect(node.getAttribute('value')).toBe(initialValue);
+  });
+
   it('keeps an empty submit value when only className changes', async () => {
     await act(() => {
       root.render(
