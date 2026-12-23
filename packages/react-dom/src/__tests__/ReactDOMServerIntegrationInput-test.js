@@ -71,6 +71,22 @@ desc('ReactDOMServerIntegrationInput', () => {
     expect(e.getAttribute('defaultValue')).toBe(null);
   });
 
+  itRenders('a submit input with a defaultValue and name', async render => {
+    const e = await render(
+      <input type="submit" defaultValue="Save" name="action" />,
+    );
+    expect(e.value).toBe('Save');
+    expect(e.name).toBe('action');
+  });
+
+  itRenders('a reset input with a defaultValue and name', async render => {
+    const e = await render(
+      <input type="reset" defaultValue="Clear" name="resetButton" />,
+    );
+    expect(e.value).toBe('Clear');
+    expect(e.name).toBe('resetButton');
+  });
+
   itRenders('an input value overriding defaultValue', async render => {
     const e = await render(
       <input value="foo" defaultValue="bar" readOnly={true} />,
