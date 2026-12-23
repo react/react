@@ -104,7 +104,7 @@
     "rollup-plugin-dts": "^6.1.1",
     "rollup-plugin-prettier": "^4.1.1",
     "rollup-plugin-strip-banner": "^3.0.0",
-    "semver": "^7.1.1",
+    "semver": "^7.8.6",
     "shelljs": "^0.8.5",
     "signedsource": "^2.0.0",
     "targz": "^1.0.1",
