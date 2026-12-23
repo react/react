@@ -292,6 +292,31 @@ describe('ReactDOMEventListener', () => {
     });
   });
 
+  it('should ignore a text target removed by an earlier listener', async () => {
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    const targets = [];
+    await act(() => {
+      root.render(<div onClick={e => targets.push(e.target)}>Click me</div>);
+    });
+
+    // In www builds, React defers click handling to the document.
+    document.body.appendChild(container);
+    try {
+      const div = container.firstChild;
+      const text = div.firstChild;
+      text.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      expect(targets).toEqual([div]);
+
+      // The event still bubbles to the root after the target is removed.
+      text.addEventListener('click', () => text.remove());
+      text.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+      expect(targets).toEqual([div]);
+    } finally {
+      document.body.removeChild(container);
+    }
+  });
+
   it('should not fire duplicate events for a React DOM tree', async () => {
     const mouseOut = jest.fn();
     const onMouseOut = event => mouseOut(event.target);
