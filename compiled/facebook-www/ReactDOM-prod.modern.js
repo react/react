@@ -1242,6 +1242,7 @@ function trackValueOnNode(node, valueField, currentValue) {
       set = descriptor.set;
     Object.defineProperty(node, valueField, {
       configurable: !0,
+      enumerable: descriptor.enumerable,
       get: function () {
         return get.call(this);
       },
@@ -1249,9 +1250,6 @@ function trackValueOnNode(node, valueField, currentValue) {
         currentValue = "" + value;
         set.call(this, value);
       }
-    });
-    Object.defineProperty(node, valueField, {
-      enumerable: descriptor.enumerable
     });
     return {
       getValue: function () {
@@ -20652,14 +20650,14 @@ function getCrossOriginStringAs(as, input) {
 }
 var isomorphicReactPackageVersion$jscomp$inline_2057 = React.version;
 if (
-  "19.3.0-www-modern-b8346a23-20261219" !==
+  "19.3.0-www-modern-dafdbf65-20261223" !==
   isomorphicReactPackageVersion$jscomp$inline_2057
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2057,
-      "19.3.0-www-modern-b8346a23-20261219"
+      "19.3.0-www-modern-dafdbf65-20261223"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -20677,10 +20675,10 @@ Internals.Events = [
 ];
 var internals$jscomp$inline_2564 = {
   bundleType: 0,
-  version: "19.3.0-www-modern-b8346a23-20261219",
+  version: "19.3.0-www-modern-dafdbf65-20261223",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-modern-b8346a23-20261219"
+  reconcilerVersion: "19.3.0-www-modern-dafdbf65-20261223"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2565 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -21124,4 +21122,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-modern-b8346a23-20261219";
+exports.version = "19.3.0-www-modern-dafdbf65-20261223";
