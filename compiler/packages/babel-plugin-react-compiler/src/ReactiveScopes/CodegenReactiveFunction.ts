@@ -1437,6 +1437,10 @@ function codegenInstruction(
     return value;
   }
   if (instr.lvalue === null) {
+    if (instr.value.kind === 'Primitive') {
+      // Primitives have no side effects, so there is nothing to emit for an unused value.
+      return t.emptyStatement();
+    }
     return t.expressionStatement(convertValueToExpression(value));
   }
   if (instr.lvalue.identifier.name === null) {

@@ -1561,7 +1561,10 @@ fn codegen_for_init(
     cx: &mut Context,
     init: &ReactiveValue,
 ) -> Result<Option<ForInit>, CompilerError> {
-    if let ReactiveValue::SequenceExpression { instructions, .. } = init {
+    if let ReactiveValue::SequenceExpression {
+        instructions, loc, ..
+    } = init
+    {
         let block_items: Vec<ReactiveStatement> = instructions
             .iter()
             .map(|i| ReactiveStatement::Instruction(i.clone()))
@@ -1623,10 +1626,7 @@ fn codegen_for_init(
             }
         }
         if declarators.is_empty() {
-            return Err(invariant_err(
-                "Expected a variable declaration in for-init",
-                None,
-            ));
+            return Err(invariant_err("Expected a variable declaration", *loc));
         }
         Ok(Some(ForInit::VariableDeclaration(VariableDeclaration {
             base: BaseNode::typed("VariableDeclaration"),
@@ -1989,6 +1989,15 @@ fn codegen_instruction(
     value: ExpressionOrJsxText,
 ) -> Result<Statement, CompilerError> {
     let Some(ref lvalue) = instr.lvalue else {
+        if matches!(
+            instr.value,
+            ReactiveValue::Instruction(InstructionValue::Primitive { .. })
+        ) {
+            // Primitives have no side effects, so there is nothing to emit for an unused value.
+            return Ok(Statement::EmptyStatement(EmptyStatement {
+                base: BaseNode::typed("EmptyStatement"),
+            }));
+        }
         let expr = convert_value_to_expression(value);
         return Ok(Statement::ExpressionStatement(ExpressionStatement {
             base: base_node_with_loc("ExpressionStatement", instr.loc),
