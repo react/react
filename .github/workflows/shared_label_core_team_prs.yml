@@ -26,7 +26,7 @@ jobs:
   check_maintainer:
     if: ${{ needs.check_access.outputs.is_member_or_collaborator == 'true' || needs.check_access.outputs.is_member_or_collaborator == true }}
     needs: [check_access]
-    uses: react/react/.github/workflows/shared_check_maintainer.yml@main
+    uses: ./.github/workflows/shared_check_maintainer.yml
     permissions:
       # Used by check_maintainer
       contents: read
@@ -44,7 +44,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Label PR as React Core Team
-        uses: actions/github-script@v7
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             github.rest.issues.addLabels({
