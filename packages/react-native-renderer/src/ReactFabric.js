@@ -243,7 +243,7 @@ export {
   stopSurface,
   createPortal,
   // The public instance has a reference to the internal instance handle.
-  // This method allows it to acess the most recent shadow node for
+  // This method allows it to access the most recent shadow node for
   // the instance (it's only accessible through it).
   getNodeFromInternalInstanceHandle,
   // Fabric native methods to traverse the host tree return the same internal
