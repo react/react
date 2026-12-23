@@ -8,35 +8,14 @@
 import getActiveElement from './getActiveElement';
 
 import {getOffsets, setOffsets} from './ReactDOMSelection';
-import {ELEMENT_NODE, TEXT_NODE} from './HTMLNodeType';
-
-function isTextNode(node) {
-  return node && node.nodeType === TEXT_NODE;
-}
-
-function containsNode(outerNode, innerNode) {
-  if (!outerNode || !innerNode) {
-    return false;
-  } else if (outerNode === innerNode) {
-    return true;
-  } else if (isTextNode(outerNode)) {
-    return false;
-  } else if (isTextNode(innerNode)) {
-    return containsNode(outerNode, innerNode.parentNode);
-  } else if ('contains' in outerNode) {
-    return outerNode.contains(innerNode);
-  } else if (outerNode.compareDocumentPosition) {
-    return !!(outerNode.compareDocumentPosition(innerNode) & 16);
-  } else {
-    return false;
-  }
-}
+import {ELEMENT_NODE} from './HTMLNodeType';
 
 function isInDocument(node) {
   return (
     node &&
     node.ownerDocument &&
-    containsNode(node.ownerDocument.documentElement, node)
+    node.ownerDocument.documentElement &&
+    node.ownerDocument.documentElement.contains(node)
   );
 }
 
@@ -170,7 +149,7 @@ export function getSelection(input) {
       end: input.selectionEnd,
     };
   } else {
-    // Content editable or old IE textarea.
+    // Content editable.
     selection = getOffsets(input);
   }
 
