@@ -1204,8 +1204,8 @@ describe('ReactDOMInput', () => {
     expect(node.hasAttribute('value')).toBe(false);
   });
 
-  describe.each(['submit', 'reset'])('input type="%s"', type => {
-    it('sets name on mount and updates it with a defaultValue', async () => {
+  ['submit', 'reset'].forEach(type => {
+    it(`sets and updates name on a ${type} input with defaultValue`, async () => {
       await act(() => {
         root.render(<input type={type} defaultValue="Save" name="action" />);
       });
@@ -1222,7 +1222,7 @@ describe('ReactDOMInput', () => {
 
     // A missing value attribute and value="" both give us node.defaultValue === '',
     // but the browser only supplies default button text when the attribute is missing.
-    it('keeps an empty value when only className changes', async () => {
+    it(`keeps an empty ${type} value when only className changes`, async () => {
       await act(() => {
         root.render(
           <input type={type} name="action" defaultValue="" className="foo" />,
@@ -1242,7 +1242,7 @@ describe('ReactDOMInput', () => {
       expect(node.name).toBe('action');
     });
 
-    it('keeps an empty value when className changes after hydration', async () => {
+    it(`keeps an empty ${type} value on update after hydration`, async () => {
       const div = document.createElement('div');
       const input = <input type={type} defaultValue="" className="foo" />;
       div.innerHTML = ReactDOMServer.renderToString(input);
@@ -1265,7 +1265,7 @@ describe('ReactDOMInput', () => {
       expect(node.getAttribute('value')).toBe('');
     });
 
-    it('adds, clears, and removes defaultValue', async () => {
+    it(`adds, clears, and removes defaultValue on a ${type} input`, async () => {
       await act(() => root.render(<input type={type} />));
       const node = container.firstChild;
       expect(node.getAttribute('value')).toBe(null);
@@ -1280,7 +1280,7 @@ describe('ReactDOMInput', () => {
       expect(node.getAttribute('value')).toBe(null);
     });
 
-    it('adds an empty defaultValue after mount', async () => {
+    it(`adds an empty defaultValue to a ${type} input after mount`, async () => {
       await act(() => root.render(<input type={type} />));
       const node = container.firstChild;
       expect(node.getAttribute('value')).toBe(null);
