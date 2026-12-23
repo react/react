@@ -237,10 +237,73 @@ export function collectTemporariesSidemap(
   collectTemporariesSidemapImpl(
     fn,
     usedOutsideDeclaringScope,
+    findStaleTemporaries(fn),
     temporaries,
     null,
   );
   return temporaries;
+}
+
+/**
+ * Finds temporaries holding a value loaded from a local which is reassigned
+ * before the temporary is used, e.g. the first element in `[x, (x = y)]`.
+ * These can't be resolved back to the local, which by then holds another value.
+ */
+function findStaleTemporaries(fn: HIRFunction): ReadonlySet<IdentifierId> {
+  // Temporary -> the local it was loaded from
+  const sources = new Map<IdentifierId, DeclarationId>();
+  const reassigned = new Set<IdentifierId>();
+  const stale = new Set<IdentifierId>();
+
+  function visitUse(place: Place): void {
+    if (reassigned.has(place.identifier.id)) {
+      stale.add(place.identifier.id);
+    }
+  }
+  function visitReassignment(place: Place): void {
+    for (const [temporary, source] of sources) {
+      if (source === place.identifier.declarationId) {
+        reassigned.add(temporary);
+      }
+    }
+  }
+
+  for (const [_, block] of fn.body.blocks) {
+    for (const {value, lvalue} of block.instructions) {
+      for (const operand of eachInstructionValueOperand(value)) {
+        visitUse(operand);
+      }
+      if (value.kind === 'LoadLocal' && lvalue.identifier.name == null) {
+        sources.set(lvalue.identifier.id, value.place.identifier.declarationId);
+      } else if (value.kind === 'PropertyLoad') {
+        const source = sources.get(value.object.identifier.id);
+        if (source != null) {
+          sources.set(lvalue.identifier.id, source);
+        }
+      } else if (
+        value.kind === 'StoreLocal' &&
+        value.lvalue.kind === InstructionKind.Reassign
+      ) {
+        visitReassignment(value.lvalue.place);
+      } else if (
+        value.kind === 'Destructure' &&
+        value.lvalue.kind === InstructionKind.Reassign
+      ) {
+        for (const place of eachPatternOperand(value.lvalue.pattern)) {
+          visitReassignment(place);
+        }
+      } else if (
+        value.kind === 'PrefixUpdateLocal' ||
+        value.kind === 'PostfixUpdateLocal'
+      ) {
+        visitReassignment(value.lvalue);
+      }
+    }
+    for (const operand of eachTerminalOperand(block.terminal)) {
+      visitUse(operand);
+    }
+  }
+  return stale;
 }
 
 function isLoadContextMutable(
@@ -273,6 +336,7 @@ function isLoadContextMutable(
 function collectTemporariesSidemapImpl(
   fn: HIRFunction,
   usedOutsideDeclaringScope: ReadonlySet<DeclarationId>,
+  staleTemporaries: ReadonlySet<IdentifierId>,
   temporaries: Map<IdentifierId, ReactiveScopeDependency>,
   innerFnContext: {instrId: InstructionId} | null,
 ): void {
@@ -284,7 +348,9 @@ function collectTemporariesSidemapImpl(
         lvalue.identifier.declarationId,
       );
 
-      if (value.kind === 'PropertyLoad' && !usedOutside) {
+      const isStale = staleTemporaries.has(lvalue.identifier.id);
+
+      if (value.kind === 'PropertyLoad' && !usedOutside && !isStale) {
         if (
           innerFnContext == null ||
           temporaries.has(value.object.identifier.id)
@@ -308,7 +374,8 @@ function collectTemporariesSidemapImpl(
         (value.kind === 'LoadLocal' || isLoadContextMutable(value, instrId)) &&
         lvalue.identifier.name == null &&
         value.place.identifier.name !== null &&
-        !usedOutside
+        !usedOutside &&
+        !isStale
       ) {
         if (
           innerFnContext == null ||
@@ -330,6 +397,7 @@ function collectTemporariesSidemapImpl(
         collectTemporariesSidemapImpl(
           value.loweredFunc.func,
           usedOutsideDeclaringScope,
+          staleTemporaries,
           temporaries,
           innerFnContext ?? {instrId},
         );

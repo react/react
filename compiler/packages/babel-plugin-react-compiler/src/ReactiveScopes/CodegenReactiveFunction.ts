@@ -1145,17 +1145,16 @@ function codegenInstructionNullable(
           value,
         );
         if (instr.lvalue !== null) {
-          if (instr.value.kind !== 'StoreContext') {
-            cx.temp.set(instr.lvalue.identifier.declarationId, expr);
+          /*
+           * The assignment's own value is used elsewhere. An unnamed temporary
+           * is inlined at its use site, while a named one (e.g. because it is a
+           * reactive scope dependency) must be declared here.
+           */
+          const statement = codegenInstruction(cx, instr, expr);
+          if (statement.type === 'EmptyStatement') {
             return null;
-          } else {
-            // Handle chained reassignments for context variables
-            const statement = codegenInstruction(cx, instr, expr);
-            if (statement.type === 'EmptyStatement') {
-              return null;
-            }
-            return statement;
           }
+          return statement;
         } else {
           return createExpressionStatement(instr.loc, expr);
         }
