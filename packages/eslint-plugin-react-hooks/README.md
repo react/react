@@ -21,11 +21,8 @@ Add the `recommended` config for all recommended rules:
 ```js
 // eslint.config.js
 import reactHooks from 'eslint-plugin-react-hooks';
-import { defineConfig } from 'eslint/config';
 
-export default defineConfig([
-  reactHooks.configs.flat.recommended,
-]);
+export default [reactHooks.configs.flat.recommended];
 ```
 
 If you want to try bleeding edge experimental compiler rules, use `recommended-latest`.
@@ -33,11 +30,8 @@ If you want to try bleeding edge experimental compiler rules, use `recommended-l
 ```js
 // eslint.config.js
 import reactHooks from 'eslint-plugin-react-hooks';
-import { defineConfig } from 'eslint/config';
 
-export default defineConfig([
-  reactHooks.configs.flat['recommended-latest'],
-]);
+export default [reactHooks.configs.flat['recommended-latest']];
 ```
 
 ### Legacy Config (.eslintrc)
