@@ -8,6 +8,7 @@
  */
 
 import isAttributeNameSafe from '../shared/isAttributeNameSafe';
+import isDataOrAriaAttribute from '../shared/isDataOrAriaAttribute';
 import {checkAttributeStringCoercion} from 'shared/CheckStringCoercion';
 import {getFiberCurrentPropsFromNode} from './ReactDOMComponentTree';
 import {trackHostMutation} from 'react-reconciler/src/ReactFiberMutationTracking';
@@ -33,8 +34,7 @@ export function getValueForAttribute(
         case 'symbol':
           return expected;
         case 'boolean': {
-          const prefix = name.toLowerCase().slice(0, 5);
-          if (prefix !== 'data-' && prefix !== 'aria-') {
+          if (!isDataOrAriaAttribute(name)) {
             return expected;
           }
         }
@@ -75,10 +75,13 @@ export function getValueForAttributeOnCustomComponent(
           return expected;
         case 'function':
           return expected;
-        case 'boolean':
-          if (expected === false) {
+        case 'boolean': {
+          // Custom elements omit false. aria-/data- false is the string "false",
+          // so a missing attribute only matches non-aria/data false.
+          if (expected === false && !isDataOrAriaAttribute(name)) {
             return expected;
           }
+        }
       }
       return expected === undefined ? undefined : null;
     }
@@ -88,7 +91,9 @@ export function getValueForAttributeOnCustomComponent(
     const isNonce = name.toLowerCase() === 'nonce';
     const value = isNonce ? (node as any).nonce : node.getAttribute(name);
 
-    if (value === '' && expected === true) {
+    // Custom elements emit true as an empty attribute. aria-/data- stringify
+    // to "true", so an empty value is a mismatch for them.
+    if (value === '' && expected === true && !isDataOrAriaAttribute(name)) {
       return true;
     }
 
@@ -121,8 +126,7 @@ export function setValueForAttribute(
         node.removeAttribute(name);
         return;
       case 'boolean': {
-        const prefix = name.toLowerCase().slice(0, 5);
-        if (prefix !== 'data-' && prefix !== 'aria-') {
+        if (!isDataOrAriaAttribute(name)) {
           node.removeAttribute(name);
           return;
         }
@@ -223,8 +227,12 @@ export function setValueForPropertyOnCustomComponent(
   }
 
   if (value === true) {
-    node.setAttribute(name, '');
-    return;
+    if (!isDataOrAriaAttribute(name)) {
+      // Boolean attribute presence: true → empty string value.
+      // aria-/data- fall through to setValueForAttribute and stringify.
+      node.setAttribute(name, '');
+      return;
+    }
   }
 
   // From here, it's the same as any attribute

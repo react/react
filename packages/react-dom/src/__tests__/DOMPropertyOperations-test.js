@@ -376,6 +376,65 @@ describe('DOMPropertyOperations', () => {
       customElement.dispatchEvent(new Event('false'));
     });
 
+    it('custom elements should stringify boolean aria-* and data-* attributes', async () => {
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <my-custom-element
+            aria-hidden={true}
+            data-active={true}
+            data-Mixed={true}
+            other={true}
+          />,
+        );
+      });
+      const customElement = container.querySelector('my-custom-element');
+      expect(customElement.getAttribute('aria-hidden')).toBe('true');
+      expect(customElement.getAttribute('data-active')).toBe('true');
+      expect(customElement.getAttribute('data-mixed')).toBe('true');
+      // Other boolean attributes keep using attribute presence.
+      expect(customElement.getAttribute('other')).toBe('');
+
+      await act(() => {
+        root.render(
+          <my-custom-element
+            aria-hidden={false}
+            data-active={false}
+            data-Mixed={false}
+            other={false}
+          />,
+        );
+      });
+      expect(customElement.getAttribute('aria-hidden')).toBe('false');
+      expect(customElement.getAttribute('data-active')).toBe('false');
+      expect(customElement.getAttribute('data-mixed')).toBe('false');
+      expect(customElement.hasAttribute('other')).toBe(false);
+
+      await act(() => {
+        root.render(
+          <my-custom-element
+            aria-hidden={true}
+            data-active={true}
+            data-Mixed={true}
+            other={true}
+          />,
+        );
+      });
+      expect(customElement.getAttribute('aria-hidden')).toBe('true');
+      expect(customElement.getAttribute('data-active')).toBe('true');
+      expect(customElement.getAttribute('data-mixed')).toBe('true');
+      expect(customElement.getAttribute('other')).toBe('');
+
+      await act(() => {
+        root.render(<my-custom-element />);
+      });
+      expect(customElement.hasAttribute('aria-hidden')).toBe(false);
+      expect(customElement.hasAttribute('data-active')).toBe(false);
+      expect(customElement.hasAttribute('data-mixed')).toBe(false);
+      expect(customElement.hasAttribute('other')).toBe(false);
+    });
+
     it('custom elements should still have onClick treated like regular elements', async () => {
       let syntheticClickEvent = null;
       const syntheticEventHandler = jest.fn(

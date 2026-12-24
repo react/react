@@ -68,6 +68,7 @@ import {
 } from 'react-server/src/ReactFizzServer';
 
 import isAttributeNameSafe from '../shared/isAttributeNameSafe';
+import isDataOrAriaAttribute from '../shared/isDataOrAriaAttribute';
 import isUnitlessNumber from '../shared/isUnitlessNumber';
 import getAttributeAlias from '../shared/getAttributeAlias';
 
@@ -1945,8 +1946,7 @@ function pushAttribute(
           case 'symbol':
             return;
           case 'boolean': {
-            const prefix = attributeName.toLowerCase().slice(0, 5);
-            if (prefix !== 'data-' && prefix !== 'aria-') {
+            if (!isDataOrAriaAttribute(attributeName)) {
               return;
             }
           }
@@ -4132,12 +4132,16 @@ function pushStartCustomElement(
             typeof propValue !== 'function' &&
             typeof propValue !== 'symbol'
           ) {
-            // $FlowFixMe[invalid-compare]
-            if (propValue === false) {
-              continue;
-              // $FlowFixMe[invalid-compare]
-            } else if (propValue === true) {
-              propValue = '';
+            // aria-* and data-* booleans stringify ("true"/"false"). Other
+            // booleans use empty-string presence and omit false.
+            if (typeof propValue === 'boolean') {
+              if (!isDataOrAriaAttribute(attributeName)) {
+                // $FlowFixMe[invalid-compare]
+                if (propValue === false) {
+                  continue;
+                }
+                propValue = '';
+              }
             } else if (typeof propValue === 'object') {
               continue;
             }

@@ -760,6 +760,28 @@ describe('ReactDOMServerIntegration', () => {
       expect(e.getAttribute('foo')).toBe(null);
     });
 
+    itRenders(
+      'boolean `true` aria-* and data-* attributes as strings',
+      async render => {
+        const e = await render(
+          <custom-element aria-hidden={true} data-foo={true} />,
+        );
+        expect(e.getAttribute('aria-hidden')).toBe('true');
+        expect(e.getAttribute('data-foo')).toBe('true');
+      },
+    );
+
+    itRenders(
+      'boolean `false` aria-* and data-* attributes as strings',
+      async render => {
+        const e = await render(
+          <custom-element aria-hidden={false} data-foo={false} />,
+        );
+        expect(e.getAttribute('aria-hidden')).toBe('false');
+        expect(e.getAttribute('data-foo')).toBe('false');
+      },
+    );
+
     itRenders('new boolean `true` attributes', async render => {
       const element = await render(<div inert={true} />, 0);
 
