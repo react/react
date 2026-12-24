@@ -14,7 +14,6 @@ import type {EventSystemFlags} from '../EventSystemFlags';
 import type {Fiber} from 'react-reconciler/src/ReactInternalTypes';
 import type {ReactSyntheticEvent} from '../ReactSyntheticEventType';
 
-import {canUseDOM} from 'shared/ExecutionEnvironment';
 import {SyntheticEvent} from '../../events/SyntheticEvent';
 import isTextInputElement from '../isTextInputElement';
 import shallowEqual from 'shared/shallowEqual';
@@ -25,9 +24,6 @@ import {getNodeFromInstance} from '../../client/ReactDOMComponentTree';
 import {hasSelectionCapabilities} from '../../client/ReactInputSelection';
 import {DOCUMENT_NODE} from '../../client/HTMLNodeType';
 import {accumulateTwoPhaseListeners} from '../DOMPluginEventSystem';
-
-const skipSelectionChangeEvent =
-  canUseDOM && 'documentMode' in document && document.documentMode <= 11;
 
 function registerEvents() {
   registerTwoPhaseEvent('onSelect', [
@@ -186,20 +182,9 @@ function extractEvents(
       mouseDown = false;
       constructSelectEvent(dispatchQueue, nativeEvent, nativeEventTarget);
       break;
-    // Chrome and IE fire non-standard event when selection is changed (and
-    // sometimes when it hasn't). IE's event fires out of order with respect
-    // to key and input events on deletion, so we discard it.
-    //
-    // Firefox doesn't support selectionchange, so check selection status
-    // after each key entry. The selection changes after keydown and before
-    // keyup, but we check on keydown as well in the case of holding down a
-    // key, when multiple keydown events are fired but only one keyup is.
-    // This is also our approach for IE handling, for the reason above.
+    // Check on keydown as well as keyup because holding a key produces
+    // multiple keydown events but only one keyup.
     case 'selectionchange':
-      if (skipSelectionChangeEvent) {
-        break;
-      }
-    // falls through
     case 'keydown':
     case 'keyup':
       constructSelectEvent(dispatchQueue, nativeEvent, nativeEventTarget);
