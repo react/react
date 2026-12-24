@@ -4812,4 +4812,190 @@ describe('ReactDOMServerPartialHydration', () => {
 
     expect(log).toEqual(['Mount', 'Unmount']);
   });
+
+  it('moves a dehydrated boundary when it is reordered', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Child({id}) {
+      if (suspend) {
+        throw promise;
+      }
+      return <span>{id}</span>;
+    }
+
+    const Row = React.memo(function Row({id}) {
+      return (
+        <Suspense fallback="Loading...">
+          <Child id={id} />
+        </Suspense>
+      );
+    });
+
+    function App({ids}) {
+      return (
+        <div>
+          {ids.map(id => (
+            <Row key={id} id={id} />
+          ))}
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(
+      <App ids={['a', 'b', 'c']} />,
+    );
+    expect(container.textContent).toBe('abc');
+
+    // The boundaries stay dehydrated, because the children suspend.
+    suspend = true;
+    const root = await act(() => {
+      return ReactDOMClient.hydrateRoot(
+        container,
+        <App ids={['a', 'b', 'c']} />,
+      );
+    });
+
+    await act(() => {
+      root.render(<App ids={['b', 'c', 'a']} />);
+    });
+    expect(container.textContent).toBe('bca');
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+    expect(container.textContent).toBe('bca');
+
+    await act(() => {
+      root.render(<App ids={['a', 'b', 'c']} />);
+    });
+    expect(container.textContent).toBe('abc');
+  });
+
+  it('moves a dehydrated boundary with boundaries inside it when it is reordered', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Child({id}) {
+      if (suspend) {
+        throw promise;
+      }
+      return <span>{id}</span>;
+    }
+
+    const Row = React.memo(function Row({id}) {
+      return (
+        <Suspense fallback="Loading...">
+          <Child id={id} />
+          <Suspense fallback="Loading...">
+            <span>1</span>
+          </Suspense>
+          <Activity>
+            <span>2</span>
+          </Activity>
+          <span>3</span>
+        </Suspense>
+      );
+    });
+
+    function App({ids}) {
+      return (
+        <div>
+          {ids.map(id => (
+            <Row key={id} id={id} />
+          ))}
+        </div>
+      );
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(
+      <App ids={['a', 'b', 'c']} />,
+    );
+    expect(container.textContent).toBe('a123b123c123');
+
+    // The boundaries stay dehydrated, because the children suspend.
+    suspend = true;
+    const root = await act(() => {
+      return ReactDOMClient.hydrateRoot(
+        container,
+        <App ids={['a', 'b', 'c']} />,
+      );
+    });
+
+    // Everything up to the end of the outer boundary moves with it.
+    await act(() => {
+      root.render(<App ids={['b', 'c', 'a']} />);
+    });
+    expect(container.textContent).toBe('b123c123a123');
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+    expect(container.textContent).toBe('b123c123a123');
+  });
+
+  it('moves a dehydrated Activity at the root when it is reordered', async () => {
+    let suspend = false;
+    let resolve;
+    const promise = new Promise(resolvePromise => (resolve = resolvePromise));
+
+    function Child({id}) {
+      if (suspend) {
+        throw promise;
+      }
+      return <span>{id}</span>;
+    }
+
+    const Row = React.memo(function Row({id}) {
+      return (
+        <Activity>
+          <Child id={id} />
+        </Activity>
+      );
+    });
+
+    function App({ids}) {
+      return ids.map(id => <Row key={id} id={id} />);
+    }
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(
+      <App ids={['a', 'b', 'c']} />,
+    );
+    expect(container.textContent).toBe('abc');
+
+    // The boundaries stay dehydrated, because the children suspend.
+    suspend = true;
+    const root = await act(() => {
+      return ReactDOMClient.hydrateRoot(
+        container,
+        <App ids={['a', 'b', 'c']} />,
+      );
+    });
+
+    await act(() => {
+      root.render(<App ids={['b', 'c', 'a']} />);
+    });
+    expect(container.textContent).toBe('bca');
+
+    suspend = false;
+    await act(async () => {
+      resolve();
+      await promise;
+    });
+    expect(container.textContent).toBe('bca');
+
+    await act(() => {
+      root.render(<App ids={['a', 'b', 'c']} />);
+    });
+    expect(container.textContent).toBe('abc');
+  });
 });
