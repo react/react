@@ -24,6 +24,7 @@ function shouldPreventMouseEvent(
   name: string,
   type: string,
   props: Props,
+  node: Element,
 ): boolean {
   switch (name) {
     case 'onClick':
@@ -37,7 +38,9 @@ function shouldPreventMouseEvent(
     case 'onMouseUp':
     case 'onMouseUpCapture':
     case 'onMouseEnter':
-      return !!(props.disabled && isInteractive(type));
+      return (
+        isInteractive(type) && (!!props.disabled || node.matches(':disabled'))
+      );
     default:
       return false;
   }
@@ -64,7 +67,10 @@ export default function getListener(
   }
   // $FlowFixMe[invalid-computed-prop]
   const listener = props[registrationName];
-  if (shouldPreventMouseEvent(registrationName, inst.type, props)) {
+  if (
+    listener != null &&
+    shouldPreventMouseEvent(registrationName, inst.type, props, stateNode)
+  ) {
     return null;
   }
 
