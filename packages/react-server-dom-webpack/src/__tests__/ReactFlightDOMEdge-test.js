@@ -3572,4 +3572,40 @@ describe('ReactFlightDOMEdge', () => {
       "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer.",
     );
   });
+
+  // @gate enableTaint
+  it('cleans up the taint queue when the stream is cancelled before it is read', async () => {
+    const internals =
+      ReactServer.__SERVER_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+    const pendingRequests = internals.TaintRegistryPendingRequests;
+    expect(pendingRequests.size).toBe(0);
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {never: new Promise(() => {})},
+        webpackMap,
+        {onError() {}},
+      ),
+    );
+    expect(pendingRequests.size).toBe(1);
+
+    await serverAct(() => stream.cancel(new Error('cancelled')));
+    expect(pendingRequests.size).toBe(0);
+  });
+
+  // @gate enableTaint
+  it('cleans up the taint queue when a prerendered prelude is cancelled before it is read', async () => {
+    const internals =
+      ReactServer.__SERVER_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+    const pendingRequests = internals.TaintRegistryPendingRequests;
+    expect(pendingRequests.size).toBe(0);
+
+    const {prelude} = await serverAct(() =>
+      ReactServerDOMStaticServer.prerender({hello: 'world'}, webpackMap),
+    );
+    expect(pendingRequests.size).toBe(1);
+
+    await serverAct(() => prelude.cancel(new Error('cancelled')));
+    expect(pendingRequests.size).toBe(0);
+  });
 });

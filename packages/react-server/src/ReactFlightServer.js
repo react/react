@@ -8443,6 +8443,14 @@ export function startFlowingDebug(
 
 export function stopFlowing(request: Request): void {
   request.destination = null;
+  // Every caller stops flowing because the destination was cancelled or closed
+  // for good. Backpressure clears the destination inside flushCompletedChunks
+  // instead. Chunks that were never written still count as pending, so
+  // pendingChunks can't reach zero and the flush that cleans up the taint queue
+  // never runs. Clean it up here so the queue doesn't stay in the registry.
+  if (enableTaint) {
+    cleanupTaintQueue(request);
+  }
 }
 
 function finishHalt(request: Request, abortedTasks: Set<Task>): void {
