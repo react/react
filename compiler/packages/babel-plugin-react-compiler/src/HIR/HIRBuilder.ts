@@ -23,9 +23,11 @@ import {
   getSourceLocation,
   GotoVariant,
   HIR,
+  HIRFunction,
   Identifier,
   IdentifierId,
   Instruction,
+  InstructionKind,
   Place,
   SourceLocation,
   Terminal,
@@ -378,8 +380,14 @@ export default class HIRBuilder {
     };
     const rpoBlocks = getReversePostorderedBlocks(ir);
     for (const [id, block] of ir.blocks) {
+      /*
+       * A block is dropped if it is unreachable, and an unreachable fallthrough (such as the
+       * code after a `switch` whose cases all return) keeps its block but loses its instructions
+       */
+      const kept = rpoBlocks.get(id);
       if (
-        !rpoBlocks.has(id) &&
+        (kept === undefined ||
+          kept.instructions.length !== block.instructions.length) &&
         block.instructions.some(
           instr => instr.value.kind === 'FunctionExpression',
         )
@@ -717,6 +725,45 @@ export function removeDeadDoWhileStatements(func: HIR): void {
 export function reversePostorderBlocks(func: HIR): void {
   const rpoBlocks = getReversePostorderedBlocks(func);
   func.blocks = rpoBlocks;
+}
+
+/**
+ * Like reversePostorderBlocks, for a pass that may make code unreachable after lowering, such as
+ * constant propagation. Records a Todo error if this drops a function declaration, in a block that
+ * is no longer reachable or in the instructions of an unreachable fallthrough: function
+ * declarations are hoisted, so code that is still reachable may reference one.
+ */
+export function reversePostorderBlocksKeepingDeclarations(
+  fn: HIRFunction,
+): void {
+  const blocks = fn.body.blocks;
+  reversePostorderBlocks(fn.body);
+  for (const [id, block] of blocks) {
+    const kept = fn.body.blocks.get(id);
+    if (
+      kept !== undefined &&
+      kept.instructions.length === block.instructions.length
+    ) {
+      continue;
+    }
+    const declaration = block.instructions.find(
+      instr =>
+        (instr.value.kind === 'StoreLocal' ||
+          instr.value.kind === 'StoreContext') &&
+        instr.value.lvalue.kind === InstructionKind.Function,
+    );
+    if (declaration !== undefined) {
+      fn.env.recordError(
+        new CompilerErrorDetail({
+          reason: `Support functions with unreachable code that may contain hoisted declarations`,
+          loc: declaration.loc,
+          description: null,
+          suggestions: null,
+          category: ErrorCategory.Todo,
+        }),
+      );
+    }
+  }
 }
 
 /**

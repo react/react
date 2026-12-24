@@ -32,7 +32,7 @@ The pass uses Sparse Conditional Constant Propagation (SCCP) with fixpoint itera
    - Evaluates terminals - if an `IfTerminal` test is a constant, replaces it with a `goto`
 
 3. **Fixpoint Loop**: If any terminals changed (branch elimination):
-   - Recomputes block ordering (`reversePostorderBlocks`)
+   - Recomputes block ordering (`reversePostorderBlocksKeepingDeclarations`). If that drops a function declaration, which may be hoisted and referenced by code that is still reachable, it records a Todo error ("Support functions with unreachable code that may contain hoisted declarations")
    - Removes unreachable code (`removeUnreachableForUpdates`, `removeDeadDoWhileStatements`, `removeUnnecessaryTryCatch`)
    - Renumbers instructions (`markInstructionIds`)
    - Updates predecessors (`markPredecessors`)

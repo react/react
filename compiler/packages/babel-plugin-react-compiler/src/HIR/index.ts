@@ -28,6 +28,7 @@ export {
   markPredecessors,
   removeUnnecessaryTryCatch,
   reversePostorderBlocks,
+  reversePostorderBlocksKeepingDeclarations,
 } from './HIRBuilder';
 export {mergeConsecutiveBlocks} from './MergeConsecutiveBlocks';
 export {mergeOverlappingReactiveScopesHIR} from './MergeOverlappingReactiveScopesHIR';

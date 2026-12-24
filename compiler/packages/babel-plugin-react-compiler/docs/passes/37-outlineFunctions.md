@@ -9,7 +9,7 @@ This pass outlines pure function expressions that have no captured context into 
 A function with no captured context is completely self-contained - it only uses its parameters and globals. Such functions don't need to be recreated on each render and can be hoisted to module scope.
 
 ## Input Invariants
-- The `enableFunctionOutlining` feature flag must be enabled
+- The `enableFunctionOutlining` feature flag must be enabled, and the output mode must not be `'ssr'`. SSR mode keeps `useMemo`/`useCallback`, which compare their dependencies by identity when a render-phase update renders a component again, and an outlined function's identity never changes, while the original is created on every render
 - Functions must have `context.length === 0` (no captured variables)
 - Functions must be anonymous (no `id` property)
 - Functions must not be FBT macro operands (tracked by `fbtOperands` parameter)

@@ -22,7 +22,7 @@ import {
   makeInstructionId,
   mergeConsecutiveBlocks,
   promoteTemporary,
-  reversePostorderBlocks,
+  reversePostorderBlocksKeepingDeclarations,
 } from '../HIR';
 import {
   createTemporaryPlace,
@@ -254,7 +254,7 @@ export function inlineImmediatelyInvokedFunctionExpressions(
      * If terminals have changed then blocks may have become newly unreachable.
      * Re-run minification of the graph (incl reordering instruction ids)
      */
-    reversePostorderBlocks(fn.body);
+    reversePostorderBlocksKeepingDeclarations(fn);
     markInstructionIds(fn.body);
     markPredecessors(fn.body);
     mergeConsecutiveBlocks(fn);
