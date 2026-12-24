@@ -23,6 +23,32 @@ describe('ReactDOMSrcObject', () => {
   let container;
   let assertConsoleErrorDev;
 
+  function mockSrcObject() {
+    const prototype = window.HTMLMediaElement.prototype;
+    const original = Object.getOwnPropertyDescriptor(prototype, 'srcObject');
+    const values = new WeakMap();
+    Object.defineProperty(prototype, 'srcObject', {
+      configurable: true,
+      get() {
+        return values.get(this) || null;
+      },
+      set(value) {
+        values.set(this, value);
+      },
+    });
+    return () => {
+      if (original) {
+        Object.defineProperty(prototype, 'srcObject', original);
+      } else {
+        delete prototype.srcObject;
+      }
+    };
+  }
+
+  function createStream(id) {
+    return {id, getTracks() {}};
+  }
+
   beforeEach(() => {
     jest.resetModules();
 
@@ -91,6 +117,158 @@ describe('ReactDOMSrcObject', () => {
 
     expect(videoRef.current.src).toMatch(/^blob:/);
     expect(audioRef.current.src).toMatch(/^blob:/);
+  });
+
+  // @gate enableSrcObject
+  it('falls back to srcObject when createObjectURL rejects a media source', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    const ref = React.createRef();
+    const stream = createStream('stream');
+    const restoreSrcObject = mockSrcObject();
+    jest.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      throw new TypeError('Unsupported object type');
+    });
+
+    try {
+      await act(() => {
+        root.render(<video src={stream} ref={ref} />);
+      });
+
+      expect(URL.createObjectURL).toHaveBeenCalledWith(stream);
+      expect(ref.current.srcObject).toBe(stream);
+      expect(ref.current.hasAttribute('src')).toBe(false);
+
+      await act(() => {
+        root.render(<video src="next.mp4" ref={ref} />);
+      });
+
+      expect(ref.current.srcObject).toBe(null);
+      expect(ref.current.getAttribute('src')).toBe('next.mp4');
+
+      await act(() => {
+        root.render(<video ref={ref} />);
+      });
+
+      expect(ref.current.srcObject).toBe(null);
+      expect(ref.current.hasAttribute('src')).toBe(false);
+    } finally {
+      await act(() => {
+        root.unmount();
+      });
+      restoreSrcObject();
+    }
+  });
+
+  // @gate enableSrcObject
+  it('hydrates a media source through srcObject when createObjectURL throws', async () => {
+    const stream = createStream('hydrated stream');
+    const restoreSrcObject = mockSrcObject();
+    container.innerHTML = '<video src="server-video.mp4"></video>';
+    jest.spyOn(URL, 'createObjectURL').mockImplementation(() => {
+      throw new TypeError('Unsupported object type');
+    });
+
+    let root;
+    try {
+      await act(() => {
+        root = ReactDOMClient.hydrateRoot(container, <video src={stream} />);
+      });
+
+      const video = container.firstChild;
+      expect(video.srcObject).toBe(stream);
+      expect(video.hasAttribute('src')).toBe(false);
+    } finally {
+      await act(() => {
+        root.unmount();
+      });
+      restoreSrcObject();
+    }
+  });
+
+  // @gate enableSrcObject
+  it('hydrates a non-Blob media source when createObjectURL succeeds', async () => {
+    const source = {id: 'object URL source'};
+    const restoreSrcObject = mockSrcObject();
+    container.innerHTML = '<video src="server-video.mp4"></video>';
+    jest.spyOn(URL, 'createObjectURL').mockReturnValue('blob:hydrated-source');
+
+    let root;
+    try {
+      await act(() => {
+        root = ReactDOMClient.hydrateRoot(container, <video src={source} />);
+      });
+
+      const video = container.firstChild;
+      expect(video.getAttribute('src')).toBe('blob:hydrated-source');
+      expect(video.srcObject).toBe(null);
+    } finally {
+      await act(() => {
+        root.unmount();
+      });
+      restoreSrcObject();
+    }
+  });
+
+  // @gate enableSrcObject
+  it('clears stale srcObject and src attributes across media source transitions', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    const ref = React.createRef();
+    const streamA = createStream('A');
+    const streamB = createStream('B');
+    const blob = new Blob(['blob source'], {type: 'video/mp4'});
+    const streams = new WeakSet([streamA, streamB]);
+    const restoreSrcObject = mockSrcObject();
+    let nextObjectURL = 0;
+
+    jest.spyOn(URL, 'createObjectURL').mockImplementation(value => {
+      if (streams.has(value)) {
+        throw new TypeError('MediaStream uses srcObject');
+      }
+      return `blob:transition-${++nextObjectURL}`;
+    });
+
+    async function render(src) {
+      await act(() => {
+        root.render(<video ref={ref} src={src} />);
+      });
+    }
+
+    try {
+      await render(streamA);
+      expect(ref.current.srcObject).toBe(streamA);
+      expect(ref.current.hasAttribute('src')).toBe(false);
+
+      await render(streamB);
+      expect(ref.current.srcObject).toBe(streamB);
+      expect(ref.current.hasAttribute('src')).toBe(false);
+
+      await render(null);
+      expect(ref.current.srcObject).toBe(null);
+      expect(ref.current.hasAttribute('src')).toBe(false);
+
+      await render(streamA);
+      expect(ref.current.srcObject).toBe(streamA);
+      expect(ref.current.hasAttribute('src')).toBe(false);
+
+      await render(blob);
+      expect(ref.current.srcObject).toBe(null);
+      expect(ref.current.getAttribute('src')).toMatch(/^blob:transition-/);
+
+      await render(streamB);
+      expect(ref.current.srcObject).toBe(streamB);
+      expect(ref.current.hasAttribute('src')).toBe(false);
+
+      await render('https://example.com/video.mp4');
+      expect(ref.current.srcObject).toBe(null);
+      expect(ref.current.getAttribute('src')).toBe(
+        'https://example.com/video.mp4',
+      );
+    } finally {
+      await act(() => {
+        root.unmount();
+      });
+      restoreSrcObject();
+    }
   });
 
   // @gate enableSrcObject || !__DEV__
