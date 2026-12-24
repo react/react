@@ -45,29 +45,68 @@ export function flushBuffered(destination: Destination) {
   }
 }
 
-export function beginWriting(destination: Destination) {}
+// React appends each string chunk to buffered, and writes buffered when it holds
+// BUFFER_SIZE or more characters, so that the destination receives fewer and
+// larger writes. A Bun direct stream buffers writes, but a Node.js Writable does not.
+const BUFFER_SIZE = 4096;
+let buffered = '';
+let destinationHasCapacity = true;
+
+export function beginWriting(destination: Destination) {
+  buffered = '';
+  destinationHasCapacity = true;
+}
+
+function writeToDestination(
+  destination: Destination,
+  chunk: PrecomputedChunk | Chunk | BinaryChunk,
+) {
+  // $FlowFixMe[incompatible-type]: write() is compatible with both types in Bun
+  const currentHasCapacity = !!destination.write(chunk);
+  destinationHasCapacity = destinationHasCapacity && currentHasCapacity;
+}
+
+function writeBuffered(destination: Destination) {
+  if (buffered.length > 0) {
+    const chunk = buffered;
+    buffered = '';
+    writeToDestination(destination, chunk);
+  }
+}
 
 export function writeChunk(
   destination: Destination,
   chunk: PrecomputedChunk | Chunk | BinaryChunk,
 ): void {
-  if (chunk.length === 0) {
+  if (typeof chunk === 'string') {
+    buffered += chunk;
+    if (buffered.length >= BUFFER_SIZE) {
+      writeBuffered(destination);
+    }
     return;
   }
 
-  // $FlowFixMe[incompatible-type]: write() is compatible with both types in Bun
-  destination.write(chunk);
+  if (chunk.byteLength === 0) {
+    return;
+  }
+
+  // A binary chunk is written as is, after the strings that precede it.
+  writeBuffered(destination);
+  writeToDestination(destination, chunk);
 }
 
 export function writeChunkAndReturn(
   destination: Destination,
   chunk: PrecomputedChunk | Chunk | BinaryChunk,
 ): boolean {
-  // $FlowFixMe[incompatible-type]: write() is compatible with both types in Bun
-  return !!destination.write(chunk);
+  writeChunk(destination, chunk);
+  return destinationHasCapacity;
 }
 
-export function completeWriting(destination: Destination) {}
+export function completeWriting(destination: Destination) {
+  writeBuffered(destination);
+  destinationHasCapacity = true;
+}
 
 export function close(destination: Destination) {
   destination.end();
