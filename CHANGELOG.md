@@ -1099,7 +1099,7 @@ Today, we are releasing React 17!
 ### React DOM
 
 * Fix `mouseenter` handlers from firing twice inside nested React containers. [@yuanoook](https://github.com/yuanoook) in [#16928](https://github.com/react/react/pull/16928)
-* Remove `unstable_createRoot` and `unstable_createSyncRoot` experimental APIs. (These are available in the Experimental channel as `createRoot` and `createSyncRoot`.) ([@acdlite](http://github.com/acdlite) in [#17088](https://github.com/react/react/pull/17088))
+* Remove `unstable_createRoot` and `unstable_createSyncRoot` experimental APIs. (These are available in the Experimental channel as `createRoot` and `createSyncRoot`.) ([@acdlite](https://github.com/acdlite) in [#17088](https://github.com/react/react/pull/17088))
 
 ## 16.10.2 (October 3, 2019)
 
@@ -1122,13 +1122,13 @@ Today, we are releasing React 17!
 * Clear additional fiber fields during unmount to save memory. ([@trueadm](http://github.com/trueadm) in [#16807](https://github.com/react/react/pull/16807))
 * Fix bug with required text fields in Firefox. ([@halvves](http://github.com/halvves) in [#16578](https://github.com/react/react/pull/16578))
 * Prefer `Object.is` instead of inline polyfill, when available. ([@ku8ar](http://github.com/ku8ar) in [#16212](https://github.com/react/react/pull/16212))
-* Fix bug when mixing Suspense and error handling. ([@acdlite](http://github.com/acdlite) in [#16801](https://github.com/react/react/pull/16801))
+* Fix bug when mixing Suspense and error handling. ([@acdlite](https://github.com/acdlite) in [#16801](https://github.com/react/react/pull/16801))
 
 
 ### Scheduler (Experimental)
 
-* Improve queue performance by switching its internal data structure to a min binary heap. ([@acdlite](http://github.com/acdlite) in [#16245](https://github.com/react/react/pull/16245))
-* Use `postMessage` loop with short intervals instead of attempting to align to frame boundaries with `requestAnimationFrame`. ([@acdlite](http://github.com/acdlite) in [#16214](https://github.com/react/react/pull/16214))
+* Improve queue performance by switching its internal data structure to a min binary heap. ([@acdlite](https://github.com/acdlite) in [#16245](https://github.com/react/react/pull/16245))
+* Use `postMessage` loop with short intervals instead of attempting to align to frame boundaries with `requestAnimationFrame`. ([@acdlite](https://github.com/acdlite) in [#16214](https://github.com/react/react/pull/16214))
 
 ### useSubscription
 
@@ -1278,14 +1278,14 @@ Today, we are releasing React 17!
 
 ### React DOM
 
-* Fix performance of `React.lazy` for large numbers of lazily-loaded components. ([@acdlite](http://github.com/acdlite) in [#14429](https://github.com/react/react/pull/14429))
+* Fix performance of `React.lazy` for large numbers of lazily-loaded components. ([@acdlite](https://github.com/acdlite) in [#14429](https://github.com/react/react/pull/14429))
 * Clear fields on unmount to avoid memory leaks. ([@trueadm](http://github.com/trueadm) in [#14276](https://github.com/react/react/pull/14276))
 * Fix bug with SSR and context when mixing `react-dom/server@16.6` and `react@<16.6`. ([@gaearon](http://github.com/gaearon) in [#14291](https://github.com/react/react/pull/14291))
 * Fix a performance regression in profiling mode. ([@bvaughn](http://github.com/bvaughn) in [#14383](https://github.com/react/react/pull/14383))
 
 ### Scheduler (Experimental)
 
-* Post to MessageChannel instead of window. ([@acdlite](http://github.com/acdlite) in [#14234](https://github.com/react/react/pull/14234))
+* Post to MessageChannel instead of window. ([@acdlite](https://github.com/acdlite) in [#14234](https://github.com/react/react/pull/14234))
 * Reduce serialization overhead. ([@developit](http://github.com/developit) in [#14249](https://github.com/react/react/pull/14249))
 * Fix fallback to `setTimeout` in testing environments. ([@bvaughn](http://github.com/bvaughn) in [#14358](https://github.com/react/react/pull/14358))
 * Add methods for debugging. ([@mrkev](http://github.com/mrkev) in [#14053](https://github.com/react/react/pull/14053))
