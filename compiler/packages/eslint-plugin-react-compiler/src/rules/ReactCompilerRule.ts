@@ -51,7 +51,7 @@ function printErrorMessage(source: string, error: CompileErrorDetail): string {
   }
   /*
    * A CompileError's source location(s) may be provided either as a `details`
-   * array (CompilerDiagnostic and the Rust compiler) or as a single flat `loc`
+   * array (CompilerDiagnostic) or as a single flat `loc`
    * (legacy CompilerErrorDetail). Normalize to a list so both shapes render
    * code frames identically.
    */
