@@ -427,6 +427,12 @@ export type DebugChannel = {
   callback: DebugChannelCallback | null,
 };
 
+type QueuedListeners = {
+  listeners: Array<InitializationReference | (any => mixed)>,
+  value: any,
+  chunk: null | InitializedChunk<any>,
+};
+
 type Response = {
   _bundlerConfig: ServerConsumerModuleMap,
   _serverReferenceConfig: null | ServerManifest,
@@ -435,6 +441,8 @@ type Response = {
   _encodeFormAction: void | EncodeFormActionCallback,
   _nonce: ?string,
   _chunks: Map<number, SomeChunk<any>>,
+  _queuedListeners: null | Array<QueuedListeners>,
+  _isFlushing: boolean,
   _stringDecoder: StringDecoder,
   _closed: boolean,
   _closedReason: mixed,
@@ -745,6 +753,41 @@ function wakeChunk<T>(
   listeners: Array<InitializationReference | (T => mixed)>,
   value: T,
   // Null if the chunk failed. The error is then in `value`.
+  chunk: null | InitializedChunk<T>,
+): void {
+  if (response._isFlushing) {
+    // A listener initialized another chunk. Waking it here would nest one
+    // call per chunk in a chain, so the outer call does it.
+    const queued = response._queuedListeners;
+    if (queued === null) {
+      response._queuedListeners = [{listeners, value, chunk}];
+    } else {
+      queued.push({listeners, value, chunk});
+    }
+    return;
+  }
+  response._isFlushing = true;
+  try {
+    notifyListeners(response, listeners, value, chunk);
+    // Notifying the listeners can queue more.
+    for (let i = 0; ; i++) {
+      const queued = response._queuedListeners;
+      if (queued === null || i === queued.length) {
+        break;
+      }
+      const next = queued[i];
+      notifyListeners(response, next.listeners, next.value, next.chunk);
+    }
+  } finally {
+    response._queuedListeners = null;
+    response._isFlushing = false;
+  }
+}
+
+function notifyListeners<T>(
+  response: Response,
+  listeners: Array<InitializationReference | (T => mixed)>,
+  value: T,
   chunk: null | InitializedChunk<T>,
 ): void {
   for (let i = 0; i < listeners.length; i++) {
@@ -3323,6 +3366,8 @@ function ResponseInstance(
   this._encodeFormAction = encodeFormAction;
   this._nonce = nonce;
   this._chunks = chunks;
+  this._queuedListeners = null;
+  this._isFlushing = false;
   // Preserve a leading U+FEFF instead of consuming it as an encoding signature.
   this._stringDecoder = createStringDecoder(true);
   this._closed = false;
