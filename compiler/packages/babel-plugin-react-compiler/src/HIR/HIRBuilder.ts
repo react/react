@@ -345,7 +345,13 @@ export default class HIRBuilder {
     let index = 0;
     while (true) {
       const mapping = this.#bindings.get(name);
-      if (mapping === undefined) {
+      if (mapping?.node === node) {
+        return mapping.identifier;
+      }
+      if (
+        mapping === undefined &&
+        (name === originalName || !this.#env.programContext.hasReference(name))
+      ) {
         const id = this.nextIdentifierId;
         const identifier: Identifier = {
           id,
@@ -362,11 +368,8 @@ export default class HIRBuilder {
         this.#env.programContext.addNewReference(name);
         this.#bindings.set(name, {node, identifier});
         return identifier;
-      } else if (mapping.node === node) {
-        return mapping.identifier;
-      } else {
-        name = `${originalName}_${index++}`;
       }
+      name = `${originalName}_${index++}`;
     }
   }
 

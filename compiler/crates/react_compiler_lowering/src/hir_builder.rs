@@ -918,13 +918,18 @@ impl<'a> HirBuilder<'a> {
                     // Same binding, use this name
                     break;
                 }
-                // Name collision with a different binding, try the next suffix
-                candidate = format!("{}_{}", name, index);
-                index += 1;
-            } else {
+            } else if candidate == name
+                || !self
+                    .scope_info
+                    .bindings
+                    .iter()
+                    .any(|binding| binding.name == candidate)
+            {
                 // Name is available
                 break;
             }
+            candidate = format!("{}_{}", name, index);
+            index += 1;
         }
 
         // Record rename if the candidate differs from the original name
