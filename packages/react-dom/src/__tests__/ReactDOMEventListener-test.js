@@ -292,6 +292,156 @@ describe('ReactDOMEventListener', () => {
     });
   });
 
+  async function testDetachedTextClick(detachText) {
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    const targets = [];
+    const onClick = e => targets.push(e.target);
+
+    function renderOutput(showScore) {
+      root.render(
+        <output onClick={onClick}>{showScore && <>Score: {42}</>}</output>,
+      );
+    }
+
+    // In www builds, React defers click handling to the document.
+    document.body.appendChild(container);
+    try {
+      await act(() => {
+        renderOutput(true);
+      });
+      // "Score: " and 42 are siblings, so the text has its own Fiber.
+      const output = container.firstChild;
+      const text = output.firstChild;
+      const click = () =>
+        text.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+
+      click();
+      expect(targets).toEqual([output]);
+
+      output.addEventListener(
+        'click',
+        () => detachText(output, () => renderOutput(false)),
+        {once: true},
+      );
+      click();
+      expect(text.parentNode).toBe(null);
+      expect(targets).toEqual([output]);
+    } finally {
+      document.body.removeChild(container);
+    }
+  }
+
+  it('should ignore a click on text unmounted by React', async () => {
+    await testDetachedTextClick((output, hideScore) => {
+      ReactDOM.flushSync(hideScore);
+    });
+  });
+
+  it('should ignore a click on text detached when an output value changes', async () => {
+    await testDetachedTextClick(output => {
+      output.value = '';
+    });
+  });
+
+  it('should ignore a dragenter target detached when an output value changes', async () => {
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    const onDragEnter = jest.fn();
+    await act(() => {
+      root.render(
+        <output
+          onDragEnterCapture={e => {
+            e.currentTarget.value = '';
+          }}
+          onDragEnter={onDragEnter}>
+          Score: {42}
+        </output>,
+      );
+    });
+
+    // Setting the output's value detaches the text while its Fiber is still mounted.
+    const text = container.firstChild.firstChild;
+    text.dispatchEvent(new Event('dragenter', {bubbles: true}));
+    expect(text.parentNode).toBe(null);
+    expect(onDragEnter).not.toHaveBeenCalled();
+  });
+
+  // Regression coverage for https://github.com/react/react/issues/21559.
+  it('should ignore a dragenter on text unmounted by the drop zone', async () => {
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    const onDragEnter = jest.fn();
+
+    function DropZone() {
+      const [dragging, setDragging] = React.useState(false);
+      const ref = React.useRef(null);
+      React.useEffect(() => {
+        const zone = ref.current;
+        function handleDragEnter() {
+          // Reproduce a native listener committing before React handles the bubble.
+          ReactDOM.flushSync(() => setDragging(true));
+        }
+        zone.addEventListener('dragenter', handleDragEnter);
+        return () => zone.removeEventListener('dragenter', handleDragEnter);
+      }, []);
+
+      return (
+        <div ref={ref} onDragEnter={onDragEnter}>
+          {dragging ? (
+            <>drop here</>
+          ) : (
+            <>
+              drop here or{' '}
+              <label>
+                Search
+                <input />
+              </label>
+            </>
+          )}
+        </div>
+      );
+    }
+
+    await act(() => {
+      root.render(<DropZone />);
+    });
+    // The first text node is reused. The space before the label is removed.
+    const text = container.querySelector('label').previousSibling;
+    expect(text.nodeValue).toBe(' ');
+    text.dispatchEvent(new Event('dragenter', {bubbles: true}));
+    expect(container.textContent).toBe('drop here');
+    expect(text.parentNode).toBe(null);
+    expect(onDragEnter).not.toHaveBeenCalled();
+  });
+
+  it('should ignore a mouseout on text unmounted from a portal popup', async () => {
+    const container = document.createElement('div');
+    const popup = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+
+    function MapView() {
+      const [open, setOpen] = React.useState(true);
+      React.useEffect(() => {
+        function closePopup() {
+          ReactDOM.flushSync(() => setOpen(false));
+        }
+        popup.addEventListener('mouseout', closePopup, true);
+        return () => popup.removeEventListener('mouseout', closePopup, true);
+      }, []);
+
+      return open ? ReactDOM.createPortal('Place details', popup) : null;
+    }
+
+    await act(() => {
+      root.render(<MapView />);
+    });
+    const text = popup.firstChild;
+    text.dispatchEvent(new MouseEvent('mouseout', {bubbles: true}));
+    expect(popup.firstChild).toBe(null);
+    expect(text.parentNode).toBe(null);
+  });
+
   it('should not fire duplicate events for a React DOM tree', async () => {
     const mouseOut = jest.fn();
     const onMouseOut = event => mouseOut(event.target);
