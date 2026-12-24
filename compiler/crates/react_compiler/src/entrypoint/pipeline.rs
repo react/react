@@ -29,6 +29,22 @@ use super::imports::ProgramContext;
 use super::plugin_options::CompilerOutputMode;
 use crate::debug_print;
 
+fn lower_function(
+    func: &FunctionNode<'_>,
+    fn_name: Option<&str>,
+    scope_info: &ScopeInfo,
+    env: &mut Environment,
+) -> Result<react_compiler_hir::HirFunction, CompilerError> {
+    let result = react_compiler_lowering::lower(func, fn_name, scope_info, env);
+    // record_error saves the original invariant before aborting lowering.
+    // Propagating the result first can move its location into a sub-detail
+    // when the error passes through a CompilerDiagnostic.
+    if env.has_invariant_errors() {
+        return Err(env.take_invariant_errors());
+    }
+    result
+}
+
 /// Run the compilation pipeline on a single function.
 ///
 /// Currently: creates an Environment, runs BuildHIR (lowering), and produces
@@ -65,20 +81,12 @@ pub fn compile_fn(
     let is_symbol_shadowed = scope_info.is_global_shadowed(scope_id, "Symbol");
 
     context.timing.start("lower");
-    let mut hir = react_compiler_lowering::lower(func, fn_name, scope_info, &mut env)?;
+    let mut hir = lower_function(func, fn_name, scope_info, &mut env)?;
     context.timing.stop();
 
     // Copy renames from lowering to context (keep on env for codegen to apply to type annotations)
     if !env.renames.is_empty() {
         context.renames.extend(env.renames.iter().cloned());
-    }
-
-    // Check for Invariant errors after lowering, before logging HIR.
-    // In TS, Invariant errors throw from recordError(), aborting lower() before
-    // the HIR entry is logged. The thrown error contains ONLY the Invariant error,
-    // not other recorded (non-Invariant) errors.
-    if env.has_invariant_errors() {
-        return Err(env.take_invariant_errors());
     }
 
     if context.debug_enabled {
@@ -1235,11 +1243,7 @@ pub fn compile_outlined_fn(
         || scope_info.is_global_shadowed(scope_info.program_scope, "Symbol");
 
     let func_node = react_compiler_lowering::FunctionNode::FunctionDeclaration(&outlined_decl);
-    let mut hir = react_compiler_lowering::lower(&func_node, fn_name, &scope_info, &mut env)?;
-
-    if env.has_invariant_errors() {
-        return Err(env.take_invariant_errors());
-    }
+    let mut hir = lower_function(&func_node, fn_name, &scope_info, &mut env)?;
 
     run_pipeline_passes(&mut hir, &mut env, context, is_symbol_shadowed)
 }
