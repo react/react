@@ -479,6 +479,58 @@ describe('ReactHooksWithNoopRenderer', () => {
         </>,
       );
     });
+
+    it('applies an update on top of a state that was adjusted by a render that had already started', async () => {
+      let setCount;
+      function Counter({step}) {
+        const [count, _setCount] = useState(1);
+        const [prevStep, setPrevStep] = useState(step);
+        setCount = _setCount;
+        if (prevStep !== step) {
+          // Adjust the state when the prop changes.
+          setPrevStep(step);
+          _setCount(c => c + 10);
+        }
+        return <Text text={'Count: ' + count} />;
+      }
+
+      function App({step}) {
+        return (
+          <>
+            <Text text={'Step: ' + step} />
+            <Counter step={step} />
+          </>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<App step={0} />);
+      });
+      assertLog(['Step: 0', 'Count: 1']);
+
+      await act(async () => {
+        React.startTransition(() => {
+          root.render(<App step={1} />);
+        });
+        // The render has started, but it has not reached Counter yet.
+        await waitFor(['Step: 1']);
+        // The queue is empty, so the next state is computed right away, from
+        // the count on the screen.
+        React.startTransition(() => {
+          setCount(c => c + 2);
+        });
+      });
+      // The first render adjusted the count and committed. The update is
+      // applied on top of that.
+      assertLog(['Count: 11', 'Count: 13']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="Step: 1" />
+          <span prop="Count: 13" />
+        </>,
+      );
+    });
   });
 
   describe('updates during the render phase', () => {
