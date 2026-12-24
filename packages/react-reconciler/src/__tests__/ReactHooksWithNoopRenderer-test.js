@@ -1154,6 +1154,141 @@ describe('ReactHooksWithNoopRenderer', () => {
       assertLog(['Count: 10', 'Count: 10', 'Suspend!', 'Loading...']);
       expect(root).toMatchRenderedOutput(<span prop="Count: 10" />);
     });
+
+    it('keeps a render phase update when an update that was skipped renders later', async () => {
+      let setCount;
+      function Counter({step}) {
+        const [count, _setCount] = useState(1);
+        const [prevStep, setPrevStep] = useState(step);
+        setCount = _setCount;
+        if (prevStep !== step) {
+          // Adjust the state when the prop changes.
+          setPrevStep(step);
+          _setCount(c => c * 10);
+        }
+        return <Text text={'Count: ' + count} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<Counter step={0} />);
+      });
+      assertLog(['Count: 1']);
+
+      await act(() => {
+        // A transition adds 2. It renders later.
+        React.startTransition(() => {
+          setCount(c => c + 2);
+        });
+        // An urgent render changes the prop. It skips the transition, and
+        // multiplies the count by 10.
+        ReactNoop.flushSync(() => {
+          root.render(<Counter step={1} />);
+        });
+        assertLog(['Count: 10']);
+        expect(root).toMatchRenderedOutput(<span prop="Count: 10" />);
+      });
+      // The transition renders. The update that was made first is applied
+      // first: (1 + 2) * 10. The adjustment is not lost. It can't run again,
+      // because the previous step was updated when it ran.
+      assertLog(['Count: 30']);
+      expect(root).toMatchRenderedOutput(<span prop="Count: 30" />);
+    });
+
+    it('keeps the render phase updates of every pass when an update that was skipped renders later', async () => {
+      let setCount;
+      function Counter({step}) {
+        const [count, _setCount] = useState(1);
+        const [prevStep, setPrevStep] = useState(0);
+        setCount = _setCount;
+        if (prevStep < step) {
+          // Catch up with the prop one step at a time. This renders again
+          // for each step.
+          setPrevStep(prevStep + 1);
+          _setCount(c => c * 10 + prevStep);
+        }
+        return <Text text={'Count: ' + count} />;
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<Counter step={0} />);
+      });
+      assertLog(['Count: 1']);
+
+      await act(() => {
+        React.startTransition(() => {
+          setCount(c => c + 2);
+        });
+        ReactNoop.flushSync(() => {
+          root.render(<Counter step={3} />);
+        });
+        // ((1 * 10 + 0) * 10 + 1) * 10 + 2
+        assertLog(['Count: 1012']);
+      });
+      // (((1 + 2) * 10 + 0) * 10 + 1) * 10 + 2
+      assertLog(['Count: 3012']);
+      expect(root).toMatchRenderedOutput(<span prop="Count: 3012" />);
+    });
+
+    it('does not keep a render phase update of a render that was thrown away', async () => {
+      let setCount;
+      function Counter({step}) {
+        const [count, _setCount] = useState(1);
+        const [prevStep, setPrevStep] = useState(step);
+        setCount = _setCount;
+        if (prevStep !== step) {
+          setPrevStep(step);
+          _setCount(c => c * 10);
+        }
+        return <Text text={'Count: ' + count} />;
+      }
+
+      function App({step}) {
+        return (
+          <>
+            <Counter step={step} />
+            <Text text={'Step: ' + step} />
+          </>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<App step={0} />);
+      });
+      assertLog(['Count: 1', 'Step: 0']);
+
+      await act(async () => {
+        // An idle update adds 2. It renders last.
+        ReactNoop.idleUpdates(() => {
+          setCount(c => c + 2);
+        });
+        // A transition changes the prop. Its render skips the idle update
+        // and multiplies the count by 10, but it does not finish.
+        React.startTransition(() => {
+          root.render(<App step={1} />);
+        });
+        await waitFor(['Count: 10']);
+        // An urgent update changes the prop back. The transition has to
+        // start over, and now there is nothing to adjust.
+        ReactNoop.flushSync(() => {
+          root.render(<App step={0} />);
+        });
+        assertLog(['Count: 1', 'Step: 0']);
+        React.startTransition(() => {
+          root.render(<App step={0} />);
+        });
+      });
+      // The adjustment of the render that was thrown away is not applied.
+      assertLog(['Count: 1', 'Step: 0', 'Count: 3']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="Count: 3" />
+          <span prop="Step: 0" />
+        </>,
+      );
+    });
   });
 
   describe('useReducer', () => {

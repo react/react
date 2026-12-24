@@ -1733,14 +1733,19 @@ function rerenderReducer<S, I, A>(
         // There are skipped updates in the base queue. This update needs to
         // be rebased on top of them when the base queue is processed, so
         // append a clone to the end. Use NoLane so it's never skipped.
+        //
+        // The base queue of the work-in-progress Hook is a list of clones
+        // that was made earlier in this render. Adding to it does not change
+        // anything on the current Hook, so nothing is left behind if this
+        // render is thrown away.
         const clone: Update<S, A> = {
           lane: NoLane,
           revertLane: NoLane,
           revertLaneClaim: 0,
           gesture: null,
           action,
-          hasEagerState: update.hasEagerState,
-          eagerState: update.eagerState,
+          hasEagerState: false,
+          eagerState: null,
           next: null as any,
         };
         clone.next = baseQueueLast.next;
