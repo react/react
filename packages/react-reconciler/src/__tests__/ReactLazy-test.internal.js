@@ -1710,4 +1710,50 @@ describe('ReactLazy', () => {
     ]);
     expect(root).toMatchRenderedOutput('ba');
   });
+
+  it('resolves synchronously when reusing an already-fulfilled tracked thenable', async () => {
+    const Child = () => <Text text="Loaded" />;
+    const shared = Promise.resolve({default: Child});
+    const Lazy1 = lazy(() => shared);
+    const Lazy2 = lazy(() => shared);
+
+    // Initialize and settle Lazy1 so React marks shared.status = 'fulfilled'.
+    await act(() => {
+      ReactTestRenderer.create(
+        <Suspense fallback={<Text text="Loading..." />}>
+          <Lazy1 />
+        </Suspense>,
+        {unstable_isConcurrent: true},
+      );
+    });
+    assertLog(['Loading...', 'Loaded']);
+    expect(shared.status).toBe('fulfilled');
+
+    // Reusing the same settled thenable should resolve synchronously without
+    // rendering the Suspense fallback.
+    const root = ReactTestRenderer.create(
+      <Suspense fallback={<Text text="Loading..." />}>
+        <Lazy2 />
+      </Suspense>,
+      {unstable_isConcurrent: true},
+    );
+    await waitForAll(['Loaded']);
+    expect(root).toMatchRenderedOutput('Loaded');
+  });
+
+  it('rejects synchronously for an already-rejected tracked thenable without unhandled rejection', async () => {
+    const error = new Error('Boom');
+    const rejectedThenable = Promise.reject(error);
+    rejectedThenable.status = 'rejected';
+    rejectedThenable.reason = error;
+
+    const Lazy = lazy(() => rejectedThenable);
+
+    expect(() => Lazy._init(Lazy._payload)).toThrow(error);
+    expect(Lazy._payload._status).toBe(2);
+
+    // Allow microtasks to flush so an unhandled rejection would fail the test.
+    await Promise.resolve();
+    await Promise.resolve();
+  });
 });
