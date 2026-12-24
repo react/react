@@ -721,7 +721,9 @@ export function handleInstruction(
       });
     }
   } else if (value.kind === 'Destructure') {
-    context.visitOperand(value.value);
+    for (const operand of eachInstructionValueOperand(value)) {
+      context.visitOperand(operand);
+    }
     for (const place of eachPatternOperand(value.lvalue.pattern)) {
       if (value.lvalue.kind === InstructionKind.Reassign) {
         context.visitReassignment(place);

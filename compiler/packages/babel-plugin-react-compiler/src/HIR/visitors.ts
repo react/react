@@ -135,6 +135,16 @@ export function* eachInstructionValueOperand(
     }
     case 'Destructure': {
       yield instrValue.value;
+      if (instrValue.lvalue.pattern.kind === 'ObjectPattern') {
+        for (const property of instrValue.lvalue.pattern.properties) {
+          if (
+            property.kind === 'ObjectProperty' &&
+            property.key.kind === 'computed'
+          ) {
+            yield property.key.name;
+          }
+        }
+      }
       break;
     }
     case 'PropertyLoad': {
@@ -520,6 +530,16 @@ export function mapInstructionValueOperands(
     }
     case 'Destructure': {
       instrValue.value = fn(instrValue.value);
+      if (instrValue.lvalue.pattern.kind === 'ObjectPattern') {
+        for (const property of instrValue.lvalue.pattern.properties) {
+          if (
+            property.kind === 'ObjectProperty' &&
+            property.key.kind === 'computed'
+          ) {
+            property.key.name = fn(property.key.name);
+          }
+        }
+      }
       break;
     }
     case 'NewExpression':

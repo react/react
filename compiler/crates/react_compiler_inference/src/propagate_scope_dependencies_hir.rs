@@ -2178,10 +2178,10 @@ fn handle_instruction(
                 );
             }
         }
-        InstructionValue::Destructure {
-            value: val, lvalue, ..
-        } => {
-            ctx.visit_operand(val, env);
+        InstructionValue::Destructure { lvalue, .. } => {
+            for operand in &visitors::each_instruction_value_operand(&instr.value, env) {
+                ctx.visit_operand(operand, env);
+            }
             let pattern_places = visitors::each_pattern_operand(&lvalue.pattern);
             for place in &pattern_places {
                 if lvalue.kind == InstructionKind::Reassign {

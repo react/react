@@ -728,17 +728,19 @@ fn collect_dependencies(
                     }
                 }
                 InstructionValue::Destructure {
-                    value: destr_val,
-                    lvalue: destr_lv,
-                    ..
+                    lvalue: destr_lv, ..
                 } => {
-                    visit_candidate_dependency(
-                        destr_val,
-                        temporaries,
-                        &mut dependencies,
-                        &mut dep_keys,
-                        &locals,
-                    );
+                    for operand in
+                        each_instruction_value_operand_with_functions(&instr.value, functions)
+                    {
+                        visit_candidate_dependency(
+                            &operand,
+                            temporaries,
+                            &mut dependencies,
+                            &mut dep_keys,
+                            &locals,
+                        );
+                    }
                     if destr_lv.kind != InstructionKind::Reassign {
                         for lv_place in each_instruction_value_lvalue(&instr.value) {
                             temporaries.insert(
