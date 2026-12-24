@@ -708,6 +708,42 @@ describe('ReactSuspenseList', () => {
     );
   });
 
+  // @gate enableSuspenseList && enableOptimisticKey
+  it('keeps the key that replaced optimisticKey when a sibling suspends', async () => {
+    const pending = new Promise(() => {});
+
+    function Item({text}) {
+      const [initialText] = React.useState(text);
+      return initialText + '-' + text;
+    }
+
+    function App({id, text, suspend}) {
+      return (
+        <SuspenseList revealOrder="together">
+          <Item key={id} text={text} />
+          <Suspense fallback=" (loading)">{suspend ? pending : null}</Suspense>
+        </SuspenseList>
+      );
+    }
+
+    await act(() => {
+      ReactNoop.render(<App id={React.optimisticKey} text="b" />);
+    });
+    expect(ReactNoop).toMatchRenderedOutput('b-b');
+
+    // Confirm B while a sibling forces a second pass through the list.
+    await act(() => {
+      ReactNoop.render(<App id="b" text="B" suspend={true} />);
+    });
+    expect(ReactNoop).toMatchRenderedOutput('b-B (loading)');
+
+    // C should mount with fresh state, even though it occupies B's slot.
+    await act(() => {
+      ReactNoop.render(<App id="c" text="C" />);
+    });
+    expect(ReactNoop).toMatchRenderedOutput('C-C');
+  });
+
   // @gate enableSuspenseList && enableSuspenseAvoidThisFallback
   it('avoided boundaries can be coordinate with SuspenseList', async () => {
     const A = createAsyncText('A');

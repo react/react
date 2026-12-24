@@ -443,8 +443,9 @@ export function resetWorkInProgress(
   // be necessary but unfortunately many code paths reads from the workInProgress
   // when they should be reading from current and writing to workInProgress.
 
-  // We assume pendingProps, index, key, ref, return are still untouched to
-  // avoid doing another reconciliation.
+  // Keep pendingProps, index, key, ref, and return from reconciliation.
+  // The parent may have already replaced an optimistic key with a permanent
+  // one, and we won't reconcile this Fiber again on the second pass.
 
   // Reset the effect flags but keep any Placement tags, since that's something
   // that child fiber is setting, not the reconciliation.
@@ -488,12 +489,6 @@ export function resetWorkInProgress(
     // Needed because Blocks store data on type.
     // TODO: Blocks don't exist anymore. Do we still need this?
     workInProgress.type = current.type;
-
-    if (enableOptimisticKey) {
-      // For optimistic keys, the Fibers can have different keys if one is optimistic
-      // and the other one is filled in.
-      workInProgress.key = current.key;
-    }
 
     // Clone the dependencies object. This is mutated during the render phase, so
     // it cannot be shared with the current fiber.
