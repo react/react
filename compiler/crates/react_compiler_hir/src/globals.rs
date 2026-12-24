@@ -375,6 +375,22 @@ fn build_array_shape(shapes: &mut ShapeRegistry) {
             callee_effect: Effect::Store,
             return_type: Type::Poly,
             return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: Vec::new(),
+                rest: None,
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![
+                    AliasingEffectConfig::Mutate {
+                        value: "@receiver".to_string(),
+                    },
+                    AliasingEffectConfig::CreateFrom {
+                        from: "@receiver".to_string(),
+                        into: "@returns".to_string(),
+                    },
+                ],
+            }),
             ..Default::default()
         },
         None,
@@ -388,6 +404,17 @@ fn build_array_shape(shapes: &mut ShapeRegistry) {
             callee_effect: Effect::Capture,
             return_type: Type::Poly,
             return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: vec!["@index".to_string()],
+                rest: None,
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![AliasingEffectConfig::CreateFrom {
+                    from: "@receiver".to_string(),
+                    into: "@returns".to_string(),
+                }],
+            }),
             ..Default::default()
         },
         None,
@@ -517,6 +544,48 @@ fn build_array_shape(shapes: &mut ShapeRegistry) {
             return_value_kind: ValueKind::Mutable,
             no_alias: true,
             mutable_only_if_operands_are_mutable: true,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: vec!["@callback".to_string()],
+                rest: Some("@rest".to_string()),
+                returns: "@returns".to_string(),
+                temporaries: vec![
+                    "@item".to_string(),
+                    "@callbackReturn".to_string(),
+                    "@thisArg".to_string(),
+                ],
+                effects: vec![
+                    AliasingEffectConfig::MutateTransitiveConditionally {
+                        value: "@rest".to_string(),
+                    },
+                    AliasingEffectConfig::CreateFrom {
+                        from: "@receiver".to_string(),
+                        into: "@item".to_string(),
+                    },
+                    AliasingEffectConfig::Create {
+                        into: "@thisArg".to_string(),
+                        value: ValueKind::Primitive,
+                        reason: ValueReason::KnownReturnSignature,
+                    },
+                    AliasingEffectConfig::Apply {
+                        receiver: "@thisArg".to_string(),
+                        function: "@callback".to_string(),
+                        mutates_function: false,
+                        args: vec![
+                            ApplyArgConfig::Place("@item".to_string()),
+                            ApplyArgConfig::Hole {
+                                kind: ApplyArgHoleKind::Hole,
+                            },
+                            ApplyArgConfig::Place("@receiver".to_string()),
+                        ],
+                        into: "@callbackReturn".to_string(),
+                    },
+                    AliasingEffectConfig::CreateFrom {
+                        from: "@receiver".to_string(),
+                        into: "@returns".to_string(),
+                    },
+                ],
+            }),
             ..Default::default()
         },
         None,
@@ -891,6 +960,17 @@ fn build_map_shape(shapes: &mut ShapeRegistry) {
             callee_effect: Effect::Capture,
             return_type: Type::Poly,
             return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: vec!["@key".to_string()],
+                rest: None,
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![AliasingEffectConfig::CreateFrom {
+                    from: "@receiver".to_string(),
+                    into: "@returns".to_string(),
+                }],
+            }),
             ..Default::default()
         },
         None,
@@ -1059,6 +1139,17 @@ fn build_weak_map_shape(shapes: &mut ShapeRegistry) {
             callee_effect: Effect::Capture,
             return_type: Type::Poly,
             return_value_kind: ValueKind::Mutable,
+            aliasing: Some(AliasingSignatureConfig {
+                receiver: "@receiver".to_string(),
+                params: vec!["@key".to_string()],
+                rest: None,
+                returns: "@returns".to_string(),
+                temporaries: Vec::new(),
+                effects: vec![AliasingEffectConfig::CreateFrom {
+                    from: "@receiver".to_string(),
+                    into: "@returns".to_string(),
+                }],
+            }),
             ..Default::default()
         },
         None,
