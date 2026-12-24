@@ -26,6 +26,7 @@ import {
   HostText,
   HostPortal,
   DehydratedFragment,
+  OffscreenComponent,
 } from './ReactWorkTags';
 import {ContentReset, Placement} from './ReactFiberFlags';
 import {
@@ -363,6 +364,12 @@ function insertOrAppendPlacementNodeIntoContainer(
     }
   }
 
+  if (tag === OffscreenComponent && node.memoizedState !== null) {
+    // Hidden children are not children of the fragment instances above.
+    // They are added when the tree is revealed.
+    parentFragmentInstances = null;
+  }
+
   const child = node.child;
   if (child !== null) {
     insertOrAppendPlacementNodeIntoContainer(
@@ -419,6 +426,12 @@ function insertOrAppendPlacementNode(
       // the parent for child insertions and appends
       parent = node.stateNode;
     }
+  }
+
+  if (tag === OffscreenComponent && node.memoizedState !== null) {
+    // Hidden children are not children of the fragment instances above.
+    // They are added when the tree is revealed.
+    parentFragmentInstances = null;
   }
 
   const child = node.child;
@@ -540,6 +553,15 @@ function commitImmutablePlacementNodeToFragmentInstances(
     // If the insertion itself is a portal, then we don't want to traverse
     // down its children. Instead, we'll get insertions from each child in
     // the portal directly.
+    return;
+  }
+
+  if (
+    finishedWork.tag === OffscreenComponent &&
+    finishedWork.memoizedState !== null
+  ) {
+    // Hidden children are not children of the fragment instances above.
+    // They are added when the tree is revealed.
     return;
   }
 
