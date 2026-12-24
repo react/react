@@ -1943,25 +1943,15 @@ fn emit_store(
                 left: Box::new(lval),
                 right: Box::new(rhs),
             });
-            if let Some(ref lvalue_place) = instr.lvalue {
-                let is_store_context = matches!(
-                    &instr.value,
-                    ReactiveValue::Instruction(InstructionValue::StoreContext { .. })
-                );
-                if !is_store_context {
-                    let declaration_id =
-                        cx.env.identifiers[lvalue_place.identifier.0 as usize].declaration_id;
-                    cx.temp
-                        .set(declaration_id, Some(ExpressionOrJsxText::Expression(expr)));
+            if instr.lvalue.is_some() {
+                // The assignment's own value is used elsewhere. An unnamed temporary
+                // is inlined at its use site, while a named one (e.g. because it is a
+                // reactive scope dependency) must be declared here.
+                let stmt = codegen_instruction(cx, instr, ExpressionOrJsxText::Expression(expr))?;
+                if matches!(stmt, Statement::EmptyStatement(_)) {
                     return Ok(None);
-                } else {
-                    let stmt =
-                        codegen_instruction(cx, instr, ExpressionOrJsxText::Expression(expr))?;
-                    if matches!(stmt, Statement::EmptyStatement(_)) {
-                        return Ok(None);
-                    }
-                    return Ok(Some(stmt));
                 }
+                return Ok(Some(stmt));
             }
             Ok(Some(Statement::ExpressionStatement(ExpressionStatement {
                 base: base_node_with_loc("ExpressionStatement", instr.loc),

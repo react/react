@@ -230,15 +230,88 @@ fn collect_temporaries_sidemap(
     env: &Environment,
     used_outside_declaring_scope: &FxHashSet<DeclarationId>,
 ) -> FxHashMap<IdentifierId, ReactiveScopeDependency> {
+    let stale_temporaries = find_stale_temporaries(func, env);
     let mut temporaries = FxHashMap::default();
     collect_temporaries_sidemap_impl(
         func,
         env,
         used_outside_declaring_scope,
+        &stale_temporaries,
         &mut temporaries,
         None,
     );
     temporaries
+}
+
+/// Corresponds to TS `findStaleTemporaries`.
+///
+/// Finds temporaries holding a value loaded from a local which is reassigned
+/// before the temporary is used, e.g. the first element in `[x, (x = y)]`.
+/// These can't be resolved back to the local, which by then holds another value.
+fn find_stale_temporaries(func: &HirFunction, env: &Environment) -> FxHashSet<IdentifierId> {
+    let declaration_id =
+        |place: &Place| env.identifiers[place.identifier.0 as usize].declaration_id;
+    // Temporary -> the local it was loaded from
+    let mut sources: FxHashMap<IdentifierId, DeclarationId> = FxHashMap::default();
+    let mut reassigned: FxHashSet<IdentifierId> = FxHashSet::default();
+    let mut stale: FxHashSet<IdentifierId> = FxHashSet::default();
+
+    for (_block_id, block) in &func.body.blocks {
+        for &instr_id in &block.instructions {
+            let instr = &func.instructions[instr_id.0 as usize];
+            for operand in visitors::each_instruction_value_operand(&instr.value, env) {
+                if reassigned.contains(&operand.identifier) {
+                    stale.insert(operand.identifier);
+                }
+            }
+
+            let mut reassignments: Vec<DeclarationId> = Vec::new();
+            match &instr.value {
+                InstructionValue::LoadLocal { place, .. }
+                    if env.identifiers[instr.lvalue.identifier.0 as usize]
+                        .name
+                        .is_none() =>
+                {
+                    sources.insert(instr.lvalue.identifier, declaration_id(place));
+                }
+                InstructionValue::PropertyLoad { object, .. } => {
+                    if let Some(&source) = sources.get(&object.identifier) {
+                        sources.insert(instr.lvalue.identifier, source);
+                    }
+                }
+                InstructionValue::StoreLocal { lvalue, .. }
+                    if lvalue.kind == InstructionKind::Reassign =>
+                {
+                    reassignments.push(declaration_id(&lvalue.place));
+                }
+                InstructionValue::Destructure { lvalue, .. }
+                    if lvalue.kind == InstructionKind::Reassign =>
+                {
+                    for place in visitors::each_pattern_operand(&lvalue.pattern) {
+                        reassignments.push(declaration_id(&place));
+                    }
+                }
+                InstructionValue::PrefixUpdateLocal { lvalue, .. }
+                | InstructionValue::PostfixUpdateLocal { lvalue, .. } => {
+                    reassignments.push(declaration_id(lvalue));
+                }
+                _ => {}
+            }
+            for target in reassignments {
+                for (&temporary, &source) in &sources {
+                    if source == target {
+                        reassigned.insert(temporary);
+                    }
+                }
+            }
+        }
+        for operand in visitors::each_terminal_operand(&block.terminal) {
+            if reassigned.contains(&operand.identifier) {
+                stale.insert(operand.identifier);
+            }
+        }
+    }
+    stale
 }
 
 /// Corresponds to TS `isLoadContextMutable`.
@@ -271,6 +344,7 @@ fn collect_temporaries_sidemap_impl(
     func: &HirFunction,
     env: &Environment,
     used_outside_declaring_scope: &FxHashSet<DeclarationId>,
+    stale_temporaries: &FxHashSet<IdentifierId>,
     temporaries: &mut FxHashMap<IdentifierId, ReactiveScopeDependency>,
     inner_fn_context: Option<EvaluationOrder>,
 ) {
@@ -284,6 +358,7 @@ fn collect_temporaries_sidemap_impl(
             };
             let lvalue_decl_id = env.identifiers[instr.lvalue.identifier.0 as usize].declaration_id;
             let used_outside = used_outside_declaring_scope.contains(&lvalue_decl_id);
+            let is_stale = stale_temporaries.contains(&instr.lvalue.identifier);
 
             match &instr.value {
                 InstructionValue::PropertyLoad {
@@ -291,7 +366,7 @@ fn collect_temporaries_sidemap_impl(
                     property,
                     loc,
                     ..
-                } if !used_outside => {
+                } if !used_outside && !is_stale => {
                     if inner_fn_context.is_none() || temporaries.contains_key(&object.identifier) {
                         let prop = get_property(object, property, false, *loc, temporaries, env);
                         temporaries.insert(instr.lvalue.identifier, prop);
@@ -302,7 +377,8 @@ fn collect_temporaries_sidemap_impl(
                         .name
                         .is_none()
                         && env.identifiers[place.identifier.0 as usize].name.is_some()
-                        && !used_outside =>
+                        && !used_outside
+                        && !is_stale =>
                 {
                     if inner_fn_context.is_none()
                         || func
@@ -327,7 +403,8 @@ fn collect_temporaries_sidemap_impl(
                             .name
                             .is_none()
                         && env.identifiers[place.identifier.0 as usize].name.is_some()
-                        && !used_outside =>
+                        && !used_outside
+                        && !is_stale =>
                 {
                     if inner_fn_context.is_none()
                         || func
@@ -354,6 +431,7 @@ fn collect_temporaries_sidemap_impl(
                         inner_func,
                         env,
                         used_outside_declaring_scope,
+                        stale_temporaries,
                         temporaries,
                         Some(ctx),
                     );
