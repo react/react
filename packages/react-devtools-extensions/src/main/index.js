@@ -54,6 +54,10 @@ import {
   EXTENSION_BRIDGE_CONNECTION_READY,
   getExtensionBridgeConnectionType,
 } from '../constants';
+import {
+  createMessageChunkReassembler,
+  isMessageChunk,
+} from '../messageChunking';
 import './requestAnimationFramePolyfill';
 
 const resolvedParseHookNames = Promise.resolve(parseHookNames);
@@ -127,10 +131,19 @@ function addBridgePortListener(nextPort: ExtensionRuntimePort): void {
 
   removeBridgePortListener();
 
+  const reassembleMessageChunk = createMessageChunkReassembler();
   const nextBridgePortListener = (message: mixed) => {
-    if (port === nextPort) {
-      bridgeListener(message);
+    if (port !== nextPort) {
+      return;
     }
+    if (isMessageChunk(message)) {
+      const reassembled = reassembleMessageChunk((message: any));
+      if (reassembled !== null) {
+        bridgeListener(reassembled.message);
+      }
+      return;
+    }
+    bridgeListener(message);
   };
   nextPort.onMessage.addListener(nextBridgePortListener);
   subscribedBridgePort = nextPort;
