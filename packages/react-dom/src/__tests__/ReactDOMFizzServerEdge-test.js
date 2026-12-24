@@ -42,6 +42,19 @@ describe('ReactDOMFizzServerEdge', () => {
     }
   }
 
+  it('keeps attribute values local to each render, including oversized names', async () => {
+    // A chunk larger than the write buffer can transfer its backing store.
+    const name = 'data-' + 'x'.repeat(4096);
+    for (let i = 0; i < 2; i++) {
+      const stream = await ReactDOMFizzServer.renderToReadableStream(
+        <div title={'a&' + i} {...{[name]: 'b<' + i}} />,
+      );
+      expect(await readResult(stream)).toBe(
+        '<div title="a&amp;' + i + '" ' + name + '="b&lt;' + i + '"></div>',
+      );
+    }
+  });
+
   async function checkAsyncCache(clientFirst) {
     if (clientFirst) {
       jest.resetModules();
