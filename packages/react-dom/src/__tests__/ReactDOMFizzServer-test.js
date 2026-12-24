@@ -8593,6 +8593,71 @@ describe('ReactDOMFizzServer', () => {
     expect(caughtError.message).toBe('Maximum call stack size exceeded');
   });
 
+  it('can recover when creating the task for a stack overflow retry overflows too', async () => {
+    // When rendering a node overflows the stack, Fizz retries the node in a
+    // new task. It creates that task while the stack is still nearly full, so
+    // creating it can overflow too. Adding the task to its abort set is the
+    // last call it makes, so simulate an overflow there.
+    let didOverflow = false;
+    let overflowNextTask = false;
+    function Overflow() {
+      if (!didOverflow) {
+        didOverflow = true;
+        overflowNextTask = true;
+        throw new RangeError('Maximum call stack size exceeded');
+      }
+      return <span>hi</span>;
+    }
+
+    const originalAdd = Set.prototype.add;
+    // eslint-disable-next-line no-extend-native
+    Set.prototype.add = function (value) {
+      if (
+        overflowNextTask &&
+        typeof value === 'object' &&
+        value !== null &&
+        'ping' in value
+      ) {
+        overflowNextTask = false;
+        throw new RangeError('Maximum call stack size exceeded');
+      }
+      return originalAdd.call(this, value);
+    };
+
+    const errors = [];
+    try {
+      await act(() => {
+        const {pipe} = renderToPipeableStream(
+          <div>
+            <section>
+              <Overflow />
+            </section>
+          </div>,
+          {
+            onError(error) {
+              errors.push(error.message);
+            },
+          },
+        );
+        pipe(writable);
+      });
+    } finally {
+      // eslint-disable-next-line no-extend-native
+      Set.prototype.add = originalAdd;
+    }
+
+    expect(didOverflow).toBe(true);
+    expect(overflowNextTask).toBe(false);
+    expect(errors).toEqual([]);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <section>
+          <span>hi</span>
+        </section>
+      </div>,
+    );
+  });
+
   it('can recover from very deep trees during resume to avoid stack overflow', async () => {
     const promise = new Promise(() => {});
 
