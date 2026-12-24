@@ -293,7 +293,7 @@ function createFiberImplObject(
   return fiber;
 }
 
-const createFiber = enableObjectFiber
+export const createFiber = enableObjectFiber
   ? createFiberImplObject
   : createFiberImplClass;
 
