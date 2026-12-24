@@ -43,6 +43,10 @@ export type SuspenseState = {
   hydrationErrors: Array<CapturedValue<mixed>> | null,
   // Storage captured when this dehydrated boundary mounted, for hydration.
   laneStorage: HeldLaneStorage | null,
+  // When true, the server-rendered fallback DOM is being kept in place
+  // because the client re-suspended on data (e.g. client promise) during
+  // hydration. Prevents remounting the fallback and restarting animations.
+  keptServerFallback: boolean,
 };
 
 export type SuspenseListRenderState = {

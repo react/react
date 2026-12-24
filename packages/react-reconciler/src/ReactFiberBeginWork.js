@@ -244,6 +244,7 @@ import {
   claimNextHydratableSuspenseInstance,
   warnIfHydrating,
   queueHydrationError,
+  upgradeHydrationErrorsToRecoverable,
 } from './ReactFiberHydrationContext';
 import {
   constructClassInstance,
@@ -2241,6 +2242,7 @@ const SUSPENDED_MARKER: SuspenseState = {
   retryLane: NoLane,
   hydrationErrors: null,
   laneStorage: null,
+  keptServerFallback: false,
 };
 
 function mountSuspenseOffscreenState(renderLanes: Lanes): OffscreenState {
@@ -3068,6 +3070,50 @@ function updateDehydratedSuspenseComponent(
       // but the normal suspense pass doesn't.
       workInProgress.flags |= DidCapture;
       return null;
+    } else if (
+      isSuspenseInstanceFallback(suspenseInstance) &&
+      !didReceiveUpdate &&
+      !includesSomeLane(renderLanes, current.childLanes) &&
+      workInProgress.updateQueue !== null
+    ) {
+      // Server left this boundary in fallback. Client render suspended again
+      // on data, but nothing else changed, so the fallback we'd mount is the
+      // same one already in the DOM. Keep it to avoid restarting animations.
+      pushFallbackTreeSuspenseHandler(workInProgress);
+
+      // Don't flush the server error here — we're keeping the dehydrated
+      // boundary around, so the errors will be re-encountered on retry.
+      // Flushing now would cause onRecoverableError to receive the same
+      // failure on each retry.
+
+      // Enter hydration mode so mountSuspenseFallbackChildren creates DOM
+      // nodes that are properly hydrated rather than detached. The DOM is
+      // already in place from the server, so hydration will attach event
+      // listeners without re-inserting nodes or restarting CSS animations.
+      enterHydrationState(workInProgress);
+
+      // Mount the fallback children so interactive elements (Cancel, Retry
+      // buttons) get event listeners attached.
+      const nextPrimaryChildren = nextProps.children;
+      const nextFallbackChildren = nextProps.fallback;
+      const fallbackChildFragment = mountSuspenseFallbackChildren(
+        workInProgress,
+        nextPrimaryChildren,
+        nextFallbackChildren,
+        renderLanes,
+      );
+
+      workInProgress.flags |= DidCapture;
+      const nextState: SuspenseState = {
+        dehydrated: suspenseState.dehydrated,
+        treeContext: suspenseState.treeContext,
+        retryLane: NoLane,
+        hydrationErrors: suspenseState.hydrationErrors,
+        laneStorage: suspenseState.laneStorage,
+        keptServerFallback: true,
+      };
+      workInProgress.memoizedState = nextState;
+      return fallbackChildFragment;
     } else {
       // Suspended but we should no longer be in dehydrated mode.
       // Therefore we now have to render the fallback.
@@ -3898,6 +3944,22 @@ function attemptEarlyBailoutIfNoScheduledUpdate(
       const state: SuspenseState | null = workInProgress.memoizedState;
       if (state !== null) {
         if (state.dehydrated !== null) {
+          if (state.keptServerFallback) {
+            // Keeping the server fallback around. A context change could mean
+            // the fallback is stale, so check before bailing out.
+            lazilyPropagateParentContextChanges(
+              current,
+              workInProgress,
+              renderLanes,
+            );
+            if (includesSomeLane(renderLanes, workInProgress.childLanes)) {
+              return updateSuspenseComponent(
+                current,
+                workInProgress,
+                renderLanes,
+              );
+            }
+          }
           // We're not going to render the children, so this is just to maintain
           // push/pop symmetry
           pushPrimaryTreeSuspenseHandler(workInProgress);
