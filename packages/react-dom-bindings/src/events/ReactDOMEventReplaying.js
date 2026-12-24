@@ -30,6 +30,7 @@ import {
 } from 'react-reconciler/src/ReactFiberTreeReflection';
 import {
   findInstanceBlockingEvent,
+  getHydratingEvent,
   findInstanceBlockingTarget,
 } from './ReactDOMEventListener';
 import {setReplayingEvent, resetReplayingEvent} from './CurrentReplayingEvent';
@@ -86,7 +87,9 @@ const queuedPointers: Map<number, QueuedReplayableEvent> = new Map();
 const queuedPointerCaptures: Map<number, QueuedReplayableEvent> = new Map();
 // We could consider replaying selectionchange and touchmoves too.
 
-const queuedChangeEventTargets: Array<EventTarget> = [];
+type FormField = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
+const queuedChangeEventTargets: Set<FormField> = new Set();
+let isReplayingChanges = false;
 
 type QueuedHydrationTarget = {
   blockedOn: null | Container | ActivityInstance | SuspenseInstance,
@@ -426,24 +429,26 @@ function attemptReplayContinuousQueuedEventInMap(
   }
 }
 
-function replayChangeEvent(target: EventTarget): void {
+function replayChangeEvent(target: FormField): void {
   // Dispatch a fake "change" event for the input.
-  const element: HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement =
-    target as any;
-  if (element.nodeName === 'INPUT') {
+  if (target.nodeName === 'INPUT') {
+    const element: HTMLInputElement = target as any;
     if (element.type === 'checkbox' || element.type === 'radio') {
-      // Checkboxes always fire a click event regardless of how the change was made.
+      // A native click toggles the checkbox and fires input and change.
+      // Start from the previous state so the click restores the user's edit.
+      element.checked = !element.checked;
       const EventCtr =
-        typeof PointerEvent === 'function' ? PointerEvent : Event;
-      target.dispatchEvent(new EventCtr('click', {bubbles: true}));
-      // For checkboxes the input event uses the Event constructor instead of InputEvent.
-      target.dispatchEvent(new Event('input', {bubbles: true}));
+        typeof PointerEvent === 'function' ? PointerEvent : MouseEvent;
+      target.dispatchEvent(
+        new EventCtr('click', {bubbles: true, cancelable: true}),
+      );
+      return;
     } else {
       if (typeof InputEvent === 'function') {
         target.dispatchEvent(new InputEvent('input', {bubbles: true}));
       }
     }
-  } else if (element.nodeName === 'TEXTAREA') {
+  } else if (target.nodeName === 'TEXTAREA') {
     if (typeof InputEvent === 'function') {
       target.dispatchEvent(new InputEvent('input', {bubbles: true}));
     }
@@ -465,11 +470,18 @@ function replayUnblockedEvents() {
   }
   queuedPointers.forEach(attemptReplayContinuousQueuedEventInMap);
   queuedPointerCaptures.forEach(attemptReplayContinuousQueuedEventInMap);
-  if (enableHydrationChangeEvent) {
-    for (let i = 0; i < queuedChangeEventTargets.length; i++) {
-      replayChangeEvent(queuedChangeEventTargets[i]);
+  if (enableHydrationChangeEvent && !isReplayingChanges) {
+    // Replaying a change can hydrate more fields. Process those after the
+    // fields already in the queue, even if we reenter this function.
+    isReplayingChanges = true;
+    try {
+      queuedChangeEventTargets.forEach(target => {
+        queuedChangeEventTargets.delete(target);
+        replayChangeEvent(target);
+      });
+    } finally {
+      isReplayingChanges = false;
     }
-    queuedChangeEventTargets.length = 0;
   }
 }
 
@@ -481,9 +493,70 @@ export function flushEventReplaying(): void {
   }
 }
 
-export function queueChangeEvent(target: EventTarget): void {
-  if (enableHydrationChangeEvent) {
-    queuedChangeEventTargets.push(target);
+// A change handler can re-render the entire form. Don't write the old
+// controlled value back to a field whose change we haven't replayed yet.
+export function hasPendingChange(node: FormField): boolean {
+  if (!enableHydrationChangeEvent) {
+    return false;
+  }
+  const event = getHydratingEvent();
+  if (queuedChangeEventTargets.size === 0 && event === null) {
+    return false;
+  }
+  if (isHydratingForChange(node, event) || queuedChangeEventTargets.has(node)) {
+    return true;
+  }
+  // Checking a different radio in the group would undo the user's click.
+  // The click that triggered hydration isn't in the replay queue.
+  if (node.type === 'radio' && node.name !== '') {
+    if (
+      event !== null &&
+      event.type === 'click' &&
+      event.target != null &&
+      isSameRadioGroup(node, event.target as any)
+    ) {
+      return true;
+    }
+    return Array.from(queuedChangeEventTargets).some(target =>
+      isSameRadioGroup(node, target),
+    );
+  }
+  return false;
+}
+
+function isSameRadioGroup(node: FormField, target: FormField): boolean {
+  return (
+    target.nodeName === 'INPUT' &&
+    target.type === 'radio' &&
+    target.name === node.name &&
+    target.form === node.form &&
+    target.getRootNode() === node.getRootNode()
+  );
+}
+
+function isHydratingForChange(
+  target: FormField,
+  event: null | AnyNativeEvent,
+): boolean {
+  if (event === null || event.target !== target) {
+    return false;
+  }
+  if (target.type === 'checkbox' || target.type === 'radio') {
+    return event.type === 'click';
+  }
+  if (target.nodeName === 'SELECT' || target.type === 'file') {
+    return event.type === 'change';
+  }
+  return event.type === 'input';
+}
+
+export function queueChangeEvent(target: FormField): void {
+  // If this very event caused hydration, it will reach the field itself.
+  if (
+    enableHydrationChangeEvent &&
+    !isHydratingForChange(target, getHydratingEvent())
+  ) {
+    queuedChangeEventTargets.add(target);
     if (!hasScheduledReplayAttempt) {
       hasScheduledReplayAttempt = true;
     }

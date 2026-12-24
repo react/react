@@ -147,6 +147,16 @@ export function trackHydrated(
     // eslint-disable-next-line react-internal/safe-string-coercion
     '' + // $FlowFixMe[prop-missing]
     (node[valueField] as any);
+  if (
+    currentValue !== expectedValue &&
+    (node.type === 'range' || node.type === 'color')
+  ) {
+    // Browsers supply a default for an empty range and normalize colors.
+    // Use the same constraints without writing to the user's input.
+    const initial = node.cloneNode(false) as HTMLInputElement;
+    initial.value = expectedValue;
+    expectedValue = initial.value;
+  }
   node._valueTracker = trackValueOnNode(node, valueField, expectedValue);
   return currentValue !== expectedValue;
 }

@@ -14,7 +14,10 @@ import {getToStringValue, toString} from './ToStringValue';
 import {disableTextareaChildren} from 'shared/ReactFeatureFlags';
 
 import {track, trackHydrated} from './inputValueTracking';
-import {queueChangeEvent} from '../events/ReactDOMEventReplaying';
+import {
+  hasPendingChange,
+  queueChangeEvent,
+} from '../events/ReactDOMEventReplaying';
 
 let didWarnValDefaultVal = false;
 
@@ -72,7 +75,7 @@ export function updateTextarea(
     // browsers typically do this as necessary, jsdom doesn't.
     const newValue = toString(getToStringValue(value));
     // To avoid side effects (such as losing text selection), only set value if changed
-    if (newValue !== node.value) {
+    if (newValue !== node.value && !hasPendingChange(node)) {
       node.value = newValue;
     }
     // TOOO: This should respect disableInputAttributeSyncing flag.
