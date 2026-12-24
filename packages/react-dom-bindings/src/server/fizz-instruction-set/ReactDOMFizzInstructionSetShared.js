@@ -161,7 +161,8 @@ export function revealCompletedBoundariesWithViewTransitions(
     const existingTransition = document['__reactViewTransition'];
     if (existingTransition) {
       // Retry after the previous ViewTransition finishes.
-      existingTransition.finished.finally(window['$RV'].bind(null, batch));
+      const retry = window['$RV'].bind(null, batch);
+      existingTransition.finished.then(retry, retry);
       return;
     }
     // First collect all entering names that might form pairs exiting names.
@@ -361,7 +362,7 @@ export function revealCompletedBoundariesWithViewTransitions(
         },
         types: [], // TODO: Add a hard coded type for Suspense reveals.
       }));
-      transition.ready.finally(() => {
+      const restore = () => {
         // Restore all the names/classes that we applied to what they were before.
         // We do it in reverse order in case there were duplicates so the first one wins.
         for (let i = restoreQueue.length - 3; i >= 0; i -= 3) {
@@ -375,12 +376,14 @@ export function revealCompletedBoundariesWithViewTransitions(
             element.removeAttribute('style');
           }
         }
-      });
-      transition.finished.finally(() => {
+      };
+      transition.ready.then(restore, restore);
+      const clearTransition = () => {
         if (document['__reactViewTransition'] === transition) {
           document['__reactViewTransition'] = null;
         }
-      });
+      };
+      transition.finished.then(clearTransition, clearTransition);
       // Queue any future completions into its own batch since they won't have been
       // snapshotted by this one.
       window['$RB'] = [];
