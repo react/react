@@ -1,12 +1,12 @@
 # Status
 
-Overall: 1831/1831 passing, 0 failed. Rust/TypeScript comparison through PruneHoistedContexts; frontier: none. Code comparison: 1831/1831, 0 failed.
+Overall: 1871/1871 passing, 0 failed. Rust/TypeScript comparison through PruneHoistedContexts; frontier: none. Code comparison: 1871/1871, 0 failed.
 
-Snap (end-to-end): 1832/1832 passed, 0 failed for both Rust and TypeScript.
+Snap (end-to-end): 1872/1872 passed, 0 failed for both Rust and TypeScript.
 
 ## Transformation passes
 
-HIR: complete (1737/1737, 0 failures)
+HIR: complete (1774/1774, 0 failures)
 PruneMaybeThrows: complete (1737/1737, 0 failures)
 ValidateUseMemo: complete (1736/1736, 0 failures)
 DropManualMemoization: complete (1736/1736, 0 failures)
@@ -57,9 +57,15 @@ StabilizeBlockIds: complete (1722/1722, 0 failures)
 RenameVariables: complete (1722/1722, 0 failures)
 PruneHoistedContexts: complete (1720/1720, 0 failures)
 ValidatePreservedManualMemoization: complete
-Codegen: complete (1831/1831 code comparison)
+Codegen: complete (1871/1871 code comparison)
 
 # Logs
+
+## 20261219-145600 Lower captured destructured parameters as context stores
+
+Lower destructured function parameters through temporaries when a binding
+needs a context store. Rust/TypeScript parity and code comparison both pass
+1871/1871 through PruneHoistedContexts; both snap suites pass 1872/1872.
 
 ## 20261012-143847 Traverse outlined JSX in place
 
