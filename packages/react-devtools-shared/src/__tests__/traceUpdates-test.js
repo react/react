@@ -1,4 +1,4 @@
-import {groupAndSortNodes} from 'react-devtools-shared/src/backend/views/TraceUpdates/canvas';
+import {groupAndSortNodes} from 'react-devtools-shared/src/backend/views/canvas';
 
 describe('Trace updates group and sort nodes', () => {
   test('should group nodes by position without changing order within group', () => {
