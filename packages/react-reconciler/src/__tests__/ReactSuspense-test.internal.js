@@ -142,7 +142,11 @@ describe('ReactSuspense', () => {
     expect(container.textContent).toEqual('');
 
     resolveText('A');
-    await waitForAll(['Foo', 'Bar', 'A', 'B']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['A']
+        : ['Foo', 'Bar', 'A', 'B'],
+    );
     expect(container.textContent).toEqual('AB');
   });
 
@@ -251,12 +255,16 @@ describe('ReactSuspense', () => {
     expect(container.textContent).toEqual('Initial');
 
     // Start over from the root, instead of continuing.
-    await waitForAll([
-      // Async renders again *before* Sibling
-      'Async',
-      'After Suspense',
-      'Sibling',
-    ]);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Async', 'Sibling']
+        : [
+            // Async renders again *before* Sibling
+            'Async',
+            'After Suspense',
+            'Sibling',
+          ],
+    );
     expect(container.textContent).toEqual('AsyncAfter SuspenseSibling');
   });
 
@@ -710,7 +718,11 @@ describe('ReactSuspense', () => {
     jest.advanceTimersByTime(6000);
 
     await act(() => resolveText('Child 2'));
-    assertLog(['Child 1', 'Child 2']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Child 2']
+        : ['Child 1', 'Child 2'],
+    );
     expect(container.textContent).toEqual(['Child 1', 'Child 2'].join(''));
   });
 

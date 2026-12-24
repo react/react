@@ -88,7 +88,17 @@ describe('ReactIncrementalReflection', () => {
     function Sibling() {
       // Sibling is used to assert that we've rendered past the first component.
       Scheduler.log('render sibling');
-      return <span />;
+      return (
+        <>
+          <span />
+          <Rest />
+        </>
+      );
+    }
+
+    // So that there's something left to render after that.
+    function Rest() {
+      return null;
     }
 
     function Foo(props) {

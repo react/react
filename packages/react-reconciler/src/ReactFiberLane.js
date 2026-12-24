@@ -29,6 +29,7 @@ import {
   enableDefaultTransitionIndicator,
   enableGestureTransition,
   disableClientCache,
+  enableResumingInterruptedRenders,
 } from 'shared/ReactFeatureFlags';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {clz32} from './clz32';
@@ -289,7 +290,19 @@ export function getNextLanes(
         if (!rootHasPendingCommit) {
           const lanesToPrewarm = nonIdlePendingLanes & ~warmLanes;
           if (lanesToPrewarm !== NoLanes) {
-            nextLanes = getHighestPriorityLanes(lanesToPrewarm);
+            // Finish the current prewarm before starting another one. Otherwise,
+            // an update and the deferred render that it spawns keep interrupting
+            // each other, and neither gets warm.
+            if (includesSomeLane(lanesToPrewarm, wipLanes)) {
+              nextLanes = wipLanes;
+              if (includesSomeLane(wipLanes, SyncUpdateLanes)) {
+                // These are always batched. Otherwise, one of them could show
+                // before the others.
+                nextLanes |= lanesToPrewarm & SyncUpdateLanes;
+              }
+            } else {
+              nextLanes = getHighestPriorityLanes(lanesToPrewarm);
+            }
           }
         }
       }
@@ -326,6 +339,16 @@ export function getNextLanes(
     return NoLanes;
   }
 
+  if (enableResumingInterruptedRenders) {
+    const newerLanes = getNewerTransitionLanes(root, wipLanes);
+    if (
+      newerLanes !== NoLanes &&
+      getHighestPriorityLane(nextLanes) >= getHighestPriorityLane(wipLanes)
+    ) {
+      return wipLanes | newerLanes;
+    }
+  }
+
   // If we're already in the middle of a render, switching lanes will interrupt
   // it and we'll lose our progress. We should only do this if the new lanes are
   // higher priority.
@@ -353,6 +376,44 @@ export function getNextLanes(
   }
 
   return nextLanes;
+}
+
+// If a newer transition replaces what a render is working on, nobody waits for that
+// anymore. The render can continue with both, without losing what it finished.
+function getNewerTransitionLanes(root: FiberRoot, wipLanes: Lanes): Lanes {
+  if (
+    wipLanes === NoLanes ||
+    // A deferred render belongs to the update that it comes from, which isn't
+    // newer.
+    (wipLanes & TransitionUpdateLanes) !== wipLanes ||
+    // If it has replaced another one already, or waited for too long, it has to
+    // finish. Otherwise, something that keeps updating, like a slider, wouldn't
+    // show anything until it stops.
+    includesSomeLane(
+      wipLanes,
+      root.suspendedLanes | root.expiredLanes | root.replacedLanes,
+    )
+  ) {
+    return NoLanes;
+  }
+  return (
+    getEntangledLanes(root, wipLanes) &
+    TransitionUpdateLanes &
+    root.pendingLanes &
+    ~root.suspendedLanes &
+    ~wipLanes
+  );
+}
+
+// Called when a render starts and another one was in progress.
+export function markReplacedLanes(
+  root: FiberRoot,
+  previousLanes: Lanes,
+  lanes: Lanes,
+): void {
+  if (previousLanes !== lanes && isSubsetOfLanes(lanes, previousLanes)) {
+    root.replacedLanes |= previousLanes & TransitionUpdateLanes;
+  }
 }
 
 export function getNextLanesToFlushSync(
@@ -734,6 +795,31 @@ export function claimNextTransitionUpdateLane(): Lane {
   return lane;
 }
 
+// Whether a render is only the result of a deferred value. If it's batched with an
+// update, it isn't.
+export function isDeferredRender(
+  rootRenderLanes: Lanes,
+  entangledLanes: Lanes,
+): boolean {
+  return (
+    (entangledLanes & DeferredLane) !== NoLanes &&
+    (rootRenderLanes & UpdateLanes) === NoLanes
+  );
+}
+
+// Whether something was updated. useDeferredValue also marks its component, but that's
+// a part of rendering it.
+export function includesUpdate(lanes: Lanes): boolean {
+  return (
+    (lanes & ~(TransitionDeferredLanes | DeferredLane | OffscreenLane)) !==
+    NoLanes
+  );
+}
+
+export function includesDeferredWork(lanes: Lanes): boolean {
+  return (lanes & TransitionDeferredLanes) !== NoLanes;
+}
+
 export function claimNextTransitionDeferredLane(): Lane {
   const lane = nextTransitionDeferredLane;
   nextTransitionDeferredLane <<= 1;
@@ -790,6 +876,23 @@ export function isSubsetOfLanes(set: Lanes, subset: Lanes | Lane): boolean {
 
 export function mergeLanes(a: Lanes | Lane, b: Lanes | Lane): Lanes {
   return a | b;
+}
+
+// A node can have a second fiber, which needs to know about the same work.
+export function addLanesToNode(fiber: Fiber, lanes: Lanes): void {
+  fiber.lanes |= lanes;
+  const alternate = fiber.alternate;
+  if (alternate !== null) {
+    alternate.lanes |= lanes;
+  }
+}
+
+export function addChildLanesToNode(fiber: Fiber, lanes: Lanes): void {
+  fiber.childLanes |= lanes;
+  const alternate = fiber.alternate;
+  if (alternate !== null) {
+    alternate.childLanes |= lanes;
+  }
 }
 
 export function removeLanes(set: Lanes, subset: Lanes | Lane): Lanes {
@@ -1005,6 +1108,11 @@ export function markRootFinished(
   holdRootLanes(root, remainingLanes);
   root.pendingLanes = remainingLanes;
 
+  // Retrying a boundary doesn't unblock the ones that still wait for data.
+  const waitingRetryLanes = includesOnlyRetries(finishedLanes)
+    ? root.suspendedLanes & ~root.pingedLanes & remainingLanes & RetryLanes
+    : NoLanes;
+
   // Let's try everything again
   root.suspendedLanes = NoLanes;
   root.pingedLanes = NoLanes;
@@ -1015,6 +1123,9 @@ export function markRootFinished(
   }
 
   root.expiredLanes &= remainingLanes;
+  if (enableResumingInterruptedRenders) {
+    root.replacedLanes &= remainingLanes;
+  }
 
   root.entangledLanes &= remainingLanes;
 
@@ -1098,7 +1209,10 @@ export function markRootFinished(
       // Remove any retry lane that was already pending before our just-finished
       // attempt, and also wasn't included in that attempt.
       ~(previouslyPendingLanes & ~finishedLanes);
-    root.suspendedLanes |= freshlySpawnedRetryLanes;
+    // The other boundaries have to stay suspended, too. Otherwise their next
+    // attempt also spawns a retry, whose commit unblocks this one, and so on
+    // until the data arrives.
+    root.suspendedLanes |= freshlySpawnedRetryLanes | waitingRetryLanes;
   }
 }
 

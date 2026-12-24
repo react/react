@@ -9,6 +9,7 @@
 
 import type {Fiber} from './ReactInternalTypes';
 import type {ViewTransitionProps} from 'shared/ReactTypes';
+import {getPermanentFiber, isSameNode} from './ReactFiberPermanentFiber';
 import {runWithFiberInDEV} from './ReactCurrentFiber';
 
 // Use in DEV to track mounted named ViewTransitions. This is used to warn for
@@ -27,7 +28,7 @@ export function trackNamedViewTransition(fiber: Fiber): void {
     if (name != null && name !== 'auto') {
       const existing = mountedNamedViewTransitions.get(name);
       if (existing !== undefined) {
-        if (existing !== fiber && existing !== fiber.alternate) {
+        if (!isSameNode(existing, fiber)) {
           if (!didWarnAboutName[name]) {
             didWarnAboutName[name] = true;
             const stringifiedName = JSON.stringify(name);
@@ -49,7 +50,7 @@ export function trackNamedViewTransition(fiber: Fiber): void {
           }
         }
       } else {
-        mountedNamedViewTransitions.set(name, fiber);
+        mountedNamedViewTransitions.set(name, getPermanentFiber(fiber));
       }
     }
   }
@@ -60,10 +61,7 @@ export function untrackNamedViewTransition(fiber: Fiber): void {
     const name = (fiber.memoizedProps as ViewTransitionProps).name;
     if (name != null && name !== 'auto') {
       const existing = mountedNamedViewTransitions.get(name);
-      if (
-        existing !== undefined &&
-        (existing === fiber || existing === fiber.alternate)
-      ) {
+      if (existing !== undefined && isSameNode(existing, fiber)) {
         mountedNamedViewTransitions.delete(name);
       }
     }

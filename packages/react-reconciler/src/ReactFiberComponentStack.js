@@ -33,6 +33,7 @@ import {
   describeDebugInfoFrame,
 } from 'shared/ReactComponentStackFrame';
 import {formatOwnerStack} from 'shared/ReactOwnerStackFrames';
+import {isSameNode} from './ReactFiberPermanentFiber';
 
 function describeFiber(fiber: Fiber, childFiber: null | Fiber): string {
   switch (fiber.tag) {
@@ -44,7 +45,10 @@ function describeFiber(fiber: Fiber, childFiber: null | Fiber): string {
       // TODO: When we support Thenables as component types we should rename this.
       return describeBuiltInComponentFrame('Lazy');
     case SuspenseComponent:
-      if (fiber.child !== childFiber && childFiber !== null) {
+      if (
+        childFiber !== null &&
+        (fiber.child === null || !isSameNode(fiber.child, childFiber))
+      ) {
         // If we came from the second Fiber then we're in the Suspense Fallback.
         return describeBuiltInComponentFrame('Suspense Fallback');
       }

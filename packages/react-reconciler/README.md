@@ -202,6 +202,14 @@ Optional. You can proxy this to `queueMicrotask` or its equivalent in your envir
 
 This is a property (not a function) that should be set to `true` if your renderer is the main one on the page. For example, if you're writing a renderer for the Terminal, it makes sense to set it to `true`, but if your renderer is used *on top of* React DOM or some other existing renderer, set it to `false`.
 
+#### `canMoveInitialChildren(type)`
+
+This method is optional. If an update interrupts a render, React keeps what has finished and continues later. When it has to create a new parent for nodes that it keeps, it calls `appendInitialChild` for the new one, without removing them from the old one. Neither parent has been committed. Return `true` if your renderer supports that for a parent of this type. In the DOM, `appendChild` moves the node. If you leave it out or return `false`, React creates those nodes again.
+
+#### `canSkipUpdate(type)`
+
+This method is optional. If an element renders again and all of its props are the same as before, or only the elements in its `children` changed, React calls `commitUpdate` for it anyway. Return `true` if your renderer has nothing to do then, so that React can skip it. Return `false` for a type that has to be reset in every render, like a controlled input in the DOM. If you leave it out, `commitUpdate` is always called.
+
 #### `getCurrentEventPriority`
 
 To implement this method, you'll need some constants available on the special `react-reconciler/constants` entry point:

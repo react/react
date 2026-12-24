@@ -31,6 +31,7 @@ import type {
 } from './ReactFiberOffscreenComponent';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 import {
+  enablePermanentTree,
   enableLegacyHidden,
   enableSuspenseCallback,
   enableScopeAPI,
@@ -73,10 +74,14 @@ import {
   ViewTransitionComponent,
   ActivityComponent,
 } from './ReactWorkTags';
+import {getDurationOfChanges} from './ReactFiberDirectChildren';
+import {forEachDirectUpdate, needsHostUpdate} from './ReactFiberDirectUpdates';
+import {mayAnimateMoves} from './ReactFiberPausedRender';
 import {NoMode, ProfileMode, SuspenseyImagesMode} from './ReactTypeOfMode';
 import {
   Placement,
   Update,
+  HostUpdate,
   Visibility,
   NoFlags,
   DidCapture,
@@ -172,12 +177,21 @@ import {
   NoLanes,
   includesSomeLane,
   mergeLanes,
+  removeLanes,
   claimNextRetryLane,
   includesOnlySuspenseyCommitEligibleLanes,
 } from './ReactFiberLane';
 import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
-import {transferActualDuration} from './ReactProfilerTimer';
+import {
+  rememberOwnDuration,
+  transferActualDuration,
+} from './ReactProfilerTimer';
+import {canHavePartialChildren} from './ReactFiberPermanentTree';
+import {
+  getParentOfChildren,
+  hasPartialChildren,
+} from './ReactFiberPermanentFiber';
 import {popTreeContext, pushTreeFork} from './ReactFiberTreeContext';
 import {popRootTransition, popTransition} from './ReactFiberTransition';
 import {
@@ -307,20 +321,31 @@ function appendAllChildren(
       ) {
         // The children in this boundary are hidden. Toggle their visibility
         // before appending.
+        const childrenParent = getParentOfChildren(node);
         const child = node.child;
         if (child !== null) {
-          child.return = node;
+          child.return = childrenParent;
         }
         appendAllChildren(
           parent,
-          node,
+          childrenParent,
           /* needsVisibilityToggle */ true,
           /* isHidden */ true,
         );
       } else if (node.child !== null) {
-        node.child.return = node;
-        node = node.child;
-        continue;
+        const child = node.child;
+        const childrenParent = getParentOfChildren(node);
+        if (childrenParent === node) {
+          child.return = node;
+          node = child;
+          continue;
+        }
+        appendAllChildren(
+          parent,
+          childrenParent,
+          needsVisibilityToggle,
+          isHidden,
+        );
       }
       if (node === workInProgress) {
         return;
@@ -384,22 +409,37 @@ function appendAllChildrenToContainer(
       ) {
         // The children in this boundary are hidden. Toggle their visibility
         // before appending.
+        const childrenParent = getParentOfChildren(node);
         const child = node.child;
         if (child !== null) {
-          child.return = node;
+          child.return = childrenParent;
         }
         appendAllChildrenToContainer(
           containerChildSet,
-          node,
+          childrenParent,
           /* needsVisibilityToggle */ true,
           /* isHidden */ true,
         );
 
         hasOffscreenComponentChild = true;
       } else if (node.child !== null) {
-        node.child.return = node;
-        node = node.child;
-        continue;
+        const child = node.child;
+        const childrenParent = getParentOfChildren(node);
+        if (childrenParent === node) {
+          child.return = node;
+          node = child;
+          continue;
+        }
+        if (
+          appendAllChildrenToContainer(
+            containerChildSet,
+            childrenParent,
+            needsVisibilityToggle,
+            isHidden,
+          )
+        ) {
+          hasOffscreenComponentChild = true;
+        }
       }
       node = node as Fiber;
       if (node === workInProgress) {
@@ -463,8 +503,15 @@ function updateHostComponent(
       // we won't touch this node even if children changed.
       return;
     }
+    if (
+      enablePermanentTree &&
+      !mayAnimateMoves &&
+      !needsHostUpdate(type, oldProps, newProps)
+    ) {
+      return;
+    }
 
-    markUpdate(workInProgress);
+    workInProgress.flags |= HostUpdate;
   } else if (supportsPersistence) {
     const currentInstance = current.stateNode;
     const oldProps = current.memoizedProps;
@@ -673,13 +720,17 @@ function updateHostText(
   if (supportsMutation) {
     // If the text differs, mark it as an update. All the work in done in commitWork.
     if (oldText !== newText) {
-      markUpdate(workInProgress);
+      workInProgress.flags |= HostUpdate;
     }
   } else if (supportsPersistence) {
     if (oldText !== newText) {
       const rootContainerInstance = getRootHostContainer();
       const currentHostContext = getHostContext();
       markCloned(workInProgress);
+      // The native node keeps this.
+      const internalInstanceHandle = enablePermanentTree
+        ? current
+        : workInProgress;
       workInProgress.stateNode =
         cloneTextInstance != null
           ? cloneTextInstance(
@@ -687,13 +738,13 @@ function updateHostText(
               newText,
               rootContainerInstance,
               currentHostContext,
-              workInProgress,
+              internalInstanceHandle,
             )
           : createTextInstance(
               newText,
               rootContainerInstance,
               currentHostContext,
-              workInProgress,
+              internalInstanceHandle,
             );
     } else {
       workInProgress.stateNode = current.stateNode;
@@ -819,7 +870,114 @@ function isOnlyNewMounts(tail: Fiber): boolean {
   return true;
 }
 
+// The same as in bubbleProperties, if only some of the children were worked on.
+function bubbleDurationsOfPartialChildren(
+  current: Fiber,
+  completedWork: Fiber,
+  isPartial: boolean,
+): void {
+  rememberOwnDuration(completedWork);
+  let actualDuration: number = completedWork.actualDuration as any;
+  let treeBaseDuration: number = completedWork.selfBaseDuration as any;
+  let child = current.child;
+  while (child !== null) {
+    const work = child.alternate;
+    if (
+      isPartial &&
+      work !== null &&
+      work.return === completedWork &&
+      // It could also be from a render that was abandoned.
+      work.renderId === completedWork.renderId
+    ) {
+      actualDuration += work.actualDuration as any;
+      treeBaseDuration += work.treeBaseDuration as any;
+    } else {
+      treeBaseDuration += child.treeBaseDuration as any;
+    }
+    child = child.sibling;
+  }
+  // Components that rendered without being a part of the tree.
+  forEachDirectUpdate(completedWork, (permanent, _, earlyWork, changes) => {
+    if (changes !== null) {
+      treeBaseDuration += getDurationOfChanges(changes);
+      for (let i = 1; i < changes.length; i += 2) {
+        const added = changes[i];
+        actualDuration += added !== null ? (added.actualDuration as any) : 0;
+      }
+    }
+    if (earlyWork !== null) {
+      actualDuration += earlyWork.actualDuration as any;
+      treeBaseDuration +=
+        (earlyWork.selfBaseDuration as any) -
+        (permanent.selfBaseDuration as any);
+    }
+  });
+  completedWork.actualDuration = actualDuration;
+  completedWork.treeBaseDuration = treeBaseDuration;
+}
+
+let renderLanesOfCompletedWork: Lanes = NoLanes;
+
 function bubbleProperties(completedWork: Fiber) {
+  if (enablePermanentTree && completedWork.alternate !== null) {
+    const current: Fiber = completedWork.alternate;
+    const isPartial = hasPartialChildren(completedWork);
+    if (
+      isPartial ||
+      (current.child === completedWork.child &&
+        canHavePartialChildren(completedWork))
+    ) {
+      // Start from what's known about all the children, and add the ones that
+      // were worked on.
+      let lanes = current.childLanes;
+      let flags = current.subtreeFlags & StaticMask;
+      if (
+        isPartial
+          ? // Usually there's nothing else.
+            removeLanes(lanes, renderLanesOfCompletedWork) !== NoLanes
+          : // An update to something that never mounted. None of the children has it.
+            includesSomeLane(lanes, renderLanesOfCompletedWork)
+      ) {
+        // Find out what's left from the children that weren't worked on.
+        lanes = NoLanes;
+        let child = current.child;
+        while (child !== null) {
+          const childWork = child.alternate;
+          if (
+            childWork === null ||
+            childWork.return !== completedWork ||
+            childWork.renderId !== completedWork.renderId
+          ) {
+            lanes = mergeLanes(
+              lanes,
+              mergeLanes(child.lanes, child.childLanes),
+            );
+          }
+          child = child.sibling;
+        }
+      } else if (isPartial) {
+        lanes = NoLanes;
+      }
+      if (isPartial) {
+        let work = completedWork.child;
+        while (work !== null) {
+          lanes = mergeLanes(lanes, mergeLanes(work.lanes, work.childLanes));
+          flags |= work.subtreeFlags | work.flags;
+          work = work.sibling;
+        }
+      }
+      if (
+        enableProfilerTimer &&
+        (completedWork.mode & ProfileMode) !== NoMode
+      ) {
+        bubbleDurationsOfPartialChildren(current, completedWork, isPartial);
+      }
+      completedWork.subtreeFlags |= flags;
+      completedWork.childLanes = lanes;
+      return !isPartial;
+    }
+  }
+
   const didBailout =
     completedWork.alternate !== null &&
     completedWork.alternate.child === completedWork.child;
@@ -832,6 +990,7 @@ function bubbleProperties(completedWork: Fiber) {
     if (enableProfilerTimer && (completedWork.mode & ProfileMode) !== NoMode) {
       // In profiling mode, resetChildExpirationTime is also used to reset
       // profiler durations.
+      rememberOwnDuration(completedWork);
       let actualDuration = completedWork.actualDuration;
       let treeBaseDuration = completedWork.selfBaseDuration as any as number;
 
@@ -925,10 +1084,13 @@ function bubbleProperties(completedWork: Fiber) {
         subtreeFlags |= child.subtreeFlags & StaticMask;
         subtreeFlags |= child.flags & StaticMask;
 
-        // Update the return pointer so the tree is consistent. This is a code
-        // smell because it assumes the commit phase is never concurrent with
-        // the render phase. Will address during refactor to alternate model.
-        child.return = completedWork;
+        if (!enablePermanentTree) {
+          // Update the return pointer so the tree is consistent. This is a code
+          // smell because it assumes the commit phase is never concurrent with
+          // the render phase. Will address during refactor to alternate model.
+          // With permanent fibers, these children already have the right one.
+          child.return = completedWork;
+        }
 
         child = child.sibling;
       }
@@ -1113,6 +1275,7 @@ function completeWork(
   workInProgress: Fiber,
   renderLanes: Lanes,
 ): Fiber | null {
+  renderLanesOfCompletedWork = renderLanes;
   const newProps = workInProgress.pendingProps;
   // Note: This intentionally doesn't check if we're hydrating because comparing
   // to the current tree provider fiber is just as fast and less error-prone.
@@ -2001,7 +2164,7 @@ function completeWork(
           if (
             (!enableLegacyHidden ||
               workInProgress.tag !== LegacyHiddenComponent) &&
-            workInProgress.subtreeFlags & (Placement | Update)
+            workInProgress.subtreeFlags & (Placement | Update | HostUpdate)
           ) {
             workInProgress.flags |= Visibility;
           }

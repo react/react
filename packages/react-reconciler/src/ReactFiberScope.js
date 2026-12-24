@@ -15,6 +15,10 @@ import type {
 } from 'shared/ReactTypes';
 
 import {
+  getCurrentFirstChild,
+  getCurrentSibling,
+} from './ReactFiberPermanentFiber';
+import {
   getPublicInstance,
   getInstanceFromNode,
   getInstanceFromScope,
@@ -25,7 +29,9 @@ import {HostComponent, ScopeComponent, ContextProvider} from './ReactWorkTags';
 import {enableScopeAPI} from 'shared/ReactFeatureFlags';
 
 function getSuspenseFallbackChild(fiber: Fiber): Fiber | null {
-  return ((fiber.child as any as Fiber).sibling as any as Fiber).child;
+  return getCurrentFirstChild(
+    getCurrentSibling(getCurrentFirstChild(fiber) as any) as any,
+  );
 }
 
 const emptyObject = {};
@@ -47,7 +53,7 @@ function collectScopedNodes(
         scopedNodes.push(instance);
       }
     }
-    let child = node.child;
+    let child = getCurrentFirstChild(node);
 
     if (isFiberSuspenseAndTimedOut(node)) {
       child = getSuspenseFallbackChild(node);
@@ -71,7 +77,7 @@ function collectFirstScopedNode(
         return instance;
       }
     }
-    let child = node.child;
+    let child = getCurrentFirstChild(node);
 
     if (isFiberSuspenseAndTimedOut(node)) {
       child = getSuspenseFallbackChild(node);
@@ -91,7 +97,7 @@ function collectScopedNodesFromChildren(
   let child: null | Fiber = startingChild;
   while (child !== null) {
     collectScopedNodes(child, fn, scopedNodes);
-    child = child.sibling;
+    child = getCurrentSibling(child);
   }
 }
 
@@ -105,7 +111,7 @@ function collectFirstScopedNodeFromChildren(
     if (scopedNode !== null) {
       return scopedNode;
     }
-    child = child.sibling;
+    child = getCurrentSibling(child);
   }
   return null;
 }
@@ -119,7 +125,7 @@ function collectNearestContextValues<T>(
     const contextValue = node.memoizedProps.value;
     childContextValues.push(contextValue);
   } else {
-    let child = node.child;
+    let child = getCurrentFirstChild(node);
 
     if (isFiberSuspenseAndTimedOut(node)) {
       child = getSuspenseFallbackChild(node);
@@ -138,7 +144,7 @@ function collectNearestChildContextValues<T>(
   let child = startingChild;
   while (child !== null) {
     collectNearestContextValues(child, context, childContextValues);
-    child = child.sibling;
+    child = getCurrentSibling(child);
   }
 }
 
@@ -151,7 +157,7 @@ function DO_NOT_USE_queryAllNodes(
   if (currentFiber === null) {
     return null;
   }
-  const child = currentFiber.child;
+  const child = getCurrentFirstChild(currentFiber);
   const scopedNodes: Array<any> = [];
   // $FlowFixMe[invalid-compare]
   if (child !== null) {
@@ -169,7 +175,7 @@ function DO_NOT_USE_queryFirstNode(
   if (currentFiber === null) {
     return null;
   }
-  const child = currentFiber.child;
+  const child = getCurrentFirstChild(currentFiber);
   // $FlowFixMe[invalid-compare]
   if (child !== null) {
     return collectFirstScopedNodeFromChildren(child, fn);
@@ -197,7 +203,7 @@ function getChildContextValues<T>(
   if (currentFiber === null) {
     return [];
   }
-  const child = currentFiber.child;
+  const child = getCurrentFirstChild(currentFiber);
   const childContextValues: Array<T> = [];
   // $FlowFixMe[invalid-compare]
   if (child !== null) {

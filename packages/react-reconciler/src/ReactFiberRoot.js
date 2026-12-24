@@ -31,6 +31,7 @@ import {
   enableUpdaterTracking,
   enableTransitionTracing,
   enableViewTransition,
+  enableResumingInterruptedRenders,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
   enableSuspenseThrottleConfig,
@@ -79,6 +80,9 @@ function FiberRootNode(
   this.pingedLanes = NoLanes;
   this.warmLanes = NoLanes;
   this.expiredLanes = NoLanes;
+  if (enableResumingInterruptedRenders) {
+    this.replacedLanes = NoLanes;
+  }
   if (enableDefaultTransitionIndicator) {
     this.indicatorLanes = NoLanes;
   }
@@ -108,6 +112,12 @@ function FiberRootNode(
 
   if (enableViewTransition) {
     this.transitionTypes = null;
+  }
+
+  if (enableResumingInterruptedRenders) {
+    this.pausedRenders = null;
+    this.finishedRender = null;
+    this.changedNodes = null;
   }
 
   if (enableSuspenseThrottleConfig) {

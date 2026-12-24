@@ -16,7 +16,7 @@ import type {
 } from 'shared/ReactTypes';
 
 import type {LazyComponent as LazyComponentType} from 'react/src/ReactLazy';
-import type {Fiber} from './ReactInternalTypes';
+import type {Fiber, FiberRoot} from './ReactInternalTypes';
 
 import {callLazyInitInDEV} from './ReactFiberCallUserSpace';
 
@@ -24,7 +24,10 @@ import {getWorkInProgressRoot} from './ReactFiberWorkLoop';
 
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 
-import {enableConditionalUseWarning} from 'shared/ReactFeatureFlags';
+import {
+  enableConditionalUseWarning,
+  enablePermanentTree,
+} from 'shared/ReactFeatureFlags';
 
 import noop from 'shared/noop';
 
@@ -39,7 +42,9 @@ opaque type ThenableStateProd = Array<Thenable<any>>;
 
 export opaque type ThenableState = ThenableStateDev | ThenableStateProd;
 
-function getThenablesFromState(state: ThenableState): Array<Thenable<any>> {
+export function getThenablesFromState(
+  state: ThenableState,
+): Array<Thenable<any>> {
   if (__DEV__) {
     const devState: ThenableStateDev = state as any;
     return devState.thenables;
@@ -117,6 +122,17 @@ export function hasPotentialUseWarnings(): boolean {
 }
 export function clearUseWarnings() {
   lastSuspendedFiber = null;
+}
+// Only a render that continues or starts over is expected to call the same use().
+// After a commit, a component may have other props or state.
+export function clearUseWarningsOfRoot(root: FiberRoot): void {
+  let fiber = lastSuspendedFiber;
+  while (fiber !== null && fiber.return !== null) {
+    fiber = fiber.return;
+  }
+  if (fiber !== null && fiber.stateNode === root) {
+    clearUseWarnings();
+  }
 }
 
 export function trackUsedThenable<T>(
@@ -446,6 +462,10 @@ function areSameKeyPath(a: Fiber, b: Fiber): boolean {
   if (a.tag === HostRoot && a.stateNode !== b.stateNode) {
     // These are both roots but they're different roots so they're not in the same tree.
     return false;
+  }
+  if (enablePermanentTree && a.tag === HostRoot) {
+    // The same root has another fiber in every render.
+    return true;
   }
   if (a.return === null || b.return === null) {
     return false;

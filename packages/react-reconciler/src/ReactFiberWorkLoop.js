@@ -18,7 +18,6 @@ import type {Fiber, FiberRoot} from './ReactInternalTypes';
 import type {Lanes, Lane} from './ReactFiberLane';
 import type {ActivityState} from './ReactFiberActivityComponent';
 import type {SuspenseState} from './ReactFiberSuspenseComponent';
-import type {FunctionComponentUpdateQueue} from './ReactFiberHooks';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {
   PendingTransitionCallbacks,
@@ -46,6 +45,7 @@ import {
 import type {TransitionTypes} from 'react/src/ReactTransitionType';
 
 import {
+  enablePermanentTree,
   enableCreateEventHandleAPI,
   enableProfilerTimer,
   enableProfilerCommitHooks,
@@ -62,13 +62,14 @@ import {
   enableYieldingBeforePassive,
   enableThrottledScheduling,
   enableViewTransition,
+  enableOptimisticKey,
+  enableResumingInterruptedRenders,
   enableGestureTransition,
   enableDefaultTransitionIndicator,
 } from 'shared/ReactFeatureFlags';
 import {resetOwnerStackLimit} from 'shared/ReactOwnerStackReset';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import noop from 'shared/noop';
-import is from 'shared/objectIs';
 
 import reportGlobalError from 'shared/reportGlobalError';
 
@@ -140,6 +141,7 @@ import {
   popHydrationStateOnInterruptedWork,
 } from './ReactFiberHydrationContext';
 import {
+  UnchangedMode,
   NoMode,
   ProfileMode,
   StrictLegacyMode,
@@ -159,6 +161,10 @@ import {
   HostComponent,
   HostHoistable,
   HostSingleton,
+  HostPortal,
+  Profiler,
+  ViewTransitionComponent,
+  TracingMarkerComponent,
 } from './ReactWorkTags';
 import {
   NoFlags,
@@ -185,6 +191,7 @@ import {
   claimNextRetryLane,
   includesSyncLane,
   isSubsetOfLanes,
+  markReplacedLanes,
   mergeLanes,
   removeLanes,
   pickArbitraryLane,
@@ -236,6 +243,7 @@ import {
   SelectiveHydrationException,
   beginWork,
   replayFunctionComponent,
+  pushResumedWork,
 } from './ReactFiberBeginWork';
 import {completeWork} from './ReactFiberCompleteWork';
 import {unwindWork, unwindInterruptedWork} from './ReactFiberUnwindWork';
@@ -267,12 +275,16 @@ import {
   startGestureAnimations,
 } from './ReactFiberApplyGesture';
 import {enqueueUpdate} from './ReactFiberClassUpdateQueue';
-import {resetContextDependencies} from './ReactFiberNewContext';
+import {
+  resetContextDependencies,
+  hasChangedProvider,
+} from './ReactFiberNewContext';
 import {
   resetHooksAfterThrow,
   resetHooksOnUnwind,
   ContextOnlyDispatcher,
 } from './ReactFiberHooks';
+import {readsChangedStore} from './ReactFiberStoreSnapshot';
 import {DefaultAsyncDispatcher} from './ReactFiberAsyncDispatcher';
 import {
   createCapturedValueAtFiber,
@@ -285,6 +297,8 @@ import {
 } from './ReactFiberConcurrentUpdates';
 
 import {
+  resetDuration,
+  resetToOwnDuration,
   blockingClampTime,
   blockingUpdateTime,
   blockingUpdateTask,
@@ -357,6 +371,7 @@ import {
 import getComponentNameFromFiber from 'react-reconciler/src/getComponentNameFromFiber';
 import ReactStrictModeWarnings from './ReactStrictModeWarnings';
 import {
+  current as currentDebugFiber,
   isRendering as ReactCurrentDebugFiberIsRenderingInDEV,
   resetCurrentFiber,
   runWithFiberInDEV,
@@ -390,13 +405,17 @@ import {
   isThenableResolved,
   hasPotentialUseWarnings,
   clearUseWarnings,
+  clearUseWarningsOfRoot,
 } from './ReactFiberThenable';
 import {schedulePostPaintCallback} from './ReactPostPaintCallback';
 import {
   getSuspenseHandler,
   getShellBoundary,
 } from './ReactFiberSuspenseContext';
-import {resetChildReconcilerOnUnwind} from './ReactChildFiber';
+import {
+  addChildrenWithWork,
+  resetChildReconcilerOnUnwind,
+} from './ReactChildFiber';
 import {
   ensureRootIsScheduled,
   flushSyncWorkOnAllRoots,
@@ -410,6 +429,36 @@ import {
   stopCommittedGesture,
 } from './ReactFiberGestureScheduler';
 import {claimQueuedTransitionTypes} from './ReactFiberTransitionTypes';
+import type {PausedRender} from './ReactFiberPausedRender';
+import {settlePermanentTree} from './ReactFiberPermanentTree';
+import {
+  getParentOfChildren,
+  markTreeUnsettled,
+  warnIfPermanentFibersPointElsewhereInDEV,
+} from './ReactFiberPermanentFiber';
+import {
+  AlreadyComplete,
+  ContinueWithChildren,
+  RenderFromCurrent,
+  didResumePausedRender,
+  getAttempt,
+  trackChangesOfCommit,
+  discardPausedRenders,
+  discardAllBehindFallbacks,
+  getResumedWorkStatus,
+  resumedRender,
+  outdatedChildren,
+  markCaptured,
+  markThrew,
+  markUnwound,
+  pauseRender,
+  releasePausedRendersOnCommit,
+  startRender,
+  keepMemoCache,
+  isKeptFiber,
+} from './ReactFiberPausedRender';
+import {discardDirectUpdates} from './ReactFiberDirectUpdates';
+import {getEarlyRenderedWork, takeEarlyRender} from './ReactFiberEarlyRender';
 
 const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
 
@@ -758,6 +807,10 @@ let pendingDidIncludeRenderPhaseUpdate: boolean = false;
 let pendingSuspendedCommitReason: SuspendedCommitReason = null; // Profiling-only
 let pendingDelayedCommitReason: DelayedCommitReason = IMMEDIATE_COMMIT; // Profiling-only
 let pendingSuspendedViewTransitionReason: null | string = null; // Profiling-only
+
+// Set while completeRoot flushes the effects of an earlier commit, until one of
+// them renders the same root again.
+let rootAboutToCommit: FiberRoot | null = null;
 
 // Use these to prevent an infinite loop of nested updates
 const NESTED_UPDATE_LIMIT = 50;
@@ -1182,7 +1235,9 @@ export function performWorkOnRoot(
     ? renderRootConcurrent(root, lanes)
     : renderRootSync(root, lanes, true);
 
-  let renderWasConcurrent = shouldTimeSlice;
+  // If this continued a paused render, other things happened in between, even if
+  // the rest of it didn't yield.
+  let renderWasConcurrent = shouldTimeSlice || didResumePausedRender(root);
 
   do {
     if (exitStatus === RootInProgress) {
@@ -1221,7 +1276,7 @@ export function performWorkOnRoot(
       // TODO: It's possible that even a concurrent render may never have yielded
       // to the main thread, if it was fast enough, or if it expired. We could
       // skip the consistency check in that case, too.
-      const finishedWork: Fiber = root.current.alternate as any;
+      let finishedWork: Fiber = root.current.alternate as any;
       if (
         renderWasConcurrent &&
         !isRenderConsistentWithExternalStores(finishedWork)
@@ -1236,7 +1291,8 @@ export function performWorkOnRoot(
           finalizeRender(lanes, renderEndTime);
         }
         // A store was mutated in an interleaved event. Render again,
-        // synchronously, to block further mutations.
+        // synchronously, to block further mutations. This only renders the
+        // components that read an outdated value, if it can continue.
         exitStatus = renderRootSync(root, lanes, false);
         // We assume the tree is now consistent because we didn't yield to any
         // concurrent events.
@@ -1281,7 +1337,9 @@ export function performWorkOnRoot(
             // at all.
             continue;
           } else {
-            // The root errored yet again. Proceed to commit the tree.
+            // The root errored yet again. Proceed to commit the tree. With one
+            // permanent tree, each attempt has its own fibers.
+            finishedWork = root.current.alternate as any;
             if (enableProfilerTimer && enableComponentPerformanceTrack) {
               renderEndTime = now();
             }
@@ -1333,6 +1391,9 @@ function recoverFromConcurrentError(
 
   // Before rendering again, save the errors from the previous attempt.
   const errorsFromFirstAttempt = workInProgressRootConcurrentErrors;
+
+  // The error may have been caused by a data race, so render everything again.
+  discardUncommittedRenders(root);
 
   const wasRootDehydrated = supportsHydration && isRootDehydrated(root);
   if (wasRootDehydrated) {
@@ -1777,41 +1838,21 @@ function isRenderConsistentWithExternalStores(finishedWork: Fiber): boolean {
   // loop instead of recursion so we can exit early.
   let node: Fiber = finishedWork;
   while (true) {
-    const tag = node.tag;
-    if (
-      (tag === FunctionComponent ||
-        tag === ForwardRef ||
-        tag === SimpleMemoComponent) &&
-      node.flags & StoreConsistency
-    ) {
-      const updateQueue: FunctionComponentUpdateQueue | null =
-        node.updateQueue as any;
-      if (updateQueue !== null) {
-        const checks = updateQueue.stores;
-        if (checks !== null) {
-          for (let i = 0; i < checks.length; i++) {
-            const check = checks[i];
-            const getSnapshot = check.getSnapshot;
-            const renderedValue = check.value;
-            try {
-              if (!is(getSnapshot(), renderedValue)) {
-                // Found an inconsistent store.
-                return false;
-              }
-            } catch (error) {
-              // If `getSnapshot` throws, return `false`. This will schedule
-              // a re-render, and the error will be rethrown during render.
-              return false;
-            }
-          }
-        }
-      }
+    if (readsChangedStore(node)) {
+      // Found an inconsistent store.
+      return false;
     }
     const child = node.child;
     if (node.subtreeFlags & StoreConsistency && child !== null) {
-      child.return = node;
-      node = child;
-      continue;
+      const childrenParent = getParentOfChildren(node);
+      if (childrenParent === node) {
+        child.return = node;
+        node = child;
+        continue;
+      }
+      if (!isRenderConsistentWithExternalStores(childrenParent)) {
+        return false;
+      }
     }
     if (node === finishedWork) {
       return true;
@@ -2076,7 +2117,104 @@ function finalizeRender(lanes: Lanes, finalizationTime: number): void {
   }
 }
 
+// The current render if it can be paused, or null if it has to start over.
+function getPausableRender(root: FiberRoot, lanes: Lanes): PausedRender | null {
+  const entangledLanes = workInProgressRootEntangledRenderLanes;
+  if (
+    lanes === NoLanes ||
+    includesBlockingLane(entangledLanes) ||
+    isGestureRender(lanes) ||
+    workInProgressSuspendedReason === SuspendedOnError ||
+    workInProgressRootConcurrentErrors !== null ||
+    workInProgressRootRecoverableErrors !== null ||
+    workInProgressRootRenderPhaseUpdatedLanes !== NoLanes ||
+    (enableSuspenseThrottleConfig &&
+      workInProgressRootFirstReveal !== Infinity) ||
+    getIsHydrating()
+  ) {
+    return null;
+  }
+  const render = getAttempt();
+  render.root = root.current.alternate as any;
+  render.lanes = lanes;
+  render.entangledLanes = entangledLanes;
+  render.skippedLanes = workInProgressRootSkippedLanes;
+  render.deferredLane = workInProgressDeferredLane;
+  return render;
+}
+
+// The render got to the end. It may still not commit, for example because
+// something suspended. But it may also commit later, while another root renders.
+function markRenderFinished(root: FiberRoot, lanes: Lanes): void {
+  if (enableResumingInterruptedRenders) {
+    root.finishedRender = getPausableRender(root, lanes);
+  }
+}
+
+// Called when a render got to something that has to hydrate first. It can continue
+// after that.
+function pauseForHydration(
+  root: FiberRoot,
+  lanes: Lanes,
+  unitOfWork: Fiber,
+): void {
+  if (enableResumingInterruptedRenders) {
+    const boundaryState: SuspenseState | ActivityState =
+      unitOfWork.memoizedState;
+    if (workInProgressRootRenderPhaseUpdatedLanes === boundaryState.retryLane) {
+      // It was only scheduled to hydrate during the render, which isn't an update.
+      workInProgressRootRenderPhaseUpdatedLanes = NoLanes;
+    }
+    const render = getPausableRender(root, lanes);
+    if (render !== null) {
+      pauseRender(root, render, unitOfWork);
+    }
+  }
+}
+
+// Called to render from scratch, because something may have changed that React
+// isn't told about.
+export function discardUncommittedRenders(root: FiberRoot): void {
+  if (enableResumingInterruptedRenders) {
+    if (workInProgressRoot === root) {
+      getAttempt().mustStartOver = true;
+    }
+    root.finishedRender = null;
+    discardPausedRenders(root);
+    discardAllBehindFallbacks();
+  }
+}
+
+// Called before a root starts to render. This interrupts the render in progress,
+// no matter which root that's for. A finished one is only replaced by another
+// render of the same root.
+function pauseUncommittedRenders(root: FiberRoot): void {
+  if (!enableResumingInterruptedRenders) {
+    return;
+  }
+  const interruptedRoot = workInProgressRoot;
+  if (interruptedRoot !== null && workInProgress !== null) {
+    const interrupted = getPausableRender(
+      interruptedRoot,
+      workInProgressRootRenderLanes,
+    );
+    if (interrupted !== null) {
+      pauseRender(interruptedRoot, interrupted, workInProgress);
+    }
+  }
+  const finished = root.finishedRender;
+  if (finished !== null) {
+    root.finishedRender = null;
+    pauseRender(root, finished, null);
+  }
+}
+
 function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
+  if (lanes !== NoLanes) {
+    // Without lanes this only resets the root, and that can happen while the
+    // effects of another one still run.
+    settlePermanentTree();
+  }
   if (enableProfilerTimer && enableComponentPerformanceTrack) {
     // The order of tracks within a group are determined by the earliest start time.
     // Are tracks should show up in priority order and we should ideally always show
@@ -2312,11 +2450,25 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
     markRootPinged(root, root.suspendedCommitLanes);
   }
 
+  if (rootAboutToCommit === root) {
+    rootAboutToCommit = null;
+  }
+
   pendingEffectsLanes = NoLanes;
 
+  if (enableResumingInterruptedRenders && workInProgressRoot === root) {
+    markReplacedLanes(root, workInProgressRootRenderLanes, lanes);
+  }
+  pauseUncommittedRenders(root);
   resetWorkInProgressStack();
+  const resumed = startRender(
+    root,
+    lanes,
+    enableResumingInterruptedRenders ? getEntangledLanes(root, lanes) : NoLanes,
+  );
   workInProgressRoot = root;
-  const rootWorkInProgress = createWorkInProgress(root.current, null);
+  const rootWorkInProgress: Fiber =
+    resumed !== null ? resumed.root : createWorkInProgress(root.current, null);
   workInProgress = rootWorkInProgress;
   workInProgressRootRenderLanes = lanes;
   workInProgressSuspendedReason = NotSuspended;
@@ -2335,11 +2487,12 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   workInProgressRootIsPrerendering = checkIfRootIsPrerendering(root, lanes);
   workInProgressRootDidAttachPingListener = false;
   workInProgressRootExitStatus = RootInProgress;
-  workInProgressRootSkippedLanes = NoLanes;
+  workInProgressRootSkippedLanes =
+    resumed !== null ? resumed.skippedLanes : NoLanes;
   workInProgressRootInterleavedUpdatedLanes = NoLanes;
   workInProgressRootRenderPhaseUpdatedLanes = NoLanes;
   workInProgressRootPingedLanes = NoLanes;
-  workInProgressDeferredLane = NoLane;
+  workInProgressDeferredLane = resumed !== null ? resumed.deferredLane : NoLane;
   workInProgressSuspendedRetryLanes = NoLanes;
   workInProgressRootConcurrentErrors = null;
   workInProgressRootRecoverableErrors = null;
@@ -2758,6 +2911,7 @@ function renderRootSync(
             // TODO: I think we might not need to reset the stack here; we can
             // just yield and reset the stack when we re-enter the work loop,
             // like normal.
+            pauseForHydration(root, lanes, unitOfWork);
             resetWorkInProgressStack();
             exitStatus = RootSuspendedAtTheShell;
             break outer;
@@ -2831,6 +2985,8 @@ function renderRootSync(
   } else {
     // Normal case. We completed the whole tree.
 
+    markRenderFinished(root, lanes);
+
     // Set this to null to indicate there's no in-progress render.
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
@@ -2845,6 +3001,7 @@ function renderRootSync(
 // The work loop is an extremely hot path. Tell Closure not to inline it.
 /** @noinline */
 function workLoopSync() {
+  isRenderingConcurrently = false;
   // Perform work without checking if we need to yield between fiber.
   while (workInProgress !== null) {
     performUnitOfWork(workInProgress);
@@ -3067,6 +3224,7 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
             // Selective hydration. An update flowed into a dehydrated tree.
             // Interrupt the current render so the work loop can switch to the
             // hydration lane.
+            pauseForHydration(root, lanes, unitOfWork);
             resetWorkInProgressStack();
             workInProgressRootExitStatus = RootSuspendedAtTheShell;
             break outer;
@@ -3115,6 +3273,8 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
       markRenderStopped();
     }
 
+    markRenderFinished(root, lanes);
+
     // Set this to null to indicate there's no in-progress render.
     workInProgressRoot = null;
     workInProgressRootRenderLanes = NoLanes;
@@ -3127,8 +3287,16 @@ function renderRootConcurrent(root: FiberRoot, lanes: Lanes): RootExitStatus {
   }
 }
 
+// Whether the current work loop stops when the browser has something to do.
+let isRenderingConcurrently = false;
+
+export function shouldPauseRender(): boolean {
+  return isRenderingConcurrently && shouldYield();
+}
+
 /** @noinline */
 function workLoopConcurrent(nonIdle: boolean) {
+  isRenderingConcurrently = true;
   // We yield every other "frame" when rendering Transition or Retries. Those are blocking
   // revealing new content. The purpose of this yield is not to avoid the overhead of yielding,
   // which is very low, but rather to intentionally block any frequently occurring other main
@@ -3146,6 +3314,7 @@ function workLoopConcurrent(nonIdle: boolean) {
 
 /** @noinline */
 function workLoopConcurrentByScheduler() {
+  isRenderingConcurrently = true;
   // Perform work until Scheduler asks us to yield
   while (workInProgress !== null && !shouldYield()) {
     // $FlowFixMe[incompatible-type] flow doesn't know that shouldYield() is side-effect free
@@ -3154,6 +3323,39 @@ function workLoopConcurrentByScheduler() {
 }
 
 function performUnitOfWork(unitOfWork: Fiber): void {
+  if (enableResumingInterruptedRenders && resumedRender !== null) {
+    switch (getResumedWorkStatus(unitOfWork, entangledRenderLanes)) {
+      case AlreadyComplete:
+        completeResumedUnitOfWork(unitOfWork);
+        return;
+      case ContinueWithChildren:
+        resetToOwnDuration(unitOfWork);
+        pushResumedWork(unitOfWork, entangledRenderLanes);
+        addChildrenWithWork(unitOfWork, entangledRenderLanes, outdatedChildren);
+        if (
+          unitOfWork.child !== null &&
+          // Otherwise it shares its children with the permanent fiber.
+          unitOfWork.child.renderId === unitOfWork.renderId
+        ) {
+          workInProgress = unitOfWork.child;
+        } else {
+          completeUnitOfWork(unitOfWork);
+        }
+        return;
+      case RenderFromCurrent:
+        beginAgain(unitOfWork);
+        markBoundaryBelowChangedProvider(unitOfWork);
+        break;
+      default:
+        break;
+    }
+  }
+
+  if (enablePermanentTree) {
+    // If it was, it's visited now.
+    unitOfWork.mode &= ~UnchangedMode;
+  }
+
   // The current, flushed, state of this fiber is the alternate. Ideally
   // nothing should rely on this, but relying on it here means that we don't
   // need an additional field on the work in progress.
@@ -3188,13 +3390,42 @@ function performUnitOfWork(unitOfWork: Fiber): void {
     }
   }
 
+  continueWith(unitOfWork, next);
+}
+
+// Called after a unit of work began. `next` is its first child.
+function continueWith(unitOfWork: Fiber, next: Fiber | null): void {
   unitOfWork.memoizedProps = unitOfWork.pendingProps;
-  if (next === null) {
+  const current = unitOfWork.alternate;
+  if (
+    next === null ||
+    // It shares its children with the current fiber, so none have work.
+    (enablePermanentTree && current !== null && next === current.child)
+  ) {
     // If this doesn't spawn new work, complete the current work.
     completeUnitOfWork(unitOfWork);
   } else {
-    workInProgress = next;
+    const first = stepOverUnchanged(next);
+    if (first !== null) {
+      workInProgress = first;
+    } else {
+      completeUnitOfWork(unitOfWork);
+    }
   }
+}
+
+// Returns the first one that has to be visited. If it was kept from before a pause,
+// it may have changed since.
+function stepOverUnchanged(fiber: Fiber | null): Fiber | null {
+  let node = fiber;
+  while (
+    node !== null &&
+    (node.mode & UnchangedMode) !== NoMode &&
+    !isKeptFiber(node)
+  ) {
+    node = node.sibling;
+  }
+  return node;
 }
 
 function replaySuspendedUnitOfWork(unitOfWork: Fiber): void {
@@ -3207,13 +3438,7 @@ function replaySuspendedUnitOfWork(unitOfWork: Fiber): void {
     next = replayBeginWork(unitOfWork);
   }
 
-  unitOfWork.memoizedProps = unitOfWork.pendingProps;
-  if (next === null) {
-    // If this doesn't spawn new work, complete the current work.
-    completeUnitOfWork(unitOfWork);
-  } else {
-    workInProgress = next;
-  }
+  continueWith(unitOfWork, next);
 }
 
 function replayBeginWork(unitOfWork: Fiber): null | Fiber {
@@ -3322,6 +3547,7 @@ function throwAndUnwindWorkLoop(
   // Return to the normal work loop. This will unwind the stack, and potentially
   // result in showing a fallback.
   resetSuspendedWorkLoopOnUnwind(unitOfWork);
+  markThrew(unitOfWork, suspendedReason !== SuspendedOnError);
 
   const returnFiber = unitOfWork.return;
   try {
@@ -3444,6 +3670,67 @@ function panicOnRootError(root: FiberRoot, error: mixed) {
   workInProgress = null;
 }
 
+function beginAgain(unitOfWork: Fiber): void {
+  const current = unitOfWork.alternate;
+  if (
+    current !== null &&
+    getEarlyRenderedWork(current, unitOfWork.pendingProps) === unitOfWork
+  ) {
+    // It only rendered, and didn't begin yet.
+    return;
+  }
+  // Something changed since.
+  takeEarlyRender(unitOfWork);
+  resetDuration(unitOfWork);
+  const {flags, key, stateNode: instance} = unitOfWork;
+  keepMemoCache(unitOfWork);
+  discardDirectUpdates(unitOfWork);
+  resetWorkInProgress(unitOfWork, entangledRenderLanes);
+  // The parent set these, and may not render again.
+  unitOfWork.flags |= flags & PlacementDEV;
+  if (enableOptimisticKey) {
+    unitOfWork.key = key;
+  }
+  if (unitOfWork.alternate === null) {
+    switch (unitOfWork.tag) {
+      case HostPortal:
+      case Profiler:
+      case ViewTransitionComponent:
+      case TracingMarkerComponent:
+        // These are created with the fiber.
+        unitOfWork.stateNode = instance;
+        break;
+    }
+    unitOfWork.deletions = null;
+  }
+}
+
+// A provider tells a boundary if its value changed, because what's in the boundary
+// may not have fibers that say what they read. If the provider rendered before the
+// pause, it doesn't do that again.
+function markBoundaryBelowChangedProvider(unitOfWork: Fiber): void {
+  const current = unitOfWork.alternate;
+  if (
+    current !== null &&
+    (current.tag === SuspenseComponent || current.tag === ActivityComponent) &&
+    current.memoizedState !== null &&
+    hasChangedProvider()
+  ) {
+    current.lanes = mergeLanes(current.lanes, entangledRenderLanes);
+  }
+}
+
+// Moves on from a node that was completed before the render was interrupted.
+function completeResumedUnitOfWork(unitOfWork: Fiber): void {
+  if (unitOfWork.sibling !== null) {
+    workInProgress = unitOfWork.sibling;
+  } else {
+    const returnFiber: Fiber = unitOfWork.return as any;
+    workInProgress = returnFiber;
+    completeUnitOfWork(returnFiber);
+  }
+}
+
 function completeUnitOfWork(unitOfWork: Fiber): void {
   // Attempt to complete the current unit of work, then move to the next
   // sibling. If there are no more siblings, return to the parent fiber.
@@ -3490,7 +3777,7 @@ function completeUnitOfWork(unitOfWork: Fiber): void {
       return;
     }
 
-    const siblingFiber = completedWork.sibling;
+    const siblingFiber = stepOverUnchanged(completedWork.sibling);
     if (siblingFiber !== null) {
       // If there is more work to do in this returnFiber, do that next.
       workInProgress = siblingFiber;
@@ -3531,6 +3818,7 @@ function unwindUnitOfWork(unitOfWork: Fiber, skipSiblings: boolean): void {
       // Since we're restarting, remove anything that is not a host effect
       // from the effect tag.
       next.flags &= HostEffectMask;
+      markCaptured(next);
       workInProgress = next;
       return;
     }
@@ -3555,6 +3843,7 @@ function unwindUnitOfWork(unitOfWork: Fiber, skipSiblings: boolean): void {
     // TODO: Once we stop prerendering siblings, instead of resetting the parent
     // of the node being unwound, we should be able to reset node itself as we
     // unwind the stack. Saves an additional null check.
+    markUnwound(incompleteWork, skipSiblings);
     const returnFiber = incompleteWork.return;
     if (returnFiber !== null) {
       // Mark the parent fiber as incomplete and clear its subtree flags.
@@ -3607,6 +3896,8 @@ function completeRoot(
 ): void {
   root.cancelPendingCommit = null;
 
+  const previousRootAboutToCommit = rootAboutToCommit;
+  rootAboutToCommit = root;
   do {
     // `flushPassiveEffects` will call `flushSyncUpdateQueue` at the end, which
     // means `flushPassiveEffects` will sometimes result in additional
@@ -3616,10 +3907,20 @@ function completeRoot(
     // flush synchronous work at the end, to avoid factoring hazards like this.
     flushPendingEffects();
   } while (pendingEffectsStatus !== NO_PENDING_EFFECTS);
+  const isOutdated = rootAboutToCommit !== root;
+  rootAboutToCommit = previousRootAboutToCommit;
   flushRenderPhaseStrictModeWarningsInDEV();
 
   if ((executionContext & (RenderContext | CommitContext)) !== NoContext) {
     throw new Error('Should not already be working.');
+  }
+
+  if (isOutdated) {
+    // An effect of another root updated this one. Nothing else would render
+    // these lanes again, because what they waited for was this commit.
+    markRootPinged(root, lanes);
+    ensureRootIsScheduled(root);
+    return;
   }
 
   if (enableProfilerTimer && enableComponentPerformanceTrack) {
@@ -3818,6 +4119,14 @@ function commitRoot(
   suspendedCommitReason: SuspendedCommitReason, // Profiling-only
   completedRenderEndTime: number, // Profiling-only
 ) {
+  if (enableResumingInterruptedRenders) {
+    root.finishedRender = null;
+  }
+  if (__DEV__ && enablePermanentTree && hasPotentialUseWarnings()) {
+    clearUseWarningsOfRoot(root);
+  }
+  trackChangesOfCommit(root, finishedWork);
+
   // Check which lanes no longer have any work scheduled on them, and mark
   // those as finished.
   let remainingLanes = mergeLanes(finishedWork.lanes, finishedWork.childLanes);
@@ -3851,6 +4160,7 @@ function commitRoot(
     updatedLanes,
     suspendedRetryLanes,
   );
+  releasePausedRendersOnCommit(root);
 
   // Reset this before firing side effects so we can detect recursive updates.
   didIncludeCommitPhaseUpdate = false;
@@ -4149,6 +4459,10 @@ function flushMutationEffects(): void {
   // componentWillUnmount, but before the layout phase, so that the finished
   // work is current during componentDidMount/Update.
   root.current = finishedWork;
+  markTreeUnsettled(finishedWork);
+  if (__DEV__ && enablePermanentTree) {
+    warnIfPermanentFibersPointElsewhereInDEV(finishedWork);
+  }
   pendingEffectsStatus = PENDING_LAYOUT_PHASE;
 
   // It's safe to process the queue of concurrent updates now. These are the
@@ -4504,6 +4818,9 @@ function flushSpawnedWork(): void {
   }
 
   // If layout work was scheduled, flush it now.
+  if (!rootDidHavePassiveEffects && root.current === finishedWork) {
+    settlePermanentTree();
+  }
   flushSyncWorkOnAllRoots();
 
   if (enableSchedulingProfiler) {
@@ -4893,6 +5210,8 @@ function flushPassiveEffectsImpl() {
     );
     finalizeRender(lanes, passiveEffectsEndTime);
   }
+
+  settlePermanentTree();
 
   flushSyncWorkOnAllRoots();
 
@@ -5579,7 +5898,9 @@ function warnAboutRenderPhaseUpdatesInDEV(fiber: Fiber) {
         case ForwardRef:
         case SimpleMemoComponent: {
           const renderingComponentName =
-            (workInProgress && getComponentNameFromFiber(workInProgress)) ||
+            // It isn't always the one that the work loop is at.
+            (currentDebugFiber &&
+              getComponentNameFromFiber(currentDebugFiber)) ||
             'Unknown';
           // Dedupe by the rendering component because it's the one that needs to be fixed.
           const dedupeKey = renderingComponentName;

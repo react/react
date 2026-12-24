@@ -2540,6 +2540,81 @@ describe('ReactFresh', () => {
     }
   });
 
+  it('uses the new version of what was mounting while a transition waits', async () => {
+    if (__DEV__) {
+      let resolve;
+      const promise = new Promise(r => {
+        resolve = r;
+      });
+      let setShow;
+      const Data = () => React.use(promise);
+      const defineHeader = text => {
+        function Header() {
+          return <h1>{text}</h1>;
+        }
+        $RefreshReg$(Header, 'Header');
+        return Header;
+      };
+      const Header = defineHeader('old');
+      const App = () => {
+        const [show, _setShow] = React.useState(false);
+        setShow = _setShow;
+        return show ? (
+          <>
+            <Header />
+            <Data />
+          </>
+        ) : null;
+      };
+      await act(() => root.render(<App />));
+      await act(() => React.startTransition(() => setShow(true)));
+      expect(container.innerHTML).toBe('');
+      await patch(() => defineHeader('new'));
+      await act(() => resolve('data'));
+      expect(container.innerHTML).toBe('<h1>new</h1>data');
+    }
+  });
+
+  it('remounts a component that a waiting transition had rendered', async () => {
+    if (__DEV__) {
+      let resolve;
+      const promise = new Promise(r => {
+        resolve = r;
+      });
+      let setPage;
+      const Data = () => React.use(promise);
+      const defineChild = version => {
+        class Child extends React.Component {
+          render() {
+            return <p>{version + this.props.page}</p>;
+          }
+        }
+        $RefreshReg$(Child, 'Child');
+        return Child;
+      };
+      const Child = defineChild('old');
+      const App = () => {
+        const [page, _setPage] = React.useState(0);
+        setPage = _setPage;
+        return (
+          <div>
+            <Child page={page} />
+            {page === 1 ? <Data /> : null}
+          </div>
+        );
+      };
+      await act(() => root.render(<App />));
+      await act(() => React.startTransition(() => setPage(1)));
+      expect(container.innerHTML).toBe('<div><p>old0</p></div>');
+      await patch(() => defineChild('new'));
+      expect(container.innerHTML).toBe('<div><p>new0</p></div>');
+      await act(() => resolve('data'));
+      expect(container.innerHTML).toBe('<div><p>new1</p>data</div>');
+      await act(() => setPage(2));
+      expect(container.innerHTML).toBe('<div><p>new2</p></div>');
+    }
+  });
+
   it('keeps a valid tree when forcing remount', async () => {
     if (__DEV__) {
       const HelloV1 = prepare(() => {
@@ -4628,6 +4703,40 @@ describe('ReactFresh', () => {
       expect(container.firstChild).toBe(el);
       expect(el.textContent).toBe('1');
       expect(el.style.color).toBe('red');
+    }
+  });
+
+  it('updates what waits behind a fallback', async () => {
+    if (__DEV__) {
+      let resolve;
+      const data = new Promise(_resolve => (resolve = _resolve));
+      const FirstHello = prepare(() => {
+        function Hello() {
+          return <b>old</b>;
+        }
+        $RefreshReg$(Hello, 'Hello');
+        return Hello;
+      });
+      const Data = () => <i>{React.use(data)}</i>;
+      const hello = <FirstHello />;
+      await act(() =>
+        root.render(
+          <React.Suspense fallback="loading">
+            {hello}
+            <Data />
+          </React.Suspense>,
+        ),
+      );
+      expect(container.textContent).toBe('loading');
+      await patch(() => {
+        function Hello() {
+          return <b>new</b>;
+        }
+        $RefreshReg$(Hello, 'Hello');
+        return Hello;
+      });
+      await act(() => resolve(' data'));
+      expect(container.textContent).toBe('new data');
     }
   });
 

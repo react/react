@@ -153,4 +153,121 @@ describe('ReactTestRendererAsync', () => {
     // Only the higher priority properties have been committed
     expect(renderer.toJSON()).toEqual(['A:2', 'B:2']);
   });
+
+  it('does not move what was in an unfinished parent after an interruption', async () => {
+    // This renderer doesn't set canMoveInitialChildren, so when a parent is
+    // created again, everything in it is too.
+    const Row = React.memo(function Row({text}) {
+      Scheduler.log(text);
+      return text;
+    });
+    let setApp;
+    function App() {
+      const [app, _setApp] = React.useState({input: '', page: 0});
+      setApp = _setApp;
+      return (
+        <>
+          {`[${app.input}]`}
+          {app.page === 1 && (
+            <>
+              <div>
+                <Row text="A" />
+              </div>
+              <div>
+                <Row text="B" />
+                <Row text="C" />
+              </div>
+            </>
+          )}
+        </>
+      );
+    }
+    const root = ReactTestRenderer.create(<App />, {
+      unstable_isConcurrent: true,
+    });
+    await waitForAll([]);
+    React.startTransition(() => setApp(app => ({...app, page: 1})));
+    await waitFor(['A', 'B']);
+    root.unstable_flushSync(() => setApp(app => ({...app, input: 'x'})));
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['A', 'C']
+        : ['A', 'B', 'C'],
+    );
+    const [input, first, second] = root.toJSON();
+    expect(input).toBe('[x]');
+    expect(first.children).toEqual(['A']);
+    expect(second.children).toEqual(['B', 'C']);
+  });
+
+  it('updates text that is the only child of an element', async () => {
+    // In this renderer, it isn't a property of the element.
+    let setCount;
+    function App() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return (
+        <div>
+          <b>{'count ' + count}</b>
+          <i>{count}</i>
+        </div>
+      );
+    }
+    const root = ReactTestRenderer.create(<App />, {
+      unstable_isConcurrent: true,
+    });
+    await waitForAll([]);
+    setCount(1);
+    await waitForAll([]);
+    const [b, i] = root.toJSON().children;
+    expect(b.children).toEqual(['count 1']);
+    expect(i.children).toEqual(['1']);
+  });
+
+  it('finds everything on the screen while effects run', async () => {
+    let root = null;
+    let setCount;
+    const seen = [];
+    const texts = tree =>
+      typeof tree === 'string'
+        ? [tree]
+        : (Array.isArray(tree) ? tree : [tree.rendered]).flatMap(texts);
+    function Counter() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      React.useLayoutEffect(() => {
+        if (root !== null) {
+          seen.push({
+            elements: root.root.findAllByType('i').map(i => i.children),
+            tree: texts(root.toTree()),
+          });
+        }
+      });
+      return <i>{'count ' + count}</i>;
+    }
+    function App() {
+      return (
+        <div>
+          <i>before</i>
+          <Counter />
+          <i>after</i>
+        </div>
+      );
+    }
+    root = ReactTestRenderer.create(<App />, {unstable_isConcurrent: true});
+    await waitForAll([]);
+    const before = root.root.findAllByType('i');
+    seen.length = 0;
+    setCount(1);
+    await waitForAll([]);
+    expect(seen).toEqual([
+      {
+        elements: [['before'], ['count 1'], ['after']],
+        tree: ['before', 'count 1', 'after'],
+      },
+    ]);
+    const after = root.root.findAllByType('i');
+    expect(after.length).toBe(3);
+    after.forEach((instance, i) => expect(instance).toBe(before[i]));
+  });
 });

@@ -250,15 +250,19 @@ describe('ReactCache', () => {
       'Promise resolved [2]',
       ...(gate('alwaysThrottleRetries') ? [] : ['Promise resolved [3]']),
     ]);
+    // If a render continues, what has finished isn't rendered again.
+    const isResuming = gate('enableResumingInterruptedRenders');
     await waitForAll([
-      1,
+      ...(isResuming ? [] : [1]),
       2,
       ...(gate('alwaysThrottleRetries') ? ['Suspend! [3]'] : [3]),
     ]);
 
     jest.advanceTimersByTime(100);
     assertLog(gate('alwaysThrottleRetries') ? ['Promise resolved [3]'] : []);
-    await waitForAll(gate('alwaysThrottleRetries') ? [1, 2, 3] : []);
+    await waitForAll(
+      gate('alwaysThrottleRetries') ? [...(isResuming ? [] : [1, 2]), 3] : [],
+    );
 
     await act(() => jest.advanceTimersByTime(100));
     expect(root).toMatchRenderedOutput('123');

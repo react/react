@@ -584,7 +584,13 @@ describe('useMemoCache()', () => {
     await act(() => setInput('hi!'));
 
     // Once the input has updated, we go back to rendering the transition.
-    if (gate(flags => flags.enableNoCloningMemoCache)) {
+    if (
+      gate(
+        flags =>
+          flags.enableNoCloningMemoCache ||
+          flags.enableResumingInterruptedRenders,
+      )
+    ) {
       // We did not have process the first chunk again. We reused the
       // computation from the earlier attempt.
       assertLog(['Suspend! [chunkB]']);
@@ -603,7 +609,13 @@ describe('useMemoCache()', () => {
 
     // Finish loading the data.
     await act(() => updatedChunkB.resolve('B2'));
-    if (gate(flags => flags.enableNoCloningMemoCache)) {
+    if (
+      gate(
+        flags =>
+          flags.enableNoCloningMemoCache ||
+          flags.enableResumingInterruptedRenders,
+      )
+    ) {
       // We did not have process the first chunk again. We reused the
       // computation from the earlier attempt.
       assertLog([]);
@@ -612,7 +624,8 @@ describe('useMemoCache()', () => {
       // must process the first chunk again.
       //
       // That's three total times we've processed the first chunk, compared to
-      // just once when enableNoCloningMemoCache is on.
+      // just once when enableNoCloningMemoCache is on, or if the interrupted
+      // render continues.
       assertLog(['Some expensive processing... [A2]']);
     }
     expect(root).toMatchRenderedOutput(
@@ -621,6 +634,55 @@ describe('useMemoCache()', () => {
         <div>Data: A2B2</div>
       </>,
     );
+  });
+
+  it('does not keep callbacks from an interrupted attempt to mount', async () => {
+    let resolve;
+    const data = new Promise(_resolve => {
+      resolve = _resolve;
+    });
+    let increment;
+    function Counter() {
+      const $ = useMemoCache(1);
+      const [count, setCount] = useState(0);
+      let callback;
+      // The compiler knows that setCount never changes, so it doesn't compare it.
+      if ($[0] === MemoCacheSentinel) {
+        callback = () => setCount(c => c + 1);
+        $[0] = callback;
+      } else {
+        callback = $[0];
+      }
+      increment = callback;
+      const text = React.use(data);
+      return text + count;
+    }
+    let setInput;
+    let setPage;
+    function Input() {
+      const [input, _setInput] = useState('');
+      setInput = _setInput;
+      return input;
+    }
+    function App() {
+      const [page, _setPage] = useState(0);
+      setPage = _setPage;
+      return (
+        <>
+          <Input />
+          {page === 0 ? 'Home' : <Counter />}
+        </>
+      );
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    await act(() => React.startTransition(() => setPage(1)));
+    // This interrupts the transition, so the state of the counter is created again.
+    await act(() => setInput('hi! '));
+    await act(() => resolve('Count: '));
+    expect(root).toMatchRenderedOutput('hi! Count: 0');
+    await act(() => increment());
+    expect(root).toMatchRenderedOutput('hi! Count: 1');
   });
 
   it('(repro) infinite renders when used with setState during render', async () => {

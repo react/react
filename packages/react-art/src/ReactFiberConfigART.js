@@ -411,6 +411,12 @@ export const isPrimaryRenderer = false;
 
 // The ART renderer shouldn't trigger missing act() warnings
 export const warnsIfNotActing = false;
+export function canMoveInitialChildren(type: string): boolean {
+  return false;
+}
+export function canSkipUpdate(type: string): boolean {
+  return false;
+}
 
 export const supportsMutation: boolean = true;
 

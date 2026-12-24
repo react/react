@@ -27,6 +27,7 @@ import {
 import {resolveEventType, resolveEventTimeStamp} from './ReactFiberConfig';
 
 import {
+  enableResumingInterruptedRenders,
   enableProfilerCommitHooks,
   enableProfilerNestedUpdatePhase,
   enableProfilerTimer,
@@ -592,6 +593,46 @@ export function startProfilerTimer(fiber: Fiber): void {
 
   if ((fiber.actualStartTime as any as number) < 0) {
     fiber.actualStartTime = profilerStartTime;
+  }
+}
+
+// How long a fiber itself took, without what completing it added for its children. If
+// it completes again after a pause, they are added again.
+const ownDurations: WeakMap<Fiber, number> = new WeakMap();
+
+export function rememberOwnDuration(fiber: Fiber): void {
+  if (enableProfilerTimer && enableResumingInterruptedRenders) {
+    ownDurations.set(fiber, fiber.actualDuration as any);
+  }
+}
+
+export function resetToOwnDuration(fiber: Fiber): void {
+  if (enableProfilerTimer && enableResumingInterruptedRenders) {
+    const duration = ownDurations.get(fiber);
+    if (duration !== undefined) {
+      fiber.actualDuration = duration;
+      ownDurations.delete(fiber);
+    }
+  }
+}
+
+// What it rendered before the pause isn't used, so that time doesn't count.
+export function resetDuration(fiber: Fiber): void {
+  if (enableProfilerTimer && enableResumingInterruptedRenders) {
+    fiber.actualDuration = -0;
+    fiber.actualStartTime = -1.1;
+    ownDurations.delete(fiber);
+  }
+}
+
+export function getProfilerTime(): number {
+  return now();
+}
+
+// Something else rendered while this timer was running, and has its own duration.
+export function excludeFromProfilerTimer(duration: number): void {
+  if (enableProfilerTimer && profilerStartTime >= 0) {
+    profilerStartTime += duration;
   }
 }
 

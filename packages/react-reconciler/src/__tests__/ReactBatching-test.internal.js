@@ -114,7 +114,7 @@ describe('ReactBlockingMode', () => {
       'Suspend! [B]',
       'Loading...',
       // pre-warming
-      'A',
+      ...(gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['A']),
       'Suspend! [B]',
       'C',
     ]);
@@ -124,7 +124,11 @@ describe('ReactBlockingMode', () => {
     expect(root).toMatchRenderedOutput('Loading...');
 
     await act(() => jest.advanceTimersByTime(1000));
-    assertLog(['Promise resolved [B]', 'A', 'B', 'C']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Promise resolved [B]', 'B']
+        : ['Promise resolved [B]', 'A', 'B', 'C'],
+    );
     expect(root).toMatchRenderedOutput(
       <>
         <span>A</span>

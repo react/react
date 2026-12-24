@@ -96,6 +96,37 @@ describe('react-devtools-facade', () => {
     expect(tree.find(n => n.name === 'App')).toBeDefined();
   });
 
+  it('findComponents returns what is on the screen of every root while effects run', () => {
+    const tools = createTools(facade);
+    const seen = [];
+    let isReady = false;
+    function Page({isNew}) {
+      React.useLayoutEffect(() => {
+        if (isReady) {
+          const [first, second] = tools.findComponents('Page').results;
+          seen.push(
+            [first, second].map(
+              page => tools.getComponentByUid(page.firstChild).name,
+            ),
+          );
+        }
+      });
+      return isNew ? <i /> : <b />;
+    }
+    const first = ReactDOMClient.createRoot(container);
+    const second = ReactDOMClient.createRoot(document.createElement('div'));
+    act(() => first.render(<Page />));
+    act(() => second.render(<Page />));
+
+    isReady = true;
+    act(() => first.render(<Page isNew={true} />));
+    act(() => second.render(<Page isNew={true} />));
+    expect(seen).toEqual([
+      ['i', 'b'],
+      ['i', 'i'],
+    ]);
+  });
+
   it('an attached facade tracks later commits and profiles them', () => {
     function Counter({count}) {
       return <div>{'n:' + count}</div>;
@@ -2181,13 +2212,13 @@ describe('react-devtools-facade', () => {
     });
 
     it('getCommitReport returns commit metadata and the full component set', () => {
-      function Child() {
-        return <span>child</span>;
+      function Child({count}) {
+        return <span>{count}</span>;
       }
       function Counter({count}) {
         return (
           <div>
-            <Child />
+            <Child count={count} />
             {count}
           </div>
         );
@@ -2228,6 +2259,43 @@ describe('react-devtools-facade', () => {
         expect(isDuration(c.actualDuration)).toBe(true);
         expect(isDuration(c.selfDuration)).toBe(true);
       });
+    });
+
+    it('getCommitReport recognizes a component that rendered again', () => {
+      const setCount = {};
+      const Row = React.memo(function Row({name}) {
+        const [count, _setCount] = React.useState(0);
+        setCount[name] = _setCount;
+        return <span>{count}</span>;
+      });
+      function Table() {
+        return (
+          <div>
+            <Row name="a" />
+            <Row name="b" />
+            <Row name="c" />
+          </div>
+        );
+      }
+      const root = ReactDOMClient.createRoot(container);
+      act(() => root.render(<Table />));
+
+      startProfiling('partial-trace');
+      act(() => setCount.b(1));
+      act(() => setCount.b(2));
+      stopProfiling();
+
+      // Elements aside, only the row that changed has rendered.
+      const reports = [0, 1].map(index =>
+        getCommitReport('partial-trace', index).components.filter(
+          component => component.type !== 'host',
+        ),
+      );
+      expect(reports.map(report => report.map(row => row.name))).toEqual([
+        ['Memo(Row)'],
+        ['Memo(Row)'],
+      ]);
+      expect(reports[0][0].uid).toBe(reports[1][0].uid);
     });
 
     it('getCommitReport sorts components by actualDuration descending', () => {

@@ -10,6 +10,7 @@
 'use strict';
 
 let React;
+let ReactDOM;
 let ReactDOMClient;
 let Activity;
 let Suspense;
@@ -27,6 +28,7 @@ describe('ReactDOMViewTransition', () => {
   beforeEach(() => {
     jest.resetModules();
     React = require('react');
+    ReactDOM = require('react-dom');
     ReactDOMClient = require('react-dom/client');
     Scheduler = require('scheduler');
     act = require('internal-test-utils').act;
@@ -1914,6 +1916,443 @@ describe('ReactDOMViewTransition', () => {
       });
 
       expect(onParentExitNested).toHaveBeenCalledTimes(1);
+    });
+
+    async function expectSiblingsToAnimate(kind) {
+      const names = [];
+      const startViewTransition = document.startViewTransition;
+      document.startViewTransition = function (options) {
+        names.push(
+          Array.from(container.querySelectorAll('i'), element => [
+            element.textContent,
+            !!element.style.viewTransitionName,
+          ]),
+        );
+        return startViewTransition(options);
+      };
+      let setText;
+      function Changes() {
+        const [text, _setText] = React.useState('short');
+        setText = _setText;
+        const deferred = React.useDeferredValue(text);
+        return <p>{kind === 'a transition' ? text : deferred}</p>;
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <div>
+            <ViewTransition>
+              <Changes />
+            </ViewTransition>
+            <section>
+              <ViewTransition>
+                <i>nested</i>
+              </ViewTransition>
+            </section>
+            <ViewTransition>
+              <i>sibling</i>
+            </ViewTransition>
+          </div>,
+        ),
+      );
+      await act(() => {
+        if (kind === 'a transition') {
+          startTransition(() => setText('much longer'));
+        } else {
+          setText('much longer');
+        }
+      });
+      expect(container.querySelector('p').textContent).toBe('much longer');
+      expect(names).toEqual([
+        [
+          ['nested', true],
+          ['sibling', true],
+        ],
+      ]);
+    }
+
+    // @gate enableViewTransition
+    it('animates siblings that did not change, because they may move, in a transition', async () => {
+      await expectSiblingsToAnimate('a transition');
+    });
+
+    // @gate enableViewTransition
+    it('animates siblings that did not change, because they may move, in a deferred value', async () => {
+      await expectSiblingsToAnimate('a deferred value');
+    });
+
+    // In jsdom, these are empty. Then every element looks like it clips its content, and
+    // that's always animated.
+    function mockStyles() {
+      const spy = jest.spyOn(window, 'getComputedStyle').mockReturnValue({
+        position: 'static',
+        clipPath: 'none',
+        overflow: 'visible',
+        filter: 'none',
+        mask: 'none',
+        borderRadius: '0px',
+      });
+      return () => spy.mockRestore();
+    }
+
+    // @gate enableViewTransition
+    it('animates what renders the same if it moves', async () => {
+      const restoreStyles = mockStyles();
+      // Everything is below the text that comes before it.
+      Element.prototype.getBoundingClientRect = function () {
+        const range = document.createRange();
+        range.setStart(container, 0);
+        if (container.contains(this)) {
+          range.setEndBefore(this);
+        }
+        return new DOMRect(0, range.toString().length * 10, 100, 20);
+      };
+      const onUpdate = jest.fn();
+      const Content = () => (
+        <section>
+          <ViewTransition onUpdate={onUpdate}>
+            <i>
+              <u />
+            </i>
+          </ViewTransition>
+        </section>
+      );
+      let setText;
+      function App() {
+        const [text, _setText] = React.useState('short');
+        setText = _setText;
+        return (
+          <div>
+            <p>{text}</p>
+            <Content />
+          </div>
+        );
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+      await act(() => startTransition(() => setText('much longer')));
+      expect(container.textContent).toBe('much longer');
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+      restoreStyles();
+    });
+
+    it('does not start a view transition if only the state of a component changed', async () => {
+      if (!gate(flags => flags.enableViewTransition)) {
+        // It never starts one then.
+        return;
+      }
+      const start = jest.fn(document.startViewTransition);
+      document.startViewTransition = start;
+      const Context = React.createContext(0);
+      const same = <i key="same">same</i>;
+      let setState;
+      function Outer() {
+        const [state, _setState] = React.useState(0);
+        setState = _setState;
+        Scheduler.log(state);
+        return [<Context key="context" value={state} />, same];
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <ViewTransition>
+            <p>
+              <Outer />
+            </p>
+          </ViewTransition>,
+        ),
+      );
+      assertLog([0]);
+      start.mockClear();
+      await act(() => startTransition(() => setState(1)));
+      assertLog([1]);
+      expect(start).toHaveBeenCalledTimes(0);
+    });
+
+    // The view transitions that start after something was updated twice.
+    async function countStarts(render, update) {
+      const start = jest.fn(document.startViewTransition);
+      document.startViewTransition = start;
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(render()));
+      start.mockClear();
+      Scheduler.unstable_clearLog();
+      await update();
+      return start.mock.calls.length;
+    }
+
+    it('does not start a view transition if a boundary retries and is the same', async () => {
+      if (!gate(flags => flags.enableViewTransition)) {
+        return;
+      }
+      let setState;
+      let resolve;
+      const promise = new Promise(r => (resolve = r));
+      const Data = () => {
+        React.use(promise);
+        return null;
+      };
+      const Content = React.memo(({isWaiting}) => (
+        <ViewTransition>
+          <p>
+            <Suspense fallback="loading">
+              <i>
+                <u />
+              </i>
+              {isWaiting ? <Data /> : null}
+            </Suspense>
+          </p>
+        </ViewTransition>
+      ));
+      function App() {
+        const [state, _setState] = React.useState(0);
+        setState = _setState;
+        return <Content isWaiting={state === 1} version={state} />;
+      }
+      const count = await countStarts(
+        () => <App />,
+        async () => {
+          await act(() => setState(1));
+          expect(container.textContent).toBe('loading');
+          await act(() => setState(2));
+          // This one goes through the list.
+          await act(() => setState(3));
+          expect(container.textContent).toBe('');
+          document.startViewTransition.mockClear();
+          await act(() => resolve());
+        },
+      );
+      expect(count).toBe(0);
+    });
+
+    it('does not start a view transition for an update to what was removed', async () => {
+      if (!gate(flags => flags.enableViewTransition)) {
+        return;
+      }
+      let setShown;
+      let setRemoved;
+      const Removed = () => {
+        const [state, setState] = React.useState(0);
+        setRemoved = setState;
+        return <u title={state} />;
+      };
+      const Shown = () => {
+        const [shown, setState] = React.useState(true);
+        setShown = setState;
+        return <p>{shown ? <Removed /> : null}</p>;
+      };
+      const Later = () => {
+        Scheduler.log('Later');
+        return null;
+      };
+      let setLater;
+      const Laters = () => {
+        const [state, setState] = React.useState(0);
+        setLater = setState;
+        return [
+          <Later key="1" state={state} />,
+          <Later key="2" state={state} />,
+        ];
+      };
+      const count = await countStarts(
+        () => (
+          <>
+            <section>
+              <Shown />
+              <div>
+                <ViewTransition>
+                  <i>same</i>
+                </ViewTransition>
+              </div>
+            </section>
+            <Laters />
+          </>
+        ),
+        async () => {
+          const {waitFor} = require('internal-test-utils');
+          startTransition(() => {
+            setRemoved(1);
+            setLater(1);
+          });
+          await waitFor(['Later']);
+          ReactDOM.flushSync(() => setShown(false));
+          Scheduler.unstable_flushAllWithoutAsserting();
+          Scheduler.unstable_clearLog();
+        },
+      );
+      expect(count).toBe(0);
+    });
+
+    async function expectNameForEachElement(where) {
+      if (!gate(flags => flags.enableViewTransition)) {
+        return;
+      }
+      const names = [];
+      const collect = () =>
+        names.push(
+          Array.from(
+            document.querySelectorAll('h1, p'),
+            element => element.style.viewTransitionName,
+          ).filter(name => name !== '' && name !== 'none'),
+        );
+      const startViewTransition = document.startViewTransition;
+      document.startViewTransition = function (options) {
+        collect();
+        const transition = startViewTransition(options);
+        collect();
+        return transition;
+      };
+      let setText;
+      function Header() {
+        return <h1>Title</h1>;
+      }
+      function Body() {
+        const [text, _setText] = React.useState('short');
+        setText = _setText;
+        return <p>{text}</p>;
+      }
+      function Card() {
+        return (
+          <>
+            <Header />
+            <Body />
+          </>
+        );
+      }
+      const root = ReactDOMClient.createRoot(
+        where === 'document' ? document : container,
+      );
+      const portal = document.createElement('div');
+      document.body.appendChild(portal);
+      await act(() =>
+        root.render(
+          where === 'document' ? (
+            <html>
+              <head />
+              <ViewTransition name="card">
+                <body>
+                  <Card />
+                </body>
+              </ViewTransition>
+            </html>
+          ) : (
+            <ViewTransition name="card">
+              {where === 'portal' ? (
+                ReactDOM.createPortal(<Card />, portal)
+              ) : (
+                <Card />
+              )}
+            </ViewTransition>
+          ),
+        ),
+      );
+      await act(() => startTransition(() => setText('much longer')));
+      expect(names.length).toBe(2);
+      expect(names[0]).toEqual(['card', 'card_1']);
+      // The same one can't be there twice.
+      expect(new Set(names[1]).size).toBe(names[1].length);
+      expect(names[1]).toEqual(names[0]);
+
+      await act(() => root.unmount());
+      portal.remove();
+      document.body.appendChild(container);
+    }
+
+    it('gives each element of a component its own name', async () => {
+      await expectNameForEachElement('root');
+    });
+
+    it('gives each element of a component in a portal its own name', async () => {
+      await expectNameForEachElement('portal');
+    });
+
+    it('gives each element of a component in the body its own name', async () => {
+      await expectNameForEachElement('document');
+    });
+
+    it('does not warn about a name that is only used once', async () => {
+      if (!gate(flags => flags.enableViewTransition)) {
+        return;
+      }
+      function Child() {
+        React.useLayoutEffect(() => {});
+        return <p />;
+      }
+      function App({mode, name}) {
+        return (
+          <React.Activity mode={mode}>
+            <ViewTransition name={name}>
+              <Child />
+            </ViewTransition>
+          </React.Activity>
+        );
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App mode="visible" name="hero" />));
+      await act(() => root.render(<App mode="hidden" name="hero" />));
+      await act(() => root.render(<App mode="visible" name="hero" />));
+      await act(() => root.render(<App mode="visible" name="hero" />));
+      await act(() => root.render(<App mode="visible" name="other" />));
+      await act(() => root.render(<App mode="visible" name="other" />));
+      // act fails if something was logged.
+      expect(container.querySelectorAll('p').length).toBe(1);
+    });
+
+    // @gate enableGestureTransition
+    it('clones siblings that did not change for a gesture', async () => {
+      Element.prototype.animate = () => ({
+        pause() {},
+        cancel() {},
+        finished: Promise.resolve(),
+      });
+      const clones = [];
+      document.startViewTransition = function ({update}) {
+        // The clone is on the screen for the snapshot.
+        clones.push(
+          Array.from(
+            document.querySelectorAll('main'),
+            element => element.textContent,
+          ),
+        );
+        update();
+        return {
+          ready: Promise.resolve(),
+          finished: Promise.resolve(),
+          skipTransition() {},
+        };
+      };
+      let setPage;
+      function Page() {
+        const [page, _setPage] = React.useOptimistic('A');
+        setPage = _setPage;
+        return <b>{page}</b>;
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <main>
+            <h1>Title</h1>
+            <ViewTransition>
+              <div>
+                <i>before</i>
+                <Page />
+                <i>after</i>
+              </div>
+            </ViewTransition>
+          </main>,
+        ),
+      );
+      expect(container.textContent).toBe('TitlebeforeAafter');
+      let cancel;
+      await act(() => {
+        cancel = React.unstable_startGestureTransition(
+          {currentTime: 0, animate: () => () => {}},
+          () => setPage('B'),
+        );
+      });
+      expect(clones[0]).toContain('TitlebeforeBafter');
+      await act(() => cancel());
+      expect(container.textContent).toBe('TitlebeforeAafter');
     });
 
     describe('skipped transitions', () => {

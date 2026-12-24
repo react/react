@@ -18,6 +18,7 @@ import type {Lanes} from './ReactFiberLane';
 import type {TransitionStatus} from './ReactFiberConfig';
 import type {Hook} from './ReactFiberHooks';
 
+import {enablePermanentTree} from 'shared/ReactFeatureFlags';
 import {isPrimaryRenderer, HostTransitionContext} from './ReactFiberConfig';
 import {createCursor, push, pop} from './ReactFiberStack';
 import {
@@ -25,7 +26,17 @@ import {
   DehydratedFragment,
   SuspenseComponent,
 } from './ReactWorkTags';
-import {NoLanes, isSubsetOfLanes, mergeLanes} from './ReactFiberLane';
+import {
+  NoLanes,
+  addChildLanesToNode,
+  addLanesToNode,
+  includesSomeLane,
+} from './ReactFiberLane';
+import {
+  forgetChildWithWork,
+  getParentOfChildren,
+  getPermanentFiber,
+} from './ReactFiberPermanentFiber';
 import {
   NoFlags,
   DidPropagateContext,
@@ -79,11 +90,46 @@ export function exitDisallowedContextReadInDEV(): void {
   }
 }
 
+// How many of the providers on the stack have a different value than before.
+let changedProviders: number = 0;
+
+function didProviderChange(providerFiber: Fiber): boolean {
+  const current = providerFiber.alternate;
+  return (
+    current !== null &&
+    providerFiber.tag === ContextProvider &&
+    !is(current.memoizedProps.value, providerFiber.pendingProps.value)
+  );
+}
+
+// Whether something above has a different value than before that a component
+// could read. Then all children have to be visited, to find out if they do.
+export function hasChangedProvider(): boolean {
+  return changedProviders > 0 || didHostTransitionChange();
+}
+
+function didHostTransitionChange(): boolean {
+  const provider = getHostTransitionProvider();
+  if (provider === null) {
+    return false;
+  }
+  const current = provider.alternate;
+  if (current === null) {
+    return false;
+  }
+  const oldStateHook: Hook = current.memoizedState;
+  const newStateHook: Hook = provider.memoizedState;
+  return oldStateHook.memoizedState !== newStateHook.memoizedState;
+}
+
 export function pushProvider<T>(
   providerFiber: Fiber,
   context: ReactContext<T>,
   nextValue: T,
 ): void {
+  if (enablePermanentTree && didProviderChange(providerFiber)) {
+    changedProviders++;
+  }
   // $FlowFixMe[constant-condition]
   if (isPrimaryRenderer) {
     push(valueCursor, context._currentValue, providerFiber);
@@ -130,6 +176,9 @@ export function popProvider(
   context: ReactContext<any>,
   providerFiber: Fiber,
 ): void {
+  if (enablePermanentTree && didProviderChange(providerFiber)) {
+    changedProviders--;
+  }
   const currentValue = valueCursor.current;
 
   // $FlowFixMe[constant-condition]
@@ -160,25 +209,11 @@ export function scheduleContextWorkOnParentPath(
   // Update the child lanes of all the ancestors, including the alternates.
   let node = parent;
   while (node !== null) {
-    const alternate = node.alternate;
-    if (!isSubsetOfLanes(node.childLanes, renderLanes)) {
-      node.childLanes = mergeLanes(node.childLanes, renderLanes);
-      if (alternate !== null) {
-        alternate.childLanes = mergeLanes(alternate.childLanes, renderLanes);
-      }
-    } else if (
-      alternate !== null &&
-      !isSubsetOfLanes(alternate.childLanes, renderLanes)
-    ) {
-      alternate.childLanes = mergeLanes(alternate.childLanes, renderLanes);
-    } else {
-      // Neither alternate was updated.
-      // Normally, this would mean that the rest of the
-      // ancestor path already has sufficient priority.
-      // However, this is not necessarily true inside offscreen
-      // or fallback trees because childLanes may be inconsistent
-      // with the surroundings. This is why we continue the loop.
-    }
+    // It may already have these lanes because of another child.
+    forgetChildWithWork(getPermanentFiber(node));
+    // Even if this node already has them, its parents may not. childLanes can be
+    // inconsistent with the surroundings inside of offscreen or fallback trees.
+    addChildLanesToNode(node, renderLanes);
     if (node === propagationRoot) {
       break;
     }
@@ -194,6 +229,16 @@ export function scheduleContextWorkOnParentPath(
   }
 }
 
+// Marks a node that has to be worked on because of a context, and its parents.
+export function scheduleContextWorkOnFiber(
+  fiber: Fiber,
+  renderLanes: Lanes,
+  propagationRoot: Fiber,
+): void {
+  addLanesToNode(fiber, renderLanes);
+  scheduleContextWorkOnParentPath(fiber.return, renderLanes, propagationRoot);
+}
+
 function propagateContextChanges<T>(
   workInProgress: Fiber,
   contexts: Array<any>,
@@ -201,9 +246,11 @@ function propagateContextChanges<T>(
   forcePropagateEntireTree: boolean,
 ): void {
   let fiber = workInProgress.child;
+  // If the children are still the permanent ones, so is their parent.
+  const parent = getParentOfChildren(workInProgress);
   if (fiber !== null) {
     // Set the return pointer of the child to the work-in-progress fiber.
-    fiber.return = workInProgress;
+    fiber.return = parent;
   }
   while (fiber !== null) {
     let nextFiber;
@@ -232,16 +279,7 @@ function propagateContextChanges<T>(
             // could add back a dirty flag as an optimization to avoid double
             // checking, but until we have selectors it's not really worth
             // the trouble.
-            consumer.lanes = mergeLanes(consumer.lanes, renderLanes);
-            const alternate = consumer.alternate;
-            if (alternate !== null) {
-              alternate.lanes = mergeLanes(alternate.lanes, renderLanes);
-            }
-            scheduleContextWorkOnParentPath(
-              consumer.return,
-              renderLanes,
-              workInProgress,
-            );
+            scheduleContextWorkOnFiber(consumer, renderLanes, parent);
 
             if (!forcePropagateEntireTree) {
               // During lazy propagation, when we find a match, we can defer
@@ -270,20 +308,12 @@ function propagateContextChanges<T>(
         );
       }
 
-      parentSuspense.lanes = mergeLanes(parentSuspense.lanes, renderLanes);
-      const alternate = parentSuspense.alternate;
-      if (alternate !== null) {
-        alternate.lanes = mergeLanes(alternate.lanes, renderLanes);
-      }
+      addLanesToNode(parentSuspense, renderLanes);
       // This is intentionally passing this fiber as the parent
       // because we want to schedule this fiber as having work
       // on its children. We'll use the childLanes on
       // this fiber to indicate that a context has changed.
-      scheduleContextWorkOnParentPath(
-        parentSuspense,
-        renderLanes,
-        workInProgress,
-      );
+      scheduleContextWorkOnParentPath(parentSuspense, renderLanes, parent);
       nextFiber = null;
     } else if (
       fiber.tag === SuspenseComponent &&
@@ -297,16 +327,7 @@ function propagateContextChanges<T>(
       // Mark the Suspense boundary itself for retry. When it re-renders, it
       // will re-mount the primary children, which will read the updated
       // context value.
-      fiber.lanes = mergeLanes(fiber.lanes, renderLanes);
-      const alternate = fiber.alternate;
-      if (alternate !== null) {
-        alternate.lanes = mergeLanes(alternate.lanes, renderLanes);
-      }
-      scheduleContextWorkOnParentPath(
-        fiber.return,
-        renderLanes,
-        workInProgress,
-      );
+      scheduleContextWorkOnFiber(fiber, renderLanes, parent);
       // If the primary children were already mounted when they suspended,
       // their fibers are still in the tree, hidden, and they are not
       // re-mounted when the boundary re-renders. Traverse down into them,
@@ -318,13 +339,29 @@ function propagateContextChanges<T>(
     }
 
     if (nextFiber !== null) {
+      const childrenParent = getParentOfChildren(fiber);
+      if (childrenParent !== fiber) {
+        propagateContextChanges(
+          childrenParent,
+          contexts,
+          renderLanes,
+          forcePropagateEntireTree,
+        );
+        if (includesSomeLane(childrenParent.childLanes, renderLanes)) {
+          scheduleContextWorkOnParentPath(fiber, renderLanes, parent);
+        }
+        nextFiber = null;
+      }
+    }
+
+    if (nextFiber !== null) {
       // Set the return pointer of the child to the work-in-progress fiber.
       nextFiber.return = fiber;
     } else {
       // No child. Traverse to next sibling.
       nextFiber = fiber;
       while (nextFiber !== null) {
-        if (nextFiber === workInProgress) {
+        if (nextFiber === parent) {
           // We're back to the root of this subtree. Exit.
           nextFiber = null;
           break;

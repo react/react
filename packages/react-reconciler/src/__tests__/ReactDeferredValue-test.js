@@ -663,7 +663,11 @@ describe('ReactDeferredValue', () => {
       await act(() => {
         resolveText('Sibling: Final');
       });
-      assertLog(['Final', 'Sibling: Final']);
+      assertLog(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['Sibling: Final']
+          : ['Final', 'Sibling: Final'],
+      );
       expect(root).toMatchRenderedOutput('Final Sibling: Final');
     },
   );
@@ -1225,18 +1229,29 @@ describe('ReactDeferredValue', () => {
     resolveText('B:updated');
 
     await act(() => setValue('updated'));
-    assertLog([
-      // Sync render defers the value.
-      'A:initial',
-      'B: initial',
-      // Deferred render: A suspends, then Sibling resolves A mid-render.
-      'Suspend! [A:updated]',
-      'B: updated',
-      'Loading...',
-      // React retries and the deferred value catches up.
-      'A:updated',
-      'B: updated',
-    ]);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? [
+            'A:initial',
+            'B: initial',
+            'Suspend! [A:updated]',
+            'B: updated',
+            'Loading...',
+            'A:updated',
+          ]
+        : [
+            // Sync render defers the value.
+            'A:initial',
+            'B: initial',
+            // Deferred render: A suspends, then Sibling resolves A mid-render.
+            'Suspend! [A:updated]',
+            'B: updated',
+            'Loading...',
+            // React retries and the deferred value catches up.
+            'A:updated',
+            'B: updated',
+          ],
+    );
     expect(root).toMatchRenderedOutput('A:updatedupdated');
   });
 
@@ -1292,7 +1307,11 @@ describe('ReactDeferredValue', () => {
 
     await act(() => resolveText('B'));
     if (gate(flags => flags.alwaysThrottleRetries)) {
-      assertLog(['Initial', 'B', 'Final']);
+      assertLog(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['B', 'Final']
+          : ['Initial', 'B', 'Final'],
+      );
     } else {
       // The deferred task is the render waiting for B, with the final value.
       assertLog(['Final', 'B']);
@@ -1380,5 +1399,87 @@ describe('ReactDeferredValue', () => {
     await act(() => resolveText('B'));
     assertLog(['Final']);
     expect(root).toMatchRenderedOutput('Final');
+  });
+
+  it("doesn't keep rendering while an update and its deferred render wait for data", async () => {
+    const data = new Map();
+    function load(text) {
+      if (!data.has(text)) {
+        let resolve;
+        const promise = new Promise(r => (resolve = r));
+        data.set(text, {promise, resolve: () => resolve(text)});
+      }
+      return data.get(text);
+    }
+
+    const setText = {};
+    function AsyncState({name}) {
+      const [text, set] = useState(name + '1');
+      setText[name] = set;
+      return React.use(load(text).promise);
+    }
+
+    let setValue;
+    function App() {
+      const [value, set] = useState(1);
+      setValue = set;
+      return (
+        <>
+          {'Deferred: ' + useDeferredValue(value)}
+          <AsyncState name="A" />
+          <AsyncState name="B" />
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    load('A1').resolve();
+    load('B1').resolve();
+    await act(() => startTransition(() => root.render(<App />)));
+    expect(root).toMatchRenderedOutput('Deferred: 1A1B1');
+
+    ReactNoop.flushSync(() => {
+      setValue(2);
+      setText.A('A2');
+      setText.B('B2');
+    });
+    startTransition(() => setText.A('A3'));
+
+    // There's no boundary, so nothing can commit until data arrives. Until
+    // then, there's nothing to do once everything was attempted.
+    await waitForAll([]);
+    expect(root).toMatchRenderedOutput('Deferred: 1A1B1');
+
+    await act(() => {
+      load('A2').resolve();
+      load('A3').resolve();
+      load('B2').resolve();
+    });
+    expect(root).toMatchRenderedOutput('Deferred: 2A3B2');
+  });
+
+  it('defers a value that comes from the parent', async () => {
+    let setQuery;
+    function App() {
+      const [query, _setQuery] = useState('a');
+      setQuery = _setQuery;
+      return (
+        <div>
+          <Results query={query} />
+        </div>
+      );
+    }
+    function Results({query}) {
+      return <Text text={useDeferredValue(query)} />;
+    }
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['a']);
+    await act(() => setQuery('b'));
+    assertLog(['a', 'b']);
+    expect(root).toMatchRenderedOutput(<div>b</div>);
+    await act(() => setQuery('c'));
+    assertLog(['b', 'c']);
+    expect(root).toMatchRenderedOutput(<div>c</div>);
   });
 });

@@ -1177,8 +1177,10 @@ describe('ReactDOMServerSelectiveHydrationActivity', () => {
         // As long as they both happen before the Idle update.
         'B',
         'b',
-        // Begin the Idle update again.
-        'App',
+        // Begin the Idle update again, or continue it.
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['App']),
         'AA',
         'aa',
         'Commit',
@@ -1484,7 +1486,15 @@ describe('ReactDOMServerSelectiveHydrationActivity', () => {
 
       dispatchClickEvent(spanA);
       assertLog(['A']);
-      await waitForAll(['App', 'AA', 'DefaultContext', 'Commit']);
+      await waitForAll([
+        // The update continues after the hydration.
+        ...(gate(flags => flags.enableResumingInterruptedRenders)
+          ? []
+          : ['App']),
+        'AA',
+        'DefaultContext',
+        'Commit',
+      ]);
     });
   });
 

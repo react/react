@@ -25,6 +25,7 @@ import type {
 import type {Lanes, Lane} from './ReactFiberLane';
 import type {HookFlags} from './ReactHookEffectTags';
 import type {Flags} from './ReactFiberFlags';
+import type {StoreSnapshot} from './ReactFiberStoreSnapshot';
 import type {TransitionStatus} from './ReactFiberConfig';
 import type {ScheduledGesture} from './ReactFiberGestureScheduler';
 
@@ -36,11 +37,13 @@ import {
 } from './ReactFiberConfig';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {
+  enablePermanentTree,
   enableSchedulingProfiler,
   enableTransitionTracing,
   enableNoCloningMemoCache,
   enableViewTransition,
   enableGestureTransition,
+  enableResumingInterruptedRenders,
 } from 'shared/ReactFeatureFlags';
 import {
   REACT_CONTEXT_TYPE,
@@ -73,6 +76,7 @@ import {
   higherEventPriority,
 } from './ReactEventPriorities';
 import {readContext, checkIfContextChanged} from './ReactFiberNewContext';
+import {checkIfSnapshotChanged} from './ReactFiberStoreSnapshot';
 import {HostComponent} from './ReactWorkTags';
 import {
   LayoutStatic as LayoutStaticEffect,
@@ -129,8 +133,15 @@ import {
   getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
+import {
+  getCurrentFiber,
+  getPermanentFiber,
+  isSameNode,
+} from './ReactFiberPermanentFiber';
+import {markDidReadStore, getKeptMemoCache} from './ReactFiberPausedRender';
 import {now} from './Scheduler';
 import {
+  getThenablesFromState,
   trackUsedThenable,
   checkIfUseWrappedInTryCatch,
   checkIfUseWasUsedBefore,
@@ -217,16 +228,6 @@ export type Effect = {
   next: Effect,
 };
 
-type StoreInstance<T> = {
-  value: T,
-  getSnapshot: () => T,
-};
-
-type StoreConsistencyCheck<T> = {
-  value: T,
-  getSnapshot: () => T,
-};
-
 type EventFunctionPayload<Args, Return, F: (...Array<Args>) => Return> = {
   ref: {
     eventFn: F,
@@ -238,7 +239,7 @@ type EventFunctionPayload<Args, Return, F: (...Array<Args>) => Return> = {
 export type FunctionComponentUpdateQueue = {
   lastEffect: Effect | null,
   events: Array<EventFunctionPayload<any, any, any>> | null,
-  stores: Array<StoreConsistencyCheck<any>> | null,
+  stores: Array<StoreSnapshot<any>> | null,
   memoCache: MemoCache | null,
 };
 
@@ -883,6 +884,25 @@ export function TransitionAwareHostComponent(): TransitionStatus {
   return nextState;
 }
 
+// If a component suspended, these are what it waits for, and what it used before.
+export function getThenablesUsedBeforeThrow(): Array<Thenable<any>> {
+  return thenableState !== null
+    ? getThenablesFromState(thenableState).slice()
+    : [];
+}
+
+// A component that already suspended has to wait for the last of these. So it waits
+// before it's called again. It then uses the same ones in the same order.
+export function waitForThenables(
+  Component: (p: any, arg: any) => any,
+  thenables: Array<Thenable<any>>,
+): (p: any, arg: any) => any {
+  return (props, secondArg) => {
+    thenables.forEach(useThenable);
+    return Component(props, secondArg);
+  };
+}
+
 export function checkDidRenderIdHook(): boolean {
   // This should be called immediately after every renderWithHooks call.
   // Conceptually, it's part of the return value of renderWithHooks; it's only a
@@ -1207,6 +1227,13 @@ function useMemoCache(size: number): Array<mixed> {
     currentlyRenderingFiber.updateQueue as any;
   if (updateQueue !== null) {
     memoCache = updateQueue.memoCache;
+  }
+  // Or what it had memoized before this render was interrupted.
+  if (enableResumingInterruptedRenders && memoCache == null) {
+    const data = getKeptMemoCache(currentlyRenderingFiber);
+    if (data !== undefined) {
+      memoCache = {data, index: 0 as number};
+    }
   }
   // Otherwise clone from the current fiber
   if (memoCache == null) {
@@ -1806,7 +1833,11 @@ function mountSyncExternalStore<T>(
     }
 
     const rootRenderLanes = getWorkInProgressRootRenderLanes();
-    if (!includesBlockingLane(rootRenderLanes)) {
+    if (
+      !includesBlockingLane(rootRenderLanes) ||
+      // If something suspends, this can be kept behind the fallback for later.
+      enableResumingInterruptedRenders
+    ) {
       pushStoreConsistencyCheck(fiber, getSnapshot, nextSnapshot);
     }
   }
@@ -1815,14 +1846,17 @@ function mountSyncExternalStore<T>(
   // normal rules of React, and only works because store updates are
   // always synchronous.
   hook.memoizedState = nextSnapshot;
-  const inst: StoreInstance<T> = {
+  const inst: StoreSnapshot<T> = {
     value: nextSnapshot,
     getSnapshot,
   };
   hook.queue = inst;
 
   // Schedule an effect to subscribe to the store.
-  mountEffect(subscribeToStore.bind(null, fiber, inst, subscribe), [subscribe]);
+  mountEffect(
+    subscribeToStore.bind(null, getPermanentFiber(fiber), inst, subscribe),
+    [subscribe],
+  );
 
   // Schedule an effect to update the mutable instance fields. We will update
   // this whenever subscribe, getSnapshot, or value changes. Because there's no
@@ -1833,7 +1867,13 @@ function mountSyncExternalStore<T>(
   pushSimpleEffect(
     HookHasEffect | HookPassive,
     createEffectInstance(),
-    updateStoreInstance.bind(null, fiber, inst, nextSnapshot, getSnapshot),
+    updateStoreInstance.bind(
+      null,
+      getPermanentFiber(fiber),
+      inst,
+      nextSnapshot,
+      getSnapshot,
+    ),
     null,
   );
 
@@ -1883,9 +1923,10 @@ function updateSyncExternalStore<T>(
   }
   const inst = hook.queue;
 
-  updateEffect(subscribeToStore.bind(null, fiber, inst, subscribe), [
-    subscribe,
-  ]);
+  updateEffect(
+    subscribeToStore.bind(null, getPermanentFiber(fiber), inst, subscribe),
+    [subscribe],
+  );
 
   // Whenever getSnapshot or subscribe changes, we need to check in the
   // commit phase if there was an interleaved mutation. In concurrent mode
@@ -1910,7 +1951,13 @@ function updateSyncExternalStore<T>(
   pushSimpleEffect(
     storeChanged ? HookHasEffect | HookPassive : HookPassive,
     createEffectInstance(),
-    updateStoreInstance.bind(null, fiber, inst, nextSnapshot, getSnapshot),
+    updateStoreInstance.bind(
+      null,
+      getPermanentFiber(fiber),
+      inst,
+      nextSnapshot,
+      getSnapshot,
+    ),
     null,
   );
 
@@ -1942,7 +1989,8 @@ function pushStoreConsistencyCheck<T>(
   renderedSnapshot: T,
 ): void {
   fiber.flags |= StoreConsistency;
-  const check: StoreConsistencyCheck<T> = {
+  markDidReadStore();
+  const check: StoreSnapshot<T> = {
     getSnapshot,
     value: renderedSnapshot,
   };
@@ -1964,7 +2012,7 @@ function pushStoreConsistencyCheck<T>(
 
 function updateStoreInstance<T>(
   fiber: Fiber,
-  inst: StoreInstance<T>,
+  inst: StoreSnapshot<T>,
   nextSnapshot: T,
   getSnapshot: () => T,
 ): void {
@@ -1987,7 +2035,7 @@ function updateStoreInstance<T>(
 
 function subscribeToStore<T>(
   fiber: Fiber,
-  inst: StoreInstance<T>,
+  inst: StoreSnapshot<T>,
   subscribe: (() => void) => () => void,
 ): any {
   const handleStoreChange = () => {
@@ -2001,17 +2049,6 @@ function subscribeToStore<T>(
   };
   // Subscribe to the store and return a clean-up function.
   return subscribe(handleStoreChange);
-}
-
-function checkIfSnapshotChanged<T>(inst: StoreInstance<T>): boolean {
-  const latestGetSnapshot = inst.getSnapshot;
-  const prevValue = inst.value;
-  try {
-    const nextValue = latestGetSnapshot();
-    return !is(prevValue, nextValue);
-  } catch (error) {
-    return true;
-  }
 }
 
 function forceStoreRerender(fiber: Fiber) {
@@ -3740,8 +3777,22 @@ function dispatchSetState<S, A>(
   markUpdateInDevTools(fiber, lane, action);
 }
 
+// The last render of a component may not have committed. Another one that was paused
+// before it can commit without rendering the component again, so lastRenderedState
+// can be different from what's on the screen. This is the hook that has that.
+function findCommittedHook(
+  current: Fiber,
+  queue: UpdateQueue<any, any>,
+): Hook | null {
+  let hook: Hook | null = current.memoizedState;
+  while (hook !== null && hook.queue !== queue) {
+    hook = hook.next;
+  }
+  return hook;
+}
+
 function dispatchSetStateInternal<S, A>(
-  fiber: Fiber,
+  boundFiber: Fiber,
   queue: UpdateQueue<S, A>,
   action: A,
   lane: Lane,
@@ -3756,13 +3807,18 @@ function dispatchSetStateInternal<S, A>(
     next: null as any,
   };
 
+  // Only this one knows whether other updates are waiting.
+  const fiber = getPermanentFiber(boundFiber);
   if (isRenderPhaseUpdate(fiber)) {
     enqueueRenderPhaseUpdate(queue, update);
   } else {
+    // With one permanent tree, this is the fiber that has just committed while
+    // effects run. The other one isn't up to date then.
+    const current = getCurrentFiber(fiber);
     const alternate = fiber.alternate;
     if (
-      fiber.lanes === NoLanes &&
-      (alternate === null || alternate.lanes === NoLanes)
+      current.lanes === NoLanes &&
+      (enablePermanentTree || alternate === null || alternate.lanes === NoLanes)
     ) {
       // The queue is currently empty, which means we can eagerly compute the
       // next state before entering the render phase. If the new state is the
@@ -3775,14 +3831,24 @@ function dispatchSetStateInternal<S, A>(
       // append this update ahead of it. See bailoutHooks, which keeps those
       // lanes when a component bails out.
       const lastRenderedReducer = queue.lastRenderedReducer;
-      if (lastRenderedReducer !== null) {
+      const committedHook = enablePermanentTree
+        ? findCommittedHook(current, queue)
+        : null;
+      if (
+        lastRenderedReducer !== null &&
+        // It's still mounting.
+        (!enablePermanentTree || committedHook !== null)
+      ) {
         let prevDispatcher = null;
         if (__DEV__) {
           prevDispatcher = ReactSharedInternals.H;
           ReactSharedInternals.H = InvalidNestedHooksDispatcherOnUpdateInDEV;
         }
         try {
-          const currentState: S = queue.lastRenderedState as any;
+          const currentState: S =
+            committedHook !== null
+              ? committedHook.memoizedState
+              : (queue.lastRenderedState as any);
           const eagerState = lastRenderedReducer(currentState, action);
           // Stash the eagerly computed state, and the reducer used to compute
           // it, on the update object. If the reducer hasn't changed by the
@@ -3796,6 +3862,12 @@ function dispatchSetStateInternal<S, A>(
             // if the component re-renders for a different reason and by that
             // time the reducer has changed.
             // TODO: Do we still need to entangle transitions in this case?
+            if (enablePermanentTree) {
+              // Nothing was in the queue, and this doesn't change the state. The
+              // reducer of useState never changes, so it can be forgotten. It
+              // would stay in memory until the component renders again.
+              return false;
+            }
             enqueueConcurrentHookUpdateAndEagerlyBailout(fiber, queue, update);
             return false;
           }
@@ -3939,10 +4011,10 @@ function dispatchOptimisticSetState<S, A>(
 }
 
 function isRenderPhaseUpdate(fiber: Fiber): boolean {
-  const alternate = fiber.alternate;
   return (
-    fiber === currentlyRenderingFiber ||
-    (alternate !== null && alternate === currentlyRenderingFiber)
+    // $FlowFixMe[invalid-compare]
+    currentlyRenderingFiber !== null &&
+    isSameNode(fiber, currentlyRenderingFiber)
   );
 }
 

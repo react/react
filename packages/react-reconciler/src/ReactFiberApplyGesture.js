@@ -45,6 +45,7 @@ import {
   MutationMask,
   Placement,
   Update,
+  HostUpdate,
   ContentReset,
   NoFlags,
   Visibility,
@@ -839,7 +840,7 @@ function insertDestinationClonesOfFiber(
           // We cannot apply mutations to Host Singletons since by definition
           // they cannot be cloned. Therefore we warn in DEV if this commit
           // had any effect.
-          if (flags & Update) {
+          if (flags & (Update | HostUpdate)) {
             const newProps = finishedWork.memoizedProps;
             const oldProps = current.memoizedProps;
             const instance = finishedWork.stateNode;
@@ -890,7 +891,7 @@ function insertDestinationClonesOfFiber(
         clone = cloneMutableInstance(instance, false);
       }
 
-      if (flags & Update) {
+      if (flags & (Update | HostUpdate)) {
         const newProps = finishedWork.memoizedProps;
         const oldProps = current.memoizedProps;
         const type = finishedWork.type;
@@ -931,7 +932,7 @@ function insertDestinationClonesOfFiber(
         );
       }
       const clone = cloneMutableTextInstance(textInstance);
-      if (flags & Update) {
+      if (flags & (Update | HostUpdate)) {
         const newText: string = finishedWork.memoizedProps;
         const oldText: string = current.memoizedProps;
         commitTextUpdate(clone, newText, oldText);

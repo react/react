@@ -14,6 +14,7 @@
  * Be mindful of backwards compatibility when making changes.
  */
 
+import type {ForEachDirectUpdate} from './fiber/shared/DevToolsFiberCommittedTree';
 import type {ReactContext, ReactComponentInfo} from 'shared/ReactTypes';
 import type {Fiber} from 'react-reconciler/src/ReactInternalTypes';
 import type {
@@ -164,6 +165,8 @@ export type ReactRenderer = {
   scheduleRetry?: ?(fiber: Object) => void,
   setSuspenseHandler?: ?(shouldSuspend: (fiber: Object) => boolean) => void,
   // Only injected by React v16.8+ in order to support hooks inspection.
+  // Only with one permanent tree.
+  forEachDirectUpdate?: ForEachDirectUpdate,
   currentDispatcherRef?: LegacyDispatcherRef | CurrentDispatcherRef,
   // Only injected by React v16.9+ in DEV mode.
   // Enables DevTools to append owners-only component stack to error messages.

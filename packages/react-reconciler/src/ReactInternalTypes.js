@@ -41,6 +41,7 @@ import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
 import type {ComponentStackNode} from 'react-server/src/ReactFizzComponentStack';
 import type {ThenableState} from './ReactFiberThenable';
 import type {ScheduledGesture} from './ReactFiberGestureScheduler';
+import type {NodeChanges, PausedRender} from './ReactFiberPausedRender';
 
 // Unwind Circular: moved from ReactFiberHooks.old
 export type HookType =
@@ -136,7 +137,8 @@ export type Fiber = {
     | (((handle: mixed) => void) & {_stringRef: ?string, ...})
     | RefObject,
 
-  refCleanup: null | (() => void),
+  // With enablePermanentTree, it's in ReactFiberCommitEffects.
+  refCleanup?: null | (() => void),
 
   // Input is the data coming into process this fiber. Arguments. Props.
   pendingProps: any, // This type will be more specific once we overload the tag.
@@ -171,6 +173,10 @@ export type Fiber = {
   // eventually have a pair. There are cases when we can clean up pairs to save
   // memory if we need to.
   alternate: Fiber | null,
+
+  // enablePermanentTree only. The render that this fiber is used by. See
+  // ReactFiberPermanentFiber.
+  renderId: number,
 
   // Time spent rendering this Fiber and its descendants for the current update.
   // This tells us how well the tree makes use of sCU for memoization.
@@ -251,6 +257,8 @@ type BaseFiberRootProperties = {
   pingedLanes: Lanes,
   warmLanes: Lanes,
   expiredLanes: Lanes,
+  // Transitions that a newer one has replaced while they were rendering.
+  replacedLanes: Lanes,
   indicatorLanes: Lanes, // enableDefaultTransitionIndicator only
   errorRecoveryDisabledLanes: Lanes,
   shellSuspendCounter: number,
@@ -297,6 +305,13 @@ type BaseFiberRootProperties = {
   // enableGestureTransition only
   pendingGestures: null | ScheduledGesture,
   gestureClone: null | Instance,
+
+  // enableResumingInterruptedRenders only
+  pausedRenders: null | Array<PausedRender>,
+  // Got to the end, but didn't commit yet.
+  finishedRender: null | PausedRender,
+  // What changed since, by permanent fiber.
+  changedNodes: null | WeakMap<Fiber, NodeChanges>,
 };
 
 // The following attributes are only used by DevTools and are only present in DEV builds.

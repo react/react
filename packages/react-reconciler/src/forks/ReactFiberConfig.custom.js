@@ -70,6 +70,10 @@ export const cancelTimeout = $$$config.cancelTimeout;
 export const noTimeout = $$$config.noTimeout;
 export const isPrimaryRenderer = $$$config.isPrimaryRenderer;
 export const warnsIfNotActing = $$$config.warnsIfNotActing;
+export const canMoveInitialChildren: (type: mixed) => boolean =
+  $$$config.canMoveInitialChildren || (() => false);
+export const canSkipUpdate: (type: mixed) => boolean =
+  $$$config.canSkipUpdate || (() => false);
 export const supportsMutation = $$$config.supportsMutation;
 export const supportsPersistence = $$$config.supportsPersistence;
 export const supportsHydration = $$$config.supportsHydration;

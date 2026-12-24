@@ -279,7 +279,9 @@ describe('ReactSiblingPrerendering', () => {
 
       // Now that the fallback is visible, we can prerender the siblings. Start
       // prerendering, then yield to simulate an interleaved event.
-      await waitFor(['A']);
+      if (!gate(flags => flags.enableResumingInterruptedRenders)) {
+        await waitFor(['A']);
+      }
 
       // To avoid the Suspense throttling mechanism, let's pretend there's been
       // more than a Just Noticeable Difference since we rendered the
@@ -317,7 +319,9 @@ describe('ReactSiblingPrerendering', () => {
       // optimize this by detecting inside the retry listener that the
       // outer boundary is no longer suspended, and therefore doesn't need
       // to be updated.
-      'Suspend! [C]',
+      ...(gate(flags => flags.enableResumingInterruptedRenders)
+        ? []
+        : ['Suspend! [C]']),
 
       // Now we're in prerender mode, so D is incuded in this attempt.
       'Suspend! [C]',
@@ -544,5 +548,101 @@ describe('ReactSiblingPrerendering', () => {
     await waitForMicrotasks();
     assertLog(['A', 'B', 'Async', 'C', 'D']);
     expect(root).toMatchRenderedOutput('ABAsyncCD');
+  });
+
+  it("don't keep prerendering boundaries that suspended in different commits", async () => {
+    const setText = {};
+    function AsyncState({name}) {
+      const [text, set] = React.useState(name + '1');
+      setText[name] = set;
+      return <AsyncText text={text} />;
+    }
+
+    resolveText('A1');
+    resolveText('B1');
+    const root = ReactNoop.createRoot();
+    await act(() =>
+      root.render(
+        <>
+          <Suspense fallback="Loading A...">
+            <AsyncState name="A" />
+          </Suspense>
+          <Suspense fallback="Loading B...">
+            <AsyncState name="B" />
+          </Suspense>
+        </>,
+      ),
+    );
+    assertLog(['A1', 'B1']);
+    expect(root).toMatchRenderedOutput('A1B1');
+
+    // B suspends before React starts to prerender A.
+    ReactNoop.flushSync(() => setText.A('A2'));
+    ReactNoop.flushSync(() => setText.B('B2'));
+    assertLog(['Suspend! [A2]', 'Suspend! [B2]']);
+    expect(root).toMatchRenderedOutput('Loading A...Loading B...');
+
+    // The fallbacks have been visible for long enough, so that retries commit
+    // right away.
+    Scheduler.unstable_advanceTime(1000);
+
+    await waitForAll([
+      // The commit of B unblocked A.
+      'Suspend! [A2]',
+      // Both are prerendered, and then there's nothing to do until data arrives.
+      'Suspend! [A2]',
+      'Suspend! [B2]',
+    ]);
+
+    await act(() => {
+      resolveText('A2');
+      resolveText('B2');
+    });
+    assertLog(['A2', 'B2']);
+    expect(root).toMatchRenderedOutput('A2B2');
+  });
+
+  it('shows urgent updates together that wait outside of a boundary', async () => {
+    let setA;
+    let setB;
+    function App() {
+      const [a, _setA] = React.useState('A1');
+      const [b, _setB] = React.useState('B1');
+      setA = _setA;
+      setB = _setB;
+      return (
+        <>
+          <AsyncText text={a} />
+          <Text text="-" />
+          <AsyncText text={b} />
+          <Text text="!" />
+        </>
+      );
+    }
+
+    resolveText('A1');
+    resolveText('B1');
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App />));
+    assertLog(['A1', '-', 'B1', '!']);
+
+    ReactNoop.flushSync(() => setA('A2'));
+    assertLog(['Suspend! [A2]']);
+    // A default update arrives before React starts to prerender the sync one.
+    setB('B2');
+    await waitForMicrotasks();
+    Scheduler.unstable_flushAllWithoutAsserting();
+    await waitForMicrotasks();
+    Scheduler.unstable_flushAllWithoutAsserting();
+    Scheduler.unstable_clearLog();
+
+    // They're in the same batch, so the first one waits for the other.
+    await act(() => resolveText('A2'));
+    assertLog(['A2', '-', 'Suspend! [B2]']);
+    expect(root).toMatchRenderedOutput('A1-B1!');
+
+    await act(() => resolveText('B2'));
+    assertLog(['A2', '-', 'B2', '!']);
+    expect(root).toMatchRenderedOutput('A2-B2!');
   });
 });

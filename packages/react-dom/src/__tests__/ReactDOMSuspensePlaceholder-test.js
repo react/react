@@ -193,14 +193,18 @@ describe('ReactDOMSuspensePlaceholder', () => {
       'Suspend! [B]',
       'Loading...',
       // pre-warming
-      'A',
+      ...(gate(flags => flags.enableResumingInterruptedRenders) ? [] : ['A']),
       'Suspend! [B]',
       'C',
     ]);
     await act(() => {
       resolveText('B');
     });
-    assertLog(['A', 'B', 'C']);
+    assertLog(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['B']
+        : ['A', 'B', 'C'],
+    );
     expect(container.textContent).toEqual('ABC');
   });
 

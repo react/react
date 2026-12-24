@@ -17,6 +17,7 @@ import {
   flushSyncWork,
   scheduleUpdateOnFiber,
   flushPendingEffects,
+  discardUncommittedRenders,
 } from './ReactFiberWorkLoop';
 import {enqueueConcurrentRenderForLane} from './ReactFiberConcurrentUpdates';
 import {updateContainerSync} from './ReactFiberReconciler';
@@ -170,7 +171,13 @@ export function markFailedErrorBoundaryForHotReloading(fiber: Fiber) {
     if (failedBoundaries === null) {
       failedBoundaries = new WeakSet();
     }
-    failedBoundaries.add(fiber);
+    const boundaries = failedBoundaries;
+    boundaries.add(fiber);
+    // With one permanent tree, only this one stays.
+    const alternate = fiber.alternate;
+    if (alternate !== null) {
+      boundaries.add(alternate);
+    }
   }
 }
 
@@ -185,6 +192,8 @@ export const scheduleRefresh: ScheduleRefresh = (
     }
     const {staleFamilies, updatedFamilies} = update;
     flushPendingEffects();
+    // They may contain old versions, which we can't find from the current tree.
+    discardUncommittedRenders(root);
     scheduleFibersWithFamiliesRecursively(
       root.current,
       updatedFamilies,

@@ -158,4 +158,25 @@ describe('conditional use warning', () => {
       }
     }
   });
+
+  it('does not warn if an update after the fallback no longer needs it', async () => {
+    const promise = new Promise(() => {});
+    function Async({shouldSuspend}) {
+      return shouldSuspend ? use(promise) : 'Done';
+    }
+    function App({shouldSuspend}) {
+      return (
+        <Suspense fallback="Loading...">
+          <Async shouldSuspend={shouldSuspend} />
+        </Suspense>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App shouldSuspend={true} />));
+    expect(root).toMatchRenderedOutput('Loading...');
+    // This would fail if it logs an error.
+    await act(() => root.render(<App shouldSuspend={false} />));
+    expect(root).toMatchRenderedOutput('Done');
+  });
 });

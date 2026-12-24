@@ -33,13 +33,20 @@ import {
   HostComponent,
   HostSingleton,
   ClassComponent,
+  FunctionComponent,
+  ForwardRef,
+  SimpleMemoComponent,
   HostRoot,
   SuspenseComponent,
   ActivityComponent,
 } from './ReactWorkTags';
+import {getCurrentFirstChild} from './ReactFiberPermanentFiber';
 import getComponentNameFromFiber from 'react-reconciler/src/getComponentNameFromFiber';
 import isArray from 'shared/isArray';
-import {enableSchedulingProfiler} from 'shared/ReactFeatureFlags';
+import {
+  enablePermanentTree,
+  enableSchedulingProfiler,
+} from 'shared/ReactFeatureFlags';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {
   getPublicInstance,
@@ -122,6 +129,7 @@ export {
 } from './ReactFiberErrorLogger';
 import {getLabelForLane, TotalLanes} from 'react-reconciler/src/ReactFiberLane';
 import {registerDefaultIndicator} from './ReactFiberAsyncAction';
+import {forEachDirectUpdate} from './ReactFiberDirectUpdates';
 
 type OpaqueRoot = FiberRoot;
 
@@ -462,15 +470,21 @@ export function getPublicRootInstance(
   container: OpaqueRoot,
 ): component(...props: any) | PublicInstance | null {
   const containerFiber = container.current;
-  if (!containerFiber.child) {
+  const child = getCurrentFirstChild(containerFiber);
+  if (!child) {
     return null;
   }
-  switch (containerFiber.child.tag) {
+  switch (child.tag) {
     case HostSingleton:
     case HostComponent:
-      return getPublicInstance(containerFiber.child.stateNode);
+      return getPublicInstance(child.stateNode);
+    case FunctionComponent:
+    case ForwardRef:
+    case SimpleMemoComponent:
+      // Direct updates temporarily store a list on stateNode until settled.
+      return null;
     default:
-      return containerFiber.child.stateNode;
+      return child.stateNode;
   }
 }
 
@@ -704,6 +718,15 @@ if (__DEV__) {
     return currentHook;
   };
 
+  const setHookState = (hook: any, newState: any) => {
+    hook.memoizedState = newState;
+    hook.baseState = newState;
+    if (hook.queue !== null && 'lastRenderedState' in hook.queue) {
+      // The next update may calculate its state from this.
+      hook.queue.lastRenderedState = newState;
+    }
+  };
+
   // Support DevTools editable values for useState and useReducer.
   overrideHookState = (
     fiber: Fiber,
@@ -714,8 +737,7 @@ if (__DEV__) {
     const hook = findHook(fiber, id);
     if (hook !== null) {
       const newState = copyWithSet(hook.memoizedState, path, value);
-      hook.memoizedState = newState;
-      hook.baseState = newState;
+      setHookState(hook, newState);
 
       // We aren't actually adding an update to the queue,
       // because there is no update we can add for useReducer hooks that won't trigger an error.
@@ -738,8 +760,7 @@ if (__DEV__) {
     const hook = findHook(fiber, id);
     if (hook !== null) {
       const newState = copyWithDelete(hook.memoizedState, path);
-      hook.memoizedState = newState;
-      hook.baseState = newState;
+      setHookState(hook, newState);
 
       // We aren't actually adding an update to the queue,
       // because there is no update we can add for useReducer hooks that won't trigger an error.
@@ -763,8 +784,7 @@ if (__DEV__) {
     const hook = findHook(fiber, id);
     if (hook !== null) {
       const newState = copyWithRename(hook.memoizedState, oldPath, newPath);
-      hook.memoizedState = newState;
-      hook.baseState = newState;
+      setHookState(hook, newState);
 
       // We aren't actually adding an update to the queue,
       // because there is no update we can add for useReducer hooks that won't trigger an error.
@@ -871,6 +891,10 @@ export function injectIntoDevTools(): boolean {
     // which may not match for third party renderers.
     reconcilerVersion: ReactVersion,
   };
+  if (enablePermanentTree) {
+    // What an update changed without a fiber.
+    internals.forEachDirectUpdate = forEachDirectUpdate;
+  }
   // $FlowFixMe[invalid-compare]
   if (extraDevToolsConfig !== null) {
     internals.rendererConfig = extraDevToolsConfig as RendererInspectionConfig;

@@ -22,12 +22,18 @@ import type {ViewTransitionState} from './ReactFiberViewTransitionComponent';
 import {getViewTransitionName} from './ReactFiberViewTransitionComponent';
 
 import {
+  enablePermanentTree,
   enableProfilerTimer,
   enableProfilerCommitHooks,
   enableProfilerNestedUpdatePhase,
   enableSchedulingProfiler,
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
+
+import {
+  getCurrentFirstChild,
+  getPermanentFiber,
+} from './ReactFiberPermanentFiber';
 import {
   ClassComponent,
   Fragment,
@@ -595,14 +601,15 @@ export function commitRootCallbacks(finishedWork: Fiber) {
     finishedWork.updateQueue as any;
   if (updateQueue !== null) {
     let instance = null;
-    if (finishedWork.child !== null) {
-      switch (finishedWork.child.tag) {
+    const child = getCurrentFirstChild(finishedWork);
+    if (child !== null) {
+      switch (child.tag) {
         case HostSingleton:
         case HostComponent:
-          instance = getPublicInstance(finishedWork.child.stateNode);
+          instance = getPublicInstance(child.stateNode);
           break;
         case ClassComponent:
-          instance = finishedWork.child.stateNode;
+          instance = child.stateNode;
           break;
       }
     }
@@ -753,6 +760,26 @@ export function safelyCallComponentWillUnmount(
   }
 }
 
+// Hardly any refs return a cleanup function, so there's no field for it on every
+// fiber. The permanent fiber of a node is always the same, so it can be the key.
+const refCleanups: WeakMap<Fiber, () => void> = new WeakMap();
+
+function getRefCleanup(fiber: Fiber): (() => void) | null | void {
+  return enablePermanentTree
+    ? refCleanups.get(getPermanentFiber(fiber))
+    : fiber.refCleanup;
+}
+
+function setRefCleanup(fiber: Fiber, refCleanup: any): void {
+  if (!enablePermanentTree) {
+    fiber.refCleanup = refCleanup;
+  } else if (typeof refCleanup === 'function') {
+    refCleanups.set(getPermanentFiber(fiber), refCleanup);
+  } else {
+    refCleanups.delete(getPermanentFiber(fiber));
+  }
+}
+
 function commitAttachRef(finishedWork: Fiber) {
   const ref = finishedWork.ref;
   if (ref !== null) {
@@ -792,12 +819,12 @@ function commitAttachRef(finishedWork: Fiber) {
       if (shouldProfile(finishedWork)) {
         try {
           startEffectTimer();
-          finishedWork.refCleanup = ref(instanceToUse);
+          setRefCleanup(finishedWork, ref(instanceToUse));
         } finally {
           recordEffectDuration(finishedWork);
         }
       } else {
-        finishedWork.refCleanup = ref(instanceToUse);
+        setRefCleanup(finishedWork, ref(instanceToUse));
       }
     } else {
       if (__DEV__) {
@@ -841,9 +868,9 @@ export function safelyDetachRef(
   nearestMountedAncestor: Fiber | null,
 ) {
   const ref = current.ref;
-  const refCleanup = current.refCleanup;
 
   if (ref !== null) {
+    const refCleanup = getRefCleanup(current);
     if (typeof refCleanup === 'function') {
       try {
         if (shouldProfile(current)) {
@@ -868,10 +895,10 @@ export function safelyDetachRef(
         captureCommitPhaseError(current, nearestMountedAncestor, error);
       } finally {
         // `refCleanup` has been called. Nullify all references to it to prevent double invocation.
-        current.refCleanup = null;
+        setRefCleanup(current, null);
         const finishedWork = current.alternate;
         if (finishedWork != null) {
-          finishedWork.refCleanup = null;
+          setRefCleanup(finishedWork, null);
         }
       }
     } else if (typeof ref === 'function') {

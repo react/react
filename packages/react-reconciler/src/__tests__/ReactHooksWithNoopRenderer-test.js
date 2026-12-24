@@ -172,7 +172,16 @@ describe('ReactHooksWithNoopRenderer', () => {
     function Counter(props, ref) {
       const [count, updateCount] = useState(0);
       useImperativeHandle(ref, () => ({updateCount}));
-      return <Text text={props.label + ': ' + count} />;
+      return (
+        <>
+          <Text text={props.label + ': ' + count} />
+          <Rest />
+        </>
+      );
+    }
+    // So that there's something left to render after the text.
+    function Rest() {
+      return null;
     }
     Counter = forwardRef(Counter);
 
@@ -859,8 +868,11 @@ describe('ReactHooksWithNoopRenderer', () => {
         1,
         // Extra render at DefaultLane to process the skipped update, with
         // the render phase update rebased on top of it. The state doesn't
-        // change, so the children bail out and nothing new is committed:
-        'Render step=1 state=1',
+        // change, so the children bail out and nothing new is committed.
+        // With permanent fibers, the update isn't skipped in the first place:
+        ...(gate(flags => flags.enablePermanentTree)
+          ? []
+          : ['Render step=1 state=1']),
       ]);
       expect(root).toMatchRenderedOutput(<span prop={1} />);
     });
@@ -902,7 +914,9 @@ describe('ReactHooksWithNoopRenderer', () => {
         'B',
         // Rebase render at DefaultLane; the state doesn't change, so the
         // children bail out and nothing new is committed:
-        'Render target=B value=B',
+        ...(gate(flags => flags.enablePermanentTree)
+          ? []
+          : ['Render target=B value=B']),
       ]);
       expect(root).toMatchRenderedOutput(<span prop="B" />);
     });
@@ -3877,7 +3891,11 @@ describe('ReactHooksWithNoopRenderer', () => {
       await act(async () => {
         await resolveText('B');
       });
-      assertLog(['Promise resolved [B]', 'B', 'B']);
+      assertLog(
+        gate(flags => flags.enableResumingInterruptedRenders)
+          ? ['Promise resolved [B]', 'B']
+          : ['Promise resolved [B]', 'B', 'B'],
+      );
       expect(ReactNoop).toMatchRenderedOutput(
         <>
           <span prop="B" />

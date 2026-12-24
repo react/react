@@ -499,21 +499,27 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('Loading A...Loading B...O1');
 
     advanceTimers(300);
-    await waitForAll([
-      'A',
-      'O2',
-      'Suspend! [O2 (more)]',
-      'Loading other...',
-      'B',
-    ]);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['A', 'Suspend! [O2 (more)]', 'Loading other...', 'B']
+        : ['A', 'O2', 'Suspend! [O2 (more)]', 'Loading other...', 'B'],
+    );
     expect(root).toMatchRenderedOutput('ALoading B...O1');
 
     advanceTimers(500);
-    await waitForAll(['O2', 'Suspend! [O2 (more)]', 'Loading other...']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Suspend! [O2 (more)]', 'Loading other...']
+        : ['O2', 'Suspend! [O2 (more)]', 'Loading other...'],
+    );
     expect(root).toMatchRenderedOutput('ABO1');
 
     resolveText('O2 (more)');
-    await waitForAll(['O2', 'O2 (more)']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['O2 (more)']
+        : ['O2', 'O2 (more)'],
+    );
     expect(root).toMatchRenderedOutput('ABO2O2 (more)');
   });
 

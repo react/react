@@ -697,7 +697,16 @@ describe('ReactIncrementalSideEffects', () => {
   it('can update a completed tree before it has a chance to commit', async () => {
     function Foo(props) {
       Scheduler.log('Foo ' + props.step);
-      return <span prop={props.step} />;
+      return (
+        <>
+          <span prop={props.step} />
+          <Rest />
+        </>
+      );
+    }
+    // So that there's something left to render after Foo.
+    function Rest() {
+      return null;
     }
     React.startTransition(() => {
       ReactNoop.render(<Foo step={1} />);
@@ -723,13 +732,20 @@ describe('ReactIncrementalSideEffects', () => {
       ReactNoop.render(<Foo step={3} />);
     });
     expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={1} />);
-    // Now let's commit. We already had a commit that was pending, which will
-    // render 2.
-    await waitForPaint([]);
-    expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={2} />);
-    // If we flush the rest of the work, we should get another commit that
-    // renders 3. If it renders 2 again, that means an update was dropped.
-    await waitForAll(['Foo 3']);
+    if (gate(flags => flags.enableResumingInterruptedRenders)) {
+      // Nobody waits for 2 anymore.
+      await waitForPaint(['Foo 3']);
+      expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={3} />);
+      await waitForAll([]);
+    } else {
+      // Now let's commit. We already had a commit that was pending, which will
+      // render 2.
+      await waitForPaint([]);
+      expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={2} />);
+      // If we flush the rest of the work, we should get another commit that
+      // renders 3. If it renders 2 again, that means an update was dropped.
+      await waitForAll(['Foo 3']);
+    }
     expect(ReactNoop.getChildrenAsJSX()).toEqual(<span prop={3} />);
   });
 
@@ -1065,7 +1081,11 @@ describe('ReactIncrementalSideEffects', () => {
 
     // However, once we render fully, we will have enough time to finish it all
     // at once.
-    await waitForAll(['Bar', 'Bar']);
+    await waitForAll(
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? ['Bar']
+        : ['Bar', 'Bar'],
+    );
     expect(ReactNoop.getChildrenAsJSX()).toEqual(
       <div>
         <span prop={1} />

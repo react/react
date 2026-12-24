@@ -3269,7 +3269,12 @@ describe('ReactSuspenseList', () => {
 
     // actualDuration
     expect(onRender.mock.calls[5][2]).toBe(
-      gate('alwaysThrottleRetries') ? 12 : 17,
+      gate(flags => flags.enableResumingInterruptedRenders)
+        ? // Everything but what suspended was kept.
+          0
+        : gate('alwaysThrottleRetries')
+          ? 12
+          : 17,
     );
     // treeBaseDuration
     expect(onRender.mock.calls[5][3]).toBe(1 + 4 + 5 + 3);

@@ -67,6 +67,7 @@ type Props = {
   right?: null | number,
   top?: null | number,
   src?: string,
+  hasTextNode?: boolean,
   ...
 };
 type CreateRootOptions = {
@@ -220,6 +221,17 @@ function createReactNoop(
     container.children.splice(0);
   }
 
+  function isInContainer(child: Instance | TextInstance): boolean {
+    let nodes: Array<any> = Array.from(rootContainers.values());
+    while (nodes.length > 0) {
+      if (nodes.includes(child)) {
+        return true;
+      }
+      nodes = nodes.flatMap(node => node.children || []);
+    }
+    return false;
+  }
+
   function removeChildFromContainerOrInstance(
     parentInstance: Container | Instance,
     child: Instance | TextInstance,
@@ -312,6 +324,9 @@ function createReactNoop(
   function shouldSetTextContent(type: string, props: Props): boolean {
     if (type === 'errorInBeginPhase') {
       throw new Error('Error in host config.');
+    }
+    if (props.hasTextNode) {
+      return false;
     }
     return (
       typeof props.children === 'string' ||
@@ -483,7 +498,11 @@ function createReactNoop(
       child: Instance | TextInstance,
     ): void {
       const prevParent = child.parent;
-      if (prevParent !== -1 && prevParent !== parentInstance.id) {
+      if (
+        prevParent !== -1 &&
+        prevParent !== parentInstance.id &&
+        isInContainer(child)
+      ) {
         throw new Error('Reparenting is not allowed');
       }
       child.parent = parentInstance.id;
@@ -596,6 +615,12 @@ function createReactNoop(
 
     isPrimaryRenderer: true,
     warnsIfNotActing: true,
+    canMoveInitialChildren(type: string): boolean {
+      return true;
+    },
+    canSkipUpdate(type: string): boolean {
+      return type !== 'always-update';
+    },
 
     getInstanceFromNode() {
       throw new Error('Not yet implemented.');

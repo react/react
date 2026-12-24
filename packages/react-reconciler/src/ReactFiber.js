@@ -16,7 +16,7 @@ import type {
   ActivityProps,
   ReactKey,
 } from 'shared/ReactTypes';
-import type {Fiber} from './ReactInternalTypes';
+import type {Dependencies, Fiber} from './ReactInternalTypes';
 import type {WorkTag} from './ReactWorkTags';
 import type {TypeOfMode} from './ReactTypeOfMode';
 import type {Lanes} from './ReactFiberLane';
@@ -35,6 +35,7 @@ import {
   isHostSingletonType,
 } from './ReactFiberConfig';
 import {
+  enablePermanentTree,
   enableProfilerTimer,
   enableScopeAPI,
   enableLegacyHidden,
@@ -76,6 +77,7 @@ import {
 } from './ReactWorkTags';
 import {getComponentNameFromOwner} from 'react-reconciler/src/getComponentNameFromFiber';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
+import {currentRenderId, markFiberOwner} from './ReactFiberPausedRender';
 import {resolveTypeForHotReloading} from './ReactFiberHotReloading';
 import {NoLanes} from './ReactFiberLane';
 import {
@@ -85,6 +87,8 @@ import {
   StrictLegacyMode,
   StrictEffectsMode,
   SuspenseyImagesMode,
+  ModesOfOneFiber,
+  PartialChildrenMode,
 } from './ReactTypeOfMode';
 import {
   REACT_FORWARD_REF_TYPE,
@@ -128,6 +132,25 @@ if (__DEV__) {
   }
 }
 
+// These are mutated during the render phase, so they can't be shared with the
+// current fiber.
+function cloneDependencies(
+  dependencies: Dependencies | null,
+): Dependencies | null {
+  return dependencies === null
+    ? null
+    : __DEV__
+      ? {
+          lanes: dependencies.lanes,
+          firstContext: dependencies.firstContext,
+          _debugThenableState: dependencies._debugThenableState,
+        }
+      : {
+          lanes: dependencies.lanes,
+          firstContext: dependencies.firstContext,
+        };
+}
+
 function FiberNode(
   this: $FlowFixMe,
   tag: WorkTag,
@@ -149,7 +172,9 @@ function FiberNode(
   this.index = 0;
 
   this.ref = null;
-  this.refCleanup = null;
+  if (!enablePermanentTree) {
+    this.refCleanup = null;
+  }
 
   this.pendingProps = pendingProps;
   this.memoizedProps = null;
@@ -157,7 +182,7 @@ function FiberNode(
   this.memoizedState = null;
   this.dependencies = null;
 
-  this.mode = mode;
+  this.mode = enablePermanentTree ? mode & ~ModesOfOneFiber : mode;
 
   // Effects
   this.flags = NoFlags;
@@ -168,6 +193,9 @@ function FiberNode(
   this.childLanes = NoLanes;
 
   this.alternate = null;
+  if (enablePermanentTree) {
+    this.renderId = currentRenderId;
+  }
 
   if (enableProfilerTimer) {
     // Note: The following is done to avoid a v8 performance cliff.
@@ -232,6 +260,7 @@ function createFiberImplObject(
   key: ReactKey,
   mode: TypeOfMode,
 ): Fiber {
+  // $FlowFixMe[incompatible-type] renderId is added below if it's needed.
   const fiber: Fiber = {
     // Instance
     // tag, key - defined at the bottom as dynamic properties
@@ -246,7 +275,6 @@ function createFiberImplObject(
     index: 0,
 
     ref: null,
-    refCleanup: null,
 
     // pendingProps - defined at the bottom as dynamic properties
     memoizedProps: null,
@@ -268,8 +296,14 @@ function createFiberImplObject(
     tag,
     key,
     pendingProps,
-    mode,
+    mode: enablePermanentTree ? mode & ~ModesOfOneFiber : mode,
   };
+
+  if (enablePermanentTree) {
+    fiber.renderId = currentRenderId;
+  } else {
+    fiber.refCleanup = null;
+  }
 
   if (enableProfilerTimer) {
     fiber.actualDuration = -0;
@@ -318,7 +352,8 @@ export function isFunctionClassComponent(
 
 // This is used to create an alternate fiber to do work on.
 export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
-  let workInProgress = current.alternate;
+  // Another render may still have the alternate if there's only one tree.
+  let workInProgress = enablePermanentTree ? null : current.alternate;
   if (workInProgress === null) {
     // We use a double buffering pooling technique because we know that we'll
     // only ever need at most two versions of a tree. We pool the "other" unused
@@ -375,6 +410,13 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
     }
   }
 
+  markFiberOwner(current, workInProgress);
+
+  if (enablePermanentTree) {
+    // A new fiber only has the modes that are for everything below it.
+    workInProgress.mode = current.mode;
+  }
+
   // Reset all effects except static ones.
   // Static effects are not specific to a render.
   workInProgress.flags = current.flags & StaticMask;
@@ -386,28 +428,15 @@ export function createWorkInProgress(current: Fiber, pendingProps: any): Fiber {
   workInProgress.memoizedState = current.memoizedState;
   workInProgress.updateQueue = current.updateQueue;
 
-  // Clone the dependencies object. This is mutated during the render phase, so
-  // it cannot be shared with the current fiber.
-  const currentDependencies = current.dependencies;
-  workInProgress.dependencies =
-    currentDependencies === null
-      ? null
-      : __DEV__
-        ? {
-            lanes: currentDependencies.lanes,
-            firstContext: currentDependencies.firstContext,
-            _debugThenableState: currentDependencies._debugThenableState,
-          }
-        : {
-            lanes: currentDependencies.lanes,
-            firstContext: currentDependencies.firstContext,
-          };
+  workInProgress.dependencies = cloneDependencies(current.dependencies);
 
   // These will be overridden during the parent's reconciliation
   workInProgress.sibling = current.sibling;
   workInProgress.index = current.index;
   workInProgress.ref = current.ref;
-  workInProgress.refCleanup = current.refCleanup;
+  if (!enablePermanentTree) {
+    workInProgress.refCleanup = current.refCleanup;
+  }
 
   if (enableProfilerTimer) {
     workInProgress.selfBaseDuration = current.selfBaseDuration;
@@ -449,6 +478,9 @@ export function resetWorkInProgress(
   // Reset the effect flags but keep any Placement tags, since that's something
   // that child fiber is setting, not the reconciliation.
   workInProgress.flags &= StaticMask | Placement;
+  if (enablePermanentTree) {
+    workInProgress.mode &= ~PartialChildrenMode;
+  }
 
   // The effects are no longer valid.
 
@@ -476,6 +508,9 @@ export function resetWorkInProgress(
     }
   } else {
     // Reset to the cloned values that createWorkInProgress would've.
+    if (enablePermanentTree) {
+      workInProgress.stateNode = current.stateNode;
+    }
     workInProgress.childLanes = current.childLanes;
     workInProgress.lanes = current.lanes;
 
@@ -495,22 +530,7 @@ export function resetWorkInProgress(
       workInProgress.key = current.key;
     }
 
-    // Clone the dependencies object. This is mutated during the render phase, so
-    // it cannot be shared with the current fiber.
-    const currentDependencies = current.dependencies;
-    workInProgress.dependencies =
-      currentDependencies === null
-        ? null
-        : __DEV__
-          ? {
-              lanes: currentDependencies.lanes,
-              firstContext: currentDependencies.firstContext,
-              _debugThenableState: currentDependencies._debugThenableState,
-            }
-          : {
-              lanes: currentDependencies.lanes,
-              firstContext: currentDependencies.firstContext,
-            };
+    workInProgress.dependencies = cloneDependencies(current.dependencies);
 
     if (enableProfilerTimer) {
       // Note: We don't reset the actualTime counts. It's useful to accumulate

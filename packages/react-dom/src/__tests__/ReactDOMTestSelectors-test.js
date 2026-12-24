@@ -66,6 +66,34 @@ describe('ReactDOMTestSelectors', () => {
 
   describe('findAllNodes', () => {
     // @gate www || experimental
+    it('finds what did not change in the commit of an effect', async () => {
+      const found = [];
+      let setCount;
+      function Counter() {
+        const [count, _setCount] = React.useState(0);
+        setCount = _setCount;
+        React.useLayoutEffect(() => {
+          found.push(
+            findAllNodes(document.body, [createTestNameSelector('match')])
+              .length,
+          );
+        });
+        return <i>{count}</i>;
+      }
+      const root = createRoot(container);
+      await act(() =>
+        root.render(
+          <div>
+            <b data-testname="match" />
+            <Counter />
+          </div>,
+        ),
+      );
+      await act(() => setCount(1));
+      expect(found).toEqual([1, 1]);
+    });
+
+    // @gate www || experimental
     it('should support searching from the document root', async () => {
       function Example() {
         return (
