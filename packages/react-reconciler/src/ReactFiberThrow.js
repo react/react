@@ -355,8 +355,6 @@ function throwException(
                 suspenseBoundary.updateQueue as any;
               if (offscreenQueue === null) {
                 const newOffscreenQueue: OffscreenQueue = {
-                  transitions: null,
-                  markerInstances: null,
                   retryQueue: new Set([wakeable]),
                 };
                 suspenseBoundary.updateQueue = newOffscreenQueue;
