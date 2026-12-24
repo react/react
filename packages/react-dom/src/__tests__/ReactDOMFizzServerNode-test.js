@@ -1050,6 +1050,33 @@ describe('ReactDOMFizzServerNode', () => {
     }
   });
 
+  it('preserves short text that ends at or crosses a UTF-8 buffer boundary', async () => {
+    // Leave four bytes in the first view, without any individual long chunk.
+    const text = 'a'.repeat(1014);
+    const prefix = Array.from({length: 4}, (_, i) => <p key={i}>{text}</p>);
+    const values = ['abc', 'abcd', 'ab\u20ac', 'x\u{1f332}', 'x\ud800'];
+    for (let i = 0; i < values.length; i++) {
+      const value = values[i];
+      const tree = (
+        <div>
+          {prefix}
+          <b>{value}</b>
+        </div>
+      );
+      const stream = await act(() =>
+        ReactDOMFizzServer.renderToReadableStream(tree),
+      );
+      const expected = Buffer.from(
+        '<div>' +
+          ('<p>' + text + '</p>').repeat(4) +
+          '<b>' +
+          value +
+          '</b></div>',
+      );
+      expect(await readContentWeb(stream)).toBe(expected.toString());
+    }
+  });
+
   it('should encode multibyte characters correctly without nulls (#24985)', async () => {
     const {writable, output} = getTestWritable();
     await act(() => {
