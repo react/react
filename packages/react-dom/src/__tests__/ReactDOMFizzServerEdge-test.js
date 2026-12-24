@@ -279,4 +279,112 @@ describe('ReactDOMFizzServerEdge', () => {
     }
     expect(errors3.length).toBe(0);
   });
+
+  async function readChunks(stream) {
+    const reader = stream.getReader();
+    const chunks = [];
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) {
+        return chunks;
+      }
+      chunks.push(value);
+    }
+  }
+
+  it('encodes strings correctly at every offset near the end of the output buffer', async () => {
+    const shortValues = [
+      '',
+      '\x00',
+      'a',
+      '\x7F',
+      '\x80',
+      'a\x7Fb',
+      'class-name',
+      'é',
+      'Ünïcödé',
+      '日本語',
+      '😀🛒',
+      'ascii then é',
+      'y'.repeat(200) + 'é',
+      '\uD800',
+      'a\uDC00b',
+    ];
+    function App({padding, values}) {
+      return (
+        <div>
+          {'p'.repeat(padding)}
+          {values.map((value, i) => (
+            <span key={i} className={value} title={value}>
+              {value}
+            </span>
+          ))}
+        </div>
+      );
+    }
+    // Both sides of the length limit for ASCII string chunks. Each is rendered
+    // on its own so that all of its copies cross the end of the view.
+    const valueSets = [
+      shortValues,
+      ['x'.repeat(255)],
+      ['x'.repeat(256)],
+      ['x'.repeat(257)],
+    ];
+    for (let set = 0; set < valueSets.length; set++) {
+      const values = valueSets[set];
+      const expectedValues = values
+        .map(value => {
+          // Unpaired surrogates are replaced like TextEncoder does.
+          const v = value.replace(
+            /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g,
+            '\uFFFD',
+          );
+          return '<span class="' + v + '" title="' + v + '">' + v + '</span>';
+        })
+        .join('');
+      // Moves every string across every position near the end of the first
+      // view.
+      for (let padding = 4096 - 1300; padding <= 4096; padding++) {
+        const chunks = await readChunks(
+          await ReactDOMFizzServer.renderToReadableStream(
+            <App padding={padding} values={values} />,
+          ),
+        );
+        for (let i = 0; i < chunks.length - 1; i++) {
+          expect(chunks[i].byteLength).toBe(4096);
+        }
+        const html = Buffer.concat(
+          chunks.map(c => Buffer.from(c.buffer, c.byteOffset, c.byteLength)),
+        ).toString('utf8');
+        expect(html).toBe(
+          '<div>' + 'p'.repeat(padding) + expectedValues + '</div>',
+        );
+      }
+    }
+  });
+
+  it('outlines boundaries based on the byte size of short ASCII string chunks', async () => {
+    // Boundaries are outlined when byteSize > 500, which streams the fallback
+    // first. The content is three 200-character ASCII strings, which are kept
+    // as string chunks: 600 bytes. If string chunks were not counted, the
+    // boundary would stay under the threshold and be inlined with no fallback.
+    const text = 'a'.repeat(200);
+    function App() {
+      return (
+        <div>
+          <Suspense fallback="Waiting">
+            <span>{text}</span>
+            <span>{text}</span>
+            <span>{text}</span>
+          </Suspense>
+        </div>
+      );
+    }
+    const result = await readResult(
+      await ReactDOMFizzServer.renderToReadableStream(<App />, {
+        progressiveChunkSize: 100,
+      }),
+    );
+    expect(result).toContain('<!--$?--><template id="B:0"></template>Waiting');
+  });
 });
