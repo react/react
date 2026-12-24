@@ -69,13 +69,14 @@ function foo(props) {
   const header = t0;
   let y;
   if ($[3] !== props.b || $[4] !== props.c || $[5] !== x) {
+    const $5 = x;
     y = [x];
     x = [];
     y.push(props.b);
     x.push(props.c);
     $[3] = props.b;
     $[4] = props.c;
-    $[5] = x;
+    $[5] = $5;
     $[6] = y;
     $[7] = x;
   } else {

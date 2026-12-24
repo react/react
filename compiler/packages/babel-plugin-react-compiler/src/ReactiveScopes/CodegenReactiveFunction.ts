@@ -566,6 +566,11 @@ function codegenReactiveScope(
     value: t.Expression;
   }> = [];
   const changeExpressions: Array<t.Expression> = [];
+  const dependencySnapshots: Array<t.Statement> = [];
+  const reassigned = new Set<DeclarationId>();
+  for (const reassignment of scope.reassignments) {
+    reassigned.add(reassignment.declarationId);
+  }
 
   for (const dep of [...scope.dependencies].sort(compareScopeDependency)) {
     const index = cx.nextCacheIndex;
@@ -579,6 +584,14 @@ function codegenReactiveScope(
       codegenDependency(cx, dep),
     );
     changeExpressions.push(comparison);
+    let value: t.Expression = codegenDependency(cx, dep);
+    if (reassigned.has(dep.identifier.declarationId)) {
+      const snapshot = t.identifier(cx.synthesizeName(`$${index}`));
+      dependencySnapshots.push(
+        t.variableDeclaration('const', [t.variableDeclarator(snapshot, value)]),
+      );
+      value = snapshot;
+    }
     /*
      * Adding directly to cacheStoreStatements rather than cacheLoads, because there
      * is no corresponding cacheLoadStatement for dependencies
@@ -592,7 +605,7 @@ function codegenReactiveScope(
             t.numericLiteral(index),
             true,
           ),
-          codegenDependency(cx, dep),
+          value,
         ),
       ),
     );
@@ -692,6 +705,7 @@ function codegenReactiveScope(
       ),
     );
   }
+  computationBlock.body.unshift(...dependencySnapshots);
   computationBlock.body.push(...cacheStoreStatements);
   memoStatement = t.ifStatement(
     testCondition,

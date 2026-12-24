@@ -910,6 +910,11 @@ fn codegen_reactive_scope(
     let mut cache_load_stmts: Vec<Statement> = Vec::new();
     let mut cache_loads: Vec<(AstIdentifier, u32, Expression)> = Vec::new();
     let mut change_exprs: Vec<Expression> = Vec::new();
+    let mut dependency_snapshots: Vec<Statement> = Vec::new();
+    let reassigned: FxHashSet<DeclarationId> = scope_reassignments
+        .iter()
+        .map(|id| cx.env.identifiers[id.0 as usize].declaration_id)
+        .collect();
 
     // Sort dependencies
     let mut deps = scope_deps;
@@ -936,7 +941,22 @@ fn codegen_reactive_scope(
         change_exprs.push(comparison);
 
         // Store dependency value into cache
-        let dep_value = codegen_dependency(cx, dep)?;
+        let mut dep_value = codegen_dependency(cx, dep)?;
+        if reassigned.contains(&cx.env.identifiers[dep.identifier.0 as usize].declaration_id) {
+            let snapshot = cx.synthesize_name(&format!("${index}"));
+            dependency_snapshots.push(Statement::VariableDeclaration(VariableDeclaration {
+                base: BaseNode::typed("VariableDeclaration"),
+                declarations: vec![VariableDeclarator {
+                    base: BaseNode::typed("VariableDeclarator"),
+                    id: PatternLike::Identifier(make_identifier(&snapshot)),
+                    init: Some(Box::new(dep_value)),
+                    definite: None,
+                }],
+                kind: VariableDeclarationKind::Const,
+                declare: None,
+            }));
+            dep_value = Expression::Identifier(make_identifier(&snapshot));
+        }
         cache_store_stmts.push(Statement::ExpressionStatement(ExpressionStatement {
             base: BaseNode::typed("ExpressionStatement"),
             expression: Box::new(Expression::AssignmentExpression(
@@ -1089,6 +1109,7 @@ fn codegen_reactive_scope(
         }));
     }
 
+    computation_block.body.splice(0..0, dependency_snapshots);
     computation_block.body.extend(cache_store_stmts);
 
     let memo_stmt = Statement::IfStatement(IfStatement {
