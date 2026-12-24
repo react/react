@@ -264,8 +264,8 @@ let workInProgressHook: Hook | null = null;
 // finished evaluating this component. This is an optimization so we know
 // whether we need to clear render phase updates after a throw.
 let didScheduleRenderPhaseUpdate: boolean = false;
-// Whether the component being rendered skipped an update, or applied one that
-// changed the state. Used by bailoutHooks.
+// Whether the component being rendered skipped an update, applied one that
+// changed the state, or deferred a value. Used by bailoutHooks.
 let didSkipUpdateOrChangeState: boolean = false;
 // Where an update was scheduled only during the current render pass. This
 // gets reset after each attempt.
@@ -935,6 +935,11 @@ export function bailoutHooks(
   // So does a useReducer action, even if it did not change the state: a later
   // render may apply it with a different reducer. In those cases the current
   // fiber keeps all of its lanes.
+  //
+  // The same goes for useDeferredValue when it defers a value. The deferred
+  // lane it requests is only added to the work-in-progress fiber. If this render
+  // is thrown away, the lanes on the current fiber are the only record that the
+  // value still has to be updated.
   if (!didSkipUpdateOrChangeState) {
     // Keep the lanes of updates that were dispatched during this render.
     // Those are not in a queue yet: they are added later.
@@ -3160,6 +3165,8 @@ function mountDeferredValueImpl<T>(hook: Hook, value: T, initialValue?: T): T {
     hook.memoizedState = initialState;
 
     // Schedule a deferred render to switch to the final value.
+    // Keep the lanes on the current fiber, too. See bailoutHooks.
+    didSkipUpdateOrChangeState = true;
     const deferredLane = requestDeferredLane();
     currentlyRenderingFiber.lanes = mergeLanes(
       currentlyRenderingFiber.lanes,
@@ -3235,6 +3242,8 @@ function updateDeferredValueImpl<T>(
       // previous value and spawn a deferred render to update it later.
 
       // Schedule a deferred render
+      // Keep the lanes on the current fiber, too. See bailoutHooks.
+      didSkipUpdateOrChangeState = true;
       const deferredLane = requestDeferredLane();
       currentlyRenderingFiber.lanes = mergeLanes(
         currentlyRenderingFiber.lanes,

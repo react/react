@@ -1381,4 +1381,147 @@ describe('ReactDeferredValue', () => {
     assertLog(['Final']);
     expect(root).toMatchRenderedOutput('Final');
   });
+
+  // https://github.com/react/react/issues/38928
+  it('does not lose the deferred update when an error retry is thrown away', async () => {
+    let setValue;
+    let setBroken;
+    let setShowPage;
+
+    function Value() {
+      const [value, _setValue] = useState('old');
+      setValue = _setValue;
+      const deferred = useDeferredValue(value);
+      return <Text text={`value: ${value}, deferred: ${deferred}`} />;
+    }
+
+    function Broken() {
+      const [broken, _setBroken] = useState(false);
+      setBroken = _setBroken;
+      if (broken) {
+        throw new Error('broken');
+      }
+      return null;
+    }
+
+    function Page() {
+      const [show, _setShowPage] = useState(false);
+      setShowPage = _setShowPage;
+      return show ? <AsyncText text="Page" /> : null;
+    }
+
+    class ErrorBoundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        return this.state.error ? null : this.props.children;
+      }
+    }
+
+    const root = ReactNoop.createRoot({onCaughtError() {}});
+    await act(() => {
+      root.render(
+        <>
+          <Value />
+          <ErrorBoundary>
+            <Broken />
+          </ErrorBoundary>
+          <Page />
+        </>,
+      );
+    });
+    assertLog(['value: old, deferred: old']);
+
+    await act(async () => {
+      // A transition suspends.
+      startTransition(() => setShowPage(true));
+      await waitForAll(['Suspend! [Page]']);
+
+      // The deferred value is now waiting to render.
+      ReactNoop.flushSync(() => setValue('new'));
+      // An urgent render throws before the deferred render runs.
+      ReactNoop.flushSync(() => setBroken(true));
+    });
+    // Only the final output matters, so ignore the intermediate renders.
+    Scheduler.unstable_clearLog();
+    await act(() => resolveText('Page'));
+    Scheduler.unstable_clearLog();
+
+    expect(root).toMatchRenderedOutput('value: new, deferred: newPage');
+  });
+
+  // https://github.com/react/react/issues/38928
+  it('does not lose the deferred update of an initial value when an error retry is thrown away', async () => {
+    let setShowValue;
+    let setBroken;
+    let setShowPage;
+
+    function Value() {
+      const value = useDeferredValue('final', 'initial');
+      return <Text text={value} />;
+    }
+
+    function ValueContainer() {
+      const [show, _setShowValue] = useState(false);
+      setShowValue = _setShowValue;
+      return show ? <Value /> : null;
+    }
+
+    function Broken() {
+      const [broken, _setBroken] = useState(false);
+      setBroken = _setBroken;
+      if (broken) {
+        throw new Error('broken');
+      }
+      return null;
+    }
+
+    function Page() {
+      const [show, _setShowPage] = useState(false);
+      setShowPage = _setShowPage;
+      return show ? <AsyncText text="Page" /> : null;
+    }
+
+    class ErrorBoundary extends React.Component {
+      state = {error: null};
+      static getDerivedStateFromError(error) {
+        return {error};
+      }
+      render() {
+        return this.state.error ? null : this.props.children;
+      }
+    }
+
+    const root = ReactNoop.createRoot({onCaughtError() {}});
+    await act(() => {
+      root.render(
+        <>
+          <ValueContainer />
+          <ErrorBoundary>
+            <Broken />
+          </ErrorBoundary>
+          <Page />
+        </>,
+      );
+    });
+
+    await act(async () => {
+      // A transition suspends.
+      startTransition(() => setShowPage(true));
+      await waitForAll(['Suspend! [Page]']);
+
+      // The initial value commits. The final value is waiting to render.
+      ReactNoop.flushSync(() => setShowValue(true));
+      // An urgent render throws before the deferred render runs.
+      ReactNoop.flushSync(() => setBroken(true));
+    });
+    // Only the final output matters, so ignore the intermediate renders.
+    Scheduler.unstable_clearLog();
+    await act(() => resolveText('Page'));
+    Scheduler.unstable_clearLog();
+
+    expect(root).toMatchRenderedOutput('finalPage');
+  });
 });
