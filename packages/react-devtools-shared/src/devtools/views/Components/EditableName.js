@@ -49,7 +49,7 @@ export default function EditableName({
         value = value.trim();
       }
 
-      if (allowEmpty || value !== '') {
+      if (value !== initialValue && (allowEmpty || value !== '')) {
         setIsValid(true);
       } else {
         setIsValid(false);
@@ -57,7 +57,7 @@ export default function EditableName({
 
       setEditableName(value);
     },
-    [overrideName],
+    [allowEmpty, allowWhiteSpace, initialValue],
   );
 
   const handleKeyDown = useCallback(
@@ -68,7 +68,7 @@ export default function EditableName({
       switch (event.key) {
         case 'Enter':
         case 'Tab':
-          if (isValid) {
+          if (isValid && editableName !== initialValue) {
             const basePath = path.slice(0, path.length - 1);
             overrideName(
               [...basePath, initialValue],
@@ -78,12 +78,13 @@ export default function EditableName({
           break;
         case 'Escape':
           setEditableName(initialValue);
+          setIsValid(false);
           break;
         default:
           break;
       }
     },
-    [editableName, setEditableName, isValid, initialValue, overrideName],
+    [editableName, setEditableName, isValid, initialValue, overrideName, path],
   );
 
   return (

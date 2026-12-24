@@ -628,6 +628,14 @@ if (__DEV__) {
     const updated = isArray(obj) ? obj.slice() : {...obj};
     if (index + 1 === oldPath.length) {
       const newKey = newPath[index];
+      // Keys are strings or numbers, so `0` and `'0'` are the same key.
+      // This is DevTools-only code, so the coercion cost is irrelevant.
+      // eslint-disable-next-line react-internal/safe-string-coercion
+      if (String(oldKey) === String(newKey)) {
+        // Renaming a key to itself is a no-op. Without this guard the
+        // delete/splice below would remove the entry we just "renamed".
+        return updated;
+      }
       // $FlowFixMe[incompatible-use] number or string is fine here
       updated[newKey] = updated[oldKey];
       if (isArray(updated)) {
@@ -655,14 +663,14 @@ if (__DEV__) {
   ): Object | Array<any> => {
     if (oldPath.length !== newPath.length) {
       console.warn('copyWithRename() expects paths of the same length');
-      return;
+      return obj;
     } else {
       for (let i = 0; i < newPath.length - 1; i++) {
         if (oldPath[i] !== newPath[i]) {
           console.warn(
             'copyWithRename() expects paths to be the same except for the deepest key',
           );
-          return;
+          return obj;
         }
       }
     }
