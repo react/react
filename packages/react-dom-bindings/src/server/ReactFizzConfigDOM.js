@@ -2105,6 +2105,14 @@ function pushStartObject(
           innerHTML = propValue;
           break;
         case 'data': {
+          if (
+            typeof propValue === 'function' ||
+            typeof propValue === 'symbol' ||
+            typeof propValue === 'boolean'
+          ) {
+            // Like other URL attributes, these aren't valid values.
+            break;
+          }
           if (__DEV__) {
             checkAttributeStringCoercion(propValue, 'data');
           }
