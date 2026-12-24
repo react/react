@@ -774,6 +774,31 @@ describe('ReactChildren', () => {
     expect(mapped[0].key).toBe(mappedWithClone[0].key);
   });
 
+  // @gate enableOptimisticKey
+  it('treats an optimisticKey on a child as no key', () => {
+    const child = <span key={React.optimisticKey} />;
+    expect(child.key).toBe(React.optimisticKey);
+    const mapped = React.Children.map([child], element => element);
+    assertConsoleErrorDev([
+      "React.Children helpers don't support optimisticKey.",
+    ]);
+    expect(mapped[0].key).toBe('.0');
+  });
+
+  // @gate enableOptimisticKey
+  it('treats an optimisticKey on a mapped element as no key', () => {
+    const mapped = React.Children.map([<span key="a" />, <span />], () => {
+      const element = <li key={React.optimisticKey} />;
+      expect(element.key).toBe(React.optimisticKey);
+      return element;
+    });
+    assertConsoleErrorDev([
+      "React.Children helpers don't support optimisticKey.",
+      "React.Children helpers don't support optimisticKey.",
+    ]);
+    expect(mapped.map(element => element.key)).toEqual(['.$a', '.1']);
+  });
+
   it('should return 0 for null children', () => {
     const numberOfChildren = React.Children.count(null);
     expect(numberOfChildren).toBe(0);

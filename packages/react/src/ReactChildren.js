@@ -212,27 +212,36 @@ function mapIntoArray(
       mapIntoArray(mappedChild, array, escapedChildKey, '', c => c);
     } else if (mappedChild != null) {
       if (isValidElement(mappedChild)) {
+        // Keep both the (mapped) and old keys if they differ, just as
+        // traverseAllChildren used to do for objects as children
+        // Flow incorrectly thinks React.Portal doesn't have a key.
+        let mappedKey: mixed = (mappedChild as any).key;
+        if (mappedKey != null && child && child.key === mappedKey) {
+          mappedKey = null;
+        }
+        if (enableOptimisticKey && mappedKey === REACT_OPTIMISTIC_KEY) {
+          // For React.Children purposes this is treated as just null.
+          if (__DEV__) {
+            console.error(
+              "React.Children helpers don't support optimisticKey.",
+            );
+          }
+          mappedKey = null;
+        }
         if (__DEV__) {
           // The `if` statement here prevents auto-disabling of the safe
           // coercion ESLint rule, so we must manually disable it below.
-          // $FlowFixMe[incompatible-type] Flow incorrectly thinks React.Portal doesn't have a key
-          if (mappedChild.key != null) {
-            if (!child || child.key !== mappedChild.key) {
-              checkKeyStringCoercion(mappedChild.key);
-            }
+          if (mappedKey != null) {
+            checkKeyStringCoercion(mappedKey);
           }
         }
         const newChild = cloneAndReplaceKey(
           mappedChild,
-          // Keep both the (mapped) and old keys if they differ, just as
-          // traverseAllChildren used to do for objects as children
           escapedPrefix +
-            // $FlowFixMe[incompatible-type] Flow incorrectly thinks React.Portal doesn't have a key
-            (mappedChild.key != null &&
-            (!child || child.key !== mappedChild.key)
+            (mappedKey != null
               ? escapeUserProvidedKey(
                   // $FlowFixMe[unsafe-addition]
-                  '' + mappedChild.key, // eslint-disable-line react-internal/safe-string-coercion
+                  '' + mappedKey, // eslint-disable-line react-internal/safe-string-coercion
                 ) + '/'
               : '') +
             childKey,
