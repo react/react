@@ -139,6 +139,9 @@ export const hideTextInstance = $$$config.hideTextInstance;
 export const unhideInstance = $$$config.unhideInstance;
 export const unhideTextInstance = $$$config.unhideTextInstance;
 export const applyViewTransitionName = $$$config.applyViewTransitionName;
+export const applyViewTransitionNameWithoutStyleCheck =
+  $$$config.applyViewTransitionName;
+export const applyViewTransitionNameStyleCheck = () => {};
 export const restoreViewTransitionName = $$$config.restoreViewTransitionName;
 export const cancelViewTransitionName = $$$config.cancelViewTransitionName;
 export const cancelRootViewTransitionName =
