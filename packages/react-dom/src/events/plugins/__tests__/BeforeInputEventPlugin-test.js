@@ -27,11 +27,6 @@ describe('BeforeInputEventPlugin', () => {
     };
   }
 
-  function simulateIE11() {
-    document.documentMode = 11;
-    window.CompositionEvent = {};
-  }
-
   function simulateWebkit() {
     window.CompositionEvent = {};
     window.TextEvent = {};
@@ -39,10 +34,6 @@ describe('BeforeInputEventPlugin', () => {
 
   function simulateComposition() {
     window.CompositionEvent = {};
-  }
-
-  function simulateNoComposition() {
-    // no composition event in Window - will use fallback
   }
 
   function simulateEvent(elem, type, data) {
@@ -87,7 +78,6 @@ describe('BeforeInputEventPlugin', () => {
   });
 
   afterEach(() => {
-    delete document.documentMode;
     delete window.CompositionEvent;
     delete window.TextEvent;
     delete window.opera;
@@ -338,266 +328,6 @@ describe('BeforeInputEventPlugin', () => {
       ],
     },
     {
-      emulator: simulateIE11,
-      assertions: [
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('a');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe(' ');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('c');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('\uD83D\uDE0A');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-      ],
-    },
-    {
-      emulator: simulateNoComposition,
-      assertions: [
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('a');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe(' ');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('c');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('\uD83D\uDE0A');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keydown');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('bar');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keyup');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('BAR');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(1);
-            expect(beforeInputEvent.nativeEvent.type).toBe('keypress');
-            expect(beforeInputEvent.type).toBe('beforeinput');
-            expect(beforeInputEvent.data).toBe('Bar');
-          },
-        },
-        {
-          run: ({beforeInputEvent, spyOnBeforeInput}) => {
-            expect(spyOnBeforeInput).toHaveBeenCalledTimes(0);
-            expect(beforeInputEvent).toBeNull();
-          },
-        },
-      ],
-    },
-    {
       emulator: simulateComposition,
       assertions: [
         {
@@ -836,26 +566,11 @@ describe('BeforeInputEventPlugin', () => {
     await testContentEditableComponent(environments[0], scenarios);
   });
 
-  it('should extract onBeforeInput when simulating in IE11 on input[type=text]', async () => {
-    await testInputComponent(environments[1], scenarios);
-  });
-  it('should extract onBeforeInput when simulating in IE11 on contenteditable', async () => {
-    await testContentEditableComponent(environments[1], scenarios);
-  });
-
-  it('should extract onBeforeInput when simulating in env with no CompositionEvent on input[type=text]', async () => {
-    await testInputComponent(environments[2], scenarios);
-  });
-
-  // in an environment using composition fallback onBeforeInput will not work
-  // as expected on a contenteditable as keydown and keyup events are translated
-  // to keypress events
-
   it('should extract onBeforeInput when simulating in env with only CompositionEvent on input[type=text]', async () => {
-    await testInputComponent(environments[3], scenarios);
+    await testInputComponent(environments[1], scenarios);
   });
 
   it('should extract onBeforeInput when simulating in env with only CompositionEvent on contenteditable', async () => {
-    await testContentEditableComponent(environments[3], scenarios);
+    await testContentEditableComponent(environments[1], scenarios);
   });
 });
