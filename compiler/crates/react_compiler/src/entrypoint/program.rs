@@ -4073,6 +4073,78 @@ mod tests {
     use super::*;
 
     #[test]
+    fn lowering_invariant_logs_the_catch_binding_location() {
+        use serde_json::json;
+
+        // function App() { if (true) { try {} catch ({status}) {} } }
+        let status = json!({
+            "type": "Identifier", "name": "status",
+            "loc": {
+                "start": {"line": 1, "column": 44},
+                "end": {"line": 1, "column": 50}
+            }
+        });
+        let empty_block = json!({"type": "BlockStatement", "body": []});
+        let try_stmt = json!({
+            "type": "TryStatement", "block": empty_block,
+            "handler": {
+                "type": "CatchClause", "body": empty_block,
+                "param": {
+                    "type": "ObjectPattern",
+                    "properties": [{
+                        "type": "ObjectProperty", "computed": false, "shorthand": true,
+                        "key": status, "value": status
+                    }]
+                }
+            }
+        });
+        let function = json!({
+            "type": "FunctionDeclaration", "_nodeId": 1,
+            "id": {"type": "Identifier", "name": "App"}, "params": [],
+            "body": {
+                "type": "BlockStatement",
+                "body": [{
+                    "type": "IfStatement",
+                    "test": {"type": "BooleanLiteral", "value": true},
+                    "consequent": {"type": "BlockStatement", "body": [try_stmt]}
+                }]
+            }
+        });
+        let file = serde_json::from_value(json!({
+            "type": "File",
+            "program": {"type": "Program", "sourceType": "module", "body": [function]}
+        }))
+        .unwrap();
+        let scope = serde_json::from_value(json!({
+            "scopes": [
+                {"id": 0, "parent": null, "kind": "program", "bindings": {}},
+                {"id": 1, "parent": 0, "kind": "function", "bindings": {}}
+            ],
+            "bindings": [], "nodeToScope": {}, "nodeIdToScope": {"1": 1}, "programScope": 0
+        }))
+        .unwrap();
+        let options = serde_json::from_value(json!({
+            "shouldCompile": true, "enableReanimated": false, "isDev": false,
+            "compilationMode": "all", "panicThreshold": "all_errors"
+        }))
+        .unwrap();
+
+        let CompileResult::Error { events, .. } = compile_program(file, scope, options) else {
+            panic!("expected a lowering error");
+        };
+        let [LoggerEvent::CompileError { detail, .. }] = events.as_slice() else {
+            panic!("expected one compile error, got {events:?}");
+        };
+        assert_eq!(detail.category, "Invariant");
+        assert!(
+            detail.details.is_none(),
+            "unexpected sub-details: {detail:?}"
+        );
+        let loc = detail.loc.as_ref().expect("location of the catch binding");
+        assert_eq!((loc.start.column, loc.end.column), (44, 50));
+    }
+
+    #[test]
     fn test_is_hook_name() {
         assert!(is_hook_name("useState"));
         assert!(is_hook_name("useEffect"));
