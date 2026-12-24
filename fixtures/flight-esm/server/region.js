@@ -27,7 +27,32 @@ const {readFile} = require('fs').promises;
 
 const React = require('react');
 
+const {
+  buildServerActionManifest,
+  resolveServerActionFromManifest,
+  getServerActionIdFromFormData,
+} = require('./resolveServerAction');
+
 const moduleBasePath = new URL('../src', url.pathToFileURL(__filename)).href;
+
+const serverActionManifestPromise = buildServerActionManifest(
+  path.resolve(__dirname, '../src/actions.js')
+);
+
+async function rejectUnknownServerAction(res, reference) {
+  const action =
+    reference != null
+      ? resolveServerActionFromManifest(
+          await serverActionManifestPromise,
+          reference
+        )
+      : null;
+  if (action == null) {
+    res.status(400).end('Invalid action');
+    return null;
+  }
+  return action;
+}
 
 async function renderApp(res, returnValue) {
   const {renderToPipeableStream} = await import('react-server-dom-esm/server');
@@ -55,11 +80,13 @@ app.post('/', bodyParser.text(), async function (req, res) {
   const serverReference = req.get('rsc-action');
   if (serverReference) {
     // This is the client-side case
-    const [filepath, name] = serverReference.split('#');
-    const action = (await import(filepath))[name];
+    const action = await rejectUnknownServerAction(res, serverReference);
     // Validate that this is actually a function we intended to expose and
     // not the client trying to invoke arbitrary functions. In a real app,
     // you'd have a manifest verifying this before even importing it.
+    if (action == null) {
+      return;
+    }
     if (action.$$typeof !== Symbol.for('react.server.reference')) {
       throw new Error('Invalid action');
     }
@@ -93,6 +120,14 @@ app.post('/', bodyParser.text(), async function (req, res) {
       duplex: 'half',
     });
     const formData = await fakeRequest.formData();
+    if (
+      (await rejectUnknownServerAction(
+        res,
+        getServerActionIdFromFormData(formData)
+      )) == null
+    ) {
+      return;
+    }
     const action = await decodeAction(formData, moduleBasePath);
     try {
       // Wait for any mutations
@@ -125,6 +160,12 @@ if (process.env.NODE_ENV === 'development') {
     try {
       res.set('Content-type', 'application/json');
       let requestedFilePath = req.query.name;
+      if (typeof requestedFilePath !== 'string') {
+        res.status(400);
+        res.write('{}');
+        res.end();
+        return;
+      }
 
       let isCompiledOutput = false;
       if (requestedFilePath.startsWith('file://')) {
@@ -137,7 +178,7 @@ if (process.env.NODE_ENV === 'development') {
       const relativePath = path.relative(rootDir, requestedFilePath);
       if (relativePath.startsWith('..') || path.isAbsolute(relativePath)) {
         // This is outside the root directory of the app. Forbid it to be served.
-        res.status = 403;
+        res.status(403);
         res.write('{}');
         res.end();
         return;
@@ -192,7 +233,7 @@ if (process.env.NODE_ENV === 'development') {
       res.write(JSON.stringify(map));
       res.end();
     } catch (x) {
-      res.status = 500;
+      res.status(500);
       res.write('{}');
       res.end();
       console.error(x);
