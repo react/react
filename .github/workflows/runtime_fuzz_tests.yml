@@ -16,6 +16,8 @@ env:
 jobs:
   test_fuzz:
     runs-on: ubuntu-latest
+    # Fail a run that gets stuck instead of waiting for the default limit.
+    timeout-minutes: 20
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
     - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -28,6 +30,8 @@ jobs:
         ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
       shell: bash
     - name: Run fuzz tests
+      env:
+        FLIGHT_FUZZ_CASES: 128
       run: |-
         FUZZ_TEST_SEED=$RANDOM yarn test fuzz --ci
         FUZZ_TEST_SEED=$RANDOM yarn test --prod fuzz --ci
