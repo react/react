@@ -10970,4 +10970,97 @@ Unfortunately that previous paragraph wasn't quite long enough so I'll continue 
 
     root.unmount();
   });
+
+  // https://github.com/react/react/issues/38000
+  // The shell flushes the outer fallback. After that, the outer content
+  // renders a nested boundary whose own fallback suspends. The nested
+  // content is large enough to outline, so Fizz keeps the fallback task.
+  // That task blocks the outer boundary, which then never completes.
+  it('resolves an outer Suspense boundary when a nested fallback suspends after the shell', async () => {
+    const article = 'x'.repeat(600);
+    let resolveSection;
+    const sectionPromise = new Promise(resolve => {
+      resolveSection = resolve;
+    });
+    let resolveContent;
+    const contentPromise = new Promise(resolve => {
+      resolveContent = resolve;
+    });
+    const fallbackPromise = new Promise(() => {});
+
+    const Section = React.lazy(() => sectionPromise);
+    const Content = React.lazy(() => contentPromise);
+    const Fallback = React.lazy(() => fallbackPromise);
+
+    function SectionImpl() {
+      return (
+        <section>
+          <Suspense fallback={<Fallback />}>
+            <Content />
+          </Suspense>
+        </section>
+      );
+    }
+    function ContentImpl() {
+      return <a href="/dashboard">{article}</a>;
+    }
+
+    let allReadyCount = 0;
+    const errors = [];
+    await act(() => {
+      const {pipe} = renderToPipeableStream(
+        <html>
+          <body>
+            <Suspense fallback={<i>loading</i>}>
+              <Section />
+            </Suspense>
+          </body>
+        </html>,
+        {
+          progressiveChunkSize: 200,
+          onAllReady() {
+            allReadyCount++;
+          },
+          onError(error) {
+            errors.push(error);
+          },
+        },
+      );
+      pipe(writable);
+    });
+
+    expect(errors).toEqual([]);
+    expect(allReadyCount).toBe(0);
+    expect(getVisibleChildren(document)).toEqual(
+      <html>
+        <head />
+        <body>
+          <i>loading</i>
+        </body>
+      </html>,
+    );
+
+    await act(async () => {
+      resolveSection({default: SectionImpl});
+      await sectionPromise;
+    });
+
+    await act(async () => {
+      resolveContent({default: ContentImpl});
+      await contentPromise;
+    });
+
+    expect(errors).toEqual([]);
+    expect(allReadyCount).toBe(1);
+    expect(getVisibleChildren(document)).toEqual(
+      <html>
+        <head />
+        <body>
+          <section>
+            <a href="/dashboard">{article}</a>
+          </section>
+        </body>
+      </html>,
+    );
+  });
 });
