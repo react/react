@@ -22,10 +22,11 @@ function typeName(value: mixed): string {
   if (__DEV__) {
     // toStringTag is needed for namespaced types like Temporal.Instant
     const hasToStringTag = typeof Symbol === 'function' && Symbol.toStringTag;
-    const type =
-      (hasToStringTag && (value as any)[Symbol.toStringTag]) ||
-      (value as any).constructor.name ||
-      'Object';
+    let type = hasToStringTag && (value as any)[Symbol.toStringTag];
+    if (!type) {
+      const constructor = (value as any).constructor;
+      type = (constructor && constructor.name) || 'Object';
+    }
     // $FlowFixMe[incompatible-type]
     return type;
   }
