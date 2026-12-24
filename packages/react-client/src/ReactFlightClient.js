@@ -305,6 +305,8 @@ type SomeChunk<T> =
   | ErroredChunk<T>
   | HaltedChunk<T>;
 
+function ignoreReject() {}
+
 // $FlowFixMe[missing-this-annot]
 function ReactPromise(status: any, value: any, reason: any) {
   this.status = status;
@@ -341,27 +343,32 @@ function reactPromiseThen<T>(
       initializeLedgerChunk(chunk);
       break;
   }
-  if (__DEV__) {
-    // Because only native Promises get picked up when we're awaiting we need to wrap
-    // this in a native Promise in DEV. This means that these callbacks are no longer sync
-    // but the lazy initialization is still sync and the .value can be inspected after,
-    // allowing it to be read synchronously anyway.
-    const resolveCallback = resolve;
-    const rejectCallback = reject;
-    const wrapperPromise: Promise<T> = new Promise((res, rej) => {
-      resolve = value => {
+  // A callback is user code, so it is not called in the middle of the
+  // client's work. It goes through a native Promise and runs in a microtask.
+  // In DEV, a native Promise is also what gets picked up when we're awaiting.
+  const resolveCallback = resolve;
+  const rejectCallback = reject;
+  const wrapperPromise: Promise<T> = new Promise((res, rej) => {
+    resolve = value => {
+      if (__DEV__) {
         // $FlowFixMe[prop-missing]
         wrapperPromise._debugInfo = this._debugInfo;
-        res(value);
-      };
-      reject = reason => {
+      }
+      res(value);
+    };
+    reject = reason => {
+      if (__DEV__) {
         // $FlowFixMe[prop-missing]
         wrapperPromise._debugInfo = this._debugInfo;
-        rej(reason);
-      };
-    });
-    wrapperPromise.then(resolveCallback, rejectCallback);
-  }
+      }
+      rej(reason);
+    };
+  });
+  wrapperPromise.then(
+    resolveCallback,
+    // Without a handler, a rejection would be reported as unhandled.
+    typeof rejectCallback === 'function' ? rejectCallback : ignoreReject,
+  );
   // The status might have changed after initialization.
   switch (chunk.status) {
     case INITIALIZED:
@@ -4021,25 +4028,50 @@ function startReadableStream<T>(
 ): void {
   let controller: ReadableStreamController = null as any;
   let closed = false;
+  let canceled = false;
   const stream = new ReadableStream({
     type: type,
     start(c) {
       controller = c;
     },
+    cancel() {
+      // The consumer is done with the stream. Rows that are still arriving
+      // for it are dropped.
+      canceled = true;
+      closed = true;
+      previousBlockedChunk = null;
+    },
   });
   let previousBlockedChunk: SomeChunk<T> | null = null;
+  function enqueue(value: T): void {
+    if (!canceled) {
+      controller.enqueue(value);
+    }
+  }
+  function fail(error: mixed): void {
+    if (!canceled) {
+      // $FlowFixMe[incompatible-type]
+      controller.error(error);
+    }
+  }
   const flightController = {
     enqueueValue(value: T): void {
+      if (canceled) {
+        return;
+      }
       if (previousBlockedChunk === null) {
-        controller.enqueue(value);
+        enqueue(value);
       } else {
         // We're still waiting on a previous chunk so we can't enqueue quite yet.
         previousBlockedChunk.then(function () {
-          controller.enqueue(value);
+          enqueue(value);
         });
       }
     },
     enqueueModel(json: UninitializedModel): void {
+      if (canceled) {
+        return;
+      }
       if (previousBlockedChunk === null) {
         // If we're not blocked on any other chunks, we can try to eagerly initialize
         // this as a fast-path to avoid awaiting them.
@@ -4050,22 +4082,16 @@ function startReadableStream<T>(
         initializeModelChunk(chunk);
         const initializedChunk: SomeChunk<T> = chunk;
         if (initializedChunk.status === INITIALIZED) {
-          controller.enqueue(initializedChunk.value);
+          enqueue(initializedChunk.value);
         } else {
-          chunk.then(
-            v => controller.enqueue(v),
-            e => controller.error(e as any),
-          );
+          chunk.then(enqueue, fail);
           previousBlockedChunk = chunk;
         }
       } else {
         // We're still waiting on a previous chunk so we can't enqueue quite yet.
         const blockedChunk = previousBlockedChunk;
         const chunk: SomeChunk<T> = createPendingChunk(response);
-        chunk.then(
-          v => controller.enqueue(v),
-          e => controller.error(e as any),
-        );
+        chunk.then(enqueue, fail);
         previousBlockedChunk = chunk;
         blockedChunk.then(function () {
           if (previousBlockedChunk === chunk) {
@@ -4088,7 +4114,11 @@ function startReadableStream<T>(
         const blockedChunk = previousBlockedChunk;
         // We shouldn't get any more enqueues after this so we can set it back to null.
         previousBlockedChunk = null;
-        blockedChunk.then(() => controller.close());
+        blockedChunk.then(() => {
+          if (!canceled) {
+            controller.close();
+          }
+        });
       }
     },
     error(error: mixed): void {
@@ -4103,7 +4133,7 @@ function startReadableStream<T>(
         const blockedChunk = previousBlockedChunk;
         // We shouldn't get any more enqueues after this so we can set it back to null.
         previousBlockedChunk = null;
-        blockedChunk.then(() => controller.error(error as any));
+        blockedChunk.then(() => fail(error));
       }
     },
   };
