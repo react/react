@@ -181,11 +181,12 @@ const rule = {
     function visitFunctionWithDependencies(
       node: ArrowFunctionExpression | FunctionDeclaration | FunctionExpression,
       declaredDependenciesNode: Node | undefined,
-      reactiveHook: Node,
+      reactiveHookCall: CallExpression,
       reactiveHookName: string,
       isEffect: boolean,
       isAutoDepsHook: boolean,
     ): void {
+      const reactiveHook = reactiveHookCall.callee;
       if (isEffect && node.async) {
         reportProblem({
           node: node,
@@ -716,24 +717,38 @@ const rule = {
             externalDependencies: new Set<string>(),
             isEffect: true,
           });
+          const deps = `[${suggestedDependencies.join(', ')}]`;
           reportProblem({
             node: reactiveHook,
             message:
               `React Hook ${reactiveHookName} contains a call to '${setStateInsideEffectWithoutDeps}'. ` +
               `Without a list of dependencies, this can lead to an infinite chain of updates. ` +
-              `To fix this, pass [` +
-              suggestedDependencies.join(', ') +
-              `] as a second argument to the ${reactiveHookName} Hook.`,
+              `To fix this, pass ${deps} as a second argument to the ${reactiveHookName} Hook.`,
             suggest: [
               {
-                desc: `Add dependencies array: [${suggestedDependencies.join(
-                  ', ',
-                )}]`,
+                desc: `Add dependencies array: ${deps}`,
                 fix(fixer) {
-                  return fixer.insertTextAfter(
-                    node,
-                    `, [${suggestedDependencies.join(', ')}]`,
-                  );
+                  // An explicit undefined is treated as a missing dependency list.
+                  const secondArg = reactiveHookCall.arguments[1];
+                  if (secondArg) {
+                    // Only replace undefined if it resolves to the global.
+                    const variable = getScope(secondArg).references.find(
+                      ref => ref.identifier === secondArg,
+                    )?.resolved;
+                    if (!variable || variable.defs.length > 0) {
+                      return null;
+                    }
+                    return fixer.replaceText(secondArg, deps);
+                  }
+
+                  // The function's range can exclude parentheses and type
+                  // assertions. Skip the call's closing paren and trailing comma.
+                  const sourceCode = getSourceCode();
+                  let last = sourceCode.getLastToken(reactiveHookCall, 1);
+                  if (last?.value === ',') {
+                    last = sourceCode.getTokenBefore(last);
+                  }
+                  return last ? fixer.insertTextAfter(last, `, ${deps}`) : null;
                 },
               },
             ],
@@ -1407,7 +1422,7 @@ const rule = {
           visitFunctionWithDependencies(
             callback,
             declaredDependenciesNode,
-            reactiveHook,
+            node,
             reactiveHookName,
             isEffect,
             isAutoDepsHook,
@@ -1466,7 +1481,7 @@ const rule = {
               visitFunctionWithDependencies(
                 def.node,
                 declaredDependenciesNode,
-                reactiveHook,
+                node,
                 reactiveHookName,
                 isEffect,
                 isAutoDepsHook,
@@ -1486,7 +1501,7 @@ const rule = {
                   visitFunctionWithDependencies(
                     init,
                     declaredDependenciesNode,
-                    reactiveHook,
+                    node,
                     reactiveHookName,
                     isEffect,
                     isAutoDepsHook,
