@@ -37,7 +37,6 @@ import {
   enableTransitionTracing,
   passChildrenWhenCloningPersistedNodes,
   enableViewTransition,
-  disableClientCache,
   enableViewTransitionParentEnterExit,
   enableSuspenseyImages,
   enableSuspenseThrottleConfig,
@@ -171,6 +170,7 @@ import {
   mergeLanes,
   claimNextRetryLane,
   includesOnlySuspenseyCommitEligibleLanes,
+  disableLaneStorage,
 } from './ReactFiberLane';
 import {resetChildFibers} from './ReactChildFiber';
 import {createScopeInstance} from './ReactFiberScope';
@@ -697,7 +697,7 @@ function completeSuspenseList(
   workInProgress: Fiber,
   renderState: SuspenseListRenderState,
 ) {
-  if (!disableClientCache) {
+  if (!disableLaneStorage) {
     // A list can discard a suspended row and take over its retry, or catch
     // the suspension itself. In either case it must hold the storage until
     // the content is revealed, even if no boundary committed for that row.

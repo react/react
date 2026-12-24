@@ -27,6 +27,7 @@ import {
   enableDefaultTransitionIndicator,
   enableGestureTransition,
   disableClientCache,
+  enableTransitionTracing,
 } from 'shared/ReactFeatureFlags';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {clz32} from './clz32';
@@ -819,6 +820,10 @@ export function createLaneMap<T>(initial: T): LaneMap<T> {
   return laneMap;
 }
 
+// Only hold lanes when a feature that uses lane storage is enabled.
+export const disableLaneStorage: boolean =
+  disableClientCache && !enableTransitionTracing;
+
 // A bit names one lane until its last hold is released. Wrapping around to
 // a bit that's still in use joins the existing lane, even on another root.
 type LaneInstance = {
@@ -850,7 +855,7 @@ function releaseLane(index: number): void {
 // Each root holds a lane once, regardless of how many updates it receives.
 // Events, async actions, and commits can hold a lane without a pending root.
 function holdRootLanes(root: FiberRoot, lanes: Lanes): void {
-  if (disableClientCache) return;
+  if (disableLaneStorage) return;
   lanes &= ~root.pendingLanes;
   while (lanes !== NoLanes) {
     const index = pickArbitraryLaneIndex(lanes);
@@ -860,12 +865,12 @@ function holdRootLanes(root: FiberRoot, lanes: Lanes): void {
 }
 
 function releaseRootLane(index: number): void {
-  if (disableClientCache) return;
+  if (disableLaneStorage) return;
   releaseLane(index);
 }
 
 export function holdLanes(lanes: Lanes): void {
-  if (disableClientCache) return;
+  if (disableLaneStorage) return;
   while (lanes !== NoLanes) {
     const index = pickArbitraryLaneIndex(lanes);
     lanes &= ~(1 << index);
@@ -874,7 +879,7 @@ export function holdLanes(lanes: Lanes): void {
 }
 
 export function releaseLanes(lanes: Lanes): void {
-  if (disableClientCache) return;
+  if (disableLaneStorage) return;
   while (lanes !== NoLanes) {
     const index = pickArbitraryLaneIndex(lanes);
     lanes &= ~(1 << index);
