@@ -1897,8 +1897,10 @@ function serializeReadableStream(
   const streamTask = createTask(
     request,
     task.model,
-    task.keyPath,
-    task.implicitSlot,
+    // The items are not in the place of the Server Component that returned
+    // the stream, so its keys are not theirs.
+    null,
+    false,
     task.formatContext,
     request.abortableTasks,
     enableProfilerTimer ? task.time : 0,
@@ -2011,8 +2013,10 @@ function serializeAsyncIterable(
   const streamTask = createTask(
     request,
     task.model,
-    task.keyPath,
-    task.implicitSlot,
+    // The items are not in the place of the Server Component that returned
+    // the stream, so its keys are not theirs.
+    null,
+    false,
     task.formatContext,
     request.abortableTasks,
     enableProfilerTimer ? task.time : 0,
