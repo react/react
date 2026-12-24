@@ -17,8 +17,8 @@ use react_compiler_hir::environment::{Environment, OutputMode};
 use react_compiler_hir::object_shape::HookKind;
 use react_compiler_hir::visitors;
 use react_compiler_hir::{
-    ArrayPatternElement, BlockId, BlockKind, HirFunction, IdentifierId, InstructionKind,
-    InstructionValue, ObjectPropertyOrSpread, Pattern,
+    ArrayPatternElement, BasicBlock, BlockId, BlockKind, HirFunction, IdentifierId,
+    InstructionKind, InstructionValue, ObjectPropertyOrSpread, Pattern, Terminal,
 };
 
 /// Implements dead-code elimination, eliminating instructions whose values are unused.
@@ -45,12 +45,13 @@ pub fn dead_code_elimination(func: &mut HirFunction, env: &Environment) {
             let instr = &func.instructions[instr_id.0 as usize];
             is_id_or_name_used(&state, &env.identifiers, instr.lvalue.identifier)
         });
+    }
 
-        // Collect instructions that need rewriting (not the block value)
+    // Collect instructions that need rewriting (not the block value)
+    for (_block_id, block) in &func.body.blocks {
         let retained_count = block.instructions.len();
         for i in 0..retained_count {
-            let is_block_value = block.kind != BlockKind::Block && i == retained_count - 1;
-            if !is_block_value {
+            if !is_last_value_block_instruction(func, block, i) {
                 instructions_to_rewrite.push(block.instructions[i]);
             }
         }
@@ -149,10 +150,8 @@ fn find_referenced_identifiers(func: &HirFunction, env: &Environment) -> State {
                 let instr_id = block.instructions[i];
                 let instr = &func.instructions[instr_id.0 as usize];
 
-                let is_block_value = block.kind != BlockKind::Block && i == instr_count - 1;
-
-                if is_block_value {
-                    // Last instr of a value block is never eligible for pruning
+                if is_last_value_block_instruction(func, block, i) {
+                    // Last instr of a value block exiting the block is never eligible for pruning
                     reference(&mut state, &env.identifiers, instr.lvalue.identifier);
                     for place in visitors::each_instruction_value_operand(&instr.value, env) {
                         reference(&mut state, &env.identifiers, place.identifier);
@@ -194,6 +193,35 @@ fn find_referenced_identifiers(func: &HirFunction, env: &Environment) -> State {
     }
 
     state
+}
+
+/// The last instruction of a value block whose control exits the block directly
+/// (or via `MaybeThrow` into an empty `Goto` block) is the value block's
+/// result and cannot be pruned. Intermediate instructions in a value block
+/// before a non-empty `MaybeThrow` continuation can be pruned safely.
+fn is_last_value_block_instruction(func: &HirFunction, block: &BasicBlock, index: usize) -> bool {
+    if block.kind == BlockKind::Block || index + 1 != block.instructions.len() {
+        return false;
+    }
+    if let Terminal::MaybeThrow {
+        mut continuation, ..
+    } = block.terminal
+    {
+        while let Some(curr) = func.body.blocks.get(&continuation) {
+            if curr.instructions.is_empty() {
+                if let Terminal::MaybeThrow {
+                    continuation: next, ..
+                } = curr.terminal
+                {
+                    continuation = next;
+                    continue;
+                }
+            }
+            return curr.instructions.is_empty() && matches!(curr.terminal, Terminal::Goto { .. });
+        }
+        return false;
+    }
+    true
 }
 
 /// Rewrite a retained instruction (destructuring cleanup, StoreLocal -> DeclareLocal).
