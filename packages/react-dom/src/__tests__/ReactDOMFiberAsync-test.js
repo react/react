@@ -584,6 +584,77 @@ describe('ReactDOMFiberAsync', () => {
     expect(container.textContent).toBe('new');
   });
 
+  it('flushes urgent navigation in popstate while an action updates a hidden tab', async () => {
+    let finishAction;
+    const request = new Promise(resolve => {
+      finishAction = resolve;
+    });
+
+    let setCount;
+    function Tab() {
+      const [count, _setCount] = React.useState(0);
+      setCount = _setCount;
+      return <span>{count}</span>;
+    }
+
+    function App() {
+      const [page, setPage] = React.useState('A');
+      React.useEffect(() => {
+        function onPopstate() {
+          setPage('B');
+          React.startTransition(async () => {
+            setCount(1);
+            await request;
+          });
+        }
+        window.addEventListener('popstate', onPopstate);
+        return () => window.removeEventListener('popstate', onPopstate);
+      }, []);
+      return (
+        <>
+          <div>{page}</div>
+          <React.Activity mode="hidden">
+            <Tab />
+          </React.Activity>
+        </>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<App />));
+    const page = container.querySelector('div');
+    const tab = container.querySelector('span');
+    expect(page.textContent).toBe('A');
+    expect(tab.textContent).toBe('0');
+
+    try {
+      await act(async () => {
+        const event = new Event('popstate');
+        // Jest doesn't preserve window.event through the microtask.
+        window.event = event;
+        window.dispatchEvent(event);
+        await waitForMicrotasks();
+        window.event = undefined;
+
+        // The browser needs the new page for scroll restoration, even though
+        // the action scheduled in the same event is still pending.
+        expect(page.textContent).toBe('B');
+      });
+      expect(page.textContent).toBe('B');
+      expect(tab.textContent).toBe('0');
+
+      await act(() => finishAction());
+      expect(page.textContent).toBe('B');
+      expect(tab.textContent).toBe('1');
+    } finally {
+      window.event = undefined;
+      await act(() => {
+        finishAction();
+        root.unmount();
+      });
+    }
+  });
+
   it('should synchronously render the transition lane scheduled in a popState', async () => {
     function App() {
       const [syncState, setSyncState] = React.useState(false);
