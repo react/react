@@ -124,7 +124,6 @@ import {
 } from './ReactProfilerTimer';
 import {
   enqueueConcurrentHookUpdate,
-  enqueueConcurrentHookUpdateAndEagerlyBailout,
   enqueueConcurrentRenderForLane,
   getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
@@ -3827,12 +3826,14 @@ function dispatchSetStateInternal<S, A>(
           update.hasEagerState = true;
           update.eagerState = eagerState;
           if (is(eagerState, currentState)) {
-            // Fast path. We can bail out without scheduling React to re-render.
-            // It's still possible that we'll need to rebase this update later,
-            // if the component re-renders for a different reason and by that
-            // time the reducer has changed.
-            // TODO: Do we still need to entangle transitions in this case?
-            enqueueConcurrentHookUpdateAndEagerlyBailout(fiber, queue, update);
+            // Fast path. The queue is empty and this update does not change
+            // the state, so it is already applied. We do not schedule a
+            // render, and we do not add the update to the queue either.
+            // If we kept it there, a later render would apply it again on
+            // top of a state it was not computed from: a render of other
+            // lanes would skip it and run it again later with every update
+            // after it, and a render that had already started could change
+            // the state before it.
             return false;
           }
         } catch (error) {

@@ -370,6 +370,115 @@ describe('ReactHooksWithNoopRenderer', () => {
       assertLog(['Count: 1']);
       expect(ReactNoop).toMatchRenderedOutput(<span prop="Count: 1" />);
     });
+
+    it('does not render again for an update that was dropped because it changed nothing', async () => {
+      const committed = [];
+      let setObj;
+      function Component({page}) {
+        const [obj, _setObj] = useState(() => ({}));
+        setObj = _setObj;
+        useLayoutEffect(() => {
+          committed.push(obj);
+        });
+        Scheduler.log('Render ' + page);
+        return page;
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<Component page="a" />);
+      });
+      assertLog(['Render a']);
+
+      // This update does not change the state, and nothing else is pending,
+      // so React does not render.
+      await act(() => {
+        React.startTransition(() => {
+          setObj(o => o);
+        });
+      });
+      assertLog([]);
+
+      await act(() => {
+        // The component renders again for an unrelated reason.
+        ReactNoop.flushSync(() => {
+          root.render(<Component page="b" />);
+        });
+        // An urgent update replaces the object.
+        ReactNoop.flushSync(() => {
+          setObj(() => ({}));
+        });
+      });
+      // Nothing else was scheduled, so there is no other render, and the
+      // object from the urgent update stays.
+      assertLog(['Render b', 'Render b']);
+      expect(committed.length).toBe(3);
+      expect(committed[2]).not.toBe(committed[1]);
+      expect(root).toMatchRenderedOutput('b');
+    });
+
+    it('does not go back to an older state for an update that was dropped because it changed nothing', async () => {
+      let setCount;
+      function Counter({step}) {
+        const [count, _setCount] = useState(1);
+        const [prevStep, setPrevStep] = useState(step);
+        setCount = _setCount;
+        if (prevStep !== step) {
+          // Adjust the state when the prop changes.
+          setPrevStep(step);
+          _setCount(c => c + 10);
+        }
+        return <Text text={'Count: ' + count} />;
+      }
+
+      function App({step}) {
+        return (
+          <>
+            <Text text={'Step: ' + step} />
+            <Counter step={step} />
+          </>
+        );
+      }
+
+      const root = ReactNoop.createRoot();
+      await act(() => {
+        root.render(<App step={0} />);
+      });
+      assertLog(['Step: 0', 'Count: 1']);
+
+      await act(async () => {
+        React.startTransition(() => {
+          root.render(<App step={1} />);
+        });
+        // The render has started, but it has not reached Counter yet.
+        await waitFor(['Step: 1']);
+        // This update does not change the state, so React does not render
+        // for it.
+        React.startTransition(() => {
+          setCount(c => c);
+        });
+      });
+      assertLog(['Count: 11']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="Step: 1" />
+          <span prop="Count: 11" />
+        </>,
+      );
+
+      // The component renders again for an unrelated reason. The count
+      // stays the same.
+      await act(() => {
+        root.render(<App step={1} />);
+      });
+      assertLog(['Step: 1', 'Count: 11']);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span prop="Step: 1" />
+          <span prop="Count: 11" />
+        </>,
+      );
+    });
   });
 
   describe('updates during the render phase', () => {
@@ -824,7 +933,7 @@ describe('ReactHooksWithNoopRenderer', () => {
       expect(root).toMatchRenderedOutput(<span prop="Down" />);
     });
 
-    it('rebases a skipped eagerly bailed-out update on top of a render phase update', async () => {
+    it('rebases a skipped update on top of a render phase update', async () => {
       let setState;
 
       function App({step}) {
@@ -841,15 +950,12 @@ describe('ReactHooksWithNoopRenderer', () => {
       await act(() => root.render(<App step={0} />));
       assertLog(['Render step=0 state=0', 0]);
 
-      // Set state to the same value. This bails out eagerly: nothing is
-      // scheduled, but the update is left in the queue (at DefaultLane) in
-      // case it needs to be rebased later.
-      await act(() => setState(0));
-      assertLog([]);
-
-      // Render at higher priority (SyncLane). The pending DefaultLane
-      // update is skipped and kept in the base queue.
       await act(() => {
+        // Set state in a transition. A set state to the same value is no
+        // longer left in the queue, so this sets a different value.
+        React.startTransition(() => setState(5));
+        // Render at higher priority (SyncLane). The pending transition
+        // update is skipped and kept in the base queue.
         ReactNoop.flushSync(() => root.render(<App step={1} />));
       });
       assertLog([
@@ -857,9 +963,10 @@ describe('ReactHooksWithNoopRenderer', () => {
         // Render phase update:
         'Render step=1 state=1',
         1,
-        // Extra render at DefaultLane to process the skipped update, with
-        // the render phase update rebased on top of it. The state doesn't
-        // change, so the children bail out and nothing new is committed:
+        // Extra render at the transition lane to process the skipped update,
+        // with the render phase update rebased on top of it. The state
+        // doesn't change, so the children bail out and nothing new is
+        // committed:
         'Render step=1 state=1',
       ]);
       expect(root).toMatchRenderedOutput(<span prop={1} />);
@@ -870,7 +977,7 @@ describe('ReactHooksWithNoopRenderer', () => {
       // prevTarget state (the getDerivedStateFromProps pattern), so it does
       // not re-fire during the rebase render. Previously the render phase
       // update was dropped from the queue, so the rebase replayed only the
-      // stale bailed-out update and the committed state regressed to 'A'.
+      // skipped update and the committed state changed to 'C'.
       let setValue;
 
       function App({target}) {
@@ -889,19 +996,17 @@ describe('ReactHooksWithNoopRenderer', () => {
       await act(() => root.render(<App target="A" />));
       assertLog(['Render target=A value=A', 'A']);
 
-      // Eagerly bails out but stays in the queue at DefaultLane.
-      await act(() => setValue('A'));
-      assertLog([]);
-
       await act(() => {
+        // Skipped by the render below. Stays in the queue.
+        React.startTransition(() => setValue('C'));
         ReactNoop.flushSync(() => root.render(<App target="B" />));
       });
       assertLog([
         'Render target=B value=A',
         'Render target=B value=B',
         'B',
-        // Rebase render at DefaultLane; the state doesn't change, so the
-        // children bail out and nothing new is committed:
+        // Rebase render at the transition lane; the state doesn't change, so
+        // the children bail out and nothing new is committed:
         'Render target=B value=B',
       ]);
       expect(root).toMatchRenderedOutput(<span prop="B" />);
