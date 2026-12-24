@@ -13,6 +13,7 @@ import type {PriorityLevel} from 'scheduler/src/SchedulerPriorities';
 import type {Transition} from 'react/src/ReactStartTransition';
 
 import {
+  enableStore,
   disableSchedulerTimeoutInWorkLoop,
   enableProfilerTimer,
   enableProfilerNestedUpdatePhase,
@@ -21,6 +22,7 @@ import {
   enableGestureTransition,
   enableDefaultTransitionIndicator,
 } from 'shared/ReactFeatureFlags';
+import {finishStoreEvent} from './ReactFiberStore';
 import {
   NoLane,
   NoLanes,
@@ -312,6 +314,7 @@ function processRootScheduleInMicrotask() {
     flushSyncWorkAcrossRoots_impl(syncTransitionLanes);
   }
 
+  if (enableStore) finishStoreEvent();
   if (currentEventTransitionLane !== NoLane) {
     // Reset Event Transition Lane so that we allocate a new one next time.
     currentEventTransitionLane = NoLane;

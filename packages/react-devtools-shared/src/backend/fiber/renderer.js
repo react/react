@@ -132,6 +132,8 @@ import {
   didFiberRender,
   getContextChanged,
   getChangedHooksIndices,
+  getChangedNumberedHooks,
+  getChangedStoreCount,
   getChangedKeys,
 } from './shared/DevToolsFiberChangeDetection';
 import {getInternalReactConstants} from './shared/DevToolsFiberInternalReactConstants';
@@ -370,6 +372,17 @@ function releaseHostResource(
       }
     }
   }
+}
+
+// Reading a store with use() doesn't use a slot in the list of Hooks or add a
+// context dependency, so check the stores the component read separately.
+function readsStore(fiber: Fiber): boolean {
+  const updateQueue: any = fiber.updateQueue;
+  return (
+    updateQueue != null &&
+    updateQueue.storeReads != null &&
+    updateQueue.storeReads.length > 0
+  );
 }
 
 export function attach(
@@ -1320,9 +1333,18 @@ export function attach(
             state: null,
           };
         } else {
-          const prevHooks = inspectHooks(prevFiber);
-          const nextHooks = inspectHooks(nextFiber);
-          const indices = getChangedHooksIndices(prevHooks, nextHooks);
+          const hasStoreReads = readsStore(prevFiber) || readsStore(nextFiber);
+          const storeCount = hasStoreReads
+            ? getChangedStoreCount(prevFiber, nextFiber)
+            : 0;
+          const compareHooks = hasStoreReads
+            ? getChangedNumberedHooks
+            : getChangedHooksIndices;
+          // With only store reads we don't have to replay the component.
+          const indices: Array<number> | null =
+            hasStoreReads && nextFiber.memoizedState === null
+              ? []
+              : compareHooks(inspectHooks(prevFiber), inspectHooks(nextFiber));
           const data: ChangeDescription = {
             context: getContextChanged(prevFiber, nextFiber),
             didHooksChange: indices !== null && indices.length > 0,
@@ -1334,6 +1356,10 @@ export function attach(
             state: null,
             hooks: indices,
           };
+          if (storeCount > 0) {
+            data.didHooksChange = true;
+            data.storeCount = storeCount;
+          }
           // Only traverse the hooks list once, depending on what info we're returning.
           return data;
         }
@@ -6103,7 +6129,7 @@ export function attach(
       (tag === FunctionComponent ||
         tag === SimpleMemoComponent ||
         tag === ForwardRef) &&
-      (!!memoizedState || !!dependencies);
+      (!!memoizedState || !!dependencies || readsStore(fiber));
 
     // TODO Show custom UI for Cache like we do for Suspense
     // For now, just hide state data entirely since it's not meant to be inspected.

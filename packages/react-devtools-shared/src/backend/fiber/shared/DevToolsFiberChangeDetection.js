@@ -96,6 +96,59 @@ export function getChangedHooksIndices(
   return indices;
 }
 
+// A conditional use() can change the inspected tree without changing
+// the IDs of numbered Hooks. Inspection can also stop early on suspension.
+export function getChangedNumberedHooks(
+  prevTree: HooksTree,
+  nextTree: HooksTree,
+): Array<number> {
+  const prev: HooksTree = [];
+  const indices = [];
+  function visit(tree: HooksTree, compare: boolean): void {
+    for (let i = 0; i < tree.length; i++) {
+      const hook = tree[i];
+      const id = hook.id;
+      if (id === null) {
+        visit(hook.subHooks, compare);
+      } else if (!compare) {
+        prev[id] = hook;
+      } else if (prev[id] && didStatefulHookChange(prev[id], hook)) {
+        indices.push(id);
+      }
+    }
+  }
+  visit(prevTree, false);
+  visit(nextTree, true);
+  return indices;
+}
+
+export function getChangedStoreCount(
+  prevFiber: Fiber,
+  nextFiber: Fiber,
+): number {
+  const prev = (prevFiber.updateQueue as any)?.storeReads;
+  const next = (nextFiber.updateQueue as any)?.storeReads;
+  if (prev == null || next == null || prev === next) return 0;
+  // A newly selected store isn't a changed value. Compare only stores
+  // read in both commits, counting repeated reads once.
+  if (prev.length === 2 && next.length === 2) {
+    return prev[0] === next[0] && !is(prev[1], next[1]) ? 1 : 0;
+  }
+  const values: Map<Object, mixed> = new Map();
+  for (let i = 0; i < prev.length; i += 2) {
+    values.set(prev[i], prev[i + 1]);
+  }
+  let count = 0;
+  for (let i = 0; i < next.length; i += 2) {
+    const store = next[i];
+    if (values.has(store) && !is(values.get(store), next[i + 1])) {
+      values.delete(store);
+      count++;
+    }
+  }
+  return count;
+}
+
 export function getChangedKeys(prev: any, next: any): null | Array<string> {
   if (prev == null || next == null) {
     return null;

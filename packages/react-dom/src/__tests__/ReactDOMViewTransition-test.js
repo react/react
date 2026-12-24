@@ -322,6 +322,27 @@ describe('ReactDOMViewTransition', () => {
       expect(onExit).toHaveBeenCalledTimes(1);
     });
 
+    // @gate enableViewTransition && enableStore
+    it('starts a View Transition for an implicit store transition', async () => {
+      const title = React.unstable_createStore('Home');
+      const onUpdate = jest.fn();
+      function Heading() {
+        return <h1>{React.use(title)}</h1>;
+      }
+      const root = ReactDOMClient.createRoot(container);
+      await act(() =>
+        root.render(
+          <ViewTransition onUpdate={onUpdate}>
+            <Heading />
+          </ViewTransition>,
+        ),
+      );
+      expect(onUpdate).not.toHaveBeenCalled();
+      await act(() => title.set('Messages'));
+      expect(container.textContent).toBe('Messages');
+      expect(onUpdate).toHaveBeenCalledTimes(1);
+    });
+
     // @gate enableViewTransition
     it('does not fire onExit for a hidden ViewTransition when it unmounts', async () => {
       const onExit = jest.fn();

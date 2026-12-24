@@ -28,6 +28,7 @@ import {
   enableComponentPerformanceTrack,
   enableProfilerTimer,
   enableDefaultTransitionIndicator,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
 import {clearEntangledAsyncTransitionTypes} from './ReactFiberTransitionTypes';
 
@@ -132,6 +133,7 @@ function pingEngtangledActionScope() {
       currentEntangledLane = NoLane;
       releaseLanes(lane);
       currentEntangledActionThenable = null;
+      if (enableStore) ensureScheduleIsScheduled();
       needsIsomorphicIndicator = false;
       for (let i = 0; i < listeners.length; i++) {
         const listener = listeners[i];

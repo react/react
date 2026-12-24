@@ -11,6 +11,8 @@ import type {Fiber} from './ReactInternalTypes';
 import type {StackCursor} from './ReactFiberStack';
 import type {Lanes} from './ReactFiberLane';
 
+import {enableStore} from 'shared/ReactFeatureFlags';
+import {getStoreBaseLanes} from './ReactFiberStore';
 import {createCursor, push, pop} from './ReactFiberStack';
 
 import {
@@ -45,7 +47,10 @@ export function pushHiddenContext(fiber: Fiber, context: HiddenContext): void {
   // That is, in order to reveal content from hidden -> visible, we must commit
   // all the updates that we skipped when we originally hid the tree.
   setEntangledRenderLanes(
-    mergeLanes(prevEntangledRenderLanes, context.baseLanes),
+    mergeLanes(
+      prevEntangledRenderLanes,
+      enableStore ? getStoreBaseLanes(context.baseLanes) : context.baseLanes,
+    ),
   );
 }
 

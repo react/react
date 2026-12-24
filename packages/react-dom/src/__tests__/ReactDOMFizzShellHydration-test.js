@@ -835,4 +835,283 @@ describe('ReactDOMFizzShellHydration', () => {
       'Something went wrong: boomreadyresolved',
     );
   });
+
+  describe('use(store)', () => {
+    // A component that suspends during hydration replays with its store reads
+    // intact.
+    let use;
+    let createStore;
+
+    beforeEach(() => {
+      use = React.use;
+      createStore = React.unstable_createStore;
+    });
+
+    // @gate enableStore
+    it(
+      'does not corrupt hooks during hydration when conditional use suspends ' +
+        'after a cascading update (#33580)',
+      async () => {
+        const {ErrorBoundary, Bomb} = createErrorBoundaryAndBomb();
+
+        const stateStore = createStore(false);
+        const promiseStore = createStore(null);
+
+        function Updater({setPromise}) {
+          const state = use(stateStore);
+
+          React.useEffect(() => {
+            stateStore.set(true);
+            startTransition(() => {
+              setPromise(Promise.resolve('resolved'));
+            });
+          }, [state]);
+
+          return null;
+        }
+
+        function Page() {
+          const promise = use(promiseStore);
+          const value = promise ? React.use(promise) : promise;
+
+          React.useMemo(() => {}, []);
+
+          return (
+            <>
+              <Updater setPromise={promiseStore.set} />
+              <React.Suspense fallback="Loading...">
+                <ErrorBoundary>
+                  <Bomb />
+                </ErrorBoundary>
+              </React.Suspense>
+              {value !== null ? value : 'hello world'}
+            </>
+          );
+        }
+
+        function App() {
+          return <Page />;
+        }
+
+        await serverAct(async () => {
+          const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
+            onError(error) {
+              Scheduler.log('onError: ' + error.message);
+            },
+          });
+          pipe(writable);
+        });
+        assertLog(['onError: boom']);
+
+        const errors = await hydrateRootAndCollectErrors(<App />);
+        assertLog(['onCaughtError: boom']);
+
+        expect(
+          errors.find(error => error.includes('Rendered more hooks')),
+        ).toBeUndefined();
+        expect(container.textContent).toBe(
+          'Something went wrong: boomresolved',
+        );
+      },
+    );
+
+    // @gate enableStore
+    it('preserves hooks when suspension happens before the first tracked hook', async () => {
+      const {ErrorBoundary, Bomb} = createErrorBoundaryAndBomb();
+      const readyStore = createStore(false);
+      const promiseStore = createStore(null);
+      const setReady = readyStore.set;
+
+      function Updater({setPromise}) {
+        React.useEffect(() => {
+          setReady(true);
+          startTransition(() => {
+            setPromise(Promise.resolve('resolved'));
+          });
+        }, []);
+
+        return null;
+      }
+
+      function Page({promise}) {
+        const value = promise ? React.use(promise) : promise;
+
+        const ready = use(readyStore);
+
+        React.useMemo(() => {}, []);
+
+        return (
+          <>
+            <React.Suspense fallback="Loading...">
+              <ErrorBoundary>
+                <Bomb />
+              </ErrorBoundary>
+            </React.Suspense>
+            <span>{ready ? 'ready' : 'not-ready'}</span>
+            <span>{value !== null ? value : 'hello world'}</span>
+          </>
+        );
+      }
+
+      function App() {
+        const promise = use(promiseStore);
+
+        return (
+          <>
+            <Updater setPromise={promiseStore.set} />
+            <Page promise={promise} />
+          </>
+        );
+      }
+
+      await serverAct(async () => {
+        const {pipe} = ReactDOMFizzServer.renderToPipeableStream(<App />, {
+          onError(error) {
+            Scheduler.log('onError: ' + error.message);
+          },
+        });
+        pipe(writable);
+      });
+      assertLog(['onError: boom']);
+
+      const errors = await hydrateRootAndCollectErrors(<App />);
+      assertLog(['onCaughtError: boom']);
+
+      expect(
+        errors.find(error => error.includes('Rendered more hooks')),
+      ).toBeUndefined();
+      expect(container.textContent).toBe(
+        'Something went wrong: boomreadyresolved',
+      );
+    });
+
+    // @gate enableStore
+    it('publishes a mount effect write while hydrating a sibling', async () => {
+      const store = createStore(0);
+
+      function Reader() {
+        const value = use(store);
+        React.useEffect(() => {
+          store.set(1);
+        }, []);
+        return <span>{value}</span>;
+      }
+
+      const app = (
+        <>
+          <Reader />
+          <React.Suspense fallback="wait">ok</React.Suspense>
+        </>
+      );
+
+      await serverAct(async () => {
+        ReactDOMFizzServer.renderToPipeableStream(app).pipe(writable);
+      });
+      expect(container.textContent).toBe('0ok');
+
+      await clientAct(() => {
+        ReactDOMClient.hydrateRoot(container, app);
+      });
+      expect(container.textContent).toBe('1ok');
+    });
+
+    // @gate enableStore
+    it('keeps state and a store written together in a mount effect consistent during hydration', async () => {
+      const store = createStore(0);
+      const renders = [];
+      const commits = [];
+
+      function Reader() {
+        const [state, setState] = React.useState(0);
+        const pair = state + '/' + use(store);
+        renders.push(pair);
+        React.useLayoutEffect(() => {
+          commits.push(pair);
+        });
+        React.useEffect(() => {
+          startTransition(() => {
+            setState(1);
+            store.set(1);
+          });
+        }, []);
+        return <span>{pair}</span>;
+      }
+
+      const app = (
+        <>
+          <Reader />
+          <React.Suspense fallback="wait">ok</React.Suspense>
+        </>
+      );
+
+      await serverAct(async () => {
+        ReactDOMFizzServer.renderToPipeableStream(app).pipe(writable);
+      });
+      expect(container.textContent).toBe('0/0ok');
+
+      renders.length = 0;
+      await clientAct(() => {
+        ReactDOMClient.hydrateRoot(container, app);
+      });
+      expect(container.textContent).toBe('1/1ok');
+      expect(commits).toEqual(['0/0', '1/1']);
+      // Selective hydration can retry a render, but even an abandoned
+      // attempt must read both updates or neither.
+      expect(new Set(renders)).toEqual(new Set(['0/0', '1/1']));
+    });
+
+    // @gate enableStore
+    it('waits for a blocked sibling without delaying the same mount effect write on another root', async () => {
+      const store = createStore(0);
+      const commits = [];
+      let pending = null;
+      let resolve;
+
+      function Reader() {
+        return <span>{use(store)}</span>;
+      }
+
+      function Live() {
+        React.useLayoutEffect(() => {
+          commits.push(container.textContent);
+        });
+        React.useEffect(() => {
+          store.set(1);
+        }, []);
+        return <span>{use(store)}</span>;
+      }
+
+      function Sibling() {
+        if (pending !== null) use(pending);
+        return <Reader />;
+      }
+
+      const app = (
+        <>
+          <Live />
+          <React.Suspense fallback="wait">
+            <Sibling />
+          </React.Suspense>
+        </>
+      );
+      await serverAct(async () => {
+        ReactDOMFizzServer.renderToPipeableStream(app).pipe(writable);
+      });
+      const sibling = container.lastElementChild;
+      const peer = document.createElement('div');
+      await clientAct(() => {
+        ReactDOMClient.createRoot(peer).render(<Reader />);
+      });
+      expect(peer.textContent).toBe('0');
+
+      pending = new Promise(r => (resolve = r));
+      expect(await hydrateRootAndCollectErrors(app)).toEqual([]);
+      expect(peer.textContent).toBe('1');
+      expect(container.textContent).toBe('00');
+      await clientAct(() => resolve());
+      expect(container.textContent).toBe('11');
+      expect(commits).toEqual(['00', '11']);
+      expect(container.lastElementChild).toBe(sibling);
+    });
+  });
 });

@@ -14,6 +14,7 @@ import type {
   Thenable,
   RejectedThenable,
   Awaited,
+  ReactStore,
 } from 'shared/ReactTypes';
 import type {
   Fiber,
@@ -41,11 +42,13 @@ import {
   enableNoCloningMemoCache,
   enableViewTransition,
   enableGestureTransition,
+  enableStore,
 } from 'shared/ReactFeatureFlags';
 import {
   REACT_CONTEXT_TYPE,
   REACT_RECOVERABLE_TYPE,
   REACT_MEMO_CACHE_SENTINEL,
+  REACT_STORE_TYPE,
 } from 'shared/ReactSymbols';
 
 import {NoMode, StrictEffectsMode, StrictLegacyMode} from './ReactTypeOfMode';
@@ -141,6 +144,7 @@ import {
 import type {ThenableState} from './ReactFiberThenable';
 import type {Transition} from 'react/src/ReactStartTransition';
 import {
+  entangleAsyncAction,
   peekEntangledActionLane,
   peekEntangledActionThenable,
   chainThenableValue,
@@ -152,6 +156,7 @@ import {requestCurrentTransition} from './ReactFiberTransition';
 import {callComponentInDEV} from './ReactFiberCallUserSpace';
 
 import {scheduleGesture} from './ReactFiberGestureScheduler';
+import {readStore, getStoreReads, trackStoreEventRoot} from './ReactFiberStore';
 
 export type Update<S, A> = {
   lane: Lane,
@@ -240,6 +245,9 @@ export type FunctionComponentUpdateQueue = {
   events: Array<EventFunctionPayload<any, any, any>> | null,
   stores: Array<StoreConsistencyCheck<any>> | null,
   memoCache: MemoCache | null,
+  // enableStore only: the stores read during the last render, as pairs of a
+  // store and the value that was read.
+  storeReads?: Array<mixed> | null,
 };
 
 type BasicStateAction<S> = (S => S) | S;
@@ -646,6 +654,10 @@ function finishRenderingHooks<Props, SecondArg>(
       workInProgress.dependencies._debugThenableState = thenableState;
     }
     checkIfUseWasUsedBefore(workInProgress, thenableState);
+  }
+
+  if (enableStore) {
+    finishStoreReads(current, workInProgress);
   }
 
   // We can assume the previous dispatcher is always this one, since we set it
@@ -1109,6 +1121,9 @@ function resetFunctionComponentUpdateQueue(
   updateQueue.lastEffect = null;
   updateQueue.events = null;
   updateQueue.stores = null;
+  if (enableStore && updateQueue.storeReads != null) {
+    updateQueue.storeReads = null;
+  }
   if (updateQueue.memoCache != null) {
     // NOTE: this function intentionally does not reset memoCache data. We reuse updateQueue for the memo
     // cache to avoid increasing the size of fibers that don't need a cache, but we don't want to reset
@@ -1178,6 +1193,50 @@ function useThenable<T>(thenable: Thenable<T>): T {
   return result;
 }
 
+function useStore<T>(store: ReactStore<T>): T {
+  const fiber = currentlyRenderingFiber;
+  // $FlowFixMe[invalid-compare]: This is null outside of a function component.
+  if (fiber === null) {
+    // Stores can only be read while rendering a function component.
+    throwInvalidHookError();
+  }
+  const root: FiberRoot | null = getWorkInProgressRoot();
+  if (root === null) {
+    throw new Error(
+      'Expected a work-in-progress root. This is a bug in React. Please file an issue.',
+    );
+  }
+  let componentUpdateQueue: null | FunctionComponentUpdateQueue =
+    fiber.updateQueue as any;
+  if (componentUpdateQueue === null) {
+    componentUpdateQueue = createFunctionComponentUpdateQueue();
+    fiber.updateQueue = componentUpdateQueue as any;
+  }
+  let reads = componentUpdateQueue.storeReads;
+  if (reads == null) reads = componentUpdateQueue.storeReads = [];
+  const value = readStore(store, root, getIsHydrating());
+  reads.push(store, value);
+  return value;
+}
+
+function finishStoreReads(current: Fiber | null, workInProgress: Fiber): void {
+  const prev: Array<any> | null = getStoreReads(current) as any;
+  const next: Array<any> | null = getStoreReads(workInProgress) as any;
+  if (prev === next) return;
+  // Even a reader with unchanged dependencies may have missed a write
+  // between rendering and committing.
+  workInProgress.flags |= UpdateEffect;
+  if (prev !== null && next !== null && prev.length === next.length) {
+    let i = 0;
+    for (; i < next.length; i += 2) {
+      if (prev[i] !== next[i]) break;
+      if (!is(prev[i + 1], next[i + 1])) markWorkInProgressReceivedUpdate();
+    }
+    if (i === next.length) return;
+  }
+  markWorkInProgressReceivedUpdate();
+}
+
 function use<T>(usable: Usable<T>): T {
   // $FlowFixMe[invalid-compare]
   if (usable !== null && typeof usable === 'object') {
@@ -1193,6 +1252,15 @@ function use<T>(usable: Usable<T>): T {
     } else if (usable.$$typeof === REACT_CONTEXT_TYPE) {
       const context: ReactContext<T> = usable as any;
       return readContext(context);
+    }
+    if (enableStore) {
+      if (usable.$$typeof === REACT_STORE_TYPE) {
+        const store: ReactStore<T> = usable as any;
+        return useStore(store);
+      }
+    } else if (usable.$$typeof === REACT_STORE_TYPE) {
+      // React can export createStore to a renderer that's built without it.
+      throw new Error('use(store) is not supported by this renderer.');
     }
   }
 
@@ -2266,6 +2334,11 @@ function dispatchActionState<S, P>(
     actionNode.next = actionQueue.pending = actionNode;
     runActionStateAction(actionQueue, actionNode);
   } else {
+    // Keep the dispatch lane active until the queued transition runs.
+    // Otherwise its store writes can land on a fresh lane.
+    if (enableStore && prevTransition !== null) {
+      entangleAsyncAction(prevTransition, actionNode as any);
+    }
     // There's already an action running. Add to the queue.
     const first = last.next;
     actionNode.next = first;
@@ -3905,6 +3978,7 @@ function dispatchOptimisticSetState<S, A>(
       // holds because the optimistic update is always synchronous. If we ever
       // change that, we'll need to account for this.
       startUpdateTimerByLane(lane, 'setOptimistic()', fiber);
+      if (enableStore) trackStoreEventRoot(root, update.revertLane);
       scheduleUpdateOnFiber(root, fiber, lane);
       if (lane === SyncLane) {
         // The update has to be reverted when the transition is finished. Mark

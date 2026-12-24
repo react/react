@@ -7,6 +7,12 @@
  * @flow
  */
 
+import {
+  trackStoreEventRoot,
+  entangleStoreUpdates,
+  prepareStoreHydration,
+  finishStoreLanes,
+} from './ReactFiberStore';
 import {REACT_STRICT_MODE_TYPE} from 'shared/ReactSymbols';
 
 import type {
@@ -50,6 +56,7 @@ import {
   enableProfilerTimer,
   enableProfilerCommitHooks,
   enableProfilerNestedUpdatePhase,
+  enableStore,
   enableSchedulingProfiler,
   enableUpdaterTracking,
   enableTransitionTracing,
@@ -485,7 +492,7 @@ export let entangledRenderLanes: Lanes = NoLanes;
 // are entangled with. This is what entangledRenderLanes is at the root. It does
 // not change when we enter a hidden subtree, so it does not include the base
 // lanes of that subtree.
-let workInProgressRootEntangledRenderLanes: Lanes = NoLanes;
+export let workInProgressRootEntangledRenderLanes: Lanes = NoLanes;
 
 // Whether to root completed, errored, suspended, etc.
 let workInProgressRootExitStatus: RootExitStatus = RootInProgress;
@@ -763,6 +770,7 @@ let pendingSuspendedViewTransitionReason: null | string = null; // Profiling-onl
 const NESTED_UPDATE_LIMIT = 50;
 let nestedUpdateCount: number = 0;
 let rootWithNestedUpdates: FiberRoot | null = null;
+let didScheduleStoreInCommit = false;
 let isFlushingPassiveEffects = false;
 let didScheduleUpdateDuringPassiveEffects = false;
 
@@ -779,6 +787,75 @@ let isRunningInsertionEffect = false;
 
 export function getWorkInProgressRoot(): FiberRoot | null {
   return workInProgressRoot;
+}
+
+let didWarnAboutStoreUpdateInRender: Set<string>;
+if (__DEV__) {
+  didWarnAboutStoreUpdateInRender = new Set();
+}
+function warnAboutStoreUpdateInRenderDEV(): void {
+  if (__DEV__) {
+    if (ReactCurrentDebugFiberIsRenderingInDEV) {
+      const renderingComponentName =
+        (workInProgress && getComponentNameFromFiber(workInProgress)) ||
+        'Unknown';
+      if (!didWarnAboutStoreUpdateInRender.has(renderingComponentName)) {
+        didWarnAboutStoreUpdateInRender.add(renderingComponentName);
+        console.error(
+          'Cannot update a store while rendering a component (`%s`). ' +
+            'Updating a store is a side effect, so it should happen in an event ' +
+            'handler or an effect. ' +
+            'To locate the bad store.set() call inside ' +
+            '`%s`, follow the stack trace as described in ' +
+            'https://react.dev/link/setstate-in-render',
+          renderingComponentName,
+          renderingComponentName,
+        );
+      }
+    }
+  }
+}
+
+export function markStoreRenderPhaseUpdate(lane: Lane): void {
+  if ((executionContext & RenderContext) !== NoContext) {
+    if (__DEV__) warnAboutStoreUpdateInRenderDEV();
+    workInProgressRootDidIncludeRecursiveRenderUpdate = true;
+    workInProgressRootRenderPhaseUpdatedLanes |= lane;
+  }
+}
+
+export function isStoreRenderPhaseUpdate(lane: Lane): boolean {
+  return (workInProgressRootRenderPhaseUpdatedLanes & lane) !== NoLanes;
+}
+
+export function checkForStoreUpdateLoop(): void {
+  if (
+    nestedUpdateCount > NESTED_UPDATE_LIMIT &&
+    (executionContext & RenderContext) !== NoContext
+  ) {
+    nestedUpdateCount = 0;
+    throwForcedInfiniteRenderLoopError(
+      workInProgressRoot,
+      workInProgressRootRenderLanes,
+    );
+  }
+  if ((executionContext & CommitContext) !== NoContext) {
+    didScheduleStoreInCommit = true;
+  }
+  throwIfInfiniteUpdateLoopDetected(false);
+}
+
+// A write to an in-progress lane after yielding belongs to a new attempt.
+// Discard the old stack before it can resume with the new value.
+export function interruptStoreRender(root: FiberRoot, lanes: Lanes): void {
+  if (
+    root === workInProgressRoot &&
+    (lanes & workInProgressRootEntangledRenderLanes) !== NoLanes &&
+    (executionContext & RenderContext) === NoContext
+  ) {
+    prepareFreshStack(root, NoLanes);
+    ensureRootIsScheduled(root);
+  }
 }
 
 export function getCommittingRoot(): FiberRoot | null {
@@ -1045,6 +1122,7 @@ export function scheduleUpdateOnFiber(
 
   // Mark that the root has a pending update.
   markRootUpdated(root, lane);
+  if (enableStore) trackStoreEventRoot(root, lane);
 
   if (
     (executionContext & RenderContext) !== NoContext &&
@@ -2352,8 +2430,10 @@ function prepareFreshStack(root: FiberRoot, lanes: Lanes): Fiber {
   // which is currently suspended. We should be able to render the Transition
   // and Sync lane in the same batch, but at Transition priority, because the
   // Sync lane already suspended.
+  if (enableStore) entangleStoreUpdates(root);
   entangledRenderLanes = workInProgressRootEntangledRenderLanes =
     getEntangledLanes(root, lanes);
+  if (enableStore) prepareStoreHydration(root, entangledRenderLanes);
 
   finishQueueingConcurrentUpdates(root);
 
@@ -3842,6 +3922,7 @@ function commitRoot(
   // The root releases its finished lanes below. Hold them through layout,
   // which a View Transition may defer until after the current task.
   holdLanes(lanes);
+  if (enableStore) finishStoreLanes(root, remainingLanes);
   markRootFinished(
     root,
     lanes,
@@ -3854,6 +3935,7 @@ function commitRoot(
 
   // Reset this before firing side effects so we can detect recursive updates.
   didIncludeCommitPhaseUpdate = false;
+  if (enableStore) didScheduleStoreInCommit = false;
 
   // If there are pending passive effects, schedule a callback to process them.
   // Do this as early as possible, so it is queued before anything else that
@@ -4450,7 +4532,9 @@ function flushSpawnedWork(): void {
     // Was the finished render the result of an update (not hydration)?
     includesSomeLane(lanes, UpdateLanes) &&
     // Did it schedule a sync update?
-    includesSomeLane(remainingLanes, SyncUpdateLanes)
+    (includesSomeLane(remainingLanes, SyncUpdateLanes) ||
+      (enableStore &&
+        (didScheduleStoreInCommit || didIncludeRenderPhaseUpdate)))
   ) {
     if (enableProfilerTimer && enableProfilerNestedUpdatePhase) {
       markNestedUpdateScheduled();
