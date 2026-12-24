@@ -39,6 +39,7 @@ import type {
 } from './ReactFiberOffscreenComponent';
 import type {UpdateQueue} from './ReactFiberClassUpdateQueue';
 import type {RootState} from './ReactFiberRoot';
+import type {TracingMarkerInstance} from './ReactFiberTransitionTracing';
 import type {ViewTransitionState} from './ReactFiberViewTransitionComponent';
 
 import {
@@ -193,6 +194,7 @@ import {
   getLaneStorageOfPosition,
   getHiddenLaneStorage,
 } from './ReactFiberLaneStorage';
+import {createTracingMarkerInstance} from './ReactFiberTransitionTracing';
 import {
   peekEntangledActionLane,
   peekEntangledActionThenable,
@@ -1299,6 +1301,18 @@ function updateTracingMarkerComponent(
   renderLanes: Lanes,
 ) {
   const nextProps: TracingMarkerProps = workInProgress.pendingProps;
+
+  if (current === null) {
+    const instance: TracingMarkerInstance | null = createTracingMarkerInstance(
+      nextProps.name,
+    );
+    workInProgress.stateNode = instance;
+    if (instance !== null) {
+      // Schedule a passive effect so a marker with no pending boundaries
+      // completes in its mount commit.
+      workInProgress.flags |= Passive;
+    }
+  }
 
   if (__DEV__) {
     if (current !== null && current.memoizedProps.name !== nextProps.name) {

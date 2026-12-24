@@ -75,6 +75,7 @@ import {
   OffscreenComponent,
   LegacyHiddenComponent,
   ViewTransitionComponent,
+  TracingMarkerComponent,
   Fragment,
 } from './ReactWorkTags';
 import {
@@ -269,8 +270,14 @@ import {
 } from './ReactFiberDuplicateViewTransitions';
 import {markIndicatorHandled} from './ReactFiberRootScheduler';
 import {
+  pushTracingMarker,
+  popTracingMarker,
+  pushDeletedTracingMarker,
+  popDeletedTracingMarker,
   commitSuspenseBoundaryTraces,
+  commitTracingMarkerTraces,
   abortSuspenseBoundaryTraces,
+  abortTracingMarkerTraces,
 } from './ReactFiberTransitionTracing';
 import type {Flags} from './ReactFiberFlags';
 
@@ -3780,6 +3787,33 @@ function commitPassiveMountOnFiber(
       }
       break;
     }
+    case TracingMarkerComponent: {
+      if (enableTransitionTracing) {
+        const instance = pushTracingMarker(finishedWork);
+        recursivelyTraversePassiveMountEffects(
+          finishedRoot,
+          finishedWork,
+          committedLanes,
+          endTime,
+        );
+        if (instance !== null && (finishedWork.flags & Passive) !== NoFlags) {
+          commitTracingMarkerTraces(
+            finishedRoot,
+            finishedWork,
+            finishedWork.alternate === null,
+          );
+        }
+        popTracingMarker(instance);
+      } else {
+        recursivelyTraversePassiveMountEffects(
+          finishedRoot,
+          finishedWork,
+          committedLanes,
+          endTime,
+        );
+      }
+      break;
+    }
     case ViewTransitionComponent: {
       if (enableViewTransition) {
         if (isViewTransitionEligible) {
@@ -4038,6 +4072,41 @@ export function reconnectPassiveEffects(
       }
       break;
     }
+    case TracingMarkerComponent: {
+      if (enableTransitionTracing) {
+        const instance = pushTracingMarker(finishedWork);
+        recursivelyTraverseReconnectPassiveEffects(
+          finishedRoot,
+          finishedWork,
+          committedLanes,
+          includeWorkInProgressEffects,
+          endTime,
+        );
+        if (
+          includeWorkInProgressEffects &&
+          instance !== null &&
+          (finishedWork.flags & Passive) !== NoFlags
+        ) {
+          // A marker can mount inside a newly revealed tree, such as a
+          // Suspense boundary resolving its content.
+          commitTracingMarkerTraces(
+            finishedRoot,
+            finishedWork,
+            finishedWork.alternate === null,
+          );
+        }
+        popTracingMarker(instance);
+      } else {
+        recursivelyTraverseReconnectPassiveEffects(
+          finishedRoot,
+          finishedWork,
+          committedLanes,
+          includeWorkInProgressEffects,
+          endTime,
+        );
+      }
+      break;
+    }
     default: {
       recursivelyTraverseReconnectPassiveEffects(
         finishedRoot,
@@ -4168,6 +4237,26 @@ function commitAtomicPassiveEffects(
       if (enableTransitionTracing) {
         // Suspended boundaries can still resolve while hidden in an Activity.
         commitSuspenseBoundaryTraces(finishedRoot, finishedWork);
+      }
+      break;
+    }
+    case TracingMarkerComponent: {
+      if (enableTransitionTracing) {
+        const instance = pushTracingMarker(finishedWork);
+        recursivelyTraverseAtomicPassiveEffects(
+          finishedRoot,
+          finishedWork,
+          committedLanes,
+          endTime,
+        );
+        popTracingMarker(instance);
+      } else {
+        recursivelyTraverseAtomicPassiveEffects(
+          finishedRoot,
+          finishedWork,
+          committedLanes,
+          endTime,
+        );
       }
       break;
     }
@@ -4550,6 +4639,16 @@ function commitPassiveUnmountOnFiber(
 
       break;
     }
+    case TracingMarkerComponent: {
+      if (enableTransitionTracing) {
+        const instance = pushTracingMarker(finishedWork);
+        recursivelyTraversePassiveUnmountEffects(finishedRoot, finishedWork);
+        popTracingMarker(instance);
+      } else {
+        recursivelyTraversePassiveUnmountEffects(finishedRoot, finishedWork);
+      }
+      break;
+    }
     default: {
       recursivelyTraversePassiveUnmountEffects(finishedRoot, finishedWork);
       break;
@@ -4693,6 +4792,24 @@ export function disconnectPassiveEffect(
       }
       break;
     }
+    case TracingMarkerComponent: {
+      if (enableTransitionTracing) {
+        const instance = pushTracingMarker(finishedWork);
+        recursivelyTraverseDisconnectPassiveEffects(
+          finishedRoot,
+          finishedWork,
+          includeWorkInProgressEffects,
+        );
+        popTracingMarker(instance);
+      } else {
+        recursivelyTraverseDisconnectPassiveEffects(
+          finishedRoot,
+          finishedWork,
+          includeWorkInProgressEffects,
+        );
+      }
+      break;
+    }
     default: {
       recursivelyTraverseDisconnectPassiveEffects(
         finishedRoot,
@@ -4764,6 +4881,10 @@ function commitPassiveUnmountEffectsInsideOfDeletedTree_complete(
     const sibling = fiber.sibling;
     const returnFiber = fiber.return;
 
+    if (enableTransitionTracing && fiber.tag === TracingMarkerComponent) {
+      popDeletedTracingMarker(fiber);
+    }
+
     // Recursively traverse the entire deleted tree and clean up fiber fields.
     // This is more aggressive than ideal, and the long term goal is to only
     // have to detach the deleted tree at the root.
@@ -4806,6 +4927,13 @@ function commitPassiveUnmountInsideDeletedTreeOnFiber(
     case SuspenseComponent: {
       if (enableTransitionTracing) {
         abortSuspenseBoundaryTraces(finishedRoot, current);
+      }
+      break;
+    }
+    case TracingMarkerComponent: {
+      if (enableTransitionTracing) {
+        pushDeletedTracingMarker(current);
+        abortTracingMarkerTraces(finishedRoot, current);
       }
       break;
     }
