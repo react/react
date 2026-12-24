@@ -6220,22 +6220,23 @@ export function hydrateHoistable(
         'content',
         ownerDocument,
       );
-      const key = type + (props.content || '');
+      // We coerce content to string because it is the most likely one to
+      // use a `toString` capable value. For the rest we just do identity match
+      // passing non-strings here is not really valid anyway.
+      if (__DEV__) {
+        checkAttributeStringCoercion(props.content, 'content');
+      }
+      const content = props.content == null ? null : '' + props.content;
+      // The cache is keyed by the content attribute. Building the key from the
+      // same string we compare against keeps content={0} matching "0".
+      const key = type + (content === null ? '' : content);
       const maybeNodes = cache.get(key);
       if (maybeNodes) {
         const nodes = maybeNodes;
         for (let i = 0; i < nodes.length; i++) {
           const node = nodes[i];
-
-          // We coerce content to string because it is the most likely one to
-          // use a `toString` capable value. For the rest we just do identity match
-          // passing non-strings here is not really valid anyway.
-          if (__DEV__) {
-            checkAttributeStringCoercion(props.content, 'content');
-          }
           if (
-            node.getAttribute('content') !==
-              (props.content == null ? null : '' + props.content) ||
+            node.getAttribute('content') !== content ||
             node.getAttribute('name') !==
               (props.name == null ? null : props.name) ||
             node.getAttribute('property') !==
