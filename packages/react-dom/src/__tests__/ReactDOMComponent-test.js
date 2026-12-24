@@ -625,6 +625,42 @@ describe('ReactDOMComponent', () => {
       expect(node.hasAttribute('src')).toBe(false);
     });
 
+    it('should not add src or srcset to an img for invalid values', async () => {
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      function fn() {}
+      await act(() => {
+        root.render(
+          <div>
+            <img src={true} />
+            <img src={fn} />
+            <img src={Symbol('src')} />
+            <img srcSet={true} />
+            <img srcSet={fn} />
+            <img srcSet={Symbol('srcSet')} />
+            <img src={true} srcSet="a.png 1x" />
+          </div>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Received `true` for a non-boolean attribute `src`.\n\n' +
+          'If you want to write it to the DOM, pass a string instead: ' +
+          'src="true" or src={value.toString()}.\n' +
+          '    in img (at **)',
+        'Received `true` for a non-boolean attribute `srcSet`.\n\n' +
+          'If you want to write it to the DOM, pass a string instead: ' +
+          'srcSet="true" or srcSet={value.toString()}.\n' +
+          '    in img (at **)',
+      ]);
+      const images = container.firstChild.childNodes;
+      for (let i = 0; i < 6; i++) {
+        expect(images[i].hasAttribute('src')).toBe(false);
+        expect(images[i].hasAttribute('srcset')).toBe(false);
+      }
+      expect(images[6].hasAttribute('src')).toBe(false);
+      expect(images[6].getAttribute('srcset')).toBe('a.png 1x');
+    });
+
     it('should not add an empty href attribute', async () => {
       const container = document.createElement('div');
       const root = ReactDOMClient.createRoot(container);
