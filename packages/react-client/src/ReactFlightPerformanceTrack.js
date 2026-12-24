@@ -35,18 +35,31 @@ const supportsUserTiming =
 type ReactPerformanceMetadata = {
   version: 1,
   requestId: string | void,
+  transitionId: string | void,
   kind: 'component' | 'await',
   outcome: 'completed' | 'errored' | 'aborted',
   environment: string | void,
 };
 
-function createReactMetadata(
+export type PerformanceAttribution = {
   requestId: string | void,
+  transitionId: string | void,
+};
+
+function createReactPerformanceMetadata(
+  attribution: PerformanceAttribution,
   kind: ReactPerformanceMetadata['kind'],
   outcome: ReactPerformanceMetadata['outcome'],
   environment: string | void,
 ): ReactPerformanceMetadata {
-  return {version: 1, requestId, kind, outcome, environment};
+  return {
+    version: 1,
+    requestId: attribution.requestId,
+    transitionId: attribution.transitionId,
+    kind,
+    outcome,
+    environment,
+  };
 }
 
 const IO_TRACK = 'Server Requests ⚛';
@@ -96,7 +109,7 @@ export function logComponentRender(
   endTime: number,
   childrenEndTime: number,
   rootEnv: string,
-  requestId: string | void,
+  attribution: PerformanceAttribution,
 ): void {
   if (supportsUserTiming && childrenEndTime >= 0 && trackIdx < 10) {
     const env = componentInfo.env;
@@ -142,8 +155,8 @@ export function logComponentRender(
               trackGroup: COMPONENTS_TRACK,
               properties,
             },
-            react: createReactMetadata(
-              requestId,
+            react: createReactPerformanceMetadata(
+              attribution,
               'component',
               'completed',
               env,
@@ -172,7 +185,7 @@ export function logComponentAborted(
   endTime: number,
   childrenEndTime: number,
   rootEnv: string,
-  requestId: string | void,
+  attribution: PerformanceAttribution,
 ): void {
   if (supportsUserTiming) {
     const env = componentInfo.env;
@@ -206,7 +219,12 @@ export function logComponentAborted(
             tooltipText: entryName + ' Aborted',
             properties,
           },
-          react: createReactMetadata(requestId, 'component', 'aborted', env),
+          react: createReactPerformanceMetadata(
+            attribution,
+            'component',
+            'aborted',
+            env,
+          ),
         },
       });
       performance.clearMeasures(measureName);
@@ -231,7 +249,7 @@ export function logComponentErrored(
   childrenEndTime: number,
   rootEnv: string,
   error: mixed,
-  requestId: string | void,
+  attribution: PerformanceAttribution,
 ): void {
   if (supportsUserTiming) {
     const env = componentInfo.env;
@@ -268,7 +286,12 @@ export function logComponentErrored(
             tooltipText: entryName + ' Errored',
             properties,
           },
-          react: createReactMetadata(requestId, 'component', 'errored', env),
+          react: createReactPerformanceMetadata(
+            attribution,
+            'component',
+            'errored',
+            env,
+          ),
         },
       });
       performance.clearMeasures(measureName);
@@ -406,7 +429,7 @@ export function logComponentAwaitAborted(
   startTime: number,
   endTime: number,
   rootEnv: string,
-  requestId: string | void,
+  attribution: PerformanceAttribution,
 ): void {
   if (supportsUserTiming && endTime > 0) {
     const entryName =
@@ -432,8 +455,8 @@ export function logComponentAwaitAborted(
               properties,
               tooltipText,
             },
-            react: createReactMetadata(
-              requestId,
+            react: createReactPerformanceMetadata(
+              attribution,
               'await',
               'aborted',
               asyncInfo.env,
@@ -462,7 +485,7 @@ export function logComponentAwaitErrored(
   endTime: number,
   rootEnv: string,
   error: mixed,
-  requestId: string | void,
+  attribution: PerformanceAttribution,
 ): void {
   if (supportsUserTiming && endTime > 0) {
     const description = getIODescription(error);
@@ -496,8 +519,8 @@ export function logComponentAwaitErrored(
               properties,
               tooltipText,
             },
-            react: createReactMetadata(
-              requestId,
+            react: createReactPerformanceMetadata(
+              attribution,
               'await',
               'errored',
               asyncInfo.env,
@@ -526,7 +549,7 @@ export function logComponentAwait(
   endTime: number,
   rootEnv: string,
   value: mixed,
-  requestId: string | void,
+  attribution: PerformanceAttribution,
 ): void {
   if (supportsUserTiming && endTime > 0) {
     const description = getIODescription(value);
@@ -565,8 +588,8 @@ export function logComponentAwait(
               properties,
               tooltipText,
             },
-            react: createReactMetadata(
-              requestId,
+            react: createReactPerformanceMetadata(
+              attribution,
               'await',
               'completed',
               asyncInfo.env,
