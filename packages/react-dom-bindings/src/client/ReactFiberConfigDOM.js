@@ -91,6 +91,7 @@ import {
   diffHydratedText,
   trapClickOnNonInteractiveElement,
   clearClickListener,
+  restoreControlledState,
 } from './ReactDOMComponent';
 import {hydrateInput} from './ReactDOMInput';
 import {hydrateTextarea} from './ReactDOMTextarea';
@@ -7008,4 +7009,21 @@ export function resetFormInstance(form: FormInstance): void {
   ReactBrowserEventEmitterSetEnabled(true);
   form.reset();
   ReactBrowserEventEmitterSetEnabled(false);
+  // Resetting restores every control to its DOM default. Inputs and textareas
+  // survive that because React mirrors their controlled value into
+  // defaultValue, but a select tracks its selection on the options rather than
+  // on the element, so it has no equivalent mirror and would be left showing a
+  // value React never rendered. Reapply the controlled state from current props.
+  const elements = form.elements;
+  for (let i = 0; i < elements.length; i++) {
+    const element = elements[i];
+    const fiber = getInstanceFromNode(element);
+    if (fiber === null) {
+      continue;
+    }
+    const props = getFiberCurrentPropsFromNode(element);
+    if (props !== null) {
+      restoreControlledState(element, fiber.type, props);
+    }
+  }
 }
