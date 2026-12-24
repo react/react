@@ -171,4 +171,84 @@ describe('ReactFlightDOMReplyNode', () => {
     expect(await root[0].text()).toBe('hi');
     expect(await root[1].text()).toBe('hi');
   });
+
+  it('rejects if busboy closes before finishing', async () => {
+    const bb = busboy({
+      headers: {'content-type': 'application/x-www-form-urlencoded'},
+    });
+    const reply = ReactServerDOMServer.decodeReplyFromBusboy(
+      bb,
+      webpackServerMap,
+    );
+    bb.write('0=%7B%22a%22');
+    bb.destroy();
+
+    await expect(Promise.resolve(reply)).rejects.toThrow('Connection closed.');
+  });
+
+  it('rejects if a file exceeds the busboy fileSize limit', async () => {
+    const body = await ReactServerDOMClient.encodeReply([
+      new Blob(['0123456789'], {type: 'text/plain'}),
+    ]);
+    const boundary = 'boundary';
+    const bb = busboy({
+      headers: {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      limits: {fileSize: 5},
+    });
+    const reply = ReactServerDOMServer.decodeReplyFromBusboy(
+      bb,
+      webpackServerMap,
+    );
+    await pipeBodyToBusboy(bb, body, boundary);
+
+    await expect(Promise.resolve(reply)).rejects.toThrow(
+      'A file exceeded the configured size limit.',
+    );
+  });
+
+  it('rejects if a field exceeds the busboy fieldSize limit', async () => {
+    const body = new FormData();
+    body.append('0', JSON.stringify('x'.repeat(100)));
+    const boundary = 'boundary';
+    const bb = busboy({
+      headers: {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      limits: {fieldSize: 10},
+    });
+    const reply = ReactServerDOMServer.decodeReplyFromBusboy(
+      bb,
+      webpackServerMap,
+    );
+    await pipeBodyToBusboy(bb, body, boundary);
+
+    await expect(Promise.resolve(reply)).rejects.toThrow(
+      'A form field exceeded the configured size limit',
+    );
+  });
+
+  it('rejects if the reply exceeds the busboy files limit', async () => {
+    const body = await ReactServerDOMClient.encodeReply([
+      new Blob(['a'], {type: 'text/plain'}),
+      new Blob(['b'], {type: 'text/plain'}),
+    ]);
+    const boundary = 'boundary';
+    const bb = busboy({
+      headers: {
+        'content-type': `multipart/form-data; boundary=${boundary}`,
+      },
+      limits: {files: 1},
+    });
+    const reply = ReactServerDOMServer.decodeReplyFromBusboy(
+      bb,
+      webpackServerMap,
+    );
+    await pipeBodyToBusboy(bb, body, boundary);
+
+    await expect(Promise.resolve(reply)).rejects.toThrow(
+      'The reply exceeded the files limit.',
+    );
+  });
 });
