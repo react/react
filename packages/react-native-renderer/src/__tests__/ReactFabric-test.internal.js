@@ -1576,3 +1576,85 @@ describe('ReactFabric initialization', () => {
     expect(setupEnv).toHaveBeenCalledTimes(1);
   });
 });
+
+describe('ReactFabric ViewTransition', () => {
+  // @gate enableViewTransition
+  it('does not produce an unhandled rejection when transition.finished rejects', async () => {
+    jest.resetModules();
+    require('react-native/Libraries/ReactPrivate/InitializeNativeFabricUIManager');
+    jest.doMock(
+      'react-native/Libraries/ReactPrivate/ReactNativeFeatureFlags',
+      () => ({
+        viewTransitionEnabled() {
+          return true;
+        },
+      }),
+    );
+
+    const error = new Error('Transition was aborted');
+    let rejectFinished;
+    global.nativeFabricUIManager.applyViewTransitionName = jest.fn();
+    global.nativeFabricUIManager.createViewTransitionInstance = jest.fn();
+    global.nativeFabricUIManager.startViewTransitionReadyFinished = jest.fn();
+    global.nativeFabricUIManager.startViewTransition = jest.fn(mutation => {
+      mutation();
+      return {
+        ready: Promise.resolve(),
+        finished: new Promise((resolve, reject) => {
+          rejectFinished = reject;
+        }),
+      };
+    });
+
+    const LocalReact = require('react');
+    const LocalReactFabric = require('react-native-renderer/fabric');
+    const View =
+      require('react-native/react-private-interface').ReactNativeViewConfigRegistry.register(
+        'RCTView',
+        () => ({
+          validAttributes: {},
+          uiViewClassName: 'RCTView',
+        }),
+      );
+    const {act: localAct} = require('internal-test-utils');
+    const ViewTransition = LocalReact.ViewTransition;
+
+    const onEnterCleanup = jest.fn();
+    const onEffect = jest.fn();
+    function App({show}) {
+      LocalReact.useEffect(() => {
+        onEffect(show);
+      }, [show]);
+      if (!show) {
+        return null;
+      }
+      return (
+        <ViewTransition onEnter={() => onEnterCleanup}>
+          <View />
+        </ViewTransition>
+      );
+    }
+
+    await localAct(() => {
+      LocalReactFabric.render(<App show={false} />, 1, null, true);
+    });
+    onEffect.mockClear();
+
+    await localAct(() => {
+      LocalReact.startTransition(() => {
+        LocalReactFabric.render(<App show={true} />, 1, null, true);
+      });
+    });
+    expect(
+      global.nativeFabricUIManager.startViewTransition,
+    ).toHaveBeenCalledTimes(1);
+
+    await localAct(() => {
+      rejectFinished(error);
+    });
+
+    expect(onEffect).toHaveBeenCalledWith(true);
+    expect(onEnterCleanup).toHaveBeenCalledTimes(1);
+    expect(onEnterCleanup.mock.calls[0]).toEqual([]);
+  });
+});
