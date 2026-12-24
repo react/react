@@ -83,8 +83,6 @@ Found 1 error:
 
 Invariant: Expected a variable declaration
 
-Got ExpressionStatement.
-
 error.todo-kitchensink.ts:20:2
   18 |   const j = function bar([quz, qux], ...args) {};
   19 |
