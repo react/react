@@ -6,6 +6,7 @@
  */
 
 import {
+  BasicBlock,
   BlockId,
   Environment,
   getHookKind,
@@ -52,9 +53,7 @@ export function deadCodeElimination(fn: HIRFunction): void {
     );
     // Rewrite retained instructions
     for (let i = 0; i < block.instructions.length; i++) {
-      const isBlockValue =
-        block.kind !== 'block' && i === block.instructions.length - 1;
-      if (!isBlockValue) {
+      if (!isLastValueBlockInstruction(fn, block, i)) {
         rewriteInstruction(block.instructions[i], state);
       }
     }
@@ -135,10 +134,7 @@ function findReferencedIdentifiers(fn: HIRFunction): State {
 
       for (let i = block.instructions.length - 1; i >= 0; i--) {
         const instr = block.instructions[i]!;
-        const isBlockValue =
-          block.kind !== 'block' && i === block.instructions.length - 1;
-
-        if (isBlockValue) {
+        if (isLastValueBlockInstruction(fn, block, i)) {
           /**
            * The last instr of a value block is never eligible for pruning,
            * as that's the block's value. Pessimistically consider all operands
@@ -182,6 +178,41 @@ function findReferencedIdentifiers(fn: HIRFunction): State {
     }
   } while (state.count > size && hasLoop);
   return state;
+}
+
+/**
+ * The last instruction of a value block whose control exits the block directly
+ * (or via `maybe-throw` into an empty `goto` block) is the value block's
+ * result and cannot be pruned. Intermediate instructions in a value block
+ * before a non-empty `maybe-throw` continuation (e.g. inside `try`/`catch`)
+ * can be pruned safely.
+ */
+function isLastValueBlockInstruction(
+  fn: HIRFunction,
+  block: BasicBlock,
+  index: number,
+): boolean {
+  if (block.kind === 'block' || index !== block.instructions.length - 1) {
+    return false;
+  }
+  if (block.terminal.kind === 'maybe-throw') {
+    let curr: BasicBlock | undefined = fn.body.blocks.get(
+      block.terminal.continuation,
+    );
+    while (
+      curr !== undefined &&
+      curr.instructions.length === 0 &&
+      curr.terminal.kind === 'maybe-throw'
+    ) {
+      curr = fn.body.blocks.get(curr.terminal.continuation);
+    }
+    return (
+      curr !== undefined &&
+      curr.instructions.length === 0 &&
+      curr.terminal.kind === 'goto'
+    );
+  }
+  return true;
 }
 
 function rewriteInstruction(instr: Instruction, state: State): void {
