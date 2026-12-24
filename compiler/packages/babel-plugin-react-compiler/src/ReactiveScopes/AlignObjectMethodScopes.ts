@@ -54,6 +54,10 @@ function findScopesToMerge(fn: HIRFunction): DisjointSet<ReactiveScope> {
 }
 
 export function alignObjectMethodScopes(fn: HIRFunction): void {
+  if (!fn.env.enableMemoization) {
+    // Without memoization (SSR mode), no reactive scopes are inferred
+    return;
+  }
   // Handle inner functions: we assume that Scopes are disjoint across functions
   for (const [_, block] of fn.body.blocks) {
     for (const {value} of block.instructions) {

@@ -355,7 +355,7 @@ function runWithEnvironment(
     });
   }
 
-  if (env.config.enableFunctionOutlining) {
+  if (env.enableFunctionOutlining) {
     outlineFunctions(hir, fbtOperands);
     log({kind: 'hir', name: 'OutlineFunctions', value: hir});
   }
