@@ -55,6 +55,78 @@ describe('ReactDOMFiber', () => {
     jest.restoreAllMocks();
   });
 
+  it('inserts adjacent children in order on either side of a retained child', async () => {
+    function Row({label}) {
+      return label === null ? null : <span>{label}</span>;
+    }
+
+    function List({expanded}) {
+      return (
+        <div>
+          {expanded && <Row label="a" />}
+          {expanded && <Row label={null} />}
+          {expanded && <b>b</b>}
+          <i>c</i>
+          {expanded && <Row label="d" />}
+          {expanded && <b>e</b>}
+        </div>
+      );
+    }
+
+    await act(() => root.render(<List expanded={false} />));
+    const list = container.firstChild;
+    const middle = list.firstChild;
+    const insert = jest.spyOn(list, 'insertBefore');
+    const append = jest.spyOn(list, 'appendChild');
+    await act(() => root.render(<List expanded={true} />));
+
+    expect(list.textContent).toBe('abcde');
+    expect(list.childNodes[2]).toBe(middle);
+    expect(insert.mock.calls).toEqual([
+      [list.childNodes[0], middle],
+      [list.childNodes[1], middle],
+    ]);
+    expect(append.mock.calls).toEqual([
+      [list.childNodes[3]],
+      [list.childNodes[4]],
+    ]);
+  });
+
+  it('moves keyed children before a fixed sibling while updating a nested list', async () => {
+    function List({ids, expanded}) {
+      return (
+        <div>
+          {ids.map(id => (
+            <section key={id}>
+              {id}
+              {expanded && <b>x</b>}
+              {expanded && <b>y</b>}
+              <i>z</i>
+            </section>
+          ))}
+          <footer />
+        </div>
+      );
+    }
+
+    await act(() =>
+      root.render(<List ids={['a', 'b', 'c']} expanded={false} />),
+    );
+    const list = container.firstChild;
+    const [a, b, c, footer] = list.childNodes;
+    const insert = jest.spyOn(list, 'insertBefore');
+    await act(() =>
+      root.render(<List ids={['c', 'a', 'b']} expanded={true} />),
+    );
+    expect(list.textContent).toBe('cxyzaxyzbxyz');
+    expect(list.firstChild).toBe(c);
+    expect(list.lastChild).toBe(footer);
+    expect(insert.mock.calls).toEqual([
+      [a, footer],
+      [b, footer],
+    ]);
+  });
+
   it('should render strings as children', async () => {
     const Box = ({value}) => <div>{value}</div>;
     await act(async () => {
