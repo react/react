@@ -1536,8 +1536,7 @@ describe('ReactInteractionTracing', () => {
   });
 
   // @gate enableTransitionTracing
-  // eslint-disable-next-line jest/no-disabled-tests
-  it.skip('warn and calls marker incomplete if name changes before transition completes', async () => {
+  it('warn and calls marker incomplete if name changes before transition completes', async () => {
     const transitionCallbacks = {
       onTransitionStart: (name, startTime) => {
         Scheduler.log(`onTransitionStart(${name}, ${startTime})`);
@@ -1569,10 +1568,23 @@ describe('ReactInteractionTracing', () => {
         transitionName,
         markerName,
         startTime,
+        currentTime,
         deletions,
       ) => {
         Scheduler.log(
-          `onMarkerIncomplete(${transitionName}, ${markerName}, ${startTime}, [${stringifyDeletions(
+          `onMarkerIncomplete(${transitionName}, ${markerName}, ${startTime}, ${currentTime}, [${stringifyDeletions(
+            deletions,
+          )}])`,
+        );
+      },
+      onTransitionIncomplete: (
+        transitionName,
+        startTime,
+        currentTime,
+        deletions,
+      ) => {
+        Scheduler.log(
+          `onTransitionIncomplete(${transitionName}, ${startTime}, ${currentTime}, [${stringifyDeletions(
             deletions,
           )}])`,
         );
@@ -1621,6 +1633,8 @@ describe('ReactInteractionTracing', () => {
       await waitForAll([
         'Suspend [Page Two]',
         'Loading...',
+        // pre-warming
+        'Suspend [Page Two]',
         'onTransitionStart(transition one, 1000)',
         'onMarkerProgress(transition one, marker one, 1000, 2000, [<null>])',
         'onTransitionProgress(transition one, 1000, 2000, [<null>])',
@@ -1633,7 +1647,15 @@ describe('ReactInteractionTracing', () => {
       await waitForAll([
         'Suspend [Page Two]',
         'Loading...',
-        'onMarkerIncomplete(transition one, marker one, 1000, [{endTime: 3000, name: marker one, newName: marker two, type: marker}])',
+        // pre-warming
+        'Suspend [Page Two]',
+        'onMarkerIncomplete(transition one, marker one, 1000, 3000, [{endTime: 3000, name: marker one, newName: marker two, type: marker}])',
+        'onTransitionIncomplete(transition one, 1000, 3000, [{endTime: 3000, name: marker one, newName: marker two, type: marker}])',
+      ]);
+      assertConsoleErrorDev([
+        'Changing the name of a tracing marker after mount is not supported. ' +
+          'To remount the tracing marker, pass it a new key.\n' +
+          '    in App (at **)',
       ]);
 
       resolveText('Page Two');
@@ -1643,9 +1665,164 @@ describe('ReactInteractionTracing', () => {
         'Page Two',
         'onMarkerProgress(transition one, marker one, 1000, 4000, [])',
         'onTransitionProgress(transition one, 1000, 4000, [])',
-        'onTransitionComplete(transition one, 1000, 4000)',
       ]);
     });
+  });
+
+  // @gate enableTransitionTracing
+  it('reports a marker renamed while hidden as incomplete', async () => {
+    const transitionCallbacks = {
+      onMarkerIncomplete: (
+        transitionName,
+        markerName,
+        startTime,
+        currentTime,
+        deletions,
+      ) => {
+        Scheduler.log(
+          `onMarkerIncomplete(${transitionName}, ${markerName}, ${startTime}, ${currentTime}, [${stringifyDeletions(
+            deletions,
+          )}])`,
+        );
+      },
+      onMarkerComplete: (transitionName, markerName, startTime, endTime) => {
+        Scheduler.log(
+          `onMarkerComplete(${transitionName}, ${markerName}, ${startTime}, ${endTime})`,
+        );
+      },
+      onTransitionComplete: (name, startTime, endTime) => {
+        Scheduler.log(
+          `onTransitionComplete(${name}, ${startTime}, ${endTime})`,
+        );
+      },
+    };
+
+    function App({mode, markerName}) {
+      return (
+        <Activity mode={mode}>
+          <React.unstable_TracingMarker name={markerName}>
+            <Suspense name="page" fallback="Loading...">
+              <AsyncText text="Page" />
+            </Suspense>
+          </React.unstable_TracingMarker>
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: transitionCallbacks,
+    });
+    await act(async () => {
+      startTransition(
+        () => root.render(<App mode="visible" markerName="one" />),
+        {name: 'transition'},
+      );
+      ReactNoop.expire(1000);
+      await advanceTimers(1000);
+    });
+    assertLog(['Suspend [Page]', 'Suspend [Page]']);
+
+    await act(async () => {
+      root.render(<App mode="hidden" markerName="one" />);
+      ReactNoop.expire(1000);
+      await advanceTimers(1000);
+    });
+    Scheduler.unstable_clearLog();
+    await act(async () => {
+      root.render(<App mode="hidden" markerName="two" />);
+      ReactNoop.expire(1000);
+      await advanceTimers(1000);
+    });
+    assertConsoleErrorDev([
+      'Changing the name of a tracing marker after mount is not supported. ' +
+        'To remount the tracing marker, pass it a new key.\n' +
+        '    in App (at **)',
+    ]);
+    expect(takeCallbackLog()).toEqual([
+      'onMarkerIncomplete(transition, one, 0, 3000, [{endTime: 3000, name: one, newName: two, type: marker}])',
+    ]);
+
+    // Resolving while still hidden must not falsely complete the renamed marker.
+    await act(async () => {
+      resolveText('Page');
+      ReactNoop.expire(1000);
+      await advanceTimers(1000);
+    });
+    expect(takeCallbackLog()).toEqual([]);
+
+    await act(async () => {
+      root.render(<App mode="visible" markerName="two" />);
+      ReactNoop.expire(1000);
+      await advanceTimers(1000);
+    });
+    expect(takeCallbackLog()).toEqual([]);
+  });
+
+  // @gate enableTransitionTracing
+  it('a renamed marker reports progress under the name it mounted with', async () => {
+    const transitionCallbacks = {
+      onMarkerProgress: (
+        transitionName,
+        markerName,
+        startTime,
+        currentTime,
+        pending,
+      ) => {
+        const suspenseNames = pending.map(p => p.name || '<null>').join(', ');
+        Scheduler.log(
+          `onMarkerProgress(${transitionName}, ${markerName}, ${startTime}, ${currentTime}, [${suspenseNames}])`,
+        );
+      },
+    };
+
+    function App({markerName, showFirst}) {
+      return (
+        <React.unstable_TracingMarker name={markerName}>
+          {showFirst ? (
+            <Suspense name="first" fallback="Loading first...">
+              <AsyncText text="First" />
+            </Suspense>
+          ) : null}
+          <Suspense name="second" fallback="Loading second...">
+            <AsyncText text="Second" />
+          </Suspense>
+        </React.unstable_TracingMarker>
+      );
+    }
+
+    const root = ReactNoop.createRoot({
+      unstable_transitionCallbacks: transitionCallbacks,
+    });
+    await act(async () => {
+      startTransition(
+        () => root.render(<App markerName="one" showFirst={true} />),
+        {name: 'transition'},
+      );
+      ReactNoop.expire(1000);
+      await advanceTimers(1000);
+    });
+    Scheduler.unstable_clearLog();
+
+    await act(async () => {
+      root.render(<App markerName="two" showFirst={true} />);
+      ReactNoop.expire(1000);
+      await advanceTimers(1000);
+    });
+    assertConsoleErrorDev([
+      'Changing the name of a tracing marker after mount is not supported. ' +
+        'To remount the tracing marker, pass it a new key.\n' +
+        '    in App (at **)',
+    ]);
+    Scheduler.unstable_clearLog();
+
+    await act(async () => {
+      root.render(<App markerName="two" showFirst={false} />);
+      ReactNoop.expire(1000);
+      await advanceTimers(1000);
+    });
+    expect(
+      Scheduler.unstable_clearLog().filter(entry => entry.startsWith('on')),
+    ).toEqual(['onMarkerProgress(transition, one, 0, 3000, [second])']);
   });
 
   // @gate enableTransitionTracing
@@ -2472,10 +2649,23 @@ describe('ReactInteractionTracing', () => {
         transitionName,
         markerName,
         startTime,
+        currentTime,
         deletions,
       ) => {
         Scheduler.log(
-          `onMarkerIncomplete(${transitionName}, ${markerName}, ${startTime}, [${stringifyDeletions(
+          `onMarkerIncomplete(${transitionName}, ${markerName}, ${startTime}, ${currentTime}, [${stringifyDeletions(
+            deletions,
+          )}])`,
+        );
+      },
+      onTransitionIncomplete: (
+        transitionName,
+        startTime,
+        currentTime,
+        deletions,
+      ) => {
+        Scheduler.log(
+          `onTransitionIncomplete(${transitionName}, ${startTime}, ${currentTime}, [${stringifyDeletions(
             deletions,
           )}])`,
         );
