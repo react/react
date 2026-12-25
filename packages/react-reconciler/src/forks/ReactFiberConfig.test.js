@@ -9,3 +9,11 @@
 
 export * from 'react-test-renderer/src/ReactFiberConfigTestHost';
 export * from 'react-client/src/ReactClientConsoleConfigPlain';
+
+export const supportsExternalDOMMutationObserver: boolean = false;
+export const trackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void = (_parentFiber: any) => {};
+export const untrackHostParentForExternalMutationRecovery: (
+  parentFiber: any,
+) => void = (_parentFiber: any) => {};

@@ -30,6 +30,8 @@ import {
 import {ContentReset, Placement} from './ReactFiberFlags';
 import {
   supportsMutation,
+  supportsExternalDOMMutationObserver,
+  trackHostParentForExternalMutationRecovery,
   supportsResources,
   supportsSingletons,
   commitMount,
@@ -65,6 +67,20 @@ import {
   commitNewChildToFragmentInstances,
   getParentFragmentInstances,
 } from './ReactFiberFragmentInstance';
+
+function trackPortalForExternalDOMMutation(fiber: Fiber): void {
+  if (!supportsExternalDOMMutationObserver) {
+    return;
+  }
+  let node: Fiber | null = fiber;
+  while (node !== null && node.tag !== HostRoot) {
+    if (node.tag === HostPortal) {
+      trackHostParentForExternalMutationRecovery(node);
+      return;
+    }
+    node = node.return;
+  }
+}
 
 export function commitHostMount(finishedWork: Fiber) {
   const type = finishedWork.type;
@@ -116,6 +132,7 @@ export function commitHostUpdate(
   oldProps: any,
 ): void {
   try {
+    trackPortalForExternalDOMMutation(finishedWork);
     if (__DEV__) {
       runWithFiberInDEV(
         finishedWork,
@@ -148,6 +165,7 @@ export function commitHostTextUpdate(
 ) {
   const textInstance: TextInstance = finishedWork.stateNode;
   try {
+    trackPortalForExternalDOMMutation(finishedWork);
     if (__DEV__) {
       runWithFiberInDEV(
         finishedWork,
@@ -168,6 +186,7 @@ export function commitHostTextUpdate(
 export function commitHostResetTextContent(finishedWork: Fiber) {
   const instance: Instance = finishedWork.stateNode;
   try {
+    trackPortalForExternalDOMMutation(finishedWork);
     if (__DEV__) {
       runWithFiberInDEV(finishedWork, resetTextContent, instance);
     } else {
@@ -181,6 +200,7 @@ export function commitHostResetTextContent(finishedWork: Fiber) {
 
 export function commitShowHideSuspenseBoundary(node: Fiber, isHidden: boolean) {
   try {
+    trackPortalForExternalDOMMutation(node);
     const instance = node.stateNode;
     if (isHidden) {
       if (__DEV__) {
@@ -203,6 +223,7 @@ export function commitShowHideSuspenseBoundary(node: Fiber, isHidden: boolean) {
 
 export function commitShowHideHostInstance(node: Fiber, isHidden: boolean) {
   try {
+    trackPortalForExternalDOMMutation(node);
     const instance = node.stateNode;
     if (isHidden) {
       if (__DEV__) {
@@ -230,6 +251,7 @@ export function commitShowHideHostInstance(node: Fiber, isHidden: boolean) {
 
 export function commitShowHideHostTextInstance(node: Fiber, isHidden: boolean) {
   try {
+    trackPortalForExternalDOMMutation(node);
     const instance = node.stateNode;
     if (isHidden) {
       if (__DEV__) {
@@ -562,6 +584,7 @@ function commitImmutablePlacementNodeToFragmentInstances(
 
 export function commitHostPlacement(finishedWork: Fiber) {
   try {
+    trackPortalForExternalDOMMutation(finishedWork);
     if (__DEV__) {
       runWithFiberInDEV(finishedWork, commitPlacement, finishedWork);
     } else {
@@ -579,6 +602,7 @@ export function commitHostRemoveChildFromContainer(
   hostInstance: Instance | TextInstance,
 ) {
   try {
+    trackPortalForExternalDOMMutation(deletedFiber);
     if (__DEV__) {
       runWithFiberInDEV(
         deletedFiber,
@@ -602,6 +626,7 @@ export function commitHostRemoveChild(
   hostInstance: Instance | TextInstance,
 ) {
   try {
+    trackPortalForExternalDOMMutation(deletedFiber);
     if (__DEV__) {
       runWithFiberInDEV(
         deletedFiber,
