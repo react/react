@@ -782,7 +782,10 @@ function popHydrationState(fiber: Fiber): boolean {
       tag !== HostSingleton &&
       !(
         tag === HostComponent &&
-        (!shouldDeleteUnhydratedTailInstances(fiber.type) ||
+        (!shouldDeleteUnhydratedTailInstances(
+          fiber.type,
+          nextHydratableInstance,
+        ) ||
           shouldSetTextContent(fiber.type, fiber.memoizedProps))
       )
     ) {
@@ -800,7 +803,10 @@ function popHydrationState(fiber: Fiber): boolean {
     if (
       tag !== HostRoot &&
       (tag !== HostComponent ||
-        (shouldDeleteUnhydratedTailInstances(fiber.type) &&
+        (shouldDeleteUnhydratedTailInstances(
+          fiber.type,
+          nextHydratableInstance,
+        ) &&
           !shouldSetTextContent(fiber.type, fiber.memoizedProps)))
     ) {
       const nextInstance = nextHydratableInstance;
