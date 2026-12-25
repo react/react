@@ -75,6 +75,31 @@ class PromoteTemporaries extends ReactiveFunctionVisitor<State> {
     }
   }
 
+  override visitInstruction(
+    instruction: ReactiveInstruction,
+    state: State,
+  ): void {
+    /*
+     * A temporary used as a JSX tag is normally inlined into the tag position.
+     * If it holds a global whose name starts with a lowercase letter, inlining
+     * would emit e.g. `<base />`, which JSX interprets as an intrinsic element
+     * rather than a reference to the value. This happens when an alias such as
+     * `const Comp = base; <Comp />` is propagated to the global. Promote the
+     * temporary so the tag references a capitalized name (`T0`) instead.
+     */
+    const {lvalue, value} = instruction;
+    if (
+      value.kind === 'LoadGlobal' &&
+      lvalue !== null &&
+      lvalue.identifier.name === null &&
+      state.tags.has(lvalue.identifier.declarationId) &&
+      /^[a-z]/.test(value.binding.name)
+    ) {
+      promoteIdentifier(lvalue.identifier, state);
+    }
+    this.traverseInstruction(instruction, state);
+  }
+
   override visitValue(
     id: InstructionId,
     value: ReactiveValue,
