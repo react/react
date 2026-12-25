@@ -25,6 +25,8 @@ import type {
 
 import noop from 'shared/noop';
 
+const hasOwnProperty = Object.prototype.hasOwnProperty;
+
 export const meta = {
   inspectable: Symbol('inspectable') as symbol,
   inspected: Symbol('inspected') as symbol,
@@ -695,7 +697,7 @@ export function hydrate(
     const length = path.length;
     const last = path[length - 1];
     const parent = getInObject(object, path.slice(0, length - 1));
-    if (!parent || !parent.hasOwnProperty(last)) {
+    if (!parent || !hasOwnProperty.call(parent, last)) {
       return;
     }
 
@@ -730,7 +732,7 @@ export function hydrate(
     const length = path.length;
     const last = path[length - 1];
     const parent = getInObject(object, path.slice(0, length - 1));
-    if (!parent || !parent.hasOwnProperty(last)) {
+    if (!parent || !hasOwnProperty.call(parent, last)) {
       return;
     }
 
