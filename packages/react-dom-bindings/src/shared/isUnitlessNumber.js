@@ -39,6 +39,7 @@ const unitlessNumbers = new Set([
   'fontWeight',
   'lineClamp',
   'lineHeight',
+  'maskBorderSlice',
   'opacity',
   'order',
   'orphans',
@@ -82,6 +83,7 @@ const unitlessNumbers = new Set([
   'WebkitFlexPositive',
   'WebkitFlexShrink',
   'WebkitLineClamp',
+  'WebkitMaskBoxImageSlice',
 ]);
 export default function (name: string): boolean {
   return unitlessNumbers.has(name);
