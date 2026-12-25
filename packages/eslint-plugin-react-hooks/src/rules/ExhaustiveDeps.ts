@@ -158,7 +158,36 @@ const rule = {
       Scope.Variable,
       boolean
     >();
-    const useEffectEventVariables = new WeakSet<Expression>();
+
+    function isUseEffectEventDependency(node: Node): boolean {
+      if (node.type !== 'Identifier') {
+        return false;
+      }
+      // Resolve the binding at the dependency array rather than relying on
+      // whether any effect callback has already referenced the variable.
+      let currentScope: Scope.Scope | null = getScope(node);
+      let variable: Scope.Variable | undefined;
+      while (currentScope !== null) {
+        variable = currentScope.set.get(node.name);
+        if (variable !== undefined) {
+          break;
+        }
+        currentScope = currentScope.upper;
+      }
+      const declaration = variable?.defs[0]?.node;
+      if (
+        declaration?.type !== 'VariableDeclarator' ||
+        declaration.id.type !== 'Identifier' ||
+        declaration.init == null
+      ) {
+        return false;
+      }
+      const init = unwrapTypeAssertions(declaration.init);
+      return (
+        init.type === 'CallExpression' &&
+        isUseEffectEventIdentifier(getNodeWithoutReactNamespace(init.callee))
+      );
+    }
 
     function memoizeWithWeakMap(
       fn: (resolved: Scope.Variable) => boolean,
@@ -276,13 +305,10 @@ const rule = {
         if (defNode.type !== 'VariableDeclarator') {
           return false;
         }
-        let init = defNode.init;
-        if (init == null) {
+        if (defNode.init == null) {
           return false;
         }
-        while (init.type === 'TSAsExpression' || init.type === 'AsExpression') {
-          init = init.expression;
-        }
+        const init = unwrapTypeAssertions(defNode.init);
         // Detect primitive constants
         // const foo = 42
         let declaration = defNode.parent;
@@ -337,13 +363,7 @@ const rule = {
           isUseEffectEventIdentifier(callee) &&
           id.type === 'Identifier'
         ) {
-          for (const ref of resolved.references) {
-            // @ts-expect-error These types are not compatible (Reference and Identifier)
-            if (ref !== id) {
-              useEffectEventVariables.add(ref.identifier);
-            }
-          }
-          // useEffectEvent() return value is always unstable.
+          // It has unstable identity, but must be omitted from dependencies.
           return true;
         } else if (
           name === 'useState' ||
@@ -792,7 +812,7 @@ const rule = {
               });
               return;
             }
-            if (useEffectEventVariables.has(declaredDependencyNode)) {
+            if (isUseEffectEventDependency(declaredDependencyNode)) {
               reportProblem({
                 node: declaredDependencyNode,
                 message:
@@ -1965,6 +1985,13 @@ function analyzePropertyChain(
   } else {
     throw new Error(`Unsupported node type: ${node.type}`);
   }
+}
+
+function unwrapTypeAssertions(node: Expression): Expression {
+  while (node.type === 'TSAsExpression' || node.type === 'AsExpression') {
+    node = node.expression;
+  }
+  return node;
 }
 
 function getNodeWithoutReactNamespace(
