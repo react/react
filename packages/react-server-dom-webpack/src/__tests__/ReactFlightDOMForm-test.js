@@ -763,6 +763,119 @@ describe('ReactFlightDOMForm', () => {
     }
   });
 
+  // Renders a form with two useActionState hooks and a plain Server Action,
+  // submits it before hydration with the button at `submitterIndex`, and renders
+  // it again with the resulting form state.
+  async function submitFormWithSeveralActions(submitterIndex) {
+    const save = serverExports(async function action(prevState, formData) {
+      return prevState + 1;
+    });
+    const publish = serverExports(async function action(prevState, formData) {
+      return prevState + 10;
+    });
+    const remove = serverExports(async function action(formData) {
+      return 'removed';
+    });
+
+    function Client({saveAction, publishAction, removeAction}) {
+      const [saveCount, saveDispatch] = useActionState(saveAction, 1);
+      const [publishCount, publishDispatch] = useActionState(publishAction, 1);
+      return (
+        <form action={saveDispatch}>
+          <p>{`save: ${saveCount}, publish: ${publishCount}`}</p>
+          <button />
+          <button formAction={publishDispatch} />
+          <button formAction={removeAction} />
+          <button formAction={saveAction.bind(null, 100)} />
+        </form>
+      );
+    }
+
+    const ClientRef = await clientExports(Client);
+
+    async function render(options) {
+      const rscStream = ReactServerDOMServer.renderToReadableStream(
+        <ClientRef
+          saveAction={save}
+          publishAction={publish}
+          removeAction={remove}
+        />,
+        webpackMap,
+      );
+      const response = ReactServerDOMClient.createFromReadableStream(
+        rscStream,
+        {
+          serverConsumerManifest: {
+            moduleMap: null,
+            moduleLoading: null,
+          },
+        },
+      );
+      const ssrStream = await ReactDOMServer.renderToReadableStream(
+        response,
+        options,
+      );
+      container.innerHTML = '';
+      await readIntoContainer(ssrStream);
+    }
+
+    await render();
+    expect(container.textContent).toBe('save: 1, publish: 1');
+
+    const submitter = container.getElementsByTagName('button')[submitterIndex];
+    const {returnValue, formState} = await submit(submitter);
+
+    // Simulate an MPA form submission by rendering again.
+    await render({formState});
+    const result = {
+      formState,
+      returnValue: await returnValue,
+      text: container.textContent,
+    };
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
+    return result;
+  }
+
+  it('useActionState reuses state for the action of the form', async () => {
+    expect(await submitFormWithSeveralActions(0)).toEqual({
+      formState: expect.any(Array),
+      returnValue: 2,
+      text: 'save: 2, publish: 1',
+    });
+  });
+
+  it('useActionState reuses state for the action of a button that overrides the form', async () => {
+    expect(await submitFormWithSeveralActions(1)).toEqual({
+      formState: expect.any(Array),
+      returnValue: 11,
+      text: 'save: 1, publish: 11',
+    });
+  });
+
+  it('useActionState does not reuse the result of an unbound action without form state', async () => {
+    expect(await submitFormWithSeveralActions(2)).toEqual({
+      formState: null,
+      returnValue: 'removed',
+      text: 'save: 1, publish: 1',
+    });
+  });
+
+  it('useActionState does not reuse the result of a bound action without form state', async () => {
+    // This action has the same signature as the action of the form, but it isn't
+    // bound to the state of a useActionState hook.
+    expect(await submitFormWithSeveralActions(3)).toEqual({
+      formState: null,
+      returnValue: 101,
+      text: 'save: 1, publish: 1',
+    });
+  });
+
   it('when permalink is provided, useActionState compares that instead of the keypath', async () => {
     const serverAction = serverExports(
       async function action(prevState, formData) {
