@@ -233,7 +233,7 @@ import {
 } from './ReactEventPriorities';
 import {requestCurrentTransition} from './ReactFiberTransition';
 import {
-  SelectiveHydrationException,
+  isSelectiveHydrationException,
   beginWork,
   replayFunctionComponent,
 } from './ReactFiberBeginWork';
@@ -383,9 +383,9 @@ import {onCommitRoot as onCommitRootTestSelector} from './ReactTestSelectors';
 import {isConcurrentActEnvironment} from './ReactFiberAct';
 import {processTransitionCallbacks} from './ReactFiberTracingMarkerComponent';
 import {
-  SuspenseException,
-  SuspenseActionException,
-  SuspenseyCommitException,
+  isSuspenseException,
+  isSuspenseActionException,
+  isSuspenseyCommitException,
   getSuspendedThenable,
   isThenableResolved,
   hasPotentialUseWarnings,
@@ -2395,8 +2395,8 @@ function handleThrow(root: FiberRoot, thrownValue: any): void {
   }
 
   if (
-    thrownValue === SuspenseException ||
-    thrownValue === SuspenseActionException
+    isSuspenseException(thrownValue) ||
+    isSuspenseActionException(thrownValue)
   ) {
     // This is a special type of exception used for Suspense. For historical
     // reasons, the rest of the Suspense implementation expects the thrown value
@@ -2411,10 +2411,10 @@ function handleThrow(root: FiberRoot, thrownValue: any): void {
     // immediately resolved (i.e. in a microtask). Otherwise, trigger the
     // nearest Suspense fallback.
     workInProgressSuspendedReason = SuspendedOnImmediate;
-  } else if (thrownValue === SuspenseyCommitException) {
+  } else if (isSuspenseyCommitException(thrownValue)) {
     thrownValue = getSuspendedThenable();
     workInProgressSuspendedReason = SuspendedOnInstance;
-  } else if (thrownValue === SelectiveHydrationException) {
+  } else if (isSelectiveHydrationException(thrownValue)) {
     // An update flowed into a dehydrated boundary. Before we can apply the
     // update, we need to finish hydrating. Interrupt the work-in-progress
     // render so we can restart at the hydration lane.

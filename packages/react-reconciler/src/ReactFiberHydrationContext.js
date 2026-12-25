@@ -384,10 +384,23 @@ function tryHydrateSuspense(
   return suspenseInstance;
 }
 
-export const HydrationMismatchException: mixed = new Error(
-  'Hydration Mismatch Exception: This is not a real error, and should not leak into ' +
-    "userspace. If you're seeing this, it's likely a bug in React.",
-);
+let hydrationMismatchException: Error | null = null;
+
+export function throwHydrationMismatchException(): empty {
+  if (hydrationMismatchException === null) {
+    hydrationMismatchException = new Error(
+      'Hydration Mismatch Exception: This is not a real error, and should not leak into ' +
+        "userspace. If you're seeing this, it's likely a bug in React.",
+    );
+  }
+  throw hydrationMismatchException;
+}
+
+export function isHydrationMismatchException(value: mixed): boolean {
+  return (
+    hydrationMismatchException !== null && value === hydrationMismatchException
+  );
+}
 
 function throwOnHydrationMismatch(fiber: Fiber, fromText: boolean = false) {
   let diff = '';
@@ -416,7 +429,7 @@ function throwOnHydrationMismatch(fiber: Fiber, fromText: boolean = false) {
       diff,
   );
   queueHydrationError(createCapturedValueAtFiber(error, fiber));
-  throw HydrationMismatchException;
+  throwHydrationMismatchException();
 }
 
 function claimHydratableSingleton(fiber: Fiber): void {
