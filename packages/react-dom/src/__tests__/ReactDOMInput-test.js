@@ -3113,4 +3113,53 @@ describe('ReactDOMInput', () => {
     expect(log).toEqual(['']);
     expect(node.value).toBe('a');
   });
+
+  it('should not clobber an equivalent spelling of a number while typing, for any casing of the type', async () => {
+    // The DOM lowercases the type attribute, so all of these are number inputs.
+    const numberTypes = ['number', 'NUMBER', 'Number'];
+    for (let i = 0; i < numberTypes.length; i++) {
+      const type = numberTypes[i];
+      const div = document.createElement('div');
+      document.body.appendChild(div);
+      const localRoot = ReactDOMClient.createRoot(div);
+      const onChange = jest.fn();
+      await act(() => {
+        localRoot.render(<input type={type} value={0} onChange={onChange} />);
+      });
+      const node = div.firstChild;
+
+      // The user typed another spelling of the same number.
+      setUntrackedValue.call(node, '0.0');
+      dispatchEventOnNode(node, 'input');
+      await act(() => {});
+
+      expect(node.value).toBe('0.0');
+      expect(onChange).toHaveBeenCalledTimes(1);
+
+      await act(() => localRoot.unmount());
+      document.body.removeChild(div);
+    }
+  });
+
+  it('should ignore `defaultValue` on submit and reset inputs, for any casing of the type', async () => {
+    // React never sets a value on these so that the browser can provide its
+    // own label. See #12872.
+    const buttonTypes = ['submit', 'SUBMIT', 'Submit', 'reset', 'RESET'];
+    for (let i = 0; i < buttonTypes.length; i++) {
+      const type = buttonTypes[i];
+      const div = document.createElement('div');
+      document.body.appendChild(div);
+      const localRoot = ReactDOMClient.createRoot(div);
+      await act(() => {
+        localRoot.render(<input type={type} defaultValue="label" />);
+      });
+      const node = div.firstChild;
+
+      expect(node.hasAttribute('value')).toBe(false);
+      expect(node.defaultValue).toBe('');
+
+      await act(() => localRoot.unmount());
+      document.body.removeChild(div);
+    }
+  });
 });
