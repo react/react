@@ -12,6 +12,8 @@ import {
   getDisplayNameForReactElement,
   isPlainObject,
   printOperationsArray,
+  utfDecodeStringWithRanges,
+  utfEncodeString,
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
 import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
@@ -591,6 +593,38 @@ function f() { }
       expect(formatConsoleArguments('%s %d', 'value')).toEqual(['value %d']);
       expect(formatConsoleArguments('%s %i', 'value')).toEqual(['value %i']);
       expect(formatConsoleArguments('%s %f', 'value')).toEqual(['value %f']);
+    });
+  });
+
+  describe('utfEncodeString', () => {
+    function roundTrip(value: string): string {
+      const encoded = utfEncodeString(value);
+      return utfDecodeStringWithRanges(encoded, 0, encoded.length - 1);
+    }
+
+    it('round-trips ASCII, BMP, and astral characters', () => {
+      for (const value of ['', 'hello', '中文测试', '😀🟩', 'a😀b中文c🟦']) {
+        expect(roundTrip(value)).toBe(value);
+      }
+    });
+
+    it('round-trips lone high surrogates without corrupting adjacent characters', () => {
+      expect(roundTrip('\uD800')).toBe('\uD800');
+      expect(roundTrip('abc\uD800')).toBe('abc\uD800');
+      expect(roundTrip('\uD800A')).toBe('\uD800A');
+    });
+
+    it('round-trips lone low surrogates without swallowing adjacent characters', () => {
+      expect(roundTrip('\uDC00')).toBe('\uDC00');
+      expect(roundTrip('\uDC00A')).toBe('\uDC00A');
+    });
+
+    it('round-trips consecutive high surrogates that do not form a pair', () => {
+      expect(roundTrip('\uD800\uD800')).toBe('\uD800\uD800');
+    });
+
+    it('round-trips strings mixing emoji and lone surrogates', () => {
+      expect(roundTrip('😀\uDC00😀\uD800X')).toBe('😀\uDC00😀\uD800X');
     });
   });
 

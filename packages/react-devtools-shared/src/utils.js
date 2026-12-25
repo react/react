@@ -205,12 +205,18 @@ export function utfEncodeString(string: string): Array<number> {
   let charCode;
   while (i < string.length) {
     charCode = string.charCodeAt(i);
-    // Handle multibyte unicode characters (like emoji).
-    if ((charCode & 0xf800) === 0xd800) {
-      encoded.push(surrogatePairToCodePoint(charCode, string.charCodeAt(++i)));
-    } else {
-      encoded.push(charCode);
+    // Handle multibyte unicode characters (like emoji). Only combine a high
+    // surrogate followed by a low surrogate; lone surrogates are encoded as
+    // code units so utfDecodeStringWithRanges can round-trip them losslessly.
+    if ((charCode & 0xfc00) === 0xd800 && i + 1 < string.length) {
+      const nextCharCode = string.charCodeAt(i + 1);
+      if ((nextCharCode & 0xfc00) === 0xdc00) {
+        encoded.push(surrogatePairToCodePoint(charCode, nextCharCode));
+        i += 2;
+        continue;
+      }
     }
+    encoded.push(charCode);
     ++i;
   }
 
