@@ -232,19 +232,19 @@ export function useRenderCounter(name: string): void {
     val.current.count += 1;
   }
   useEffect(() => {
-    // Not counting initial render shouldn't be a problem
     if (val.current == null) {
-      const counter = {count: 0};
-      registerRenderCounter(name, counter);
-      // @ts-ignore
-      val.current = counter;
+      val.current = {count: 0};
     }
+
+    const counter = val.current;
+
+    // Register whenever this effect is set up.
+    registerRenderCounter(name, counter);
+
     return () => {
-      if (val.current !== null) {
-        removeRenderCounter(name, val.current);
-      }
+      removeRenderCounter(name, counter);
     };
-  });
+  }, [name]);
 }
 
 const seenErrors = new Set();
