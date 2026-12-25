@@ -827,11 +827,19 @@ describe('ReactFlightDOMForm', () => {
 
     // Simulate an MPA form submission by rendering again.
     await render({formState});
-    return {
+    const result = {
       formState,
       returnValue: await returnValue,
       text: container.textContent,
     };
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React encountered an empty buffer when writing in an environment that does not support ArrayBuffer.prototype.detached. ' +
+          'This could be a security issue if the buffer was not actually empty. ' +
+          'Please use a modern Edge runtime that supports ArrayBuffer.prototype.detached.',
+      ]);
+    }
+    return result;
   }
 
   it('useActionState reuses state for the action of the form', async () => {
@@ -850,12 +858,15 @@ describe('ReactFlightDOMForm', () => {
     });
   });
 
-  it('useActionState does not reuse the result of an action without form state', async () => {
+  it('useActionState does not reuse the result of an unbound action without form state', async () => {
     expect(await submitFormWithSeveralActions(2)).toEqual({
       formState: null,
       returnValue: 'removed',
       text: 'save: 1, publish: 1',
     });
+  });
+
+  it('useActionState does not reuse the result of a bound action without form state', async () => {
     // This action has the same signature as the action of the form, but it isn't
     // bound to the state of a useActionState hook.
     expect(await submitFormWithSeveralActions(3)).toEqual({
