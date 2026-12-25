@@ -42,6 +42,26 @@ function coerceFormActionProp(
   }
 }
 
+function getFormMethod(form: HTMLFormElement): string {
+  const method = form.method;
+  if (typeof method === 'string') {
+    return method;
+  }
+  // A control named "method" shadows the property. Let the browser
+  // normalize the attribute and supply the default method.
+  const formProto = Object.getPrototypeOf(form);
+  const descriptor = formProto
+    ? Object.getOwnPropertyDescriptor(formProto, 'method')
+    : null;
+  if (descriptor && descriptor.get) {
+    const nativeMethod = descriptor.get.call(form);
+    if (typeof nativeMethod === 'string') {
+      return nativeMethod;
+    }
+  }
+  return 'get';
+}
+
 /**
  * This plugin invokes action functions on forms, inputs and buttons if
  * the form doesn't prevent default.
@@ -107,7 +127,7 @@ function extractEvents(
         const pendingState: FormStatus = {
           pending: true,
           data: formData,
-          method: form.method,
+          method: getFormMethod(form),
           action: action,
         };
         if (__DEV__) {
@@ -136,7 +156,7 @@ function extractEvents(
       const pendingState: FormStatus = {
         pending: true,
         data: formData,
-        method: form.method,
+        method: getFormMethod(form),
         action: action,
       };
       if (__DEV__) {
@@ -172,7 +192,7 @@ export function dispatchReplayedFormAction(
   const pendingState: FormStatus = {
     pending: true,
     data: formData,
-    method: form.method,
+    method: getFormMethod(form),
     action: action,
   };
   if (__DEV__) {

@@ -945,6 +945,35 @@ describe('ReactDOMForm', () => {
     assertLog(['Async action finished', 'No pending action']);
   });
 
+  it('reads the submitted method when a form control is named "method"', async () => {
+    function Status() {
+      const {pending, method} = useFormStatus();
+      return pending ? method : null;
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(
+        <form action={async () => await getText('Wait')}>
+          <input name="method" />
+          <Status />
+        </form>,
+      );
+    });
+
+    const form = container.querySelector('form');
+    form.setAttribute('method', 'post');
+    // JSDOM does not expose named controls as properties of the form.
+    Object.defineProperty(form, 'method', {
+      value: form.elements.namedItem('method'),
+      configurable: true,
+    });
+
+    await submit(form);
+    expect(container.textContent).toBe('post');
+    await act(() => resolveText('Wait'));
+  });
+
   it('should error if submitting a form manually', async () => {
     const ref = React.createRef();
 
@@ -1594,6 +1623,25 @@ describe('ReactDOMForm', () => {
     // The form was reset to the new value from the server.
     expect(inputRef.current.value).toBe('acdlite');
     expect(divRef.current.textContent).toEqual('Current username: acdlite');
+  });
+
+  it('resets uncontrolled inputs when a form control is named "reset"', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(
+        <form action={() => {}}>
+          <input name="reset" defaultValue="initial" />
+        </form>,
+      );
+    });
+
+    const form = container.querySelector('form');
+    const input = form.elements.namedItem('reset');
+    Object.defineProperty(form, 'reset', {value: input, configurable: true});
+    input.value = 'edited';
+
+    await submit(form);
+    expect(input.value).toBe('initial');
   });
 
   it('should fire onReset on automatic form reset', async () => {

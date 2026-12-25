@@ -7006,6 +7006,15 @@ export const HostTransitionContext: ReactContext<TransitionStatus> = {
 export type FormInstance = HTMLFormElement;
 export function resetFormInstance(form: FormInstance): void {
   ReactBrowserEventEmitterSetEnabled(true);
-  form.reset();
-  ReactBrowserEventEmitterSetEnabled(false);
+  try {
+    // A control named "reset" can shadow the form's reset method.
+    const formProto: any = Object.getPrototypeOf(form);
+    if (formProto && typeof formProto.reset === 'function') {
+      formProto.reset.call(form);
+    } else {
+      form.reset();
+    }
+  } finally {
+    ReactBrowserEventEmitterSetEnabled(false);
+  }
 }
