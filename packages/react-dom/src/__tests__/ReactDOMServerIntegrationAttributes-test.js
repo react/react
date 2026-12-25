@@ -745,6 +745,16 @@ describe('ReactDOMServerIntegration', () => {
       expect(e.getAttribute('foo')).toBe('bar');
     });
 
+    itRenders('defaultValue attribute on custom elements', async render => {
+      const e = await render(<custom-element defaultValue="test" />);
+      expect(e.getAttribute('defaultValue')).toBe('test');
+    });
+
+    itRenders('defaultChecked attribute on custom elements', async render => {
+      const e = await render(<custom-element defaultChecked={true} />);
+      expect(e.getAttribute('defaultChecked')).toBe('');
+    });
+
     itRenders('unknown `on*` attributes for custom elements', async render => {
       const e = await render(<custom-element onunknown="bar" />);
       expect(e.getAttribute('onunknown')).toBe('bar');
