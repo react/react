@@ -169,7 +169,7 @@ function evaluatePhi(phi: Phi, constants: Constants): Constant | null {
   let value: Constant | null = null;
   for (const [, operand] of phi.operands) {
     const operandValue = constants.get(operand.identifier.id) ?? null;
-    // did not find a constant, can't constant propogate
+    // did not find a constant, can't constant propagate
     if (operandValue === null) {
       return null;
     }
