@@ -2611,6 +2611,26 @@ function lowerExpression(
         loc: exprLoc,
       };
     }
+    case 'YieldExpression': {
+      const expr = exprPath as NodePath<t.YieldExpression>;
+      const argument = expr.get('argument');
+      return {
+        kind: 'Yield',
+        // `yield;` is equivalent to `yield undefined;`
+        value: argument.hasNode()
+          ? lowerExpressionToTemporary(
+              builder,
+              argument as NodePath<t.Expression>,
+            )
+          : lowerValueToTemporary(builder, {
+              kind: 'Primitive',
+              value: undefined,
+              loc: exprLoc,
+            }),
+        delegate: expr.node.delegate,
+        loc: exprLoc,
+      };
+    }
     case 'TypeCastExpression': {
       let expr = exprPath as NodePath<t.TypeCastExpression>;
       const typeAnnotation = expr.get('typeAnnotation').get('typeAnnotation');

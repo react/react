@@ -240,6 +240,7 @@ export function* eachInstructionValueOperand(
       yield* instrValue.subexprs;
       break;
     }
+    case 'Yield':
     case 'Await': {
       yield instrValue.value;
       break;
@@ -613,6 +614,7 @@ export function mapInstructionValueOperands(
       instrValue.subexprs = instrValue.subexprs.map(fn);
       break;
     }
+    case 'Yield':
     case 'Await': {
       instrValue.value = fn(instrValue.value);
       break;

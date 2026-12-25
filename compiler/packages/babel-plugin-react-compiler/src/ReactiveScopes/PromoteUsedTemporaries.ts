@@ -298,6 +298,7 @@ class PromoteInterposedTemporaries extends ReactiveFunctionVisitor<InterState> {
       case 'CallExpression':
       case 'MethodCall':
       case 'Await':
+      case 'Yield':
       case 'PropertyStore':
       case 'PropertyDelete':
       case 'ComputedStore':
