@@ -288,6 +288,55 @@ describe('ReactDOMViewTransition', () => {
     });
 
     // @gate enableViewTransition
+    it('restores ViewTransition styles from objects without a prototype', async () => {
+      const style = Object.create(null);
+      style.color = 'red';
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        startTransition(() => {
+          root.render(
+            <ViewTransition>
+              <div style={style}>Hello</div>
+            </ViewTransition>,
+          );
+        });
+      });
+
+      expect(container.textContent).toBe('Hello');
+      expect(container.firstChild.style.color).toBe('red');
+      await act(() => root.unmount());
+    });
+
+    // @gate enableViewTransition
+    it('reveals Activity children with style objects without a prototype', async () => {
+      const style = Object.create(null);
+      style.display = 'block';
+      style.color = 'red';
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <Activity mode="hidden">
+            <div style={style}>Hello</div>
+          </Activity>,
+        );
+      });
+      await act(() => {
+        root.render(
+          <Activity mode="visible">
+            <div style={style}>Hello</div>
+          </Activity>,
+        );
+      });
+
+      expect(container.textContent).toBe('Hello');
+      expect(container.firstChild.style.display).toBe('block');
+      expect(container.firstChild.style.color).toBe('red');
+      await act(() => root.unmount());
+    });
+
+    // @gate enableViewTransition
     it('fires onExit when a ViewTransition unmounts', async () => {
       const onExit = jest.fn();
 

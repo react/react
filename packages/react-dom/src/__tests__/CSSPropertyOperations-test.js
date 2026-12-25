@@ -17,6 +17,26 @@ const assertConsoleErrorDev =
   require('internal-test-utils').assertConsoleErrorDev;
 
 describe('CSSPropertyOperations', () => {
+  it('supports style objects without a prototype', async () => {
+    const initialStyles = Object.create(null);
+    initialStyles.color = 'red';
+
+    const html = ReactDOMServer.renderToString(<div style={initialStyles} />);
+    expect(html).toContain('style="color:red"');
+
+    const nextStyles = Object.create(null);
+    nextStyles.backgroundColor = 'blue';
+
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => root.render(<div style={initialStyles} />));
+    await act(() => root.render(<div style={nextStyles} />));
+
+    expect(container.firstChild.style.color).toBe('');
+    expect(container.firstChild.style.backgroundColor).toBe('blue');
+    await act(() => root.unmount());
+  });
+
   it('should automatically append `px` to relevant styles', () => {
     const styles = {
       left: 0,
