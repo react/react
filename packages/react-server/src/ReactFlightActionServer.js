@@ -165,29 +165,50 @@ export function decodeFormState<S>(
   body: FormData,
   serverManifest: ServerManifest,
 ): Promise<ReactFormState<S, ServerReferenceId> | null> {
-  const keyPath = body.get('$ACTION_KEY');
-  if (typeof keyPath !== 'string') {
-    // This form submission did not include any form state.
-    return Promise.resolve(null);
-  }
   // Search through the form data object to get the reference id and the number
-  // of bound arguments. This repeats some of the work done in decodeAction.
-  let actionKey: null | string = null;
+  // of bound arguments. This repeats some of the work done in decodeAction. It
+  // has to pick the same action, or the result would end up in the state of an
+  // action that didn't run.
+  let maybeFormFieldPrefix: null | string = null;
   // $FlowFixMe[prop-missing]
   body.forEach((value: string | File, key: string) => {
     if (key.startsWith('$ACTION_REF_')) {
-      actionKey = key;
+      maybeFormFieldPrefix =
+        '$ACTION_' + key.slice('$ACTION_REF_'.length) + ':';
+    } else if (key.startsWith('$ACTION_ID_')) {
+      // Form state actions are always bound to the state argument, so a simple
+      // action that overrides the default form action doesn't have form state.
+      maybeFormFieldPrefix = null;
     }
-    // We don't check for the simple $ACTION_ID_ case because form state actions
-    // are always bound to the state argument.
   });
-  if (actionKey === null) {
-    // Should be unreachable.
+  if (maybeFormFieldPrefix === null) {
+    // This form submission did not include any form state.
     return Promise.resolve(null);
   }
+  const formFieldPrefix: string = maybeFormFieldPrefix;
 
-  const formFieldPrefix =
-    '$ACTION_' + actionKey.slice('$ACTION_REF_'.length) + ':';
+  // Every form state action in a form submits an $ACTION_KEY, including those of
+  // buttons that weren't used to submit it. useActionState adds the key after the
+  // other fields of its action, so we use the one that follows the fields of the
+  // action that was submitted.
+  let maybeKeyPath: null | string = null;
+  let isSubmittedAction = false;
+  // $FlowFixMe[prop-missing]
+  body.forEach((value: string | File, key: string) => {
+    if (key === '$ACTION_KEY') {
+      if (isSubmittedAction && typeof value === 'string') {
+        maybeKeyPath = value;
+      }
+    } else if (key.startsWith('$ACTION_')) {
+      isSubmittedAction = key.startsWith(formFieldPrefix);
+    }
+  });
+  if (maybeKeyPath === null) {
+    // This form submission did not include any form state.
+    return Promise.resolve(null);
+  }
+  const keyPath: string = maybeKeyPath;
+
   const metaData = decodeBoundActionMetaData(
     body,
     serverManifest,
