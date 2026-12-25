@@ -2507,8 +2507,6 @@ function diffHydratedCustomComponent(
       // Checked above already
       case 'suppressContentEditableWarning':
       case 'suppressHydrationWarning':
-      case 'defaultValue':
-      case 'defaultChecked':
       case 'innerHTML':
       case 'ref':
         // Noop
