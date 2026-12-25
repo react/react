@@ -61,6 +61,7 @@ export type TabID = 'components' | 'profiler' | 'suspense';
 export type ViewElementSource = (
   source: ReactFunctionLocation | ReactCallSite,
   symbolicatedSource: ReactFunctionLocation | ReactCallSite | null,
+  sourceMapURL?: string,
 ) => void;
 export type ViewAttributeSource = (
   id: number,
