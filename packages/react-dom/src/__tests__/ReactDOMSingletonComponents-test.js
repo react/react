@@ -1175,6 +1175,62 @@ describe('ReactDOM HostSingleton', () => {
     );
   });
 
+  it('does not duplicate JSON-LD scripts when a hydration error client renders the document', async () => {
+    const structuredData = JSON.stringify({
+      '@context': 'https://schema.org',
+      '@type': 'SoftwareApplication',
+      '@id': 'https://example.com/#app',
+      aggregateRating: {
+        '@type': 'AggregateRating',
+        ratingValue: '4.9',
+        ratingCount: 64,
+      },
+    });
+
+    function App({label}) {
+      return (
+        <html>
+          <head>
+            <title>app</title>
+            <script
+              type="application/ld+json"
+              dangerouslySetInnerHTML={{__html: structuredData}}
+            />
+          </head>
+          <body>
+            <a href="/ru">{label}</a>
+          </body>
+        </html>
+      );
+    }
+
+    // e.g. `Intl.DisplayNames` returning different casing on server and client
+    await actIntoEmptyDocument(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
+        <App label="Русский" />,
+      );
+      pipe(writable);
+    });
+
+    const hydrationErrors = [];
+    ReactDOMClient.hydrateRoot(document, <App label="русский" />, {
+      onRecoverableError(error) {
+        hydrationErrors.push(normalizeError(error.message));
+      },
+    });
+    await waitForAll([]);
+
+    expect(hydrationErrors).toEqual([
+      "Hydration failed because the server rendered text didn't match the client.",
+    ]);
+    expect(document.querySelector('a').textContent).toBe('русский');
+    const structuredDataScripts = document.querySelectorAll(
+      'script[type="application/ld+json"]',
+    );
+    expect(structuredDataScripts.length).toBe(1);
+    expect(structuredDataScripts[0].textContent).toBe(structuredData);
+  });
+
   it('renders single Text children into HostSingletons correctly', async () => {
     await actIntoEmptyDocument(() => {
       const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
