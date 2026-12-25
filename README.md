@@ -38,6 +38,8 @@ The documentation is divided into several sections:
 
 You can improve it by sending pull requests to [this repository](https://github.com/reactjs/react.dev).
 
+For a deeper, implementation-level tour of how React works under the hood, see [How React Works](https://arpitjsoni.com/react-internals/): a free, community-written 51-chapter guide covering the fiber tree, hooks, reconciliation, the scheduler, Suspense, server rendering, and performance.
+
 ## Examples
 
 We have several examples [on the website](https://react.dev/). Here is the first one to get you started:
