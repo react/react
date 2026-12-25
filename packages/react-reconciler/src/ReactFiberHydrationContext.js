@@ -366,6 +366,7 @@ function tryHydrateSuspense(
       // Capture this render's storage so hydrating the boundary later continues
       // with it. Discarded with the work-in-progress fiber if this render aborts.
       laneStorage: getLaneStorageOfPosition(),
+      keptServerFallback: false,
     };
     fiber.memoizedState = suspenseState;
     // Store the dehydrated fragment as a child fiber.
