@@ -1670,6 +1670,17 @@ fn should_skip_compilation(program: &Program, options: &PluginOptions) -> bool {
     has_memo_cache_function_import(program, &runtime_module)
 }
 
+/*
+ * When `Symbol` is shadowed, codegen emits `globalThis.Symbol.for(...)` to
+ * avoid resolving to the user's binding. If `globalThis` is also shadowed,
+ * that emitted expression resolves to the user's `globalThis` binding and
+ * fails at runtime, so we cannot safely compile this file.
+ */
+fn should_skip_compilation_for_shadowed_globals(scope: &ScopeInfo) -> bool {
+    scope.is_global_shadowed(scope.program_scope, "Symbol")
+        && scope.is_global_shadowed(scope.program_scope, "globalThis")
+}
+
 // -----------------------------------------------------------------------
 // Function discovery
 // -----------------------------------------------------------------------
@@ -3783,7 +3794,9 @@ pub fn compile_program(mut file: File, scope: ScopeInfo, options: PluginOptions)
     let program = &file.program;
 
     // Check for existing runtime imports (file already compiled)
-    if should_skip_compilation(program, &options) {
+    if should_skip_compilation(program, &options)
+        || should_skip_compilation_for_shadowed_globals(&scope)
+    {
         return CompileResult::Success {
             ast: None,
             events: early_events,
@@ -4201,5 +4214,60 @@ mod tests {
             debug: false,
         };
         assert!(!should_skip_compilation(&program, &options));
+    }
+
+    fn make_scope_info(names: &[&str]) -> ScopeInfo {
+        use indexmap::IndexMap;
+        use react_compiler_ast::scope::{
+            BindingData, BindingId, BindingKind, ScopeData, ScopeKind,
+        };
+        use rustc_hash::FxBuildHasher;
+
+        let program_scope = ScopeId(0);
+        let bindings: Vec<BindingData> = names
+            .iter()
+            .enumerate()
+            .map(|(i, name)| BindingData {
+                id: BindingId(i as u32),
+                name: (*name).to_string(),
+                kind: BindingKind::Const,
+                scope: program_scope,
+                declaration_type: "VariableDeclarator".to_string(),
+                declaration_start: None,
+                declaration_node_id: None,
+                import: None,
+            })
+            .collect();
+        ScopeInfo {
+            scopes: vec![ScopeData {
+                id: program_scope,
+                parent: None,
+                kind: ScopeKind::Program,
+                bindings: FxHashMap::default(),
+            }],
+            bindings,
+            node_to_scope: FxHashMap::default(),
+            node_to_scope_end: FxHashMap::default(),
+            reference_to_binding: IndexMap::default(),
+            ref_node_id_to_binding: IndexMap::<u32, BindingId, FxBuildHasher>::default(),
+            node_id_to_scope: FxHashMap::default(),
+            program_scope,
+        }
+    }
+
+    #[test]
+    fn test_should_skip_compilation_for_shadowed_globals() {
+        assert!(!should_skip_compilation_for_shadowed_globals(
+            &make_scope_info(&[])
+        ));
+        assert!(!should_skip_compilation_for_shadowed_globals(
+            &make_scope_info(&["Symbol"])
+        ));
+        assert!(!should_skip_compilation_for_shadowed_globals(
+            &make_scope_info(&["globalThis"])
+        ));
+        assert!(should_skip_compilation_for_shadowed_globals(
+            &make_scope_info(&["Symbol", "globalThis"])
+        ));
     }
 }
