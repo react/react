@@ -137,6 +137,48 @@ const tests: CompilerTestCases = {
   ],
 };
 
+const refTests: CompilerTestCases = {
+  valid: [
+    {
+      name: '[Flow suppression] $FlowFixMe[react-rule-unsafe-ref] suppresses a ref read during render',
+      filename: 'component.js',
+      code: normalizeIndent`
+        import {useRef} from 'react';
+        function Component() {
+          const ref = useRef(null);
+          // $FlowFixMe[react-rule-unsafe-ref]
+          return <div>{ref.current}</div>;
+        }
+      `,
+    },
+    {
+      name: '[Flow suppression] $FlowExpectedError[react-rule-unsafe-ref] suppresses a ref read during render',
+      filename: 'component.js',
+      code: normalizeIndent`
+        import {useRef} from 'react';
+        function Component() {
+          const ref = useRef(null);
+          // $FlowExpectedError[react-rule-unsafe-ref]
+          return <div>{ref.current}</div>;
+        }
+      `,
+    },
+    {
+      name: '[Flow suppression] $FlowIssue[react-rule-unsafe-ref] suppresses a ref read during render',
+      filename: 'component.js',
+      code: normalizeIndent`
+        import {useRef} from 'react';
+        function Component() {
+          const ref = useRef(null);
+          // $FlowIssue[react-rule-unsafe-ref]
+          return <div>{ref.current}</div>;
+        }
+      `,
+    },
+  ],
+  invalid: [],
+};
+
 const eslintTester = new ESLintTesterV8({
   parser: require.resolve('hermes-eslint'),
   parserOptions: {
@@ -145,3 +187,4 @@ const eslintTester = new ESLintTesterV8({
   },
 });
 eslintTester.run('react-compiler', allRules['immutability'].rule, tests);
+eslintTester.run('react-compiler-refs', allRules['refs'].rule, refTests);

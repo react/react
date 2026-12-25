@@ -16,7 +16,30 @@ testRule(
   'no ref access in render rule',
   allRules[getRuleForCategory(ErrorCategory.Refs).name].rule,
   {
-    valid: [],
+    valid: [
+      {
+        name: 'allows ref access with a $FlowExpectedError[react-rule-unsafe-ref] suppression',
+        code: normalizeIndent`
+      function Component(props) {
+        const ref = useRef(null);
+        // $FlowExpectedError[react-rule-unsafe-ref]
+        const value = ref.current;
+        return value;
+      }
+    `,
+      },
+      {
+        name: 'allows ref access with a $FlowIssue[react-rule-unsafe-ref] suppression',
+        code: normalizeIndent`
+      function Component(props) {
+        const ref = useRef(null);
+        // $FlowIssue[react-rule-unsafe-ref]
+        const value = ref.current;
+        return value;
+      }
+    `,
+      },
+    ],
     invalid: [
       {
         name: 'validate against simple ref access in render',
