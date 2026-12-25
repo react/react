@@ -1916,6 +1916,56 @@ describe('ReactDOMViewTransition', () => {
       expect(onParentExitNested).toHaveBeenCalledTimes(1);
     });
 
+    // @gate enableViewTransition && enableGestureTransition
+    it('applies text updates to the destination clones of a gesture', async () => {
+      let liveText = null;
+      let destinationText = null;
+      document.startViewTransition = function ({update}) {
+        // The destination clones are in the document when the old state is
+        // captured, before the mutation callback runs. The root clone is
+        // inserted next to the container.
+        liveText = container.textContent;
+        destinationText = container.nextSibling.textContent;
+        update();
+        return {
+          ready: new Promise(() => {}),
+          finished: new Promise(() => {}),
+          skipTransition() {},
+        };
+      };
+
+      let setOptimisticLabel;
+      function App() {
+        const [label, _setOptimisticLabel] = React.useOptimistic('A');
+        setOptimisticLabel = _setOptimisticLabel;
+        return (
+          <ViewTransition>
+            {/* Two children so that the label is its own text node. */}
+            <div>Label: {label}</div>
+          </ViewTransition>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<App />);
+      });
+      expect(container.textContent).toBe('Label: A');
+
+      const timeline = {
+        currentTime: 0,
+        animate() {},
+      };
+      await act(() => {
+        React.unstable_startGestureTransition(timeline, () => {
+          setOptimisticLabel('B');
+        });
+      });
+
+      expect(liveText).toBe('Label: A');
+      expect(destinationText).toBe('Label: B');
+    });
+
     describe('skipped transitions', () => {
       async function renderWithSkippedTransition(message) {
         const startViewTransitionSpy = jest.fn(({update}) => {

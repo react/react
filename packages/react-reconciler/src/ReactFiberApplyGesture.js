@@ -934,7 +934,7 @@ function insertDestinationClonesOfFiber(
       if (flags & Update) {
         const newText: string = finishedWork.memoizedProps;
         const oldText: string = current.memoizedProps;
-        commitTextUpdate(clone, newText, oldText);
+        commitTextUpdate(clone, oldText, newText);
         trackHostMutation();
       }
       appendChild(hostParentClone, clone);
