@@ -242,4 +242,176 @@ describe('when Trusted Types are available in global object', () => {
       );
     });
   });
+
+  it('should render and update data block scripts without HTML or script sinks', async () => {
+    const innerHTMLDescriptor = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      'innerHTML',
+    );
+    const textContentDescriptor = Object.getOwnPropertyDescriptor(
+      Node.prototype,
+      'textContent',
+    );
+    const innerHTMLAssignments = [];
+    const scriptTextContentAssignments = [];
+    try {
+      Object.defineProperty(Element.prototype, 'innerHTML', {
+        get() {
+          return innerHTMLDescriptor.get.apply(this, arguments);
+        },
+        set(value) {
+          innerHTMLAssignments.push(value);
+          return innerHTMLDescriptor.set.apply(this, arguments);
+        },
+      });
+      Object.defineProperty(Node.prototype, 'textContent', {
+        get() {
+          return textContentDescriptor.get.apply(this, arguments);
+        },
+        set(value) {
+          if (this.nodeName === 'SCRIPT') {
+            scriptTextContentAssignments.push(value);
+          }
+          return textContentDescriptor.set.apply(this, arguments);
+        },
+      });
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<script type="application/json" />);
+      });
+      expect(container.firstChild.textContent).toBe('');
+
+      await act(() => {
+        root.render(
+          <script type="application/json">{'{"message":"hello"}'}</script>,
+        );
+      });
+      expect(container.firstChild.textContent).toBe('{"message":"hello"}');
+
+      await act(() => {
+        root.render(<script type="application/json">updated</script>);
+      });
+      expect(container.firstChild.textContent).toBe('updated');
+
+      await act(() => {
+        root.render(<script type="application/json" />);
+      });
+      expect(container.firstChild.textContent).toBe('');
+      expect(innerHTMLAssignments).toEqual([]);
+      expect(scriptTextContentAssignments).toEqual([]);
+    } finally {
+      Object.defineProperty(
+        Element.prototype,
+        'innerHTML',
+        innerHTMLDescriptor,
+      );
+      Object.defineProperty(
+        Node.prototype,
+        'textContent',
+        textContentDescriptor,
+      );
+    }
+  });
+
+  it('should keep client-rendered scripts inert across type updates', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(
+        <script type="application/json">
+          {'window.__reactScriptExecuted = true'}
+        </script>,
+      );
+    });
+    const script = container.firstChild;
+    await act(() => {
+      root.render(<script>window.__reactScriptExecuted = true</script>);
+    });
+    expect(container.firstChild).toBe(script);
+    expect(script.hasAttribute('type')).toBe(false);
+    expect(window.__reactScriptExecuted).toBe(undefined);
+    delete window.__reactScriptExecuted;
+  });
+
+  it('should preserve customized built-in options for data block scripts', async () => {
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(
+        <script is="x-data-script" type="application/json">
+          {'{"message":"hello"}'}
+        </script>,
+      );
+    });
+    expect(container.firstChild.getAttribute('is')).toBe('x-data-script');
+    expect(container.firstChild.textContent).toBe('{"message":"hello"}');
+  });
+
+  it('should keep whitespace-padded JavaScript MIME types inert', async () => {
+    const innerHTMLDescriptor = Object.getOwnPropertyDescriptor(
+      Element.prototype,
+      'innerHTML',
+    );
+    const innerHTMLAssignments = [];
+    try {
+      Object.defineProperty(Element.prototype, 'innerHTML', {
+        get() {
+          return innerHTMLDescriptor.get.apply(this, arguments);
+        },
+        set(value) {
+          innerHTMLAssignments.push(value);
+          return innerHTMLDescriptor.set.apply(this, arguments);
+        },
+      });
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(
+          <script type=" text/javascript ">
+            window.__reactScriptExecuted = true
+          </script>,
+        );
+      });
+      assertConsoleErrorDev([
+        'Encountered a script tag while rendering React component. ' +
+          'Scripts inside React components are never executed when rendering ' +
+          'on the client. Consider using template tag instead ' +
+          '(https://developer.mozilla.org/en-US/docs/Web/HTML/Element/template).\n' +
+          '    in script (at **)',
+      ]);
+      expect(innerHTMLAssignments).toEqual(['<script></script>']);
+      expect(window.__reactScriptExecuted).toBe(undefined);
+    } finally {
+      Object.defineProperty(
+        Element.prototype,
+        'innerHTML',
+        innerHTMLDescriptor,
+      );
+    }
+    delete window.__reactScriptExecuted;
+  });
+
+  it('should hydrate and update data block scripts', async () => {
+    const serverScript = document.createElement('script');
+    serverScript.setAttribute('type', 'application/json');
+    serverScript.appendChild(document.createTextNode('{"message":"server"}'));
+    container.appendChild(serverScript);
+
+    let root;
+    await act(() => {
+      root = ReactDOMClient.hydrateRoot(
+        container,
+        <script type="application/json">{'{"message":"server"}'}</script>,
+      );
+    });
+    expect(container.firstChild).toBe(serverScript);
+    expect(serverScript.textContent).toBe('{"message":"server"}');
+
+    await act(() => {
+      root.render(
+        <script type="application/json">{'{"message":"client"}'}</script>,
+      );
+    });
+    expect(container.firstChild).toBe(serverScript);
+    expect(serverScript.textContent).toBe('{"message":"client"}');
+  });
 });
