@@ -2883,8 +2883,10 @@ fn codegen_object_expression(
                     ObjectPropertyType::Property => {
                         let value = codegen_place_to_expression(cx, &obj_prop.place)?;
                         let is_shorthand = matches!(
-                            obj_prop.key,
-                            ObjectPropertyKey::Identifier { .. }
+                            &obj_prop.key,
+                            // `{__proto__: value}` sets the prototype while the
+                            // shorthand `{__proto__}` defines an own property.
+                            ObjectPropertyKey::Identifier { name } if name.as_str() != "__proto__"
                         ) && matches!(&key, Expression::Identifier(k_id)
                             if matches!(&value, Expression::Identifier(v_id) if v_id.name == k_id.name));
                         ast_properties.push(ast_expr::ObjectExpressionProperty::ObjectProperty(
