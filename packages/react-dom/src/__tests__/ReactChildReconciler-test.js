@@ -140,6 +140,32 @@ describe('ReactChildReconciler', () => {
     ]);
   });
 
+  it('warns for duplicated keys of lazy elements', async () => {
+    // Async Server Components in a list reach the client as lazy elements.
+    const childA = <div key="1" />;
+    const childB = <div key="1" />;
+    const lazyChildA = React.lazy(async () => ({default: childA}));
+    const lazyChildB = React.lazy(async () => ({default: childB}));
+
+    function Component() {
+      return <div>{[lazyChildA, lazyChildB]}</div>;
+    }
+
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<Component />);
+    });
+    assertConsoleErrorDev([
+      'Encountered two children with the same key, `1`. ' +
+        'Keys should be unique so that components maintain their identity ' +
+        'across updates. Non-unique keys may cause children to be ' +
+        'duplicated and/or omitted — the behavior is unsupported and ' +
+        'could change in a future version.\n' +
+        '    in div (at **)',
+    ]);
+  });
+
   it('warns for duplicated iterable keys', async () => {
     class Component extends React.Component {
       render() {

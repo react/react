@@ -1146,7 +1146,7 @@ function createChildReconciler(
           break;
         case REACT_LAZY_TYPE: {
           const resolvedChild = resolveLazy(child as any);
-          warnOnInvalidKey(
+          knownKeys = warnOnInvalidKey(
             returnFiber,
             workInProgress,
             resolvedChild,
