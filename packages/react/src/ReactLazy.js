@@ -118,10 +118,10 @@ function lazyInitializer<T>(payload: Payload<T>): T {
               ioInfo.value.value = debugValue;
             }
           }
-          // Make the thenable introspectable
+          // Make the thenable introspectable if it can be annotated.
           // TODO we should move the lazy introspection into the resolveLazy
           // impl or make suspendedThenable be able to be a lazy itself
-          if (thenable.status === undefined) {
+          if (thenable.status === undefined && Object.isExtensible(thenable)) {
             const fulfilledThenable: FulfilledThenable<{default: T, ...}> =
               thenable as any;
             fulfilledThenable.status = 'fulfilled';
@@ -156,10 +156,10 @@ function lazyInitializer<T>(payload: Payload<T>): T {
               ioInfo.value.reason = error;
             }
           }
-          // Make the thenable introspectable
+          // Make the thenable introspectable if it can be annotated.
           // TODO we should move the lazy introspection into the resolveLazy
           // impl or make suspendedThenable be able to be a lazy itself
-          if (thenable.status === undefined) {
+          if (thenable.status === undefined && Object.isExtensible(thenable)) {
             const rejectedThenable: RejectedThenable<{default: T, ...}> =
               thenable as any;
             rejectedThenable.status = 'rejected';
