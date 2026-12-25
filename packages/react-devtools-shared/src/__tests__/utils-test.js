@@ -13,6 +13,7 @@ import {
   isPlainObject,
   printOperationsArray,
 } from 'react-devtools-shared/src/utils';
+import {dehydrate, hydrate} from 'react-devtools-shared/src/hydration';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
 import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
 import {
@@ -627,6 +628,30 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('hydrate', () => {
+    it('handles objects with an own hasOwnProperty key and null-prototype containers', () => {
+      const props = {
+        hasOwnProperty: 'user data field',
+        onClick: () => {},
+        count: Infinity,
+      };
+      const cleaned = [];
+      const unserializable = [];
+      const dehydrated = dehydrate(props, cleaned, unserializable, [], () => false);
+
+      const hydrated = hydrate(dehydrated, cleaned, unserializable);
+      expect(hydrated.hasOwnProperty).toBe('user data field');
+      expect(hydrated.count).toBe(Infinity);
+
+      const nullProto = Object.assign(Object.create(null), {
+        value: {type: 'infinity'},
+      });
+      expect(hydrate(nullProto, [['value']], [])).toEqual(
+        expect.objectContaining({value: Infinity}),
+      );
     });
   });
 });

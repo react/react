@@ -695,7 +695,7 @@ export function hydrate(
     const length = path.length;
     const last = path[length - 1];
     const parent = getInObject(object, path.slice(0, length - 1));
-    if (!parent || !parent.hasOwnProperty(last)) {
+    if (!parent || !Object.prototype.hasOwnProperty.call(parent, last)) {
       return;
     }
 
@@ -730,7 +730,7 @@ export function hydrate(
     const length = path.length;
     const last = path[length - 1];
     const parent = getInObject(object, path.slice(0, length - 1));
-    if (!parent || !parent.hasOwnProperty(last)) {
+    if (!parent || !Object.prototype.hasOwnProperty.call(parent, last)) {
       return;
     }
 
