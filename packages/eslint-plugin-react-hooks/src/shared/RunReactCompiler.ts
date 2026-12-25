@@ -51,6 +51,36 @@ function mayContainReactCode(sourceCode: SourceCode): boolean {
   return false;
 }
 
+/**
+ * Returns true if `node` is a function literal or a call expression that wraps
+ * one, such as `memo(function MyComponent() {})` or
+ * `memo(forwardRef((props, ref) => {}))`. Components and hooks are commonly
+ * defined through HOCs like `memo` and `forwardRef`, which would otherwise
+ * hide the function literal from the top-level declarations we inspect.
+ */
+function containsFunctionExpression(node: ESTree.Node): boolean {
+  if (
+    node.type === 'ArrowFunctionExpression' ||
+    node.type === 'FunctionExpression'
+  ) {
+    return true;
+  }
+  if (node.type === 'ChainExpression') {
+    return containsFunctionExpression(node.expression);
+  }
+  if (node.type === 'CallExpression') {
+    for (const argument of node.arguments) {
+      if (argument.type === 'SpreadElement') {
+        continue;
+      }
+      if (containsFunctionExpression(argument)) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 function checkTopLevelNode(node: ESTree.Node): boolean {
   // Handle Flow component/hook declarations (hermes-eslint produces these node types)
   // @ts-expect-error not part of ESTree spec
@@ -79,6 +109,11 @@ function checkTopLevelNode(node: ESTree.Node): boolean {
     ) {
       return true;
     }
+    // Handle: export default memo(function MyComponent() {}) or
+    // export default forwardRef((props, ref) => {})
+    if (containsFunctionExpression(decl as ESTree.Node)) {
+      return true;
+    }
     return checkTopLevelNode(decl as ESTree.Node);
   }
 
@@ -99,22 +134,21 @@ function checkTopLevelNode(node: ESTree.Node): boolean {
   }
 
   // Handle: const MyComponent = () => {} or const useHook = function() {}
+  // Also handles HOC-wrapped components/hooks such as
+  // const MyComponent = memo(function MyComponent() {})
   if (node.type === 'VariableDeclaration') {
     for (const decl of (node as ESTree.VariableDeclaration).declarations) {
       if (decl.id.type === 'Identifier') {
-        const init = decl.init;
+        const name = decl.id.name;
         if (
-          init != null &&
-          (init.type === 'ArrowFunctionExpression' ||
-            init.type === 'FunctionExpression')
+          !COMPONENT_NAME_PATTERN.test(name) &&
+          !HOOK_NAME_PATTERN.test(name)
         ) {
-          const name = decl.id.name;
-          if (
-            COMPONENT_NAME_PATTERN.test(name) ||
-            HOOK_NAME_PATTERN.test(name)
-          ) {
-            return true;
-          }
+          continue;
+        }
+        const init = decl.init;
+        if (init != null && containsFunctionExpression(init)) {
+          return true;
         }
       }
     }

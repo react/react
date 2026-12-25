@@ -75,6 +75,17 @@ const tests: CompilerTestCases = {
         };
       `,
     },
+    {
+      name: '[Heuristic] Skips lowercase variable initialized with a wrapper call',
+      filename: 'utils.ts',
+      // Call expressions are only unwrapped for component/hook-like names
+      code: normalizeIndent`
+        const helper = someWrapper(function(obj) {
+          obj.key = 'value';
+          return obj;
+        });
+      `,
+    },
   ],
   invalid: [
     {
@@ -170,6 +181,38 @@ const tests: CompilerTestCases = {
           a.key = 'value';
           return <div />;
         };
+      `,
+      errors: [
+        {
+          message: /Modifying component props/,
+        },
+      ],
+    },
+    {
+      name: '[Heuristic] Compiles memo-wrapped function expression - detects prop mutation',
+      filename: 'component.tsx',
+      code: normalizeIndent`
+        import {memo} from 'react';
+        const MyComponent = memo(function MyComponent({a}) {
+          a.key = 'value';
+          return <div />;
+        });
+      `,
+      errors: [
+        {
+          message: /Modifying component props/,
+        },
+      ],
+    },
+    {
+      name: '[Heuristic] Compiles default exported memo-wrapped function - detects prop mutation',
+      filename: 'component.tsx',
+      code: normalizeIndent`
+        import {memo} from 'react';
+        export default memo(function MyComponent({a}) {
+          a.key = 'value';
+          return <div />;
+        });
       `,
       errors: [
         {
