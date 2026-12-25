@@ -11,6 +11,7 @@
 use indexmap::{IndexMap, IndexSet};
 use rustc_hash::{FxBuildHasher, FxHashMap, FxHashSet};
 
+use react_compiler_diagnostics::CompilerError;
 use react_compiler_hir::environment::Environment;
 use react_compiler_hir::{
     BasicBlock, BlockId, BlockKind, EvaluationOrder, FunctionId, HIR, HirFunction, IdentifierId,
@@ -19,17 +20,19 @@ use react_compiler_hir::{
     ObjectPropertyOrSpread, ObjectPropertyType, ParamPattern, Pattern, Place, ReactFunctionType,
     ReturnVariant, Terminal,
 };
+use react_compiler_lowering::{is_reserved_word, reserved_identifier_diagnostic};
 
 /// Outline JSX expressions in inner functions into separate outlined components.
 ///
 /// Ported from TS `outlineJSX` in `Optimization/OutlineJsx.ts`.
-pub fn outline_jsx(func: &mut HirFunction, env: &mut Environment) {
+pub fn outline_jsx(func: &mut HirFunction, env: &mut Environment) -> Result<(), CompilerError> {
     let mut outlined_fns: Vec<HirFunction> = Vec::new();
-    outline_jsx_impl(func, env, &mut outlined_fns);
+    outline_jsx_impl(func, env, &mut outlined_fns)?;
 
     for outlined_fn in outlined_fns {
         env.outline_function(outlined_fn, Some(ReactFunctionType::Component));
     }
+    Ok(())
 }
 
 /// Data about a JSX instruction for outlining
@@ -56,7 +59,7 @@ fn outline_jsx_impl(
     func: &mut HirFunction,
     env: &mut Environment,
     outlined_fns: &mut Vec<HirFunction>,
-) {
+) -> Result<(), CompilerError> {
     // Collect LoadGlobal instructions (tag -> instr)
     let mut globals: FxHashMap<IdentifierId, usize> = FxHashMap::default(); // id -> instr_idx
 
@@ -138,8 +141,9 @@ fn outline_jsx_impl(
                         &mut env.functions[func_id.0 as usize],
                         react_compiler_ssa::enter_ssa::placeholder_function(),
                     );
-                    outline_jsx_impl(&mut inner_func, env, outlined_fns);
+                    let result = outline_jsx_impl(&mut inner_func, env, outlined_fns);
                     env.functions[func_id.0 as usize] = inner_func;
+                    result?;
                 }
                 InstrAction::JsxExpr {
                     lvalue_id,
@@ -155,7 +159,7 @@ fn outline_jsx_impl(
                             &globals,
                             &mut rewrite_instr,
                             outlined_fns,
-                        );
+                        )?;
                         jsx_group.clear();
                         children_ids.clear();
                     }
@@ -180,7 +184,7 @@ fn outline_jsx_impl(
             &globals,
             &mut rewrite_instr,
             outlined_fns,
-        );
+        )?;
         if !rewrite_instr.is_empty() {
             let block = func.body.blocks.get_mut(block_id).unwrap();
             let old_instr_ids = block.instructions.clone();
@@ -205,6 +209,7 @@ fn outline_jsx_impl(
             super::dead_code_elimination(func, env);
         }
     }
+    Ok(())
 }
 
 fn process_and_outline_jsx(
@@ -214,14 +219,14 @@ fn process_and_outline_jsx(
     globals: &FxHashMap<IdentifierId, usize>,
     rewrite_instr: &mut FxHashMap<EvaluationOrder, Vec<Instruction>>,
     outlined_fns: &mut Vec<HirFunction>,
-) {
+) -> Result<(), CompilerError> {
     if jsx_group.len() <= 1 {
-        return;
+        return Ok(());
     }
     // Sort by eval order ascending (TS: sort by a.id - b.id)
     jsx_group.sort_by_key(|j| j.eval_order);
 
-    let result = process_jsx_group(func, env, jsx_group, globals);
+    let result = process_jsx_group(func, env, jsx_group, globals)?;
     if let Some(result) = result {
         outlined_fns.push(result.func);
         // Map from the LAST JSX instruction's eval order to the replacement instructions
@@ -231,6 +236,7 @@ fn process_and_outline_jsx(
         let last_eval_order = jsx_group.last().unwrap().eval_order;
         rewrite_instr.insert(last_eval_order, result.instrs);
     }
+    Ok(())
 }
 
 fn process_jsx_group(
@@ -238,26 +244,32 @@ fn process_jsx_group(
     env: &mut Environment,
     jsx_group: &[JsxInstrInfo],
     globals: &FxHashMap<IdentifierId, usize>,
-) -> Option<OutlinedResult> {
+) -> Result<Option<OutlinedResult>, CompilerError> {
     // Only outline in callbacks, not top-level components
     if func.fn_type == ReactFunctionType::Component {
-        return None;
+        return Ok(None);
     }
 
-    let props = collect_props(func, env, jsx_group)?;
+    let Some(props) = collect_props(func, env, jsx_group) else {
+        return Ok(None);
+    };
 
     let outlined_tag = env.generate_globally_unique_identifier_name(None);
-    let new_instrs = emit_outlined_jsx(func, env, jsx_group, &props, &outlined_tag)?;
-    let outlined_fn = emit_outlined_fn(func, env, jsx_group, &props, globals)?;
+    let Some(new_instrs) = emit_outlined_jsx(func, env, jsx_group, &props, &outlined_tag) else {
+        return Ok(None);
+    };
+    let Some(outlined_fn) = emit_outlined_fn(func, env, jsx_group, &props, globals)? else {
+        return Ok(None);
+    };
 
     // Set the outlined function's id
     let mut outlined_fn = outlined_fn;
     outlined_fn.id = Some(outlined_tag);
 
-    Some(OutlinedResult {
+    Ok(Some(OutlinedResult {
         instrs: new_instrs,
         func: outlined_fn,
-    })
+    }))
 }
 
 fn collect_props(
@@ -403,8 +415,8 @@ fn emit_outlined_fn(
     jsx_group: &[JsxInstrInfo],
     old_props: &[OutlinedJsxAttribute],
     globals: &FxHashMap<IdentifierId, usize>,
-) -> Option<HirFunction> {
-    let old_to_new_props = create_old_to_new_props_mapping(env, old_props);
+) -> Result<Option<HirFunction>, CompilerError> {
+    let old_to_new_props = create_old_to_new_props_mapping(env, old_props)?;
 
     // Create props parameter
     let props_obj_id = env.next_identifier_id();
@@ -422,7 +434,9 @@ fn emit_outlined_fn(
     let destructure_instr = emit_destructure_props(env, &props_obj, &old_to_new_props);
 
     // Emit load globals for JSX tags
-    let load_global_instrs = emit_load_globals(func, jsx_group, globals)?;
+    let Some(load_global_instrs) = emit_load_globals(func, jsx_group, globals) else {
+        return Ok(None);
+    };
 
     // Emit updated JSX instructions
     let updated_jsx_instrs = emit_updated_jsx(func, jsx_group, &old_to_new_props);
@@ -492,7 +506,7 @@ fn emit_outlined_fn(
         loc: None,
     };
 
-    Some(outlined_fn)
+    Ok(Some(outlined_fn))
 }
 
 fn emit_load_globals(
@@ -594,12 +608,18 @@ fn emit_updated_jsx(
 fn create_old_to_new_props_mapping(
     env: &mut Environment,
     old_props: &[OutlinedJsxAttribute],
-) -> IndexMap<IdentifierId, OutlinedJsxAttribute, FxBuildHasher> {
+) -> Result<IndexMap<IdentifierId, OutlinedJsxAttribute, FxBuildHasher>, CompilerError> {
     let mut old_to_new = IndexMap::default();
 
     for old_prop in old_props {
         if old_prop.original_name == "key" {
             continue;
+        }
+
+        if is_reserved_word(&old_prop.new_name) {
+            return Err(CompilerError::from(reserved_identifier_diagnostic(
+                &old_prop.new_name,
+            )));
         }
 
         let new_id = env.next_identifier_id();
@@ -623,7 +643,7 @@ fn create_old_to_new_props_mapping(
         );
     }
 
-    old_to_new
+    Ok(old_to_new)
 }
 
 fn emit_destructure_props(
