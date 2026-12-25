@@ -50,6 +50,17 @@ describe('CSSPropertyOperations', () => {
     expect(html).toContain('"flex:0;opacity:0.5"');
   });
 
+  it('does not add px to numeric mask border slices', () => {
+    const styles = {
+      maskBorderSlice: 10,
+      WebkitMaskBoxImageSlice: 20,
+    };
+    const html = ReactDOMServer.renderToString(<div style={styles} />);
+    expect(html).toContain(
+      'style="mask-border-slice:10;-webkit-mask-box-image-slice:20"',
+    );
+  });
+
   it('should create vendor-prefixed markup correctly', () => {
     const styles = {
       msTransition: 'none',
