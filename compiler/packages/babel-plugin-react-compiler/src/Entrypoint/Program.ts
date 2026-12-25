@@ -865,7 +865,36 @@ function shouldSkipCompilation(
   ) {
     return true;
   }
+
+  /*
+   * When `Symbol` is shadowed, codegen emits `globalThis.Symbol.for(...)` to
+   * avoid resolving to the user's binding (#38549). If `globalThis` is also
+   * shadowed in the file, that emitted expression would resolve to the user's
+   * `globalThis` binding and fail at runtime, so we cannot safely compile it.
+   */
+  if (
+    isShadowedInProgram(program, 'Symbol') &&
+    isShadowedInProgram(program, 'globalThis')
+  ) {
+    return true;
+  }
   return false;
+}
+
+function isShadowedInProgram(
+  program: NodePath<t.Program>,
+  name: string,
+): boolean {
+  if (program.scope.hasOwnBinding(name)) {
+    return true;
+  }
+  let isShadowed = false;
+  program.traverse({
+    Scopable(path) {
+      isShadowed ||= path.scope.hasOwnBinding(name);
+    },
+  });
+  return isShadowed;
 }
 
 function getReactFunctionType(
