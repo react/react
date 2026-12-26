@@ -75,7 +75,10 @@ const rootElements: WeakMap<any, ReactNodeList> | null =
 
 let isPerformingRefresh = false;
 
-function computeFullKey(signature: Signature): string {
+function computeFullKey(
+  signature: Signature,
+  ancestors?: Set<Signature>,
+): string {
   if (signature.fullKey !== null) {
     return signature.fullKey;
   }
@@ -93,25 +96,42 @@ function computeFullKey(signature: Signature): string {
     return fullKey;
   }
 
-  for (let i = 0; i < hooks.length; i++) {
-    const hook = hooks[i];
-    if (typeof hook !== 'function') {
-      // Something's wrong. Assume we need to remount.
-      signature.forceReset = true;
-      signature.fullKey = fullKey;
-      return fullKey;
+  if (ancestors === undefined) {
+    ancestors = new Set();
+  } else if (ancestors.has(signature)) {
+    // Custom Hooks can form a cycle (e.g. a recursive custom Hook, or two
+    // custom Hooks calling each other). Don't recurse until stack overflow;
+    // treat them like other un-analyzable cases and remount on edit. Don't
+    // cache fullKey here because the outer frame for this signature is still
+    // computing it.
+    signature.forceReset = true;
+    return signature.ownKey;
+  }
+
+  ancestors.add(signature);
+  try {
+    for (let i = 0; i < hooks.length; i++) {
+      const hook = hooks[i];
+      if (typeof hook !== 'function') {
+        // Something's wrong. Assume we need to remount.
+        signature.forceReset = true;
+        signature.fullKey = fullKey;
+        return fullKey;
+      }
+      const nestedHookSignature = allSignaturesByType.get(hook);
+      if (nestedHookSignature === undefined) {
+        // No signature means Hook wasn't in the source code, e.g. in a library.
+        // We'll skip it because we can assume it won't change during this session.
+        continue;
+      }
+      const nestedHookKey = computeFullKey(nestedHookSignature, ancestors);
+      if (nestedHookSignature.forceReset) {
+        signature.forceReset = true;
+      }
+      fullKey += '\n---\n' + nestedHookKey;
     }
-    const nestedHookSignature = allSignaturesByType.get(hook);
-    if (nestedHookSignature === undefined) {
-      // No signature means Hook wasn't in the source code, e.g. in a library.
-      // We'll skip it because we can assume it won't change during this session.
-      continue;
-    }
-    const nestedHookKey = computeFullKey(nestedHookSignature);
-    if (nestedHookSignature.forceReset) {
-      signature.forceReset = true;
-    }
-    fullKey += '\n---\n' + nestedHookKey;
+  } finally {
+    ancestors.delete(signature);
   }
 
   signature.fullKey = fullKey;

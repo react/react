@@ -4566,6 +4566,84 @@ describe('ReactFresh', () => {
     };
   }
 
+  it('handles self-recursive custom hook signatures without stack overflow', () => {
+    if (__DEV__) {
+      function useSelf() {}
+      // Preallocated array: stack overflow during computeFullKey isn't caught
+      // by the try/catch around getCustomHooks().
+      const customHooks = [useSelf];
+      $RefreshSig$(useSelf, 'useState{}', false, () => customHooks);
+
+      expect(() => {
+        ReactFreshRuntime.collectCustomHooksForSignature(useSelf);
+      }).not.toThrow();
+
+      // A cyclic signature can't be verified safely, so edits must remount.
+      ReactFreshRuntime.register(useSelf, 'useSelf');
+      function useSelf2() {}
+      $RefreshSig$(useSelf2, 'useState{}', false, () => [useSelf2]);
+      ReactFreshRuntime.register(useSelf2, 'useSelf');
+      const update = ReactFreshRuntime.performReactRefresh();
+      expect(update.staleFamilies.size).toBe(1);
+      expect(update.updatedFamilies.size).toBe(0);
+    }
+  });
+
+  it('handles mutually recursive custom hook signatures', () => {
+    if (__DEV__) {
+      function useA() {}
+      function useB() {}
+      $RefreshSig$(useA, 'useState{}', false, function () {
+        return [useB];
+      });
+      $RefreshSig$(useB, 'useState{}', false, function () {
+        return [useA];
+      });
+
+      expect(() => {
+        ReactFreshRuntime.collectCustomHooksForSignature(useA);
+        ReactFreshRuntime.collectCustomHooksForSignature(useB);
+      }).not.toThrow();
+
+      ReactFreshRuntime.register(useA, 'useA');
+      ReactFreshRuntime.register(useB, 'useB');
+      function useA2() {}
+      function useB2() {}
+      ReactFreshRuntime.register(useA2, 'useA');
+      ReactFreshRuntime.register(useB2, 'useB');
+      const update = ReactFreshRuntime.performReactRefresh();
+      expect(update.staleFamilies.size).toBe(2);
+      expect(update.updatedFamilies.size).toBe(0);
+    }
+  });
+
+  it('does not mistake shared non-cyclic custom hook dependencies for cycles', () => {
+    if (__DEV__) {
+      function useCommon() {}
+      function useLeft() {}
+      function useRight() {}
+      $RefreshSig$(useCommon, 'useState{}');
+      $RefreshSig$(useLeft, 'useState{}', false, () => [useCommon]);
+      $RefreshSig$(useRight, 'useState{}', false, () => [useCommon]);
+
+      function App() {}
+      $RefreshSig$(App, 'useLeft{}', false, () => [useLeft, useRight]);
+      expect(() => {
+        ReactFreshRuntime.collectCustomHooksForSignature(App);
+      }).not.toThrow();
+
+      ReactFreshRuntime.register(App, 'App');
+      function App2() {}
+      $RefreshSig$(App2, 'useLeft{}', false, () => [useLeft, useRight]);
+      ReactFreshRuntime.register(App2, 'App');
+
+      const update = ReactFreshRuntime.performReactRefresh();
+      // Unchanged diamond dependency graph should preserve state (not reset).
+      expect(update.updatedFamilies.size).toBe(1);
+      expect(update.staleFamilies.size).toBe(0);
+    }
+  });
+
   // This simulates the scenario in https://github.com/react/react/issues/17626
   it('can inject the runtime after the renderer executes', async () => {
     if (__DEV__) {
