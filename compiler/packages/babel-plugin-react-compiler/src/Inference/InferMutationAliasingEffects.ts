@@ -1813,22 +1813,32 @@ function computeSignatureForInstruction(
     }
     case 'NewExpression':
     case 'CallExpression':
-    case 'MethodCall': {
+    case 'MethodCall':
+    case 'TaggedTemplateExpression': {
       let callee;
       let receiver;
       let mutatesCallee;
+      let args;
       if (value.kind === 'NewExpression') {
         callee = value.callee;
         receiver = value.callee;
         mutatesCallee = false;
+        args = value.args;
       } else if (value.kind === 'CallExpression') {
         callee = value.callee;
         receiver = value.callee;
         mutatesCallee = true;
+        args = value.args;
       } else if (value.kind === 'MethodCall') {
         callee = value.property;
         receiver = value.receiver;
         mutatesCallee = false;
+        args = value.args;
+      } else if (value.kind === 'TaggedTemplateExpression') {
+        callee = value.tag;
+        receiver = value.tag;
+        mutatesCallee = true;
+        args = value.subexprs;
       } else {
         assertExhaustive(
           value,
@@ -1841,7 +1851,7 @@ function computeSignatureForInstruction(
         receiver,
         function: callee,
         mutatesFunction: mutatesCallee,
-        args: value.args,
+        args,
         into: lvalue,
         signature,
         loc: value.loc,
@@ -2298,7 +2308,6 @@ function computeSignatureForInstruction(
       });
       break;
     }
-    case 'TaggedTemplateExpression':
     case 'BinaryExpression':
     case 'Debugger':
     case 'JSXText':
