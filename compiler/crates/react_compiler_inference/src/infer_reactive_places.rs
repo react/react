@@ -135,6 +135,17 @@ pub fn infer_reactive_places(
                     has_reactive_input = has_reactive_input || reactive;
                 }
 
+                // A RegExp literal with the global or sticky flag is stateful: its
+                // `lastIndex` is mutated by `test()`/`exec()`. We evaluate such
+                // literals fresh on every render (see may_allocate), so anything
+                // that depends on the literal has to re-evaluate on every render
+                // too. Otherwise a memoized closure could keep using a stale instance.
+                if let InstructionValue::RegExpLiteral { flags, .. } = value {
+                    if flags.contains('g') || flags.contains('y') {
+                        has_reactive_input = true;
+                    }
+                }
+
                 // Hooks and `use` operator are sources of reactivity
                 match value {
                     InstructionValue::CallExpression { callee, .. } => {
@@ -593,6 +604,14 @@ fn apply_reactive_flags_replay(
             let mut has_reactive_input = false;
             for &op_id in &value_operand_ids {
                 if reactive_ids.contains(&op_id) {
+                    has_reactive_input = true;
+                }
+            }
+
+            // Stateful RegExp literals are re-evaluated every render and must
+            // be marked reactive here as well (see the fixpoint loop above).
+            if let InstructionValue::RegExpLiteral { flags, .. } = &instr.value {
+                if flags.contains('g') || flags.contains('y') {
                     has_reactive_input = true;
                 }
             }
