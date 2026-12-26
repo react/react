@@ -195,6 +195,48 @@ describe('SelectEventPlugin', () => {
     expect(select).toHaveBeenCalledTimes(1);
   });
 
+  ['input', 'textarea'].forEach(Tag => {
+    it(`handles selectionchange bubbling from <${Tag}>`, async () => {
+      const onSelect = jest.fn();
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<Tag defaultValue="abcdef" onSelect={onSelect} />);
+      });
+      const field = container.firstChild;
+      field.focus();
+      field.setSelectionRange(1, 4);
+      field.dispatchEvent(new Event('selectionchange', {bubbles: true}));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+      expect(onSelect.mock.calls[0][0].target).toBe(field);
+
+      // A document event for the same selection should not fire onSelect again.
+      document.dispatchEvent(new Event('selectionchange'));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it('ignores a selectionchange from a previously focused input', async () => {
+    const onSelect = jest.fn();
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(
+        <>
+          <input defaultValue="first" />
+          <input onSelect={onSelect} />
+        </>,
+      );
+    });
+    const [first, second] = container.children;
+    first.focus();
+    first.setSelectionRange(1, 3);
+    second.focus();
+
+    first.dispatchEvent(new Event('selectionchange', {bubbles: true}));
+    expect(onSelect).not.toHaveBeenCalled();
+    second.dispatchEvent(new Event('selectionchange', {bubbles: true}));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+  });
+
   it('should handle selectionchange events', async function () {
     const onSelect = jest.fn();
 

@@ -433,8 +433,8 @@ export function listenToAllSupportedEvents(rootContainerElement: EventTarget) {
   if (!(rootContainerElement as any)[listeningMarker]) {
     (rootContainerElement as any)[listeningMarker] = true;
     allNativeEvents.forEach(domEventName => {
-      // We handle selectionchange separately because it
-      // doesn't bubble and needs to be on the document.
+      // Listen on the document for both document selection changes and
+      // selectionchange events that bubble from inputs and textareas.
       if (domEventName !== 'selectionchange') {
         if (!nonDelegatedEvents.has(domEventName)) {
           listenToNativeEvent(domEventName, false, rootContainerElement);
@@ -617,7 +617,9 @@ export function dispatchEventForPluginEventSystem(
       deferClickToDocumentForLegacyFBSupport(domEventName, targetContainer);
       return;
     }
-    if (targetInst !== null) {
+    // The shared selectionchange listener is on the document, which won't
+    // match the root container of a text control that dispatched the event.
+    if (targetInst !== null && domEventName !== 'selectionchange') {
       // The below logic attempts to work out if we need to change
       // the target fiber to a different ancestor. We had similar logic
       // in the legacy event system, except the big difference between
