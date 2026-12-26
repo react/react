@@ -1286,6 +1286,34 @@ describe('ReactDOMFiber', () => {
     expect(didCallOnChange).toBe(true);
   });
 
+  ['input', 'textarea'].forEach(Tag => {
+    it(`restores the selection direction when moving a focused <${Tag}>`, async () => {
+      const sibling = <span key="sibling" />;
+      await act(() => {
+        root.render([
+          <Tag key="field" value="abcdef" readOnly={true} />,
+          sibling,
+        ]);
+      });
+      const field = container.firstChild;
+      field.focus();
+      field.setSelectionRange(1, 4, 'backward');
+
+      // Moving the field loses focus and updating its value resets the selection.
+      await act(() => {
+        root.render([
+          sibling,
+          <Tag key="field" value="abcdefg" readOnly={true} />,
+        ]);
+      });
+
+      expect(document.activeElement).toBe(field);
+      expect(field.selectionStart).toBe(1);
+      expect(field.selectionEnd).toBe(4);
+      expect(field.selectionDirection).toBe('backward');
+    });
+  });
+
   it('should restore selection in the correct window', async () => {
     // creating new JSDOM instance to get a second window as window.open is not implemented
     // https://github.com/jsdom/jsdom/blob/c53efc81e75f38a0558fbf3ed75d30b78b4c4898/lib/jsdom/browser/Window.js#L987

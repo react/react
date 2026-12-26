@@ -22,7 +22,10 @@ import shallowEqual from 'shared/shallowEqual';
 import {registerTwoPhaseEvent} from '../EventRegistry';
 import getActiveElement from '../../client/getActiveElement';
 import {getNodeFromInstance} from '../../client/ReactDOMComponentTree';
-import {hasSelectionCapabilities} from '../../client/ReactInputSelection';
+import {
+  getTextInputSelection,
+  hasSelectionCapabilities,
+} from '../../client/ReactInputSelection';
 import {DOCUMENT_NODE} from '../../client/HTMLNodeType';
 import {accumulateTwoPhaseListeners} from '../DOMPluginEventSystem';
 
@@ -57,10 +60,7 @@ let mouseDown = false;
  */
 function getSelection(node: any) {
   if ('selectionStart' in node && hasSelectionCapabilities(node)) {
-    return {
-      start: node.selectionStart,
-      end: node.selectionEnd,
-    };
+    return getTextInputSelection(node);
   } else {
     const win =
       (node.ownerDocument && node.ownerDocument.defaultView) || window;

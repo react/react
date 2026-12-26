@@ -213,6 +213,26 @@ describe('SelectEventPlugin', () => {
       document.dispatchEvent(new Event('selectionchange'));
       expect(onSelect).toHaveBeenCalledTimes(1);
     });
+
+    it(`fires onSelect when only the selection direction changes in <${Tag}>`, async () => {
+      const onSelect = jest.fn();
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => {
+        root.render(<Tag defaultValue="abcdef" onSelect={onSelect} />);
+      });
+      const field = container.firstChild;
+      field.focus();
+      field.setSelectionRange(1, 4, 'forward');
+      document.dispatchEvent(new Event('selectionchange'));
+      expect(onSelect).toHaveBeenCalledTimes(1);
+
+      field.selectionDirection = 'backward';
+      document.dispatchEvent(new Event('selectionchange'));
+      expect(onSelect).toHaveBeenCalledTimes(2);
+
+      document.dispatchEvent(new Event('selectionchange'));
+      expect(onSelect).toHaveBeenCalledTimes(2);
+    });
   });
 
   it('ignores a selectionchange from a previously focused input', async () => {
