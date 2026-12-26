@@ -9,13 +9,11 @@
 import type {Rule, Scope} from 'eslint';
 import type {
   CallExpression,
-  CatchClause,
   DoWhileStatement,
   Expression,
   Identifier,
   Node,
   Super,
-  TryStatement,
 } from 'estree';
 
 // @ts-expect-error untyped module
@@ -121,13 +119,24 @@ function isInsideDoWhileLoop(node: Node | undefined): node is DoWhileStatement {
   return false;
 }
 
-function isInsideTryCatch(
-  node: Node | undefined,
-): node is TryStatement | CatchClause {
+function isInsideTryCatch(node: Node | undefined): boolean {
+  let child: Node | undefined;
   while (node) {
-    if (node.type === 'TryStatement' || node.type === 'CatchClause') {
+    if (node.type === 'CatchClause') {
       return true;
     }
+    // Only a catch clause (or a try block that has a catch handler) can
+    // swallow SuspenseException thrown by use(). A try...finally without a
+    // catch handler, or a finalizer block (whose sibling catch cannot catch
+    // its exceptions), does not catch it and is allowed at runtime.
+    if (
+      node.type === 'TryStatement' &&
+      node.handler != null &&
+      child === node.block
+    ) {
+      return true;
+    }
+    child = node;
     node = node.parent;
   }
   return false;
