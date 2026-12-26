@@ -133,27 +133,21 @@ export function restoreSelection(priorSelectionInformation, containerInfo) {
   }
 }
 
-/**
- * @getSelection: Gets the selection bounds of a focused textarea, input or
- * contentEditable node.
- * -@input: Look up selection bounds of this input
- * -@return {start: selectionStart, end: selectionEnd}
- */
-export function getSelection(input) {
-  let selection;
+export function getTextInputSelection(input) {
+  return {
+    start: input.selectionStart,
+    end: input.selectionEnd,
+    direction: input.selectionDirection,
+  };
+}
 
+export function getSelection(input) {
   if ('selectionStart' in input) {
-    // Modern browser with input or textarea.
-    selection = {
-      start: input.selectionStart,
-      end: input.selectionEnd,
-    };
-  } else {
-    // Content editable.
-    selection = getOffsets(input);
+    return getTextInputSelection(input);
   }
 
-  return selection || {start: 0, end: 0};
+  // Content editable.
+  return getOffsets(input) || {start: 0, end: 0};
 }
 
 /**
@@ -170,8 +164,7 @@ export function setSelection(input, offsets) {
   }
 
   if ('selectionStart' in input) {
-    input.selectionStart = start;
-    input.selectionEnd = Math.min(end, input.value.length);
+    input.setSelectionRange(start, end, offsets.direction);
   } else {
     setOffsets(input, offsets);
   }
