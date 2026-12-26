@@ -30,6 +30,7 @@ import {
 
 // Modules provided by RN:
 import {
+  ReactNativeFeatureFlags,
   ReactNativeViewConfigRegistry,
   deepFreezeAndThrowOnMutationInDev,
   createPublicInstance,
@@ -69,6 +70,7 @@ import {
 } from './ReactNativeFiberInspector';
 
 import {passChildrenWhenCloningPersistedNodes} from 'shared/ReactFeatureFlags';
+import {viewTransitionEnabled} from './ReactNativeFeatureFlags';
 import {REACT_CONTEXT_TYPE} from 'shared/ReactSymbols';
 import type {ReactContext} from 'shared/ReactTypes';
 
@@ -118,8 +120,8 @@ export type Instance = {
 export type TextInstance = {
   // Reference to the shadow node.
   node: Node,
-  // Text instances are never cloned, so we don't need to keep a "canonical"
-  // reference to make sure all clones of the instance point to the same values.
+  // Shared by all persistent versions of this text instance when enabled.
+  canonical?: {publicInstance?: PublicTextInstance},
   publicInstance?: PublicTextInstance,
 };
 export type HydratableInstance = Instance | TextInstance;
@@ -222,6 +224,11 @@ export function createInstance(
   };
 }
 
+function enableStableFabricTextIdentity(): boolean {
+  const flag = ReactNativeFeatureFlags.enableStableFabricTextIdentity;
+  return flag != null && flag();
+}
+
 export function createTextInstance(
   text: string,
   rootContainerInstance: Container,
@@ -244,9 +251,10 @@ export function createTextInstance(
     internalInstanceHandle, // instance handle
   );
 
-  return {
-    node: node,
-  };
+  if (enableStableFabricTextIdentity()) {
+    return {node, canonical: {}};
+  }
+  return {node};
 }
 
 export function finalizeInitialChildren(
@@ -321,12 +329,11 @@ function getPublicTextInstance(
   textInstance: TextInstance,
   internalInstanceHandle: InternalInstanceHandle,
 ): PublicTextInstance {
-  if (textInstance.publicInstance == null) {
-    textInstance.publicInstance = createPublicTextInstance(
-      internalInstanceHandle,
-    );
+  const canonical = textInstance.canonical ?? textInstance;
+  if (canonical.publicInstance == null) {
+    canonical.publicInstance = createPublicTextInstance(internalInstanceHandle);
   }
-  return textInstance.publicInstance;
+  return canonical.publicInstance;
 }
 
 export function getPublicInstanceFromInternalInstanceHandle(
@@ -531,6 +538,35 @@ export function cloneInstance(
   };
 }
 
+export function cloneTextInstance(
+  instance: TextInstance,
+  text: string,
+  rootContainer: Container,
+  hostContext: HostContext,
+  internalInstanceHandle: InternalInstanceHandle,
+): TextInstance {
+  if (!enableStableFabricTextIdentity()) {
+    return createTextInstance(
+      text,
+      rootContainer,
+      hostContext,
+      internalInstanceHandle,
+    );
+  }
+
+  const canonical = instance.canonical;
+  if (canonical === undefined) {
+    throw new Error(
+      'Expected to have an instance by this point. This error is likely ' +
+        'caused by a bug in React. Please file an issue.',
+    );
+  }
+  return {
+    node: cloneNodeWithNewProps(instance.node, {text}),
+    canonical,
+  };
+}
+
 export function cloneHiddenInstance(
   instance: Instance,
   type: string,
@@ -553,6 +589,10 @@ export function cloneHiddenTextInstance(
   text: string,
 ): TextInstance {
   throw new Error('Not yet implemented.');
+}
+
+export function isViewTransitionEnabledInPersistenceMode(): boolean {
+  return viewTransitionEnabled();
 }
 
 export function createContainerChildSet(): ChildSet {
@@ -898,8 +938,11 @@ export function commitNewChildToFragmentInstance(
   childInstance: Instance | TextInstance,
   fragmentInstance: FragmentInstanceType,
 ): void {
-  // Text nodes are not observable
-  if (childInstance.canonical == null) {
+  // Text nodes are not observable.
+  if (
+    childInstance.canonical == null ||
+    !('viewConfig' in childInstance.canonical)
+  ) {
     return;
   }
   const instance: Instance = childInstance as any;
@@ -924,8 +967,11 @@ export function deleteChildFromFragmentInstance(
   childInstance: Instance | TextInstance,
   fragmentInstance: FragmentInstanceType,
 ): void {
-  // Text nodes are not observable
-  if (childInstance.canonical == null) {
+  // Text nodes are not observable.
+  if (
+    childInstance.canonical == null ||
+    !('viewConfig' in childInstance.canonical)
+  ) {
     return;
   }
   const instance: Instance = childInstance as any;

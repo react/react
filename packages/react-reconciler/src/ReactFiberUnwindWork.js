@@ -14,8 +14,9 @@ import type {ActivityState} from './ReactFiberActivityComponent';
 import type {
   SuspenseState,
   SuspenseListRenderState,
+  RetryQueue,
 } from './ReactFiberSuspenseComponent';
-import type {Cache} from './ReactFiberCacheComponent';
+import type {OffscreenQueue} from './ReactFiberOffscreenComponent';
 import type {TracingMarkerInstance} from './ReactFiberTracingMarkerComponent';
 
 import {
@@ -31,7 +32,6 @@ import {
   SuspenseListComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
-  CacheComponent,
   TracingMarkerComponent,
 } from './ReactWorkTags';
 import {DidCapture, NoFlags, ShouldCapture, Update} from './ReactFiberFlags';
@@ -45,6 +45,7 @@ import {popHostContainer, popHostContext} from './ReactFiberHostContext';
 import {
   popSuspenseListContext,
   popSuspenseHandler,
+  getSuspenseHandler,
 } from './ReactFiberSuspenseContext';
 import {popHiddenContext} from './ReactFiberHiddenContext';
 import {resetHydrationState} from './ReactFiberHydrationContext';
@@ -54,7 +55,6 @@ import {
   popTopLevelContextObject as popTopLevelLegacyContextObject,
 } from './ReactFiberLegacyContext';
 import {popProvider} from './ReactFiberNewContext';
-import {popCacheProvider} from './ReactFiberCacheComponent';
 import {transferActualDuration} from './ReactProfilerTimer';
 import {popTreeContext} from './ReactFiberTreeContext';
 import {popRootTransition, popTransition} from './ReactFiberTransition';
@@ -62,6 +62,59 @@ import {
   popMarkerInstance,
   popRootMarkerInstance,
 } from './ReactFiberTracingMarkerComponent';
+
+function transferRetryQueueToCapturingBoundary(unwoundBoundary: Fiber): void {
+  // This boundary is being unwound without capturing, so it is not going to
+  // commit. If it caught wakeables in this render, nothing would listen for
+  // them. Its content can be tried again as soon as one of them resolves, so
+  // retry the boundary that is about to capture when they resolve, too.
+  const retryQueue: RetryQueue | null = unwoundBoundary.updateQueue as any;
+  if (retryQueue === null) {
+    return;
+  }
+  // The handler of this boundary has already been popped. If something
+  // suspended in this boundary's fallback, the handler that is left is the
+  // boundary that will capture it, because a fallback reuses the handler of
+  // its parent. If it is not capturing, something else is being unwound,
+  // like an error.
+  const capturingBoundary = getSuspenseHandler();
+  if (
+    capturingBoundary === null ||
+    (capturingBoundary.flags & ShouldCapture) === NoFlags
+  ) {
+    return;
+  }
+  let capturingRetryQueue: RetryQueue | null;
+  if (capturingBoundary.tag === OffscreenComponent) {
+    const offscreenQueue: OffscreenQueue | null =
+      capturingBoundary.updateQueue as any;
+    if (offscreenQueue === null) {
+      capturingRetryQueue = new Set();
+      const newOffscreenQueue: OffscreenQueue = {
+        transitions: null,
+        markerInstances: null,
+        retryQueue: capturingRetryQueue,
+      };
+      capturingBoundary.updateQueue = newOffscreenQueue;
+    } else {
+      capturingRetryQueue = offscreenQueue.retryQueue;
+      if (capturingRetryQueue === null) {
+        capturingRetryQueue = new Set();
+        offscreenQueue.retryQueue = capturingRetryQueue;
+      }
+    }
+  } else {
+    capturingRetryQueue = capturingBoundary.updateQueue as any;
+    if (capturingRetryQueue === null) {
+      capturingRetryQueue = new Set();
+      capturingBoundary.updateQueue = capturingRetryQueue;
+    }
+  }
+  const targetRetryQueue = capturingRetryQueue;
+  retryQueue.forEach(wakeable => {
+    targetRetryQueue.add(wakeable);
+  });
+}
 
 function unwindWork(
   current: Fiber | null,
@@ -94,9 +147,6 @@ function unwindWork(
     }
     case HostRoot: {
       const root: FiberRoot = workInProgress.stateNode;
-      const cache: Cache = workInProgress.memoizedState.cache;
-      popCacheProvider(workInProgress, cache);
-
       if (enableTransitionTracing) {
         popRootMarkerInstance(workInProgress);
       }
@@ -179,6 +229,7 @@ function unwindWork(
         }
         return workInProgress;
       }
+      transferRetryQueueToCapturingBoundary(workInProgress);
       return null;
     }
     case SuspenseListComponent: {
@@ -232,10 +283,6 @@ function unwindWork(
       }
       return null;
     }
-    case CacheComponent:
-      const cache: Cache = workInProgress.memoizedState.cache;
-      popCacheProvider(workInProgress, cache);
-      return null;
     case TracingMarkerComponent:
       if (enableTransitionTracing) {
         if (workInProgress.stateNode !== null) {
@@ -268,9 +315,6 @@ function unwindInterruptedWork(
     }
     case HostRoot: {
       const root: FiberRoot = interruptedWork.stateNode;
-      const cache: Cache = interruptedWork.memoizedState.cache;
-      popCacheProvider(interruptedWork, cache);
-
       if (enableTransitionTracing) {
         popRootMarkerInstance(interruptedWork);
       }
@@ -310,10 +354,6 @@ function unwindInterruptedWork(
       popSuspenseHandler(interruptedWork);
       popHiddenContext(interruptedWork);
       popTransition(interruptedWork, current);
-      break;
-    case CacheComponent:
-      const cache: Cache = interruptedWork.memoizedState.cache;
-      popCacheProvider(interruptedWork, cache);
       break;
     case TracingMarkerComponent:
       if (enableTransitionTracing) {

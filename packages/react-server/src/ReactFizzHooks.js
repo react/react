@@ -857,14 +857,6 @@ export function readPreviousThenableFromState<T>(): T | void {
   return readPreviousThenable(thenableState, index);
 }
 
-function unsupportedRefresh() {
-  throw new Error('Cache cannot be refreshed during server rendering.');
-}
-
-function useCacheRefresh(): <T>(?() => T, ?T) => void {
-  return unsupportedRefresh;
-}
-
 function useMemoCache(size: number): Array<mixed> {
   const data = new Array<any>(size);
   for (let i = 0; i < size; i++) {
@@ -909,7 +901,6 @@ export const HooksDispatcher: Dispatcher = supportsClientAPIs
       useFormState: useActionState,
       useHostTransitionStatus,
       useMemoCache,
-      useCacheRefresh,
       useEffectEvent,
     }
   : {
@@ -935,7 +926,6 @@ export const HooksDispatcher: Dispatcher = supportsClientAPIs
       useActionState,
       useOptimistic,
       useMemoCache,
-      useCacheRefresh,
       useEffectEvent,
     };
 

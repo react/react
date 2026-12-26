@@ -5,11 +5,11 @@ use react_compiler_diagnostics::{
 };
 use react_compiler_hir::environment::Environment;
 use react_compiler_hir::visitors::{
-    each_instruction_value_operand_with_functions, each_terminal_operand,
+    each_instruction_value_operand_with_functions, each_terminal_operand, has_non_void_return,
 };
 use react_compiler_hir::{
     FunctionId, HirFunction, IdentifierId, InstructionValue, ParamPattern, Place, PlaceOrSpread,
-    ReturnVariant, Terminal,
+    Terminal,
 };
 
 /// Validates useMemo() usage patterns.
@@ -281,20 +281,6 @@ fn validate_no_context_variable_assignment(func: &HirFunction, errors: &mut Comp
             }
         }
     }
-}
-
-fn has_non_void_return(func: &HirFunction) -> bool {
-    for (_block_id, block) in &func.body.blocks {
-        if let Terminal::Return { return_variant, .. } = &block.terminal {
-            if matches!(
-                return_variant,
-                ReturnVariant::Explicit | ReturnVariant::Implicit
-            ) {
-                return true;
-            }
-        }
-    }
-    false
 }
 
 /// Collect all operand IdentifierIds from an InstructionValue.

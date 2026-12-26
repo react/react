@@ -38,8 +38,6 @@ import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {
   enableSchedulingProfiler,
   enableTransitionTracing,
-  enableLegacyCache,
-  disableLegacyMode,
   enableNoCloningMemoCache,
   enableViewTransition,
   enableGestureTransition,
@@ -50,12 +48,7 @@ import {
   REACT_MEMO_CACHE_SENTINEL,
 } from 'shared/ReactSymbols';
 
-import {
-  NoMode,
-  ConcurrentMode,
-  StrictEffectsMode,
-  StrictLegacyMode,
-} from './ReactTypeOfMode';
+import {NoMode, StrictEffectsMode, StrictLegacyMode} from './ReactTypeOfMode';
 import {
   NoLane,
   SyncLane,
@@ -80,7 +73,7 @@ import {
   higherEventPriority,
 } from './ReactEventPriorities';
 import {readContext, checkIfContextChanged} from './ReactFiberNewContext';
-import {HostRoot, CacheComponent, HostComponent} from './ReactWorkTags';
+import {HostComponent} from './ReactWorkTags';
 import {
   LayoutStatic as LayoutStaticEffect,
   Passive as PassiveEffect,
@@ -102,6 +95,7 @@ import {
 import {
   getWorkInProgressRoot,
   getWorkInProgressRootRenderLanes,
+  isHiddenUpdateInRender,
   scheduleUpdateOnFiber,
   requestUpdateLane,
   requestDeferredLane,
@@ -128,16 +122,11 @@ import {
   startUpdateTimerByLane,
   startHostActionTimer,
 } from './ReactProfilerTimer';
-import {createCache} from './ReactFiberCacheComponent';
-import {
-  createUpdate as createLegacyQueueUpdate,
-  enqueueUpdate as enqueueLegacyQueueUpdate,
-  entangleTransitions as entangleLegacyQueueTransitions,
-} from './ReactFiberClassUpdateQueue';
 import {
   enqueueConcurrentHookUpdate,
   enqueueConcurrentHookUpdateAndEagerlyBailout,
   enqueueConcurrentRenderForLane,
+  getConcurrentlyUpdatedLanesForRoot,
 } from './ReactFiberConcurrentUpdates';
 import {getTreeId} from './ReactFiberTreeContext';
 import {now} from './Scheduler';
@@ -275,6 +264,9 @@ let workInProgressHook: Hook | null = null;
 // finished evaluating this component. This is an optimization so we know
 // whether we need to clear render phase updates after a throw.
 let didScheduleRenderPhaseUpdate: boolean = false;
+// Whether the component being rendered skipped an update, or applied one that
+// changed the state. Used by bailoutHooks.
+let didSkipUpdateOrChangeState: boolean = false;
 // Where an update was scheduled only during the current render pass. This
 // gets reset after each attempt.
 // TODO: Maybe there's some way to consolidate this with
@@ -512,6 +504,7 @@ export function renderWithHooks<Props, SecondArg>(
 ): any {
   renderLanes = nextRenderLanes;
   currentlyRenderingFiber = workInProgress;
+  didSkipUpdateOrChangeState = false;
 
   if (__DEV__) {
     hookTypesDev =
@@ -682,13 +675,7 @@ function finishRenderingHooks<Props, SecondArg>(
     if (
       current !== null &&
       (current.flags & StaticMaskEffect) !==
-        (workInProgress.flags & StaticMaskEffect) &&
-      // Disable this warning in legacy mode, because legacy Suspense is weird
-      // and creates false positives. To make this work in legacy mode, we'd
-      // need to mark fibers that commit in an incomplete state, somehow. For
-      // now I'll disable the warning that most of the bugs that would trigger
-      // it are either exclusive to concurrent mode or exist in both.
-      (disableLegacyMode || (current.mode & ConcurrentMode) !== NoMode)
+        (workInProgress.flags & StaticMaskEffect)
     ) {
       console.error(
         'Internal React error: Expected static flag was missing. Please ' +
@@ -905,6 +892,13 @@ export function checkDidRenderIdHook(): boolean {
   return didRenderIdHook;
 }
 
+// The lanes of the updates that were dispatched to this root during this
+// render. They are waiting to be added to their queues.
+function getLanesUpdatedDuringRender(): Lanes {
+  const root = getWorkInProgressRoot();
+  return root !== null ? getConcurrentlyUpdatedLanesForRoot(root) : NoLanes;
+}
+
 export function bailoutHooks(
   current: Fiber,
   workInProgress: Fiber,
@@ -923,7 +917,35 @@ export function bailoutHooks(
   } else {
     workInProgress.flags &= ~(PassiveEffect | UpdateEffect);
   }
-  current.lanes = removeLanes(current.lanes, lanes);
+  // The component rendered and its state did not change. If every update was
+  // applied and none of them changed the state, remove the render lanes from
+  // the current fiber, so that the next update can bail out early if the queue
+  // is empty.
+  //
+  // This render may still be thrown away. Then the current fiber is what the
+  // next render starts from. That is fine for a useState update that did not
+  // change the state: it was at the front of the queue, so whenever it is
+  // applied, it is applied to the same state, and does nothing. Those updates
+  // were removed from the current hooks when they were applied (see
+  // updateReducerImpl), so the queues are empty.
+  //
+  // It is not fine for anything else. An update that was skipped still has
+  // to render in its lane. So does an update that changed the state, even if
+  // a later one changed it back: a later render may apply only one of them.
+  // So does a useReducer action, even if it did not change the state: a later
+  // render may apply it with a different reducer. In those cases the current
+  // fiber keeps all of its lanes.
+  if (!didSkipUpdateOrChangeState) {
+    // Keep the lanes of updates that were dispatched during this render.
+    // Those are not in a queue yet: they are added later.
+    // Until then, the lanes on the fiber are the only sign that the queue is
+    // not empty, so that the next update does not compute its state eagerly
+    // without them.
+    current.lanes = removeLanes(
+      current.lanes,
+      removeLanes(lanes, getLanesUpdatedDuringRender()),
+    );
+  }
 }
 
 export function resetHooksAfterThrow(): void {
@@ -1377,7 +1399,12 @@ function updateReducerImpl<S, A>(
     let newBaseQueueLast: Update<S, A> | null = null;
     let update = first;
     let didReadFromEntangledAsyncAction = false;
+    // How many updates are in the queue, and how many of them we applied
+    // without changing the state. See below.
+    let updateCount = 0;
+    let noOpUpdateCount = 0;
     do {
+      updateCount++;
       // An extra OffscreenLane bit is added to updates that were made to
       // a hidden tree, so that we can distinguish them from updates that were
       // already there when the tree was hidden.
@@ -1386,9 +1413,11 @@ function updateReducerImpl<S, A>(
 
       // Check if this update was made while the tree was hidden. If so, then
       // it's not a "base" update and we should disregard the extra base lanes
-      // that were added to renderLanes when we entered the Offscreen tree.
+      // that were added to renderLanes when we entered the Offscreen tree. We
+      // should not disregard the lanes that are entangled with the lanes we
+      // started working on at the root: those are being rendered, too.
       let shouldSkipUpdate = isHiddenUpdate
-        ? !isSubsetOfLanes(getWorkInProgressRootRenderLanes(), updateLane)
+        ? !isHiddenUpdateInRender(updateLane)
         : !isSubsetOfLanes(renderLanes, updateLane);
 
       if (enableGestureTransition && updateLane === GestureLane) {
@@ -1414,6 +1443,18 @@ function updateReducerImpl<S, A>(
             shouldSkipUpdate = root.pendingGestures !== scheduledGesture;
           }
         }
+      }
+
+      if (
+        shouldSkipUpdate &&
+        updateLane === SyncLane &&
+        update.revertLane !== NoLane &&
+        isSubsetOfLanes(renderLanes, update.revertLane)
+      ) {
+        // This is an optimistic update that was never shown: the render that
+        // applied it was thrown away. We're rendering its transition now, so
+        // revert it below, like one that was shown.
+        shouldSkipUpdate = false;
       }
 
       if (shouldSkipUpdate) {
@@ -1486,10 +1527,15 @@ function updateReducerImpl<S, A>(
             update = update.next;
 
             // Check if this update is part of a pending async action. If so,
-            // we'll need to suspend until the action has finished, so that it's
-            // batched together with future updates in the same action.
+            // we can't revert it yet. Suspend until the action has finished.
+            // We do this even if reverting would not change the state now:
+            // the update has to stay in the queue, because the passthrough
+            // may change before the action has finished.
             if (revertLane === peekEntangledActionLane()) {
-              didReadFromEntangledAsyncAction = true;
+              const entangledActionThenable = peekEntangledActionThenable();
+              if (entangledActionThenable !== null) {
+                throw entangledActionThenable;
+              }
             }
             continue;
           } else {
@@ -1531,12 +1577,25 @@ function updateReducerImpl<S, A>(
         if (shouldDoubleInvokeUserFnsInHooksDEV) {
           reducer(newState, action);
         }
+        const prevState = newState;
         if (update.hasEagerState) {
           // If this update is a state update (not a reducer) and was processed eagerly,
           // we can use the eagerly computed state
           newState = update.eagerState as any as S;
         } else {
           newState = reducer(newState, action);
+        }
+        // Track whether this update changed the state. An action for a
+        // reducer that can change between renders always counts as a change:
+        // a later render may apply it with a different reducer. So does an
+        // optimistic update: it stays in the queue until it is reverted, and
+        // a later render may apply it to a different state.
+        if (
+          revertLane === NoLane &&
+          (reducer as any) === basicStateReducer &&
+          is(prevState, newState)
+        ) {
+          noOpUpdateCount++;
         }
       }
       update = update.next;
@@ -1547,6 +1606,18 @@ function updateReducerImpl<S, A>(
       newBaseState = newState;
     } else {
       newBaseQueueLast.next = newBaseQueueFirst as any;
+    }
+
+    if (noOpUpdateCount === updateCount) {
+      // We applied every update, and none of them changed the state. They are
+      // done, even if this render is thrown away: whenever a later render
+      // applied them, it would apply them to the same state, and they would
+      // do nothing again. Remove them from the current hook now, so that
+      // bailoutHooks can remove their lanes from the current fiber. A lane
+      // leaves a fiber only together with its updates.
+      current.baseQueue = null;
+    } else {
+      didSkipUpdateOrChangeState = true;
     }
 
     // Mark that the fiber performed work, but only if the new state is
@@ -1580,8 +1651,10 @@ function updateReducerImpl<S, A>(
 
   if (baseQueue === null) {
     // `queue.lanes` is used for entangling transitions. We can set it back to
-    // zero once the queue is empty.
-    queue.lanes = NoLanes;
+    // zero once the queue is empty. Keep the lanes of updates that were
+    // dispatched during this render. Those may be for this queue, and they
+    // are not in it yet: they are added later.
+    queue.lanes = intersectLanes(queue.lanes, getLanesUpdatedDuringRender());
   }
 
   const dispatch: Dispatch<A> = queue.dispatch as any;
@@ -1622,6 +1695,26 @@ function rerenderReducer<S, I, A>(
       // render's.
       const action = update.action;
       newState = reducer(newState, action);
+
+      const baseQueueLast = hook.baseQueue;
+      if (baseQueueLast !== null) {
+        // There are skipped updates in the base queue. This update needs to
+        // be rebased on top of them when the base queue is processed, so
+        // append a clone to the end. Use NoLane so it's never skipped.
+        const clone: Update<S, A> = {
+          lane: NoLane,
+          revertLane: NoLane,
+          gesture: null,
+          action,
+          hasEagerState: update.hasEagerState,
+          eagerState: update.eagerState,
+          next: null as any,
+        };
+        clone.next = baseQueueLast.next;
+        baseQueueLast.next = clone;
+        hook.baseQueue = clone;
+      }
+
       update = update.next;
     } while (update !== firstRenderPhaseUpdate);
 
@@ -1633,14 +1726,25 @@ function rerenderReducer<S, I, A>(
 
     hook.memoizedState = newState;
     // Don't persist the state accumulated from the render phase updates to
-    // the base state unless the queue is empty.
-    // TODO: Not sure if this is the desired semantics, but it's what we
-    // do for gDSFP. I can't remember why.
+    // the base state unless the queue is empty. If it's not empty, the
+    // render phase updates were appended to the base queue above so that
+    // they're replayed when it's processed.
     if (hook.baseQueue === null) {
       hook.baseState = newState;
     }
 
     queue.lastRenderedState = newState;
+
+    // dispatchSetState computes the next state eagerly from
+    // `lastRenderedState` if neither fiber has lanes: then the queue is
+    // empty, and that state is the one on the screen. A render phase update
+    // does not add a lane, and this render may be thrown away. Add the lanes
+    // of this render to the current fiber, so that `lastRenderedState` is not
+    // used until the fiber renders again.
+    const current = currentlyRenderingFiber.alternate;
+    if (current !== null) {
+      current.lanes = mergeLanes(current.lanes, renderLanes);
+    }
   }
   return [newState, dispatch];
 }
@@ -2995,8 +3099,14 @@ function mountDeferredValue<T>(value: T, initialValue?: T): T {
 function updateDeferredValue<T>(value: T, initialValue?: T): T {
   const hook = updateWorkInProgressHook();
   const resolvedCurrentHook: Hook = currentHook as any;
-  const prevValue: T = resolvedCurrentHook.memoizedState;
-  return updateDeferredValueImpl(hook, prevValue, value, initialValue);
+  const prevState: DeferredValueState<T> = resolvedCurrentHook.memoizedState;
+  return updateDeferredValueImpl(
+    hook,
+    prevState.value,
+    prevState.isInitial,
+    value,
+    initialValue,
+  );
 }
 
 function rerenderDeferredValue<T>(value: T, initialValue?: T): T {
@@ -3006,8 +3116,14 @@ function rerenderDeferredValue<T>(value: T, initialValue?: T): T {
     return mountDeferredValueImpl(hook, value, initialValue);
   } else {
     // This is a rerender during an update.
-    const prevValue: T = currentHook.memoizedState;
-    return updateDeferredValueImpl(hook, prevValue, value, initialValue);
+    const prevState: DeferredValueState<T> = currentHook.memoizedState;
+    return updateDeferredValueImpl(
+      hook,
+      prevState.value,
+      prevState.isInitial,
+      value,
+      initialValue,
+    );
   }
 }
 
@@ -3030,13 +3146,18 @@ function mountDeferredValueImpl<T>(hook: Hook, value: T, initialValue?: T): T {
     // When `initialValue` is provided, we defer the initial render even if the
     // current render is not synchronous.
     initialValue !== undefined &&
+    !is(value, initialValue) &&
     // However, to avoid waterfalls, we do not defer if this render
     // was itself spawned by an earlier useDeferredValue. Check if DeferredLane
     // is part of the render lanes.
     !isRenderingDeferredWork()
   ) {
     // Render with the initial value
-    hook.memoizedState = initialValue;
+    const initialState: DeferredValueState<T> = {
+      value: initialValue,
+      isInitial: true,
+    };
+    hook.memoizedState = initialState;
 
     // Schedule a deferred render to switch to the final value.
     const deferredLane = requestDeferredLane();
@@ -3048,17 +3169,45 @@ function mountDeferredValueImpl<T>(hook: Hook, value: T, initialValue?: T): T {
 
     return initialValue;
   } else {
-    hook.memoizedState = value;
+    const nextState: DeferredValueState<T> = {value, isInitial: false};
+    hook.memoizedState = nextState;
     return value;
   }
 }
 
+type DeferredValueState<T> = {
+  value: T,
+  isInitial: boolean,
+};
+
 function updateDeferredValueImpl<T>(
   hook: Hook,
   prevValue: T,
+  prevIsInitial: boolean,
   value: T,
   initialValue?: T,
 ): T {
+  // Unlike `useState`, the `initialValue` option to `useDeferredValue` is
+  // reactive: if the hook re-renders with a different initial value before
+  // the final value commits, React should update to the new initial value.
+  if (prevIsInitial) {
+    if (is(value, prevValue)) {
+      // The value matches the initial value that's already shown, so we're
+      // now showing the final value. Leave the initial state for good, even
+      // if no initialValue was passed this time.
+      const nextState: DeferredValueState<T> = {value, isInitial: false};
+      hook.memoizedState = nextState;
+      return value;
+    }
+    if (initialValue !== undefined) {
+      const resultValue = mountDeferredValueImpl(hook, value, initialValue);
+      if (!is(resultValue, prevValue)) {
+        markWorkInProgressReceivedUpdate();
+      }
+      return resultValue;
+    }
+  }
+
   if (is(value, prevValue)) {
     // The incoming value is referentially identical to the currently rendered
     // value, so we can bail out quickly.
@@ -3102,7 +3251,8 @@ function updateDeferredValueImpl<T>(
 
       // Mark this as an update to prevent the fiber from bailing out.
       markWorkInProgressReceivedUpdate();
-      hook.memoizedState = value;
+      const nextState: DeferredValueState<T> = {value, isInitial: false};
+      hook.memoizedState = nextState;
       return value;
     }
   }
@@ -3517,69 +3667,6 @@ function updateId(): string {
   return id;
 }
 
-function mountRefresh(): any {
-  const hook = mountWorkInProgressHook();
-  const refresh = (hook.memoizedState = refreshCache.bind(
-    null,
-    currentlyRenderingFiber,
-  ));
-  return refresh;
-}
-
-function updateRefresh(): any {
-  const hook = updateWorkInProgressHook();
-  return hook.memoizedState;
-}
-
-function refreshCache<T>(fiber: Fiber, seedKey: ?() => T, seedValue: T): void {
-  // TODO: Does Cache work in legacy mode? Should decide and write a test.
-  // TODO: Consider warning if the refresh is at discrete priority, or if we
-  // otherwise suspect that it wasn't batched properly.
-  let provider = fiber.return;
-  while (provider !== null) {
-    switch (provider.tag) {
-      case CacheComponent:
-      case HostRoot: {
-        // Schedule an update on the cache boundary to trigger a refresh.
-        const lane = requestUpdateLane(provider);
-        const refreshUpdate = createLegacyQueueUpdate(lane);
-        const root = enqueueLegacyQueueUpdate(provider, refreshUpdate, lane);
-        if (root !== null) {
-          startUpdateTimerByLane(lane, 'refresh()', fiber);
-          scheduleUpdateOnFiber(root, provider, lane);
-          entangleLegacyQueueTransitions(root, provider, lane);
-        }
-
-        // TODO: If a refresh never commits, the new cache created here must be
-        // released. A simple case is start refreshing a cache boundary, but then
-        // unmount that boundary before the refresh completes.
-        const seededCache = createCache();
-        if (seedKey !== null && seedKey !== undefined && root !== null) {
-          if (enableLegacyCache) {
-            // Seed the cache with the value passed by the caller. This could be
-            // from a server mutation, or it could be a streaming response.
-            seededCache.data.set(seedKey, seedValue);
-          } else {
-            if (__DEV__) {
-              console.error(
-                'The seed argument is not enabled outside experimental channels.',
-              );
-            }
-          }
-        }
-
-        const payload = {
-          cache: seededCache,
-        };
-        refreshUpdate.payload = payload;
-        return;
-      }
-    }
-    provider = provider.return;
-  }
-  // TODO: Warn if unmounted?
-}
-
 function dispatchReducerAction<S, A>(
   fiber: Fiber,
   queue: UpdateQueue<S, A>,
@@ -3680,6 +3767,13 @@ function dispatchSetStateInternal<S, A>(
       // The queue is currently empty, which means we can eagerly compute the
       // next state before entering the render phase. If the new state is the
       // same as the current state, we may be able to bail out entirely.
+      //
+      // This relies on a fiber keeping the lane of every update that is
+      // waiting for it, including the updates that are not in a queue yet
+      // because they were dispatched during a render. Otherwise we could get
+      // here with such an update waiting, compute the state without it, and
+      // append this update ahead of it. See bailoutHooks, which keeps those
+      // lanes when a component bails out.
       const lastRenderedReducer = queue.lastRenderedReducer;
       if (lastRenderedReducer !== null) {
         let prevDispatcher = null;
@@ -3812,6 +3906,15 @@ function dispatchOptimisticSetState<S, A>(
       // change that, we'll need to account for this.
       startUpdateTimerByLane(lane, 'setOptimistic()', fiber);
       scheduleUpdateOnFiber(root, fiber, lane);
+      if (lane === SyncLane) {
+        // The update has to be reverted when the transition is finished. Mark
+        // the fiber and the root now, like for any other update. The render
+        // that applies the update marks the fiber as well, but that render
+        // may be thrown away.
+        const revertLane = update.revertLane;
+        enqueueConcurrentRenderForLane(fiber, revertLane);
+        scheduleUpdateOnFiber(root, fiber, revertLane);
+      }
       // Optimistic updates are always synchronous, so we don't need to call
       // entangleTransitionUpdate here.
       if (enableGestureTransition && transition !== null) {
@@ -3919,7 +4022,6 @@ export const ContextOnlyDispatcher: Dispatcher = {
   useActionState: throwInvalidHookError,
   useOptimistic: throwInvalidHookError,
   useMemoCache: throwInvalidHookError,
-  useCacheRefresh: throwInvalidHookError,
   useEffectEvent: throwInvalidHookError,
 };
 
@@ -3947,7 +4049,6 @@ const HooksDispatcherOnMount: Dispatcher = {
   useActionState: mountActionState,
   useOptimistic: mountOptimistic,
   useMemoCache,
-  useCacheRefresh: mountRefresh,
   useEffectEvent: mountEvent,
 };
 
@@ -3975,7 +4076,6 @@ const HooksDispatcherOnUpdate: Dispatcher = {
   useActionState: updateActionState,
   useOptimistic: updateOptimistic,
   useMemoCache,
-  useCacheRefresh: updateRefresh,
   useEffectEvent: updateEvent,
 };
 
@@ -4003,7 +4103,6 @@ const HooksDispatcherOnRerender: Dispatcher = {
   useActionState: rerenderActionState,
   useOptimistic: rerenderOptimistic,
   useMemoCache,
-  useCacheRefresh: updateRefresh,
   useEffectEvent: updateEvent,
 };
 
@@ -4190,11 +4289,6 @@ if (__DEV__) {
     },
     useHostTransitionStatus,
     useMemoCache,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      mountHookTypesDev();
-      return mountRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -4354,11 +4448,6 @@ if (__DEV__) {
     },
     useHostTransitionStatus,
     useMemoCache,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return mountRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -4518,11 +4607,6 @@ if (__DEV__) {
     },
     useHostTransitionStatus,
     useMemoCache,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return updateRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -4682,11 +4766,6 @@ if (__DEV__) {
     },
     useHostTransitionStatus,
     useMemoCache,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return updateRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -4870,11 +4949,6 @@ if (__DEV__) {
       return useMemoCache(size);
     },
     useHostTransitionStatus,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      mountHookTypesDev();
-      return mountRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -5059,11 +5133,6 @@ if (__DEV__) {
       return useMemoCache(size);
     },
     useHostTransitionStatus,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return updateRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {
@@ -5248,11 +5317,6 @@ if (__DEV__) {
       return useMemoCache(size);
     },
     useHostTransitionStatus,
-    useCacheRefresh() {
-      currentHookNameInDev = 'useCacheRefresh';
-      updateHookTypesDev();
-      return updateRefresh();
-    },
     useEffectEvent<Args, Return, F: (...Array<Args>) => Return>(
       callback: F,
     ): F {

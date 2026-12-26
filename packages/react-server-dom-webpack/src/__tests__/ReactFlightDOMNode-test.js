@@ -1396,8 +1396,8 @@ describe('ReactFlightDOMNode', () => {
     const fileChunk = fs.readFileSync(file);
     fs.unlinkSync(file);
 
-    // Verify that this chunk is a view into the shared Buffer pool slab.
-    expect(fileChunk.buffer.byteLength).toBe(Buffer.poolSize);
+    const slabSize = fileChunk.buffer.byteLength;
+    expect(slabSize).toBeGreaterThan(fileChunk.byteLength);
 
     const readable = await serverAct(() =>
       ReactServerDOMServer.renderToReadableStream(fileChunk, webpackMap),
@@ -1410,12 +1410,12 @@ describe('ReactFlightDOMNode', () => {
         // pool. Typically, library code (e.g. a compression middleware) would
         // call Buffer.from(chunk) or similar, instead of allocating a new
         // Buffer directly. With that, the test file could only be ~2600 bytes.
-        Buffer.allocUnsafe(1);
+        expect(Buffer.allocUnsafe(1).byteLength).toBe(1);
       },
     });
 
-    // Must not throw an error.
     await readable.pipeTo(writable);
+    expect(fileChunk.buffer.byteLength).toBe(slabSize);
   });
 
   describe('with real timers', () => {
@@ -2806,6 +2806,7 @@ describe('ReactFlightDOMNode', () => {
       const size = (Buffer.poolSize >>> 1) - 1;
       const pooled = Buffer.allocUnsafe(size).fill(1);
       const slab = pooled.buffer;
+      const slabSize = slab.byteLength;
 
       // This is the conversion that React's own warning about Buffer's toJSON
       // method asks users to perform.
@@ -2816,7 +2817,7 @@ describe('ReactFlightDOMNode', () => {
       );
 
       // Only a view into a shared slab exercises the case.
-      expect(slab.byteLength).toBeGreaterThan(bytes.byteLength);
+      expect(slabSize).toBeGreaterThan(bytes.byteLength);
 
       const stream = await serverAct(() => {
         return ReactServerDOMServer.renderToReadableStream({bytes}, webpackMap);
@@ -2834,7 +2835,7 @@ describe('ReactFlightDOMNode', () => {
       expect(result.bytes.byteLength).toBe(size);
 
       // A detached slab makes every later pooled allocation fail.
-      expect(slab.byteLength).toBe(Buffer.poolSize);
+      expect(slab.byteLength).toBe(slabSize);
       expect(Buffer.allocUnsafe(1).byteLength).toBe(1);
     } finally {
       Buffer.poolSize = previousPoolSize;
@@ -2997,9 +2998,16 @@ describe('ReactFlightDOMNode', () => {
         return originalEnqueue.call(this, chunk);
       });
 
+    // The faulty chunk is written only after the client has read the root row.
+    // If they share a flush, the root can be queued behind earlier writes and
+    // dropped when the stream errors, depending on how the rows before it are
+    // split into writes.
+    let sendFirst;
     let sendMore;
     const model = {
-      first: Promise.resolve(view),
+      first: new Promise(resolve => {
+        sendFirst = resolve;
+      }),
       second: new Promise(resolve => {
         sendMore = resolve;
       }),
@@ -3032,6 +3040,8 @@ describe('ReactFlightDOMNode', () => {
         },
       },
     );
+
+    await serverAct(() => sendFirst(view));
 
     // This must fail. Adjust the mock above to be able to throw at a specific
     // point.
@@ -3068,5 +3078,176 @@ describe('ReactFlightDOMNode', () => {
     expect(readError.stack).toMatch(
       "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer.",
     );
+  });
+
+  async function readTypedArray(bytes, options) {
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream({bytes}, webpackMap, options),
+    );
+    const readable = new Stream.PassThrough(streamOptions);
+    const promise = ReactServerDOMClient.createFromNodeStream(readable, {
+      moduleMap: {},
+      moduleLoading: webpackModuleLoading,
+    });
+    stream.pipe(readable);
+    const result = await promise;
+    return result.bytes;
+  }
+
+  // @gate enableTaint
+  it('checks the bytes of a typed array whose byteLength getter lies', async () => {
+    const secret = new Uint32Array([0x5ec2e7, 0x70ce4, 0x5ec2e7, 0x70ce4]);
+    ReactServer.experimental_taintUniqueValue(
+      'Cannot pass a secret to the client',
+      process,
+      secret,
+    );
+    const bytes = new Uint32Array(secret);
+    Object.defineProperty(bytes, 'byteLength', {get: () => undefined});
+    const errors = [];
+    await expect(
+      readTypedArray(bytes, {
+        onError(x) {
+          errors.push(x.message);
+        },
+      }),
+    ).rejects.toThrow();
+    expect(errors).toEqual(['Cannot pass a secret to the client']);
+  });
+
+  // @gate enableTaint
+  it('checks and writes the same bytes when a typed array’s buffer changes', async () => {
+    const secret = new Uint32Array([0x5ec2e7, 0x70ce4, 0x5ec2e7, 0x70ce4]);
+    ReactServer.experimental_taintUniqueValue(
+      'Cannot pass a secret to the client',
+      process,
+      secret,
+    );
+    const bytes = new Uint32Array([1, 2, 3, 4]);
+    const publicBuffer = bytes.buffer;
+    let reads = 0;
+    // Answers with the public bytes on the first read only.
+    Object.defineProperty(bytes, 'buffer', {
+      get() {
+        return reads++ === 0 ? publicBuffer : secret.buffer;
+      },
+    });
+    const result = await readTypedArray(bytes);
+    expect(Array.from(result)).toEqual([1, 2, 3, 4]);
+  });
+
+  // @gate enableTaint
+  it('writes the bytes it checked when the buffer changes after the check', async () => {
+    // Larger than a view, so writing it reads the buffer's `resizable`.
+    const length = 1250;
+    const secret = new Uint32Array(length).fill(0x5ec2e7);
+    ReactServer.experimental_taintUniqueValue(
+      'Cannot pass a secret to the client',
+      process,
+      secret,
+    );
+    const bytes = new Uint32Array(length).fill(1);
+    const buffer = bytes.buffer;
+    // Overwrites the bytes with the secret when it's read.
+    Object.defineProperty(buffer, 'resizable', {
+      get() {
+        new Uint32Array(buffer).set(secret);
+        return false;
+      },
+    });
+    const result = await readTypedArray(bytes);
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React copied a partial view into a fresh buffer as a safety precaution because the environment does not implement ArrayBuffer.prototype.detached. ' +
+          'This negatively impacts performance. ' +
+          'Please upgrade to a modern Node.js version.',
+      ]);
+    }
+    expect(result[0]).toBe(1);
+    expect(result[length - 1]).toBe(1);
+  });
+
+  it('retries pinged work in the async context the request was created in', async () => {
+    const {AsyncLocalStorage} = require('async_hooks');
+    const storage = new AsyncLocalStorage();
+
+    // Unlike a native promise, a custom thenable calls its listeners in the
+    // context of whoever resolves it.
+    const listeners = [];
+    const thenable = {
+      then(resolve) {
+        listeners.push(resolve);
+      },
+    };
+
+    function Component() {
+      ReactServer.use(thenable);
+      return {store: storage.getStore()};
+    }
+
+    const stream = await serverAct(() =>
+      storage.run('request', () =>
+        ReactServerDOMServer.renderToPipeableStream(<Component />),
+      ),
+    );
+    const readable = new Stream.PassThrough(streamOptions);
+    const stringResult = readResult(readable);
+    stream.pipe(readable);
+
+    expect(listeners.length).toBeGreaterThan(0);
+    await serverAct(() =>
+      storage.run('other', () => {
+        thenable.status = 'fulfilled';
+        thenable.value = undefined;
+        listeners.forEach(listener => listener());
+      }),
+    );
+
+    const result = await stringResult;
+    expect(result).toContain('"store":"request"');
+  });
+
+  it('retries pinged work in the async context the request was created in without AsyncLocalStorage.snapshot', async () => {
+    const {AsyncLocalStorage} = require('async_hooks');
+    const storage = new AsyncLocalStorage();
+
+    const listeners = [];
+    const thenable = {
+      then(resolve) {
+        listeners.push(resolve);
+      },
+    };
+
+    function Component() {
+      ReactServer.use(thenable);
+      return {store: storage.getStore()};
+    }
+
+    const snapshot = AsyncLocalStorage.snapshot;
+    AsyncLocalStorage.snapshot = undefined;
+    try {
+      const stream = await serverAct(() =>
+        storage.run('request', () =>
+          ReactServerDOMServer.renderToPipeableStream(<Component />),
+        ),
+      );
+      const readable = new Stream.PassThrough(streamOptions);
+      const stringResult = readResult(readable);
+      stream.pipe(readable);
+
+      expect(listeners.length).toBeGreaterThan(0);
+      await serverAct(() =>
+        storage.run('other', () => {
+          thenable.status = 'fulfilled';
+          thenable.value = undefined;
+          listeners.forEach(listener => listener());
+        }),
+      );
+
+      const result = await stringResult;
+      expect(result).toContain('"store":"request"');
+    } finally {
+      AsyncLocalStorage.snapshot = snapshot;
+    }
   });
 });

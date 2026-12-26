@@ -8,10 +8,8 @@
  */
 
 import * as React from 'react';
-import {
-  unstable_useCacheRefresh as useCacheRefresh,
-  useTransition,
-} from 'react';
+import {useContext, useTransition} from 'react';
+import {InspectedElementContext} from './InspectedElementContext';
 import Button from '../Button';
 import ButtonIcon from '../ButtonIcon';
 import Store from '../../store';
@@ -36,7 +34,7 @@ export default function InspectedElementErrorsAndWarningsTree({
   inspectedElement,
   store,
 }: Props): React.Node {
-  const refresh = useCacheRefresh();
+  const {refresh} = useContext(InspectedElementContext);
 
   const [isErrorsTransitionPending, startClearErrorsTransition] =
     useTransition();
