@@ -254,6 +254,20 @@ export function inferReactivePlaces(fn: HIRFunction): void {
           hasReactiveInput ||= reactive;
         }
 
+        if (
+          value.kind === 'RegExpLiteral' &&
+          (value.flags.includes('g') || value.flags.includes('y'))
+        ) {
+          /**
+           * A RegExp literal with the global or sticky flag is stateful: its
+           * `lastIndex` is mutated by `test()`/`exec()`. We evaluate such
+           * literals fresh on every render (see mayAllocate), so anything that
+           * depends on the literal has to re-evaluate on every render too.
+           * Otherwise a memoized closure could keep using a stale instance.
+           */
+          hasReactiveInput = true;
+        }
+
         /**
          * Hooks and the 'use' operator are sources of reactivity because
          * they can access state (for hooks) or context (for hooks/use).

@@ -253,7 +253,13 @@ function mayAllocate(_env: Environment, instruction: Instruction): boolean {
     case 'MethodCall': {
       return instruction.lvalue.identifier.type.kind !== 'Primitive';
     }
-    case 'RegExpLiteral':
+    case 'RegExpLiteral': {
+      // Regexes with the global or sticky flag mutate their own `lastIndex`
+      // when used (eg `test()` or `exec()`). Memoizing such a literal across
+      // renders would leak that state from one render to the next, so we
+      // re-evaluate it like the original code would.
+      return !value.flags.includes('g') && !value.flags.includes('y');
+    }
     case 'PropertyStore':
     case 'ComputedStore':
     case 'ArrayExpression':
