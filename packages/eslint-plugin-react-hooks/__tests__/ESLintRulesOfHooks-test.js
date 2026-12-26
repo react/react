@@ -530,6 +530,32 @@ const allTests = {
     },
     {
       code: normalizeIndent`
+        function App({p, fallback}) {
+          try {
+            return use(p);
+          } finally {
+            cleanup();
+          }
+        }
+      `,
+    },
+    {
+      code: normalizeIndent`
+        function App({p, fallback}) {
+          let text = fallback;
+          try {
+            doSomething();
+          } catch (error) {
+            handleError(error);
+          } finally {
+            text = use(p);
+          }
+          return <Text text={text} />;
+        }
+      `,
+    },
+    {
+      code: normalizeIndent`
         function App() {
           const data = someCallback((x) => use(x));
           return <Child data={data} />
@@ -1678,6 +1704,44 @@ const allTests = {
             doSomething();
           } catch {
             use(p1);
+          }
+          use(p2);
+          return <div>App</div>;
+        }
+      `,
+      errors: [tryCatchUseError('use')],
+    },
+    {
+      code: normalizeIndent`
+        function App({p1, p2}) {
+          try {
+            try {
+              use(p1);
+            } finally {
+              cleanup();
+            }
+          } catch (error) {
+            console.error(error);
+          }
+          use(p2);
+          return <div>App</div>;
+        }
+      `,
+      errors: [tryCatchUseError('use')],
+    },
+    {
+      code: normalizeIndent`
+        function App({p1, p2}) {
+          try {
+            try {
+              doSomething();
+            } catch (error) {
+              console.error(error);
+            } finally {
+              use(p1);
+            }
+          } catch (error) {
+            console.error(error);
           }
           use(p2);
           return <div>App</div>;
