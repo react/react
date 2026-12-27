@@ -71,12 +71,26 @@ pub fn infer_reactive_places(
     // Key: (block_id, phi_idx, operand_idx), Value: should be reactive
     let mut phi_operand_reactive: FxHashMap<(BlockId, usize, usize), bool> = FxHashMap::default();
 
+    // Blocks that are reactively controlled because of exception handling.
+    // A `maybe-throw` terminal is a control split between its continuation and
+    // the catch handler. Whether execution takes one branch or the other can
+    // depend on reactive values, so blocks reached through such a split are
+    // also reactively controlled. Propagate this forward until fixpoint.
+    let mut exception_controlled_blocks: FxHashSet<BlockId> = FxHashSet::default();
+
     // Fixpoint iteration — compute reactive set
     loop {
+        let mut has_exception_control_changes = false;
         for block_id in &block_ids {
             let block = func.body.blocks.get(block_id).unwrap();
-            let has_reactive_control =
-                is_reactive_controlled_block(block.id, func, &post_dominators, &mut reactive_map);
+            let has_reactive_control = is_reactive_controlled_block(
+                block.id,
+                func,
+                &post_dominators,
+                &exception_controlled_blocks,
+                &mut reactive_map,
+            );
+            let mut block_has_reactive_instruction = false;
 
             // Process phi nodes
             let block = func.body.blocks.get(block_id).unwrap();
@@ -104,6 +118,7 @@ pub fn infer_reactive_places(
                             *pred,
                             func,
                             &post_dominators,
+                            &exception_controlled_blocks,
                             &mut reactive_map,
                         ) {
                             reactive_map.mark_reactive(phi.place.identifier);
@@ -158,6 +173,9 @@ pub fn infer_reactive_places(
                     _ => {}
                 }
 
+                block_has_reactive_instruction =
+                    block_has_reactive_instruction || has_reactive_input;
+
                 if has_reactive_input {
                     // Mark lvalues reactive (unless stable)
                     let lvalue_ids: Vec<IdentifierId> = visitors::each_instruction_lvalue(instr)
@@ -207,9 +225,27 @@ pub fn infer_reactive_places(
             for op in visitors::each_terminal_operand(&block.terminal) {
                 reactive_map.is_reactive(op.identifier);
             }
+
+            if let Terminal::MaybeThrow {
+                continuation,
+                handler,
+                ..
+            } = &block.terminal
+            {
+                if has_reactive_control || block_has_reactive_instruction {
+                    if exception_controlled_blocks.insert(*continuation) {
+                        has_exception_control_changes = true;
+                    }
+                    if let Some(handler) = handler {
+                        if exception_controlled_blocks.insert(*handler) {
+                            has_exception_control_changes = true;
+                        }
+                    }
+                }
+            }
         }
 
-        if !reactive_map.snapshot() {
+        if !reactive_map.snapshot() && !has_exception_control_changes {
             break;
         }
     }
@@ -373,8 +409,12 @@ fn is_reactive_controlled_block(
     block_id: BlockId,
     func: &HirFunction,
     post_dominators: &react_compiler_hir::dominator::PostDominator,
+    exception_controlled_blocks: &FxHashSet<BlockId>,
     reactive_map: &mut ReactivityMap,
 ) -> bool {
+    if exception_controlled_blocks.contains(&block_id) {
+        return true;
+    }
     let frontier = post_dominator_frontier(func, post_dominators, block_id);
     for frontier_block_id in &frontier {
         let control_block = func.body.blocks.get(frontier_block_id).unwrap();

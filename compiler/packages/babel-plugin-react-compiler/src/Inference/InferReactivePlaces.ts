@@ -7,6 +7,7 @@
 
 import {CompilerError} from '..';
 import {
+  BlockId,
   Effect,
   Environment,
   HIRFunction,
@@ -214,9 +215,25 @@ export function inferReactivePlaces(fn: HIRFunction): void {
     reactiveIdentifiers.isReactive(place),
   );
 
+  /*
+   * A `maybe-throw` terminal is a control split between its continuation and
+   * the catch handler. Whether execution takes one branch or the other can
+   * depend on reactive values (e.g. a property load on props or a call to a
+   * reactive function), so blocks reached through such a split are also
+   * reactively controlled. Propagate this forward until fixpoint.
+   */
+  const exceptionControlledBlocks = new Set<BlockId>();
+  const isReactivelyControlled = (blockId: BlockId): boolean =>
+    exceptionControlledBlocks.has(blockId) ||
+    isReactiveControlledBlock(blockId);
+
+  let hasExceptionControlChanges: boolean;
+  let hasReactiveChanges: boolean;
   do {
+    hasExceptionControlChanges = false;
     for (const [, block] of fn.body.blocks) {
-      let hasReactiveControl = isReactiveControlledBlock(block.id);
+      const hasReactiveControl = isReactivelyControlled(block.id);
+      let blockHasReactiveInstruction = false;
 
       for (const phi of block.phis) {
         if (reactiveIdentifiers.isReactive(phi.place)) {
@@ -234,7 +251,7 @@ export function inferReactivePlaces(fn: HIRFunction): void {
           reactiveIdentifiers.markReactive(phi.place);
         } else {
           for (const [pred] of phi.operands) {
-            if (isReactiveControlledBlock(pred)) {
+            if (isReactivelyControlled(pred)) {
               reactiveIdentifiers.markReactive(phi.place);
               break;
             }
@@ -274,6 +291,8 @@ export function inferReactivePlaces(fn: HIRFunction): void {
         ) {
           hasReactiveInput = true;
         }
+
+        blockHasReactiveInstruction ||= hasReactiveInput;
 
         if (hasReactiveInput) {
           for (const lvalue of eachInstructionLValue(instruction)) {
@@ -326,8 +345,24 @@ export function inferReactivePlaces(fn: HIRFunction): void {
       for (const operand of eachTerminalOperand(block.terminal)) {
         reactiveIdentifiers.isReactive(operand);
       }
+      if (
+        block.terminal.kind === 'maybe-throw' &&
+        (hasReactiveControl || blockHasReactiveInstruction)
+      ) {
+        const targets =
+          block.terminal.handler !== null
+            ? [block.terminal.continuation, block.terminal.handler]
+            : [block.terminal.continuation];
+        for (const target of targets) {
+          if (!exceptionControlledBlocks.has(target)) {
+            exceptionControlledBlocks.add(target);
+            hasExceptionControlChanges = true;
+          }
+        }
+      }
     }
-  } while (reactiveIdentifiers.snapshot());
+    hasReactiveChanges = reactiveIdentifiers.snapshot();
+  } while (hasExceptionControlChanges || hasReactiveChanges);
 
   function propagateReactivityToInnerFunctions(
     fn: HIRFunction,
