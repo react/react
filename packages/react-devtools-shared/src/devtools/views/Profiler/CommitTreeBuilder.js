@@ -260,7 +260,13 @@ function updateTree(
           }
 
           const parentNode = getClonedNode(parentID);
-          parentNode.children = parentNode.children.concat(id);
+          // Copy once on the first append if an earlier commit shares this list.
+          if (
+            parentNode.children === commitTree.nodes.get(parentID)?.children
+          ) {
+            parentNode.children = parentNode.children.slice();
+          }
+          parentNode.children.push(id);
 
           const {formattedDisplayName, hocDisplayNames, compiledWithForget} =
             parseElementDisplayNameFromBackend(displayName, type);

@@ -84,6 +84,15 @@ describe('commit tree', () => {
       );
     }
 
+    // Appending siblings must not change the cached children of earlier commits.
+    const parentID = commitTrees[0].nodes.get(rootID)?.children[0];
+    if (parentID == null) {
+      throw new Error('Expected a parent in the first commit');
+    }
+    expect(
+      commitTrees.map(tree => tree.nodes.get(parentID)?.children.length),
+    ).toEqual([1, 3, 2, 0]);
+
     expect(commitTrees[0].nodes.size).toBe(3); // <Root> + <Parent> + <Child>
     expect(commitTrees[1].nodes.size).toBe(5); // <Root> + <Parent> + <Child> x 3
     expect(commitTrees[2].nodes.size).toBe(4); // <Root> + <Parent> + <Child> x 2
