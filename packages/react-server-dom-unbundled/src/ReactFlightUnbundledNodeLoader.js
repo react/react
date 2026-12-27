@@ -725,7 +725,7 @@ async function transformModuleIfNeeded(
   let sourceMap = null;
   if (sourceMappingURL) {
     const sourceMapResult = await loader(
-      sourceMappingURL,
+      new URL(sourceMappingURL, url).href,
       // $FlowFixMe[incompatible-type]
       {
         format: 'json',
