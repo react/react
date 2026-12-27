@@ -24,8 +24,7 @@ import type {
 } from 'react-devtools-shared/src/frontend/types';
 
 import noop from 'shared/noop';
-
-const hasOwnProperty = Object.prototype.hasOwnProperty;
+import hasOwnProperty from 'shared/hasOwnProperty';
 
 export const meta = {
   inspectable: Symbol('inspectable') as symbol,
