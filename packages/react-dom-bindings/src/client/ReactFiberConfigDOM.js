@@ -95,6 +95,7 @@ import {
 import {hydrateInput} from './ReactDOMInput';
 import {hydrateTextarea} from './ReactDOMTextarea';
 import {hydrateSelect} from './ReactDOMSelect';
+import {updateValueIfChanged} from './inputValueTracking';
 import {getSelectionInformation, restoreSelection} from './ReactInputSelection';
 import setTextContent from './setTextContent';
 import {
@@ -7007,5 +7008,8 @@ export type FormInstance = HTMLFormElement;
 export function resetFormInstance(form: FormInstance): void {
   ReactBrowserEventEmitterSetEnabled(true);
   form.reset();
+  for (let i = 0; i < form.elements.length; i++) {
+    updateValueIfChanged((form.elements[i]: any));
+  }
   ReactBrowserEventEmitterSetEnabled(false);
 }
