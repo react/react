@@ -18,7 +18,7 @@ use react_compiler_hir::object_shape::HookKind;
 use react_compiler_hir::visitors;
 use react_compiler_hir::{
     ArrayPatternElement, BlockId, BlockKind, HirFunction, IdentifierId, InstructionKind,
-    InstructionValue, ObjectPropertyOrSpread, Pattern,
+    InstructionValue, ObjectPropertyOrSpread, Pattern, Terminal,
 };
 
 /// Implements dead-code elimination, eliminating instructions whose values are unused.
@@ -34,24 +34,28 @@ pub fn dead_code_elimination(func: &mut HirFunction, env: &Environment) {
     // Collect instructions to rewrite (two-phase: collect then apply to avoid borrow conflicts)
     let mut instructions_to_rewrite: Vec<react_compiler_hir::InstructionId> = Vec::new();
 
-    for (_block_id, block) in &mut func.body.blocks {
-        // Remove unused phi nodes
-        block
-            .phis
-            .retain(|phi| is_id_or_name_used(&state, &env.identifiers, phi.place.identifier));
+    let block_ids: Vec<BlockId> = func.body.blocks.keys().copied().collect();
+    for block_id in block_ids {
+        {
+            let block = func.body.blocks.get_mut(&block_id).unwrap();
+            // Remove unused phi nodes
+            block
+                .phis
+                .retain(|phi| is_id_or_name_used(&state, &env.identifiers, phi.place.identifier));
 
-        // Remove instructions with unused lvalues
-        block.instructions.retain(|instr_id| {
-            let instr = &func.instructions[instr_id.0 as usize];
-            is_id_or_name_used(&state, &env.identifiers, instr.lvalue.identifier)
-        });
+            // Remove instructions with unused lvalues
+            let instructions = &func.instructions;
+            block.instructions.retain(|instr_id| {
+                let instr = &instructions[instr_id.0 as usize];
+                is_id_or_name_used(&state, &env.identifiers, instr.lvalue.identifier)
+            });
+        }
 
         // Collect instructions that need rewriting (not the block value)
-        let retained_count = block.instructions.len();
+        let retained_count = func.body.blocks[&block_id].instructions.len();
         for i in 0..retained_count {
-            let is_block_value = block.kind != BlockKind::Block && i == retained_count - 1;
-            if !is_block_value {
-                instructions_to_rewrite.push(block.instructions[i]);
+            if !is_value_block_result(func, block_id, i) {
+                instructions_to_rewrite.push(func.body.blocks[&block_id].instructions[i]);
             }
         }
     }
@@ -136,20 +140,22 @@ fn find_referenced_identifiers(func: &HirFunction, env: &Environment) -> State {
         size = state.count();
 
         for &block_id in &reversed_block_ids {
-            let block = &func.body.blocks[&block_id];
+            let instr_count = {
+                let block = &func.body.blocks[&block_id];
 
-            // Mark terminal operands
-            for place in visitors::each_terminal_operand(&block.terminal) {
-                reference(&mut state, &env.identifiers, place.identifier);
-            }
+                // Mark terminal operands
+                for place in visitors::each_terminal_operand(&block.terminal) {
+                    reference(&mut state, &env.identifiers, place.identifier);
+                }
+                block.instructions.len()
+            };
 
             // Process instructions in reverse order
-            let instr_count = block.instructions.len();
             for i in (0..instr_count).rev() {
+                let is_block_value = is_value_block_result(func, block_id, i);
+                let block = &func.body.blocks[&block_id];
                 let instr_id = block.instructions[i];
                 let instr = &func.instructions[instr_id.0 as usize];
-
-                let is_block_value = block.kind != BlockKind::Block && i == instr_count - 1;
 
                 if is_block_value {
                     // Last instr of a value block is never eligible for pruning
@@ -179,6 +185,7 @@ fn find_referenced_identifiers(func: &HirFunction, env: &Environment) -> State {
             }
 
             // Mark phi operands if phi result is used
+            let block = &func.body.blocks[&block_id];
             for phi in &block.phis {
                 if is_id_or_name_used(&state, &env.identifiers, phi.place.identifier) {
                     for (_pred, operand) in &phi.operands {
@@ -407,6 +414,29 @@ fn pruneable_value(value: &InstructionValue, state: &State, env: &Environment) -
             true
         }
     }
+}
+
+/// Returns true when this instruction produces the value of its block.
+///
+/// Try/catch lowering inserts a maybe-throw after each instruction, so a value
+/// block is often split into one instruction per block. Those intermediate
+/// instructions are not the block result unless the continuation is the empty
+/// goto that exits the value block.
+fn is_value_block_result(func: &HirFunction, block_id: BlockId, instruction_index: usize) -> bool {
+    let block = &func.body.blocks[&block_id];
+    if block.kind == BlockKind::Block || instruction_index != block.instructions.len() - 1 {
+        return false;
+    }
+    if let Terminal::MaybeThrow { continuation, .. } = &block.terminal {
+        if let Some(continuation_block) = func.body.blocks.get(continuation) {
+            let continuation_is_exit = continuation_block.instructions.is_empty()
+                && matches!(continuation_block.terminal, Terminal::Goto { .. });
+            if !continuation_is_exit {
+                return false;
+            }
+        }
+    }
+    true
 }
 
 /// Check if the CFG has any back edges (indicating loops).
