@@ -6,6 +6,7 @@
  */
 
 import {
+  BasicBlock,
   BlockId,
   Environment,
   getHookKind,
@@ -52,9 +53,7 @@ export function deadCodeElimination(fn: HIRFunction): void {
     );
     // Rewrite retained instructions
     for (let i = 0; i < block.instructions.length; i++) {
-      const isBlockValue =
-        block.kind !== 'block' && i === block.instructions.length - 1;
-      if (!isBlockValue) {
+      if (!isValueBlockResult(fn, block, i)) {
         rewriteInstruction(block.instructions[i], state);
       }
     }
@@ -111,6 +110,42 @@ class State {
   }
 }
 
+/**
+ * Returns true when this instruction produces the value of its block.
+ *
+ * Try/catch lowering inserts a maybe-throw after each instruction, so a value
+ * block is often split into one instruction per block. Those intermediate
+ * instructions are not the block result unless the continuation is the empty
+ * goto that exits the value block. Treating every split instruction as a block
+ * result keeps unused constants alive, and optional chaining codegen then sees
+ * a SequenceExpression instead of a call or member expression.
+ */
+function isValueBlockResult(
+  fn: HIRFunction,
+  block: BasicBlock,
+  instructionIndex: number,
+): boolean {
+  if (
+    block.kind === 'block' ||
+    instructionIndex !== block.instructions.length - 1
+  ) {
+    return false;
+  }
+  if (block.terminal.kind === 'maybe-throw') {
+    const continuation = fn.body.blocks.get(block.terminal.continuation);
+    if (
+      continuation != null &&
+      !(
+        continuation.instructions.length === 0 &&
+        continuation.terminal.kind === 'goto'
+      )
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
 function findReferencedIdentifiers(fn: HIRFunction): State {
   /*
    * If there are no back-edges the algorithm can terminate after a single iteration
@@ -135,8 +170,7 @@ function findReferencedIdentifiers(fn: HIRFunction): State {
 
       for (let i = block.instructions.length - 1; i >= 0; i--) {
         const instr = block.instructions[i]!;
-        const isBlockValue =
-          block.kind !== 'block' && i === block.instructions.length - 1;
+        const isBlockValue = isValueBlockResult(fn, block, i);
 
         if (isBlockValue) {
           /**
