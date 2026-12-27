@@ -82,9 +82,7 @@ export function findProgramSuppressions(
   flowSuppressions: boolean,
 ): Array<SuppressionRange> {
   const suppressionRanges: Array<SuppressionRange> = [];
-  let disableComment: t.Comment | null = null;
-  let enableComment: t.Comment | null = null;
-  let source: SuppressionSource | null = null;
+  let openRange: SuppressionRange | null = null;
 
   let disableNextLinePattern: RegExp | null = null;
   let disablePattern: RegExp | null = null;
@@ -107,52 +105,58 @@ export function findProgramSuppressions(
       continue;
     }
 
+    // Single-comment suppressions have their enable at the same comment.
+    // These can appear inside an open block without altering that block.
     if (
-      /*
-       * If we're already within a CommentBlock, we should not restart the range prematurely for a
-       * CommentLine within the block.
-       */
-      disableComment == null &&
       disableNextLinePattern != null &&
       disableNextLinePattern.test(comment.value)
     ) {
-      disableComment = comment;
-      enableComment = comment;
-      source = 'Eslint';
-    }
-
-    if (
-      flowSuppressions &&
-      disableComment == null &&
-      flowSuppressionPattern.test(comment.value)
-    ) {
-      disableComment = comment;
-      enableComment = comment;
-      source = 'Flow';
-    }
-
-    if (disablePattern != null && disablePattern.test(comment.value)) {
-      disableComment = comment;
-      source = 'Eslint';
-    }
-
-    if (
-      enablePattern != null &&
-      enablePattern.test(comment.value) &&
-      source === 'Eslint'
-    ) {
-      enableComment = comment;
-    }
-
-    if (disableComment != null && source != null) {
       suppressionRanges.push({
-        disableComment: disableComment,
-        enableComment: enableComment,
-        source,
+        disableComment: comment,
+        enableComment: comment,
+        source: 'Eslint',
       });
-      disableComment = null;
-      enableComment = null;
-      source = null;
+      continue;
+    }
+
+    if (flowSuppressions && flowSuppressionPattern.test(comment.value)) {
+      suppressionRanges.push({
+        disableComment: comment,
+        enableComment: comment,
+        source: 'Flow',
+      });
+      continue;
+    }
+
+    // Open a block suppression if none is already open, so a nested disable
+    // comment does not discard the original range. Record it immediately to
+    // preserve comment ordering relative to single-comment suppressions, and
+    // fill in its end when the matching enable comment is seen.
+    if (
+      openRange == null &&
+      disablePattern != null &&
+      disablePattern.test(comment.value)
+    ) {
+      openRange = {
+        disableComment: comment,
+        enableComment: null,
+        source: 'Eslint',
+      };
+      suppressionRanges.push(openRange);
+      continue;
+    }
+
+    // Close the open block at its matching enable comment. If no enable
+    // comment is ever seen, enableComment stays null and the range applies to
+    // the rest of the file.
+    if (
+      openRange != null &&
+      openRange.source === 'Eslint' &&
+      enablePattern != null &&
+      enablePattern.test(comment.value)
+    ) {
+      openRange.enableComment = comment;
+      openRange = null;
     }
   }
   return suppressionRanges;
