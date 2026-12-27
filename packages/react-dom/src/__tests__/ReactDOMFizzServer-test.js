@@ -4625,12 +4625,17 @@ describe('ReactDOMFizzServer', () => {
       );
     });
 
-    it('hydrates a head script without claiming an importMap script with a nonce', async () => {
+    it('hydrates a script followed by an app import map without claiming the importMap script', async () => {
       await hydrateAndUnmountHeadScript(
-        <script id="app-script" type="application/json">
-          {'{"ok":true}'}
-        </script>,
-        {importMap, nonce: 'R4nd0m'},
+        <>
+          <script id="app-script" type="application/json">
+            {'{"ok":true}'}
+          </script>
+          <script type="importmap">
+            {'{"imports":{"bar":"./path/to/bar.js"}}'}
+          </script>
+        </>,
+        {importMap},
       );
     });
 

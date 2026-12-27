@@ -4182,7 +4182,8 @@ export function canHydrateInstance(
             anyProps.type !== 'importmap'
           ) {
             // Fizz writes the `importMap` option into the head outside the React tree, ahead of
-            // the app's head children. Only an import map the app renders can hydrate against it.
+            // the app's head children. If the app also renders an import map, it can still claim
+            // this one.
             break;
           }
           const srcAttr = element.getAttribute('src');
