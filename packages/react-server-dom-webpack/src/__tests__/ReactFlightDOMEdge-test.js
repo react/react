@@ -3245,6 +3245,30 @@ describe('ReactFlightDOMEdge', () => {
     expect(accessed).toEqual(['a', 'c']);
   });
 
+  it('closes the stream when a previous render detached a typed array', async () => {
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      return;
+    }
+
+    // Larger than VIEW_SIZE so the first render transfers the buffer.
+    const bytes = new Uint8Array(10000);
+    const onError = jest.fn();
+    const render = () =>
+      serverAct(() =>
+        ReactServerDOMServer.renderToReadableStream({bytes}, webpackMap, {
+          onError,
+        }),
+      );
+
+    await readByteLength(await render());
+    expect(bytes.buffer.detached).toBe(true);
+    expect(onError).not.toHaveBeenCalled();
+
+    const stream = await render();
+    expect(onError).toHaveBeenCalledTimes(1);
+    await readByteLength(stream);
+  });
+
   it('consumes a typed array that spans its whole buffer', async () => {
     // Larger than VIEW_SIZE in ReactServerStreamConfigEdge, so that the chunk
     // is written to the destination instead of being copied into React's

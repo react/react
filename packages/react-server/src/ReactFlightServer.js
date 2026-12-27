@@ -4425,9 +4425,10 @@ function serializeTypedArray(
   tag: string,
   typedArray: $ArrayBufferView,
 ): string {
-  request.pendingChunks++;
   const bufferId = request.nextChunkId++;
   emitTypedArrayChunk(request, bufferId, tag, typedArray, false);
+  // Reading a detached buffer can throw before any chunks are queued.
+  request.pendingChunks++;
   return serializeByValueID(bufferId);
 }
 
