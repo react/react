@@ -226,8 +226,14 @@ fn may_allocate(value: &InstructionValue, lvalue_type_is_primitive: bool) -> boo
         | InstructionValue::CallExpression { .. }
         | InstructionValue::MethodCall { .. } => !lvalue_type_is_primitive,
 
-        InstructionValue::RegExpLiteral { .. }
-        | InstructionValue::PropertyStore { .. }
+        InstructionValue::RegExpLiteral { flags, .. } => {
+            // Regexes with the global or sticky flag mutate their own `lastIndex`
+            // when used (e.g. `test()` or `exec()`). Memoizing such a literal across
+            // renders would leak that state from one render to the next, so we
+            // re-evaluate it like the original code would.
+            !flags.contains('g') && !flags.contains('y')
+        }
+        InstructionValue::PropertyStore { .. }
         | InstructionValue::ComputedStore { .. }
         | InstructionValue::ArrayExpression { .. }
         | InstructionValue::JsxExpression { .. }

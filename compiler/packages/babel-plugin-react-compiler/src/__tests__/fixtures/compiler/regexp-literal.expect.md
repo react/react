@@ -20,35 +20,37 @@ function Component(props) {
 ```javascript
 import { c as _c } from "react/compiler-runtime";
 function Component(props) {
-  const $ = _c(4);
+  const $ = _c(6);
+  const pattern = /foo/g;
   let t0;
   let value;
-  if ($[0] === Symbol.for("react.memo_cache_sentinel")) {
-    const pattern = /foo/g;
+  if ($[0] !== pattern) {
     value = makeValue();
     t0 = pattern.test(value);
-    $[0] = t0;
-    $[1] = value;
+    $[0] = pattern;
+    $[1] = t0;
+    $[2] = value;
   } else {
-    t0 = $[0];
-    value = $[1];
+    t0 = $[1];
+    value = $[2];
   }
   if (t0) {
     let t1;
-    if ($[2] === Symbol.for("react.memo_cache_sentinel")) {
+    if ($[3] !== value) {
       t1 = <div>{value}</div>;
-      $[2] = t1;
+      $[3] = value;
+      $[4] = t1;
     } else {
-      t1 = $[2];
+      t1 = $[4];
     }
     return t1;
   }
   let t1;
-  if ($[3] === Symbol.for("react.memo_cache_sentinel")) {
+  if ($[5] === Symbol.for("react.memo_cache_sentinel")) {
     t1 = <div>Default</div>;
-    $[3] = t1;
+    $[5] = t1;
   } else {
-    t1 = $[3];
+    t1 = $[5];
   }
   return t1;
 }
