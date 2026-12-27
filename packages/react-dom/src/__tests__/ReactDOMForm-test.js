@@ -1647,6 +1647,54 @@ describe('ReactDOMForm', () => {
     expect(inputRef.current.value).toEqual('0');
   });
 
+  it('should fire onChange after an automatic form reset', async () => {
+    const formRef = React.createRef();
+    const inputRef = React.createRef();
+    const onChange = jest.fn();
+    const setUntrackedValue = Object.getOwnPropertyDescriptor(
+      HTMLInputElement.prototype,
+      'value',
+    ).set;
+
+    const root = ReactDOMClient.createRoot(container);
+    await act(() =>
+      root.render(
+        <form
+          ref={formRef}
+          action={async () => {
+            await getText('Wait');
+          }}>
+          <input
+            ref={inputRef}
+            type="text"
+            defaultValue="Initial"
+            onChange={onChange}
+          />
+        </form>,
+      ),
+    );
+
+    setUntrackedValue.call(inputRef.current, 'Updated');
+    await act(() => {
+      inputRef.current.dispatchEvent(
+        new Event('input', {bubbles: true, cancelable: true}),
+      );
+    });
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    await submit(formRef.current);
+    await act(() => resolveText('Wait'));
+    expect(inputRef.current.value).toBe('Initial');
+
+    setUntrackedValue.call(inputRef.current, 'Updated');
+    await act(() => {
+      inputRef.current.dispatchEvent(
+        new Event('input', {bubbles: true, cancelable: true}),
+      );
+    });
+    expect(onChange).toHaveBeenCalledTimes(2);
+  });
+
   it('requestFormReset schedules a form reset after transition completes', async () => {
     // This is the same as the previous test, except the form is updated with
     // a userspace action instead of a built-in form action.
