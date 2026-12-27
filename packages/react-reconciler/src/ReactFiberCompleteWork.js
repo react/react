@@ -1152,13 +1152,6 @@ function completeWork(
         }
       }
 
-      if (enableTransitionTracing) {
-        popRootMarkerInstance(workInProgress);
-      }
-
-      popRootTransition(workInProgress, fiberRoot, renderLanes);
-      popHostContainer(workInProgress);
-      popTopLevelLegacyContextObject(workInProgress);
       if (fiberRoot.pendingContext) {
         fiberRoot.context = fiberRoot.pendingContext;
         fiberRoot.pendingContext = null;
@@ -1198,6 +1191,16 @@ function completeWork(
         }
       }
       updateHostContainer(current, workInProgress);
+      // Pop root contexts after `updateHostContainer` so that if completing
+      // the root container throws, `panicOnRootError` can unwind them cleanly
+      // without double-popping.
+      if (enableTransitionTracing) {
+        popRootMarkerInstance(workInProgress);
+      }
+
+      popRootTransition(workInProgress, fiberRoot, renderLanes);
+      popHostContainer(workInProgress);
+      popTopLevelLegacyContextObject(workInProgress);
       bubbleProperties(workInProgress);
       if (enableTransitionTracing) {
         if ((workInProgress.subtreeFlags & Visibility) !== NoFlags) {
@@ -1675,11 +1678,13 @@ function completeWork(
       return null;
     }
     case HostPortal:
-      popHostContainer(workInProgress);
       updateHostContainer(current, workInProgress);
       if (current === null) {
         preparePortalMount(workInProgress.stateNode.containerInfo);
       }
+      // Pop after the host config calls above. If one of them throws, unwinding
+      // this fiber pops the container.
+      popHostContainer(workInProgress);
       workInProgress.flags |= PortalStatic;
       bubbleProperties(workInProgress);
       return null;
