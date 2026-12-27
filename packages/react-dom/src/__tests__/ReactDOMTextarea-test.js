@@ -124,6 +124,30 @@ describe('ReactDOMTextarea', () => {
     expect(node.value).toBe('foobar');
   });
 
+  it('only assigns defaultValue if it changes', async () => {
+    const container = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    await act(() => {
+      root.render(<textarea defaultValue="a" />);
+    });
+
+    const node = container.firstChild;
+    node.value = 'edited';
+    const setDefaultValue = jest.spyOn(node, 'defaultValue', 'set');
+
+    await act(() => {
+      root.render(<textarea defaultValue="a" title="updated" />);
+    });
+    expect(setDefaultValue).not.toHaveBeenCalled();
+
+    await act(() => {
+      root.render(<textarea defaultValue="b" title="updated" />);
+    });
+    expect(setDefaultValue).toHaveBeenCalledTimes(1);
+    expect(node.defaultValue).toBe('b');
+    expect(node.value).toBe('edited');
+  });
+
   it('should set defaultValue', async () => {
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
