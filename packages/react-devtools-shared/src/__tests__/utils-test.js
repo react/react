@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +628,37 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should truncate long strings like other preview types', () => {
+      const longString = 'a'.repeat(1000);
+      const preview = formatDataForPreview(longString, false);
+      expect(preview).toBe(`"${'a'.repeat(50)}…"`);
+      expect(preview.length).toBeLessThan(60);
+    });
+
+    it('should not truncate short strings', () => {
+      expect(formatDataForPreview('hello', false)).toBe('"hello"');
+    });
+
+    it('should truncate long string values inside object previews', () => {
+      const preview = formatDataForPreview({text: 'b'.repeat(1000)}, true);
+      expect(preview.startsWith('{text: "')).toBe(true);
+      expect(preview.endsWith('…}')).toBe(true);
+      expect(preview.length).toBeLessThan(60);
+      expect(preview).not.toContain('b'.repeat(100));
+    });
+
+    it('should show iterable size for custom iterables without a size property', () => {
+      const iterable = {
+        [Symbol.iterator]: function* () {
+          yield 1;
+          yield 2;
+        },
+      };
+      expect(formatDataForPreview(iterable, false)).toBe('Object(2)');
     });
   });
 });
