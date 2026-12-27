@@ -51,11 +51,19 @@ async function createWebSocketStream(url) {
   return {readable, writable};
 }
 
+async function registerDebugRequestId() {
+  const res = await fetch('http://localhost:3001/debug-channel/register', {
+    method: 'POST',
+  });
+  const {requestId} = await res.json();
+  return requestId;
+}
+
 let updateRoot;
 async function callServer(id, args) {
   let response;
   if (process.env.NODE_ENV === 'development') {
-    const requestId = crypto.randomUUID();
+    const requestId = await registerDebugRequestId();
     const debugChannel = await createWebSocketStream(
       `ws://localhost:3001/debug-channel?id=${requestId}`
     );
@@ -108,7 +116,7 @@ function Shell({data}) {
 async function hydrateApp() {
   let response;
   if (process.env.NODE_ENV === 'development') {
-    const requestId = crypto.randomUUID();
+    const requestId = await registerDebugRequestId();
     const debugChannel = await createWebSocketStream(
       `ws://localhost:3001/debug-channel?id=${requestId}`
     );
