@@ -981,7 +981,7 @@ export function formatDataForPreview(
       }
       return `${truncateForDisplay(data.name)}() {}`;
     case 'string':
-      return `"${data}"`;
+      return `"${truncateForDisplay(data)}"`;
     case 'bigint':
       return truncateForDisplay(data.toString() + 'n');
     case 'regexp':
@@ -1099,6 +1099,7 @@ export function formatDataForPreview(
         // This project uses @babel/plugin-transform-spread in "loose" mode which only works with Array values.
         // Other types (e.g. typed arrays, Sets) will not spread correctly.
         const array = Array.from(data);
+        const size = typeof data.size === 'number' ? data.size : array.length;
 
         let formatted = '';
         for (let i = 0; i < array.length; i++) {
@@ -1127,9 +1128,11 @@ export function formatDataForPreview(
           }
         }
 
-        return `${name}(${data.size}) {${truncateForDisplay(formatted)}}`;
+        return `${name}(${size}) {${truncateForDisplay(formatted)}}`;
       } else {
-        return `${name}(${data.size})`;
+        const size =
+          typeof data.size === 'number' ? data.size : Array.from(data).length;
+        return `${name}(${size})`;
       }
     case 'opaque_iterator': {
       return data[Symbol.toStringTag];
