@@ -24,6 +24,7 @@ import type {
 } from 'react-devtools-shared/src/frontend/types';
 
 import noop from 'shared/noop';
+import hasOwnProperty from 'shared/hasOwnProperty';
 
 export const meta = {
   inspectable: Symbol('inspectable') as symbol,
@@ -695,7 +696,7 @@ export function hydrate(
     const length = path.length;
     const last = path[length - 1];
     const parent = getInObject(object, path.slice(0, length - 1));
-    if (!parent || !parent.hasOwnProperty(last)) {
+    if (!parent || !hasOwnProperty.call(parent, last)) {
       return;
     }
 
@@ -730,7 +731,7 @@ export function hydrate(
     const length = path.length;
     const last = path[length - 1];
     const parent = getInObject(object, path.slice(0, length - 1));
-    if (!parent || !parent.hasOwnProperty(last)) {
+    if (!parent || !hasOwnProperty.call(parent, last)) {
       return;
     }
 
