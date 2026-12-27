@@ -83,10 +83,10 @@ export function updateTextarea(
       return;
     }
   }
-  if (defaultValue != null) {
-    node.defaultValue = toString(getToStringValue(defaultValue));
-  } else {
-    node.defaultValue = '';
+  const newDefaultValue =
+    defaultValue != null ? toString(getToStringValue(defaultValue)) : '';
+  if (node.defaultValue !== newDefaultValue) {
+    node.defaultValue = newDefaultValue;
   }
 }
 
