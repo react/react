@@ -1415,11 +1415,7 @@ function pushStringAttribute(
     typeof value !== 'boolean'
   ) {
     target.push(
-      attributeSeparator,
-      stringToChunk(name),
-      attributeAssign,
-      stringToChunk(escapeTextForBrowser(value)),
-      attributeEnd,
+      stringToChunk(' ' + name + '="' + escapeTextForBrowser(value) + '"'),
     );
   }
 }
@@ -1952,11 +1948,9 @@ function pushAttribute(
           }
         }
         target.push(
-          attributeSeparator,
-          stringToChunk(attributeName),
-          attributeAssign,
-          stringToChunk(escapeTextForBrowser(value)),
-          attributeEnd,
+          stringToChunk(
+            ' ' + attributeName + '="' + escapeTextForBrowser(value) + '"',
+          ),
         );
       }
   }
