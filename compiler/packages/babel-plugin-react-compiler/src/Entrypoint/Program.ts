@@ -45,6 +45,7 @@ export type CompilerPass = {
   filename: string | null;
   comments: Array<t.CommentBlock | t.CommentLine>;
   code: string | null;
+  isJest?: boolean;
 };
 export const OPT_IN_DIRECTIVES = new Set(['use forget', 'use memo']);
 export const OPT_OUT_DIRECTIVES = new Set(['use no forget', 'use no memo']);
@@ -587,6 +588,34 @@ function findFunctionsToCompile(
          * can reference `this` which is unsafe for compilation
          */
         node.skip();
+      },
+
+      CallExpression(path: NodePath<t.CallExpression>) {
+        if (pass.isJest !== true) {
+          return;
+        }
+        const callee = path.get('callee');
+        if (
+          !callee.isMemberExpression() ||
+          callee.node.computed ||
+          !callee.get('property').isIdentifier({name: 'mock'})
+        ) {
+          return;
+        }
+        const object = callee.get('object');
+        if (
+          object.isIdentifier() &&
+          ((object.node.name === 'jest' &&
+            object.scope.getBinding('jest') === undefined) ||
+            object.referencesImport('@jest/globals', 'jest'))
+        ) {
+          /*
+           * Jest hoists mock factories and rejects references to module bindings.
+           * Compiling their components can introduce both runtime imports and
+           * outlined helpers outside the factory, so preserve the factory as-is.
+           */
+          path.skip();
+        }
       },
 
       FunctionDeclaration: traverseFunction,
