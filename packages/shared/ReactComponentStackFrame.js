@@ -62,11 +62,9 @@ export function describeDebugInfoFrame(
 }
 
 let reentry = false;
-let componentFrameCache;
-if (__DEV__) {
-  const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
-  componentFrameCache = new PossiblyWeakMap<Function, string>();
-}
+const PossiblyWeakMap = typeof WeakMap === 'function' ? WeakMap : Map;
+const componentFrameCache: WeakMap<Function, string> | Map<Function, string> =
+  new PossiblyWeakMap();
 
 /**
  * Leverages native browser/VM stack frames to get proper details (e.g.
@@ -88,11 +86,9 @@ export function describeNativeComponentFrame(
     return '';
   }
 
-  if (__DEV__) {
-    const frame = componentFrameCache.get(fn);
-    if (frame !== undefined) {
-      return frame;
-    }
+  const cachedFrame = componentFrameCache.get(fn);
+  if (cachedFrame !== undefined) {
+    return cachedFrame;
   }
 
   reentry = true;
@@ -291,10 +287,8 @@ export function describeNativeComponentFrame(
                   frame = frame.replace('<anonymous>', fn.displayName);
                 }
 
-                if (__DEV__) {
-                  if (typeof fn === 'function') {
-                    componentFrameCache.set(fn, frame);
-                  }
+                if (typeof fn === 'function') {
+                  componentFrameCache.set(fn, frame);
                 }
                 // Return the line we found.
                 return frame;
@@ -316,10 +310,8 @@ export function describeNativeComponentFrame(
   // Fallback to just using the name if we couldn't make it throw.
   const name = fn ? fn.displayName || fn.name : '';
   const syntheticFrame = name ? describeBuiltInComponentFrame(name) : '';
-  if (__DEV__) {
-    if (typeof fn === 'function') {
-      componentFrameCache.set(fn, syntheticFrame);
-    }
+  if (typeof fn === 'function') {
+    componentFrameCache.set(fn, syntheticFrame);
   }
   return syntheticFrame;
 }
