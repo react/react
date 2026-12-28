@@ -5840,72 +5840,35 @@ fn lower_function_declaration(
     };
     let fn_place = lower_value_to_temporary(builder, fn_value)?;
 
-    // Resolve the binding for the function name and store. TS resolves the id
-    // via Babel's `path.scope.getBinding(name)`, which starts at the function's
-    // OWN scope: a body-level local that shadows the function's name resolves
-    // to that inner binding — storing the function into the shadow while
-    // references elsewhere resolve to the hoisted binding in the parent scope.
-    // This is a known TS quirk that we reproduce for parity (see
-    // todo-repro-named-function-with-shadowed-local-same-name). Fall back to
-    // node-based resolution when the scope walk fails (degraded scope info,
-    // e.g. synthetic scopes, or backends that split function-body scopes).
+    // Resolve the binding for the function name and store.
     if let Some(ref name) = func_name {
         if let Some(id_node) = &func_decl.id {
             let start = id_node.base.start.unwrap_or(0);
             let ident_loc = convert_base_loc(&id_node.base);
-            let scope_binding = builder.get_function_declaration_binding(function_scope, name);
-            let mut is_context = false;
-            let binding = match scope_binding {
-                Some(binding_id) => {
-                    is_context = builder.is_context_binding(binding_id);
-                    let binding_kind = crate::convert_binding_kind(
-                        &builder.scope_info().bindings[binding_id.0 as usize].kind,
-                    );
-                    let identifier =
-                        builder.resolve_binding_with_loc(name, binding_id, ident_loc.clone())?;
-                    VariableBinding::Identifier {
-                        identifier,
-                        binding_kind,
-                    }
+            let mut binding =
+                builder.resolve_identifier(name, start, ident_loc.clone(), id_node.base.node_id)?;
+            if matches!(&binding, VariableBinding::Global { .. }) {
+                // For function redeclarations (e.g., `function x() {} function x() {}`),
+                // the redeclaration's identifier may not be in ref_node_id_to_binding
+                // (OXC/SWC don't map constant violations). Retry using the first
+                // declaration's node_id from the scope chain.
+                let fallback = {
+                    let si = builder.scope_info();
+                    let scope_id = si
+                        .resolve_scope_for_node(func_decl.base.node_id)
+                        .unwrap_or(si.program_scope);
+                    si.get_binding(scope_id, name).map(|bid| {
+                        let b = &si.bindings[bid.0 as usize];
+                        (b.declaration_start.unwrap_or(0), b.declaration_node_id)
+                    })
+                };
+                if let Some((ds, ds_node_id)) = fallback {
+                    binding =
+                        builder.resolve_identifier(name, ds, ident_loc.clone(), ds_node_id)?;
                 }
-                None => {
-                    let mut binding = builder.resolve_identifier(
-                        name,
-                        start,
-                        ident_loc.clone(),
-                        id_node.base.node_id,
-                    )?;
-                    if matches!(&binding, VariableBinding::Global { .. }) {
-                        // For function redeclarations (e.g., `function x() {} function x() {}`),
-                        // the redeclaration's identifier may not be in ref_node_id_to_binding
-                        // (OXC/SWC don't map constant violations). Retry using the first
-                        // declaration's node_id from the scope chain.
-                        let fallback = {
-                            let si = builder.scope_info();
-                            let scope_id = si
-                                .resolve_scope_for_node(func_decl.base.node_id)
-                                .unwrap_or(si.program_scope);
-                            si.get_binding(scope_id, name).map(|bid| {
-                                let b = &si.bindings[bid.0 as usize];
-                                (b.declaration_start.unwrap_or(0), b.declaration_node_id)
-                            })
-                        };
-                        if let Some((ds, ds_node_id)) = fallback {
-                            binding = builder.resolve_identifier(
-                                name,
-                                ds,
-                                ident_loc.clone(),
-                                ds_node_id,
-                            )?;
-                        }
-                    }
-                    if matches!(&binding, VariableBinding::Identifier { .. }) {
-                        is_context =
-                            builder.is_context_identifier(name, start, id_node.base.node_id);
-                    }
-                    binding
-                }
-            };
+            }
+            let is_context = matches!(&binding, VariableBinding::Identifier { .. })
+                && builder.is_context_identifier(name, start, id_node.base.node_id);
             match binding {
                 VariableBinding::Identifier { identifier, .. } => {
                     // Don't override the identifier's declaration loc here.
