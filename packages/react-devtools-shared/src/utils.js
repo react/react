@@ -9,6 +9,7 @@
 
 import LRU from 'lru-cache';
 import {
+  REACT_ACTIVITY_TYPE,
   REACT_CONSUMER_TYPE,
   REACT_CONTEXT_TYPE,
   REACT_FORWARD_REF_TYPE,
@@ -851,6 +852,7 @@ function typeOfWithLegacyElementSymbol(object: any): mixed {
           case REACT_STRICT_MODE_TYPE:
           case REACT_SUSPENSE_TYPE:
           case REACT_SUSPENSE_LIST_TYPE:
+          case REACT_ACTIVITY_TYPE:
           case REACT_VIEW_TRANSITION_TYPE:
             return type;
           default:
@@ -906,6 +908,8 @@ export function getDisplayNameForReactElement(
       return 'Suspense';
     case REACT_SUSPENSE_LIST_TYPE:
       return 'SuspenseList';
+    case REACT_ACTIVITY_TYPE:
+      return 'Activity';
     case REACT_VIEW_TRANSITION_TYPE:
       return 'ViewTransition';
     case REACT_TRACING_MARKER_TYPE:

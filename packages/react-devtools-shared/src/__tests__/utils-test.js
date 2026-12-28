@@ -27,6 +27,7 @@ import {
   parseStackTrace,
 } from 'react-devtools-shared/src/backend/utils/parseStackTrace';
 import {
+  REACT_ACTIVITY_TYPE as Activity,
   REACT_SUSPENSE_LIST_TYPE as SuspenseList,
   REACT_STRICT_MODE_TYPE as StrictMode,
 } from 'shared/ReactSymbols';
@@ -132,6 +133,12 @@ describe('utils', () => {
     it('should return correct display name for an element with a type of SuspenseList', () => {
       const element = createElement(SuspenseList);
       expect(getDisplayNameForReactElement(element)).toEqual('SuspenseList');
+    });
+
+    // @reactVersion >= 16.0
+    it('should return correct display name for an element with a type of Activity', () => {
+      const element = createElement(Activity);
+      expect(getDisplayNameForReactElement(element)).toEqual('Activity');
     });
 
     // @reactVersion >= 16.0
