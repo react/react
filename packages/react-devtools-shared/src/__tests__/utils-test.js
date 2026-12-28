@@ -227,6 +227,35 @@ describe('utils', () => {
         formatConsoleArgumentsToSingleString('%o', Object.create(null)),
       ).toEqual('%o [object Object]');
     });
+
+    it('should gracefully handle Symbol types in substitutions', () => {
+      expect(formatConsoleArgumentsToSingleString('%s', Symbol('a'))).toEqual(
+        'Symbol(a)',
+      );
+      expect(
+        formatConsoleArgumentsToSingleString(
+          '%d %i %f',
+          Symbol('a'),
+          Symbol('b'),
+          Symbol('c'),
+        ),
+      ).toEqual('NaN NaN NaN');
+    });
+
+    it('should gracefully handle objects with no prototype in substitutions', () => {
+      const object = Object.create(null);
+      expect(formatConsoleArgumentsToSingleString('%s', object)).toEqual(
+        '[object Object]',
+      );
+      expect(
+        formatConsoleArgumentsToSingleString(
+          '%d %i %f',
+          object,
+          object,
+          object,
+        ),
+      ).toEqual('NaN NaN NaN');
+    });
   });
 
   describe('formatWithStyles', () => {
