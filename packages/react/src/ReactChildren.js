@@ -38,12 +38,18 @@ const SUBSEPARATOR = ':';
  * @param {string} key to be escaped.
  * @return {string} the escaped key.
  */
+const escapeRegex = /[=:]/g;
+const escaperLookup = {
+  '=': '=0',
+  ':': '=2',
+};
+
 function escape(key: string): string {
-  const escapeRegex = /[=:]/g;
-  const escaperLookup = {
-    '=': '=0',
-    ':': '=2',
-  };
+  // Most keys contain neither character. Avoid the regex replace, and
+  // reallocating the regex and lookup table, in that case.
+  if (key.indexOf('=') === -1 && key.indexOf(':') === -1) {
+    return '$' + key;
+  }
   const escapedString = key.replace(escapeRegex, function (match) {
     // $FlowFixMe[invalid-computed-prop]
     return escaperLookup[match];
@@ -61,6 +67,9 @@ let didWarnAboutMaps = false;
 
 const userProvidedKeyEscapeRegex = /\/+/g;
 function escapeUserProvidedKey(text: string): string {
+  if (text.indexOf('/') === -1) {
+    return text;
+  }
   return text.replace(userProvidedKeyEscapeRegex, '$&/');
 }
 
