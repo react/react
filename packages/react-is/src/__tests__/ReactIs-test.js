@@ -179,6 +179,10 @@ describe('ReactIs', () => {
     expect(ReactIs.isSuspense(<div />)).toBe(false);
   });
 
+  it('should identify activity', () => {
+    expect(ReactIs.typeOf(<React.Activity />)).toBe(React.Activity);
+  });
+
   // @gate enableSuspenseList
   it('should identify suspense list', () => {
     expect(ReactIs.isValidElementType(SuspenseList)).toBe(true);
