@@ -201,7 +201,15 @@ export default class HIRBuilder {
     path: NodePath<t.Identifier | t.JSXIdentifier>,
   ): Binding | null {
     const originalName = path.node.name;
-    const binding = path.scope.getBinding(originalName);
+    /*
+     * A function declaration's name is bound in the scope that contains the
+     * declaration. The function's own scope may have a param or local with the
+     * same name.
+     */
+    const scope = path.parentPath?.isFunctionDeclaration({id: path.node})
+      ? path.parentPath.scope.parent
+      : path.scope;
+    const binding = scope.getBinding(originalName);
     if (binding == null) {
       return null;
     }

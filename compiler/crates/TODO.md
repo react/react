@@ -38,10 +38,6 @@ asserting the TS-specific output.
 - `error.todo-jsx-intrinsic-tag-matches-local-binding.js` — SWC pipeline
 	emits a Todo bailout (`[hoisting] EnterSSA: Expected identifier to be
 	defined before being used`) that the Babel path does not.
-- `error.todo-repro-named-function-with-shadowed-local-same-name.js` —
-	Babel errors; SWC compiles.
-- `new-mutability/error.todo-repro-named-function-with-shadowed-local-same-name.js`
-	— same as above with the new mutation-aliasing model enabled.
 - `error.todo-rust-as-expression-assignment-target.tsx` — Babel errors;
 	SWC compiles.
 - `fbt/error.todo-locally-require-fbt.js` — Babel emits the
