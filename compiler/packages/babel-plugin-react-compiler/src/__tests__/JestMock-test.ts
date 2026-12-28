@@ -108,3 +108,43 @@ it('keeps standalone compilation of mock factories unchanged', () => {
   );
   expect(output).toContain('const $ = _c(');
 });
+
+it.each([
+  ["import * as JestGlobals from '@jest/globals';", 'JestGlobals.jest'],
+  ['', "jest.unmock('./Other')"],
+  [
+    "import {jest as testJest} from '@jest/globals';",
+    "testJest.mock('./Other', () => ({}))",
+  ],
+  [
+    "import * as JestGlobals from '@jest/globals';",
+    'JestGlobals.jest.disableAutomock()',
+  ],
+])('preserves hoisted factories for %s %s', (imports, receiver) => {
+  const output = compile(`
+    ${imports}
+    ${receiver}.mock('./Button', () => {
+      const Button = props => <button>{props.label}</button>;
+      return {Button};
+    });
+  `);
+  expect(output).not.toContain('react/compiler-runtime');
+  expect(() => hoist(output)).not.toThrow();
+});
+
+it.each([
+  "import * as JestGlobals from './other-globals';",
+  'const JestGlobals = {jest: {mock: (_name, factory) => factory()}};',
+])('compiles factories on unrelated namespace objects: %s', imports => {
+  const output = compile(`
+    ${imports}
+    JestGlobals.jest.mock('./Button', () => {
+      function Button(props) {
+        'use memo';
+        return <button>{props.label}</button>;
+      }
+      return {Button};
+    });
+  `);
+  expect(output).toContain('const $ = _c(');
+});

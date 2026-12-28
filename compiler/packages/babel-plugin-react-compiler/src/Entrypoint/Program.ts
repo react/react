@@ -602,13 +602,7 @@ function findFunctionsToCompile(
         ) {
           return;
         }
-        const object = callee.get('object');
-        if (
-          object.isIdentifier() &&
-          ((object.node.name === 'jest' &&
-            object.scope.getBinding('jest') === undefined) ||
-            object.referencesImport('@jest/globals', 'jest'))
-        ) {
+        if (isJestReceiver(callee.get('object'))) {
           /*
            * Jest hoists mock factories and rejects references to module bindings.
            * Compiling their components can introduce both runtime imports and
@@ -631,6 +625,39 @@ function findFunctionsToCompile(
     },
   );
   return queue;
+}
+
+function isJestReceiver(path: NodePath): boolean {
+  if (
+    (path.isIdentifier({name: 'jest'}) && !path.scope.hasBinding('jest')) ||
+    path.referencesImport('@jest/globals', 'jest')
+  ) {
+    return true;
+  }
+  if (path.isMemberExpression() && !path.node.computed) {
+    return (
+      path.get('property').isIdentifier({name: 'jest'}) &&
+      path.get('object').referencesImport('@jest/globals', '*')
+    );
+  }
+  if (path.isCallExpression()) {
+    const callee = path.get('callee');
+    if (callee.isMemberExpression() && !callee.node.computed) {
+      const property = callee.get('property');
+      return (
+        property.isIdentifier() &&
+        [
+          'mock',
+          'unmock',
+          'deepUnmock',
+          'enableAutomock',
+          'disableAutomock',
+        ].includes(property.node.name) &&
+        isJestReceiver(callee.get('object'))
+      );
+    }
+  }
+  return false;
 }
 
 /**
