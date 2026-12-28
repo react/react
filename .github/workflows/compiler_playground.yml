@@ -40,6 +40,9 @@ jobs:
             **/node_modules
           key: compiler-and-playground-node_modules-v6-${{ runner.arch }}-${{ runner.os }}-${{ hashFiles('.nvmrc', 'compiler/**/yarn.lock') }}
       - run: yarn install --frozen-lockfile
+        env:
+          # Avoid ETXTBSY when Yarn Classic writes its temporary executable.
+          CHILD_CONCURRENCY: 1
         if: steps.node_modules.outputs.cache-hit != 'true'
         working-directory: compiler
       - run: yarn install --frozen-lockfile
