@@ -37,17 +37,25 @@ function useValueDeclaredAfterCapture(n) {
   }, [n]);
 }
 
+function useValueCapturedByItsInitializer(n) {
+  return useCallback(() => {
+    const id = setInterval(() => clearInterval(id), n);
+  }, [n]);
+}
+
 function Component({n}) {
   const fib = useRecursiveFunction(n);
   const isEven = useMutuallyRecursiveFunctions(n);
   const plusOne = useFunctionDeclaredAfterUse(n);
   const doubled = useValueDeclaredAfterCapture(n);
+  const startTimer = useValueCapturedByItsInitializer(n);
   return (
     <Stringify
       fib={fib}
       isEven={isEven()}
       plusOne={plusOne}
       doubled={doubled}
+      startTimer={startTimer}
     />
   );
 }
