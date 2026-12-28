@@ -41,6 +41,15 @@
 import {checkHtmlStringCoercion} from 'shared/CheckStringCoercion';
 
 const matchHtmlRegExp = /["'&<>]/;
+const matchHtmlRegExpGlobal = /["'&<>]/g;
+
+const htmlEscapes = {
+  '"': '&quot;',
+  '&': '&amp;',
+  "'": '&#x27;',
+  '<': '&lt;',
+  '>': '&gt;',
+};
 
 /**
  * Escapes special characters and HTML entities in a given html string.
@@ -61,12 +70,44 @@ function escapeHtml(string: string) {
     return str;
   }
 
+  const firstIndex = match.index;
+
+  if (str.length - firstIndex > 96) {
+    // The char-by-char loop below costs O(n) even when escapes are rare.
+    // For a long tail, probe the distance to the second escape: if escapes
+    // are sparse, jump between them with the regexp engine instead. Dense
+    // escapes keep the loop, which is faster per escape.
+    const re = matchHtmlRegExpGlobal;
+    re.lastIndex = firstIndex + 1;
+    let next = re.exec(str);
+
+    if (next === null) {
+      return (
+        str.slice(0, firstIndex) +
+        htmlEscapes[str[firstIndex]] +
+        str.slice(firstIndex + 1)
+      );
+    }
+
+    if (next.index - firstIndex > 32) {
+      let html = str.slice(0, firstIndex) + htmlEscapes[str[firstIndex]];
+      let lastIndex = firstIndex + 1;
+
+      do {
+        html += str.slice(lastIndex, next.index) + htmlEscapes[next[0]];
+        lastIndex = next.index + 1;
+      } while ((next = re.exec(str)) !== null);
+
+      return html + str.slice(lastIndex);
+    }
+  }
+
   let escape;
   let html = '';
   let index;
   let lastIndex = 0;
 
-  for (index = match.index; index < str.length; index++) {
+  for (index = firstIndex; index < str.length; index++) {
     switch (str.charCodeAt(index)) {
       case 34: // "
         escape = '&quot;';
