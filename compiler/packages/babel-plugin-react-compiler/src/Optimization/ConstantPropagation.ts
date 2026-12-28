@@ -234,6 +234,14 @@ function evaluateInstruction(
       return value;
     }
     case 'LoadGlobal': {
+      if (value.binding.kind === 'ModuleLocal') {
+        /*
+         * Module-local bindings can be reassigned later in the function
+         * or externally, so a load captures a snapshot rather than a
+         * constant.
+         */
+        return null;
+      }
       return value;
     }
     case 'ComputedLoad': {
