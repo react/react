@@ -92,7 +92,7 @@ jobs:
     if: ${{ github.event_name == 'workflow_dispatch' && vars.DISABLE_DISCORD_NOTIFICATIONS != 'true' }}
     runs-on: ubuntu-latest
     steps:
-      - uses: tsickert/discord-webhook@86dc739f3f165f16dadc5666051c367efa1692f4
+      - uses: tsickert/discord-webhook@b217a69502f52803de774ded2b1ab7c282e99645 # v7.0.0
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           embed-author-name: ${{ github.event.sender.login }}
@@ -126,24 +126,25 @@ jobs:
       # Always check out the commit the workflow file itself was loaded from.
       # Crucially, no user-supplied ref is accepted, since this job runs in a
       # protected environment.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # Using modern Node.js that ships with NPM supporting trusted publishing
-          node-version: "24"
+          node-version-file: '.nvmrc'
       # scripts/release is the only thing this job actually needs to run —
       # publish.js and prepare-release-from-ci.js both live there and use its
       # own node_modules. Cache is owned by this workflow (this is the only
       # consumer), so on a miss we install and save.
       - name: Restore cached scripts/release node_modules
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: release_node_modules
         with:
           path: scripts/release/node_modules
           key: release-scripts-node_modules-v1-${{ runner.arch }}-${{ runner.os }}-${{ hashFiles('.nvmrc', 'scripts/release/yarn.lock') }}
-      - run: yarn --cwd scripts/release install --frozen-lockfile
+      - run: yarn install --frozen-lockfile
+        working-directory: scripts/release
         if: steps.release_node_modules.outputs.cache-hit != 'true'
 
       # ----- stable (semver) — either @latest or @backport -----
@@ -207,7 +208,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Discord Webhook Action
-        uses: tsickert/discord-webhook@86dc739f3f165f16dadc5666051c367efa1692f4
+        uses: tsickert/discord-webhook@b217a69502f52803de774ded2b1ab7c282e99645 # v7.0.0
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
           embed-author-name: "GitHub Actions"
