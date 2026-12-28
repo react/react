@@ -775,7 +775,7 @@ fn read(constants: &Constants, place: &Place) -> Option<Constant> {
 /// Check if a string is a valid JavaScript identifier.
 /// Supports Unicode identifier characters per ECMAScript spec (ID_Start / ID_Continue).
 /// Rejects JS reserved words (matching Babel's `isValidIdentifier` default behavior).
-fn is_valid_identifier(s: &str) -> bool {
+pub(crate) fn is_valid_identifier(s: &str) -> bool {
     if s.is_empty() {
         return false;
     }
@@ -792,7 +792,7 @@ fn is_valid_identifier(s: &str) -> bool {
 
 /// JS reserved words that cannot be used as identifiers.
 /// Includes keywords, future reserved words, and strict mode reserved words.
-fn is_reserved_word(s: &str) -> bool {
+pub(crate) fn is_reserved_word(s: &str) -> bool {
     matches!(
         s,
         "break"

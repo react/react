@@ -5,6 +5,7 @@
  * LICENSE file in the root directory of this source tree.
  */
 
+import * as t from '@babel/types';
 import invariant from 'invariant';
 import {Environment} from '../HIR';
 import {
@@ -25,9 +26,11 @@ import {
   Place,
   promoteTemporary,
   promoteTemporaryJsxTag,
+  ValidatedIdentifier,
 } from '../HIR/HIR';
 import {createTemporaryPlace} from '../HIR/HIRBuilder';
 import {printIdentifier} from '../HIR/PrintHIR';
+import {isReservedWord} from '../Utils/Keyword';
 import {deadCodeElimination} from './DeadCodeElimination';
 import {assertExhaustive} from '../Utils/utils';
 
@@ -471,6 +474,24 @@ function createOldToNewPropsMapping(
   oldProps: Array<OutlinedJsxAttribute>,
 ): Map<IdentifierId, OutlinedJsxAttribute> {
   const oldToNewProps = new Map();
+  const propNames = new Set(oldProps.map(prop => prop.newName));
+
+  /*
+   * JSX allows prop names such as `aria-label` that cannot name the local the
+   * prop is destructured into.
+   */
+  function generateBindingName(propName: string): ValidatedIdentifier {
+    if (t.isValidIdentifier(propName) || isReservedWord(propName)) {
+      // Reserved words are rejected here, which skips compiling the function
+      return makeIdentifierName(propName);
+    }
+    let bindingName = env.generateGloballyUniqueIdentifierName(propName);
+    while (propNames.has(bindingName.value)) {
+      bindingName = env.generateGloballyUniqueIdentifierName(propName);
+    }
+    env.programContext.addNewReference(bindingName.value);
+    return bindingName;
+  }
 
   for (const oldProp of oldProps) {
     // Do not read key prop in the outlined component
@@ -482,7 +503,7 @@ function createOldToNewPropsMapping(
       ...oldProp,
       place: createTemporaryPlace(env, GeneratedSource),
     };
-    newProp.place.identifier.name = makeIdentifierName(oldProp.newName);
+    newProp.place.identifier.name = generateBindingName(oldProp.newName);
     oldToNewProps.set(oldProp.place.identifier.id, newProp);
   }
 
