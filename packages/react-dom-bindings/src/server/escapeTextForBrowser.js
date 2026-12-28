@@ -71,6 +71,9 @@ function escapeHtml(string: string) {
   }
 
   const firstIndex = match.index;
+  let denseStart = firstIndex;
+  let denseHtml = '';
+  let denseLastIndex = 0;
 
   if (str.length - firstIndex > 96) {
     // The char-by-char loop below costs O(n) even when escapes are rare.
@@ -92,22 +95,35 @@ function escapeHtml(string: string) {
     if (next.index - firstIndex > 32) {
       let html = str.slice(0, firstIndex) + htmlEscapes[str[firstIndex]];
       let lastIndex = firstIndex + 1;
+      let prevIndex = firstIndex;
 
       do {
+        if (next.index - prevIndex <= 32) {
+          // Escapes turned dense after a sparse start. Hand the rest of
+          // the string to the char-by-char loop below, which is faster
+          // per escape than RegExp.exec.
+          denseStart = next.index;
+          denseHtml = html;
+          denseLastIndex = lastIndex;
+          break;
+        }
         html += str.slice(lastIndex, next.index) + htmlEscapes[next[0]];
         lastIndex = next.index + 1;
+        prevIndex = next.index;
       } while ((next = re.exec(str)) !== null);
 
-      return html + str.slice(lastIndex);
+      if (next === null) {
+        return html + str.slice(lastIndex);
+      }
     }
   }
 
   let escape;
-  let html = '';
+  let html = denseHtml;
   let index;
-  let lastIndex = 0;
+  let lastIndex = denseLastIndex;
 
-  for (index = firstIndex; index < str.length; index++) {
+  for (index = denseStart; index < str.length; index++) {
     switch (str.charCodeAt(index)) {
       case 34: // "
         escape = '&quot;';
