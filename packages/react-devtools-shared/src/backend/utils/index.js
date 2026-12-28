@@ -203,21 +203,16 @@ export function formatConsoleArgumentsToSingleString(
           // than becoming 'undefined' or 'NaN'.
           return match;
         }
-        let arg = args.shift();
+        const arg = safeToString(args.shift());
         switch (flag) {
-          case 's':
-            // $FlowFixMe[unsafe-addition]
-            arg += '';
-            break;
           case 'd':
           case 'i':
-            arg = parseInt(arg, 10).toString();
-            break;
+            return parseInt(arg, 10).toString();
           case 'f':
-            arg = parseFloat(arg).toString();
-            break;
+            return parseFloat(arg).toString();
+          default:
+            return arg;
         }
-        return arg;
       });
     }
   }

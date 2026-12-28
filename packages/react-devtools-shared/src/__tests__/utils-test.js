@@ -210,6 +210,24 @@ describe('utils', () => {
       );
     });
 
+    it('should safely substitute Symbols and objects with no prototype', () => {
+      expect(
+        formatConsoleArgumentsToSingleString(
+          '%s %s',
+          Symbol('a'),
+          Object.create(null),
+        ),
+      ).toEqual('Symbol(a) [object Object]');
+    });
+
+    it('should format non-numeric substitutions as NaN', () => {
+      [Symbol('a'), Object.create(null)].forEach(value => {
+        expect(
+          formatConsoleArgumentsToSingleString('%d %i %f', value, value, value),
+        ).toEqual('NaN NaN NaN');
+      });
+    });
+
     it('should gracefully handle Symbol types', () => {
       expect(
         formatConsoleArgumentsToSingleString(Symbol('a'), 'b', Symbol('c')),
