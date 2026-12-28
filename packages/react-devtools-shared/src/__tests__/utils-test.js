@@ -12,6 +12,7 @@ import {
   getDisplayNameForReactElement,
   isPlainObject,
   printOperationsArray,
+  unionOfTwoArrays,
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
 import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
@@ -366,6 +367,23 @@ describe('utils', () => {
 
     it('should return true for objects with no prototype', () => {
       expect(isPlainObject(Object.create(null))).toBe(true);
+    });
+  });
+
+  describe('unionOfTwoArrays', () => {
+    it('should return the union without duplicates', () => {
+      expect(unionOfTwoArrays([], [])).toEqual([]);
+      expect(unionOfTwoArrays([1, 2], [2, 3])).toEqual([1, 2, 3]);
+      expect(unionOfTwoArrays([1], [2, 2, 3, 3])).toEqual([1, 2, 3]);
+      expect(unionOfTwoArrays([1, 2], [2, 2])).toEqual([1, 2]);
+    });
+
+    it('should not mutate the input arrays', () => {
+      const a = [1, 2];
+      const b = [2, 3, 3];
+      expect(unionOfTwoArrays(a, b)).toEqual([1, 2, 3]);
+      expect(a).toEqual([1, 2]);
+      expect(b).toEqual([2, 3, 3]);
     });
   });
 
