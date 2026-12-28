@@ -17,9 +17,9 @@ export const enableProfilerNestedUpdatePhase: boolean = __PROFILE__;
 export const enableComponentPerformanceTrack: boolean = true;
 export const enablePerformanceIssueReporting: boolean = false;
 export const enableUpdaterTracking: boolean = false;
-export const enableLegacyCache: boolean = __EXPERIMENTAL__;
 export const enableAsyncIterableChildren: boolean = false;
 export const enableFlightWeakThenables: boolean = false;
+export const enableFlightTee: boolean = false;
 export const enableFlightObjectReferences: boolean = false;
 export const enableFlightLedgers: boolean = false;
 export const enableTaint: boolean = true;
@@ -50,7 +50,7 @@ export const enableFizzExternalRuntime: boolean = true;
 export const alwaysThrottleRetries: boolean = true;
 
 export const passChildrenWhenCloningPersistedNodes: boolean = false;
-export const disableClientCache: boolean = true;
+export const disableClientCache: boolean = !__EXPERIMENTAL__;
 
 export const enableInfiniteRenderLoopDetection: boolean = false;
 export const enableInfiniteRenderLoopDetectionForceThrow: boolean = false;
@@ -61,7 +61,6 @@ export const enableYieldingBeforePassive: boolean = true;
 export const enableThrottledScheduling: boolean = false;
 export const enableViewTransition: boolean = true;
 export const enableViewTransitionParentEnterExit = __EXPERIMENTAL__;
-export const enableViewTransitionForPersistenceMode: boolean = false;
 export const enableGestureTransition: boolean = false;
 export const enableScrollEndPolyfill: boolean = true;
 export const enableSuspenseyImages: boolean = false;
@@ -69,6 +68,7 @@ export const enableFizzBlockingRender: boolean = true;
 export const enableSrcObject: boolean = false;
 export const enableHydrationChangeEvent: boolean = false;
 export const enableDefaultTransitionIndicator: boolean = false;
+export const enableSuspenseThrottleConfig: boolean = false;
 export const ownerStackLimit = 1e4;
 
 export const enableInternalInstanceMap: boolean = false;
