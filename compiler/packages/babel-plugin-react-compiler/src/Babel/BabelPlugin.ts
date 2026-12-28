@@ -68,6 +68,7 @@ export default function BabelPluginReactCompiler(
               filename: pass.filename ?? null,
               comments: pass.file.ast.comments ?? [],
               code: pass.file.code,
+              isJest: pass.file.opts.caller?.name === 'babel-jest',
             });
             if (ENABLE_REACT_COMPILER_TIMINGS === true) {
               performance.mark(`${filename}:end`, {

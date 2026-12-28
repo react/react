@@ -45,6 +45,7 @@ export type CompilerPass = {
   filename: string | null;
   comments: Array<t.CommentBlock | t.CommentLine>;
   code: string | null;
+  isJest?: boolean;
 };
 export const OPT_IN_DIRECTIVES = new Set(['use forget', 'use memo']);
 export const OPT_OUT_DIRECTIVES = new Set(['use no forget', 'use no memo']);
@@ -589,6 +590,28 @@ function findFunctionsToCompile(
         node.skip();
       },
 
+      CallExpression(path: NodePath<t.CallExpression>) {
+        if (pass.isJest !== true) {
+          return;
+        }
+        const callee = path.get('callee');
+        if (
+          !callee.isMemberExpression() ||
+          callee.node.computed ||
+          !callee.get('property').isIdentifier({name: 'mock'})
+        ) {
+          return;
+        }
+        if (isJestReceiver(callee.get('object'))) {
+          /*
+           * Jest hoists mock factories and rejects references to module bindings.
+           * Compiling their components can introduce both runtime imports and
+           * outlined helpers outside the factory, so preserve the factory as-is.
+           */
+          path.skip();
+        }
+      },
+
       FunctionDeclaration: traverseFunction,
 
       FunctionExpression: traverseFunction,
@@ -602,6 +625,39 @@ function findFunctionsToCompile(
     },
   );
   return queue;
+}
+
+function isJestReceiver(path: NodePath): boolean {
+  if (
+    (path.isIdentifier({name: 'jest'}) && !path.scope.hasBinding('jest')) ||
+    path.referencesImport('@jest/globals', 'jest')
+  ) {
+    return true;
+  }
+  if (path.isMemberExpression() && !path.node.computed) {
+    return (
+      path.get('property').isIdentifier({name: 'jest'}) &&
+      path.get('object').referencesImport('@jest/globals', '*')
+    );
+  }
+  if (path.isCallExpression()) {
+    const callee = path.get('callee');
+    if (callee.isMemberExpression() && !callee.node.computed) {
+      const property = callee.get('property');
+      return (
+        property.isIdentifier() &&
+        [
+          'mock',
+          'unmock',
+          'deepUnmock',
+          'enableAutomock',
+          'disableAutomock',
+        ].includes(property.node.name) &&
+        isJestReceiver(callee.get('object'))
+      );
+    }
+  }
+  return false;
 }
 
 /**
