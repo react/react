@@ -578,6 +578,57 @@ describe('ReactDOMFizzStaticNode', () => {
       jest.useFakeTimers();
     });
 
+    it('describes each component once when many errors read their componentStack', async () => {
+      const promise = new Promise(() => {});
+      const controller = new AbortController();
+      const componentStacks = [];
+      let calls = 0;
+
+      function Wrapper(props) {
+        // Not destructured, so the call that finds the stack frame, which passes
+        // no props, gets here too.
+        calls++;
+        return props.children;
+      }
+
+      function Hole() {
+        return React.use(promise);
+      }
+
+      const resultPromise = ReactDOMFizzStatic.prerenderToNodeStream(
+        <Wrapper>
+          <Suspense fallback="Loading">
+            <Hole />
+          </Suspense>
+          <Suspense fallback="Loading">
+            <Hole />
+          </Suspense>
+          <Suspense fallback="Loading">
+            <Hole />
+          </Suspense>
+        </Wrapper>,
+        {
+          signal: controller.signal,
+          onError(error, errorInfo) {
+            componentStacks.push(
+              normalizeCodeLocInfo(errorInfo.componentStack),
+            );
+          },
+        },
+      );
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(calls).toBe(1);
+
+      controller.abort(new Error('abort reason'));
+      await resultPromise;
+
+      expect(componentStacks.length).toBe(3);
+      expect(componentStacks[0]).toContain('in Wrapper');
+      expect(new Set(componentStacks).size).toBe(1);
+      // One render, and one call to find the component's stack frame.
+      expect(calls).toBe(2);
+    });
+
     it('includes the suspended call site when aborting in the same rendering task', async () => {
       const promise = new Promise(() => {});
       const controller = new AbortController();
