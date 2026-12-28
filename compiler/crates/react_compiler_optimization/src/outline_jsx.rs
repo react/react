@@ -20,6 +20,8 @@ use react_compiler_hir::{
     ReturnVariant, Terminal,
 };
 
+use crate::constant_propagation::{is_reserved_word, is_valid_identifier};
+
 /// Outline JSX expressions in inner functions into separate outlined components.
 ///
 /// Ported from TS `outlineJSX` in `Optimization/OutlineJsx.ts`.
@@ -591,11 +593,29 @@ fn emit_updated_jsx(
     new_instrs
 }
 
+/// JSX allows prop names such as `aria-label` that cannot name the local the
+/// prop is destructured into.
+fn generate_binding_name(
+    env: &mut Environment,
+    prop_names: &FxHashSet<&str>,
+    prop_name: &str,
+) -> String {
+    if is_valid_identifier(prop_name) || is_reserved_word(prop_name) {
+        return prop_name.to_string();
+    }
+    let mut binding_name = env.generate_globally_unique_identifier_name(Some(prop_name));
+    while prop_names.contains(binding_name.as_str()) {
+        binding_name = env.generate_globally_unique_identifier_name(Some(prop_name));
+    }
+    binding_name
+}
+
 fn create_old_to_new_props_mapping(
     env: &mut Environment,
     old_props: &[OutlinedJsxAttribute],
 ) -> IndexMap<IdentifierId, OutlinedJsxAttribute, FxBuildHasher> {
     let mut old_to_new = IndexMap::default();
+    let prop_names: FxHashSet<&str> = old_props.iter().map(|p| p.new_name.as_str()).collect();
 
     for old_prop in old_props {
         if old_prop.original_name == "key" {
@@ -603,8 +623,8 @@ fn create_old_to_new_props_mapping(
         }
 
         let new_id = env.next_identifier_id();
-        env.identifiers[new_id.0 as usize].name =
-            Some(IdentifierName::Named(old_prop.new_name.clone()));
+        let binding_name = generate_binding_name(env, &prop_names, &old_prop.new_name);
+        env.identifiers[new_id.0 as usize].name = Some(IdentifierName::Named(binding_name));
 
         let new_place = Place {
             identifier: new_id,
