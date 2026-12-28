@@ -6049,6 +6049,8 @@ body {
       function App({url}) {
         ReactDOM.preconnect(url);
         ReactDOM.preconnect(url);
+        ReactDOM.preconnect(url, {});
+        ReactDOM.preconnect(url, {crossOrigin: undefined});
         ReactDOM.preconnect(url, {crossOrigin: true});
         ReactDOM.preconnect(url, {crossOrigin: ''});
         ReactDOM.preconnect(url, {crossOrigin: 'anonymous'});

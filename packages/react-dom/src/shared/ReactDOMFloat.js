@@ -67,7 +67,11 @@ export function preconnect(href: string, options?: ?PreconnectOptions) {
         'ReactDOM.preconnect(): Expected the `options` argument (second) to be an object but encountered %s instead. The only supported option at this time is `crossOrigin` which accepts a string.',
         getValueDescriptorExpectingEnumForWarning(options),
       );
-    } else if (options != null && typeof options.crossOrigin !== 'string') {
+    } else if (
+      options != null &&
+      options.crossOrigin !== undefined &&
+      typeof options.crossOrigin !== 'string'
+    ) {
       console.error(
         'ReactDOM.preconnect(): Expected the `crossOrigin` option (second argument) to be a string but encountered %s instead. Try removing this option or passing a string value instead.',
         getValueDescriptorExpectingObjectForWarning(options.crossOrigin),
