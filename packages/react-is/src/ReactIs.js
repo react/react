@@ -10,6 +10,7 @@
 'use strict';
 
 import {
+  REACT_ACTIVITY_TYPE,
   REACT_CONTEXT_TYPE,
   REACT_ELEMENT_TYPE,
   REACT_FORWARD_REF_TYPE,
@@ -50,6 +51,7 @@ export function typeOf(object: any): mixed {
           case REACT_STRICT_MODE_TYPE:
           case REACT_SUSPENSE_TYPE:
           case REACT_SUSPENSE_LIST_TYPE:
+          case REACT_ACTIVITY_TYPE:
           case REACT_VIEW_TRANSITION_TYPE:
             return type;
           default:
