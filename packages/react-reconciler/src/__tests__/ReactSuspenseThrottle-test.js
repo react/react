@@ -517,6 +517,31 @@ describe('ReactSuspenseThrottle', () => {
     expect(root).toMatchRenderedOutput('ABO2O2 (more)');
   });
 
+  it('does not throttle a reveal inside a hidden tree', async () => {
+    advanceTimers(300);
+    const root = ReactNoop.createRoot();
+    root.render(
+      <React.Activity mode="hidden">
+        <Suspense
+          fallback={
+            <span>
+              <Text text="Loading..." />
+            </span>
+          }>
+          <span>
+            <AsyncText text="A" />
+          </span>
+        </Suspense>
+      </React.Activity>,
+    );
+    await waitForAll(['Suspend! [A]', 'Loading...']);
+    expect(root).toMatchRenderedOutput(<span hidden={true}>Loading...</span>);
+
+    resolveText('A');
+    await waitForAll(['A']);
+    expect(root).toMatchRenderedOutput(<span hidden={true}>A</span>);
+  });
+
   // @gate enableSuspenseThrottleConfig || !__DEV__
   it('warns about an invalid throttle prop when the boundary renders', async () => {
     const root = ReactNoop.createRoot();
