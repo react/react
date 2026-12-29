@@ -633,6 +633,45 @@ describe('ReactDOMEventListener', () => {
     }
   });
 
+  [false, true].forEach(hydrate => {
+    const phase = hydrate ? 'hydration' : 'mount';
+    it(`should dispatch load and error for track elements after ${phase}`, async () => {
+      const container = document.createElement('div');
+      const events = [];
+      const tree = (
+        <video
+          onLoad={() => events.push('video load')}
+          onError={() => events.push('video error')}>
+          <track
+            onLoad={() => events.push('track load')}
+            onError={() => events.push('track error')}
+          />
+        </video>
+      );
+
+      await act(() => {
+        if (hydrate) {
+          container.innerHTML = ReactDOMServer.renderToString(tree);
+          ReactDOMClient.hydrateRoot(container, tree);
+        } else {
+          ReactDOMClient.createRoot(container).render(tree);
+        }
+      });
+
+      const track = container.querySelector('track');
+      await act(() => {
+        track.dispatchEvent(new Event('load', {bubbles: false}));
+        track.dispatchEvent(new Event('error', {bubbles: false}));
+      });
+      expect(events).toEqual([
+        'track load',
+        'video load',
+        'track error',
+        'video error',
+      ]);
+    });
+  });
+
   // Unlike browsers, we delegate media events.
   // (This doesn't make a lot of sense but it would be a breaking change not to.)
   it('should delegate media events even without a direct listener', async () => {

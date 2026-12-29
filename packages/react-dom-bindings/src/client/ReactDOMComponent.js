@@ -1400,6 +1400,7 @@ export function setInitialProperties(
     }
     case 'embed':
     case 'source':
+    case 'track':
     case 'link': {
       // These are void elements that also need delegated events.
       listenToNonDelegatedEvent('error', domElement);
@@ -1414,7 +1415,6 @@ export function setInitialProperties(
     case 'keygen':
     case 'meta':
     case 'param':
-    case 'track':
     case 'wbr':
     case 'menuitem': {
       // Void elements
@@ -3173,6 +3173,7 @@ export function hydrateProperties(
       break;
     case 'img':
     case 'image':
+    case 'track':
     case 'link':
       // We listen to these events in case to ensure emulated bubble
       // listeners still fire for error and load events.
