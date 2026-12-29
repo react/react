@@ -1814,6 +1814,15 @@ function computeSignatureForInstruction(
     case 'NewExpression':
     case 'CallExpression':
     case 'MethodCall': {
+      if (value.kind === 'MethodCall' && value.returnsPrimitiveLiteral) {
+        effects.push({
+          kind: 'Create',
+          into: lvalue,
+          value: ValueKind.Primitive,
+          reason: ValueReason.KnownReturnSignature,
+        });
+        break;
+      }
       let callee;
       let receiver;
       let mutatesCallee;

@@ -1634,6 +1634,94 @@ function lowerObjectPropertyKey(
   return null;
 }
 
+/*
+ * A constant binding alone does not prevent writes to a static method.
+ * Only trust a module-private class used exclusively for direct calls to
+ * its own methods, with no way to obtain the receiver from inside them.
+ */
+function returnsPrimitiveLiteral(
+  callee: NodePath<t.MemberExpression>,
+): boolean {
+  const {object, property, computed} = callee.node;
+  if (computed || !t.isIdentifier(object) || !t.isIdentifier(property)) {
+    return false;
+  }
+  const binding = callee.scope.getBinding(object.name);
+  if (
+    !binding?.constant ||
+    !binding.path.isClassDeclaration() ||
+    !binding.path.parentPath.isProgram() ||
+    binding.path.parentPath.node.sourceType !== 'module'
+  ) {
+    return false;
+  }
+  const cls = binding.path.node;
+  if (cls.superClass != null || cls.decorators?.length) {
+    return false;
+  }
+  const methods = new Set<string>();
+  let found = false;
+  for (const method of cls.body.body) {
+    if (
+      !t.isClassMethod(method) ||
+      !method.static ||
+      method.kind !== 'method' ||
+      method.computed ||
+      !t.isIdentifier(method.key) ||
+      method.decorators?.length ||
+      methods.has(method.key.name)
+    ) {
+      return false;
+    }
+    methods.add(method.key.name);
+    if (method.key.name === property.name) {
+      const [statement] = method.body.body;
+      if (
+        method.async ||
+        method.generator ||
+        method.params.length !== 0 ||
+        method.body.body.length !== 1 ||
+        !t.isReturnStatement(statement) ||
+        !t.isLiteral(statement.argument) ||
+        t.isRegExpLiteral(statement.argument) ||
+        t.isTemplateLiteral(statement.argument)
+      ) {
+        return false;
+      }
+      found = true;
+    }
+  }
+  if (!found) {
+    return false;
+  }
+  for (const ref of binding.referencePaths) {
+    const member = ref.parentPath;
+    if (
+      !member?.isMemberExpression() ||
+      member.node.object !== ref.node ||
+      member.node.computed ||
+      !t.isIdentifier(member.node.property) ||
+      !methods.has(member.node.property.name) ||
+      !member.parentPath.isCallExpression() ||
+      member.parentPath.node.callee !== member.node
+    ) {
+      return false;
+    }
+  }
+  let escapes = false;
+  t.traverseFast(cls, node => {
+    if (
+      t.isThisExpression(node) ||
+      t.isSuper(node) ||
+      t.isIdentifier(node, {name: 'eval'}) ||
+      t.isDecorator(node)
+    ) {
+      escapes = true;
+    }
+  });
+  return !escapes;
+}
+
 function lowerExpression(
   builder: HIRBuilder,
   exprPath: NodePath<t.Expression>,
@@ -1836,6 +1924,8 @@ function lowerExpression(
           kind: 'MethodCall',
           receiver: memberExpr.object,
           property: {...propertyPlace},
+          returnsPrimitiveLiteral:
+            args.length === 0 && returnsPrimitiveLiteral(calleePath),
           args,
           loc: exprLoc,
         };
