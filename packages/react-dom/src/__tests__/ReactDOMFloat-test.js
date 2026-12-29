@@ -9195,6 +9195,40 @@ background-color: green;
         </div>,
       );
     });
+
+    it('can render async script resources with children on the client', async () => {
+      const root = ReactDOMClient.createRoot(container);
+      root.render(
+        <div>
+          <script async={true} src="foo">
+            {'/* foo */'}
+          </script>
+          <script
+            async={true}
+            src="bar"
+            dangerouslySetInnerHTML={{__html: '/* bar */'}}
+          />
+        </div>,
+      );
+      await waitForAll([]);
+      expect(getMeaningfulChildren(document)).toEqual(
+        <html>
+          <head>
+            <script async="" src="foo">
+              {'/* foo */'}
+            </script>
+            <script async="" src="bar">
+              {'/* bar */'}
+            </script>
+          </head>
+          <body>
+            <div id="container">
+              <div />
+            </div>
+          </body>
+        </html>,
+      );
+    });
   });
 
   describe('Hoistables', () => {

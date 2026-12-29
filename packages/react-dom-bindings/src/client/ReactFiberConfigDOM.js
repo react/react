@@ -5541,7 +5541,7 @@ function preinitScript(src: string, options?: ?PreinitScriptOptions) {
       }
       instance = ownerDocument.createElement('script');
       markNodeAsHoistable(instance);
-      setInitialProperties(instance, 'link', scriptProps);
+      setInitialProperties(instance, 'script', scriptProps);
       (ownerDocument.head as any).appendChild(instance);
     }
 
@@ -5598,7 +5598,7 @@ function preinitModuleScript(
       }
       instance = ownerDocument.createElement('script');
       markNodeAsHoistable(instance);
-      setInitialProperties(instance, 'link', scriptProps);
+      setInitialProperties(instance, 'script', scriptProps);
       (ownerDocument.head as any).appendChild(instance);
     }
 
@@ -6021,7 +6021,7 @@ export function acquireResource(
       }
       case 'script': {
         // This typing is enforce by `getResource`. If we change the logic
-        // there for what qualifies as a stylesheet resource we need to ensure
+        // there for what qualifies as a script resource we need to ensure
         // this cast still makes sense;
         const borrowedScriptProps: ScriptProps = props;
         const key = getScriptKey(borrowedScriptProps.src);
@@ -6047,7 +6047,7 @@ export function acquireResource(
         const ownerDocument = getDocumentFromRoot(hoistableRoot);
         instance = ownerDocument.createElement('script');
         markNodeAsHoistable(instance);
-        setInitialProperties(instance, 'link', scriptProps);
+        setInitialProperties(instance, 'script', scriptProps);
         (ownerDocument.head as any).appendChild(instance);
         resource.instance = instance;
 
