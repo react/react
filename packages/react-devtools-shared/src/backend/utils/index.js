@@ -160,6 +160,12 @@ export function serializeToString(data: any): string {
       if (typeof value === 'bigint') {
         return value.toString() + 'n';
       }
+      if (typeof value === 'symbol') {
+        return value.toString();
+      }
+      if (typeof value === 'number' && !Number.isFinite(value)) {
+        return String(value);
+      }
       return value;
     },
     2,
