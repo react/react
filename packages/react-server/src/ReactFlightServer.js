@@ -2029,25 +2029,29 @@ function serializeAsyncIterable(
     }
 
     if (entry.done) {
-      streamTask.status = COMPLETED;
       let endStreamRow;
-      if (entry.value === undefined) {
-        endStreamRow = streamTask.id.toString(16) + ':C\n';
-      } else {
-        // Unlike streams, the last value may not be undefined. If it's not
-        // we outline it and encode a reference to it in the closing instruction.
-        try {
-          const chunkId = outlineModel(request, entry.value);
+      try {
+        const value = entry.value;
+        if (value === undefined) {
+          endStreamRow = streamTask.id.toString(16) + ':C\n';
+        } else {
+          // Unlike streams, the last value may not be undefined. If it's not
+          // we outline it and encode a reference to it in the closing instruction.
+          const chunkId = outlineModel(request, value);
+          if (streamTask.status !== PENDING) {
+            return;
+          }
           endStreamRow =
             streamTask.id.toString(16) +
             ':C' +
             stringify(serializeByValueID(chunkId)) +
             '\n';
-        } catch (x) {
-          error(x);
-          return;
         }
+      } catch (x) {
+        error(x);
+        return;
       }
+      streamTask.status = COMPLETED;
       queueRegularRow(request, endStreamRow);
       request.abortableTasks.delete(streamTask);
       request.cacheController.signal.removeEventListener(
