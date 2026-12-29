@@ -21,6 +21,7 @@ import {
   formatWithStyles,
   gt,
   gte,
+  serializeToString,
 } from 'react-devtools-shared/src/backend/utils';
 import {
   extractLocationFromComponentStack,
@@ -627,6 +628,36 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('serializeToString', () => {
+    it('should serialize top-level symbols and non-finite numbers', () => {
+      expect(serializeToString(Symbol('example'))).toBe('"Symbol(example)"');
+      expect(serializeToString(NaN)).toBe('"NaN"');
+      expect(serializeToString(Infinity)).toBe('"Infinity"');
+      expect(serializeToString(-Infinity)).toBe('"-Infinity"');
+    });
+
+    it('should preserve symbol and non-finite number properties in objects', () => {
+      expect(
+        serializeToString({
+          a: Symbol('example'),
+          b: NaN,
+          c: Infinity,
+          d: 1,
+        }),
+      ).toBe(
+        '{\n  "a": "Symbol(example)",\n  "b": "NaN",\n  "c": "Infinity",\n  "d": 1\n}',
+      );
+    });
+
+    it('should keep existing behavior for undefined, bigint, and circular references', () => {
+      expect(serializeToString(undefined)).toBe('undefined');
+      expect(serializeToString(1n)).toBe('"1n"');
+      const obj: any = {a: 1};
+      obj.self = obj;
+      expect(serializeToString(obj)).toBe('{\n  "a": 1\n}');
     });
   });
 });
