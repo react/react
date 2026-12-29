@@ -259,7 +259,7 @@ export function addValueToProperties(
             }
           }
           properties.push([
-            '\xa0\xa0'.repeat(indent) + propertyName,
+            prefix + '\xa0\xa0'.repeat(indent) + propertyName,
             'Promise',
           ]);
           return;
