@@ -18,7 +18,11 @@ import type {Lanes} from './ReactFiberLane';
 import type {TransitionStatus} from './ReactFiberConfig';
 import type {Hook} from './ReactFiberHooks';
 
-import {isPrimaryRenderer, HostTransitionContext} from './ReactFiberConfig';
+import {
+  isPrimaryRenderer,
+  HostTransitionContext,
+  NotPendingTransition,
+} from './ReactFiberConfig';
 import {createCursor, push, pop} from './ReactFiberStack';
 import {
   ContextProvider,
@@ -430,11 +434,17 @@ function propagateParentContextChanges(
         throw new Error('Should have a current fiber. This is a bug in React.');
       }
 
-      const oldStateHook: Hook = currentParent.memoizedState;
-      const oldState: TransitionStatus = oldStateHook.memoizedState;
+      const oldStateHook: Hook | null = currentParent.memoizedState;
+      const oldState: TransitionStatus =
+        oldStateHook !== null
+          ? oldStateHook.memoizedState
+          : NotPendingTransition;
 
-      const newStateHook: Hook = parent.memoizedState;
-      const newState: TransitionStatus = newStateHook.memoizedState;
+      const newStateHook: Hook | null = parent.memoizedState;
+      const newState: TransitionStatus =
+        newStateHook !== null
+          ? newStateHook.memoizedState
+          : NotPendingTransition;
 
       // This uses regular equality instead of Object.is because we assume that
       // host transition state doesn't include NaN as a valid type.

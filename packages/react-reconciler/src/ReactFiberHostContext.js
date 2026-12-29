@@ -22,8 +22,10 @@ import {
   HostTransitionContext,
   NotPendingTransition,
   isPrimaryRenderer,
+  isHostTransitionProviderType,
 } from './ReactFiberConfig';
 import {createCursor, push, pop} from './ReactFiberStack';
+import {HostComponent} from './ReactWorkTags';
 
 const contextStackCursor: StackCursor<HostContext | null> = createCursor(null);
 const contextFiberStackCursor: StackCursor<Fiber | null> = createCursor(null);
@@ -31,11 +33,10 @@ const rootInstanceStackCursor: StackCursor<Container | null> =
   createCursor(null);
 
 // Represents the nearest host transition provider (in React DOM, a <form />)
-// NOTE: Since forms cannot be nested, and this feature is only implemented by
-// React DOM, we don't technically need this to be a stack. It could be a single
-// module variable instead.
 const hostTransitionProviderCursor: StackCursor<Fiber | null> =
   createCursor(null);
+const hostTransitionValueCursor: StackCursor<TransitionStatus> =
+  createCursor(NotPendingTransition);
 
 function requiredContext<Value>(c: Value | null): Value {
   if (__DEV__) {
@@ -95,25 +96,31 @@ function getHostContext(): HostContext {
 
 function pushHostContext(fiber: Fiber): void {
   const stateHook: Hook | null = fiber.memoizedState;
-  if (stateHook !== null) {
-    // Propagate the current state to all the descendents.
-    // We use Context as an implementation detail for this.
-    //
-    // NOTE: This assumes that there cannot be nested transition providers,
-    // because the only renderer that implements this feature is React DOM,
-    // and forms cannot be nested. If we did support nested providers, then
-    // we would need to push a context value even for host fibers that
-    // haven't been upgraded yet.
-    const transitionStatus: TransitionStatus = stateHook.memoizedState;
+  if (
+    stateHook !== null ||
+    (hostTransitionProviderCursor.current !== null &&
+      fiber.tag === HostComponent &&
+      isHostTransitionProviderType(fiber.type))
+  ) {
+    const transitionStatus: TransitionStatus =
+      stateHook !== null ? stateHook.memoizedState : NotPendingTransition;
     // $FlowFixMe[constant-condition]
     if (isPrimaryRenderer) {
+      push(
+        hostTransitionValueCursor,
+        HostTransitionContext._currentValue,
+        fiber,
+      );
       HostTransitionContext._currentValue = transitionStatus;
     } else {
+      push(
+        hostTransitionValueCursor,
+        HostTransitionContext._currentValue2,
+        fiber,
+      );
       HostTransitionContext._currentValue2 = transitionStatus;
     }
 
-    // Only provide context if this fiber has been upgraded by a host
-    // transition. We use the same optimization for regular host context below.
     push(hostTransitionProviderCursor, fiber, fiber);
   }
 
@@ -146,15 +153,14 @@ function popHostContext(fiber: Fiber): void {
     // should be fine.
     pop(hostTransitionProviderCursor, fiber);
 
-    // When popping the transition provider, we reset the context value back
-    // to `NotPendingTransition`. We can do this because you're not allowed to nest forms. If
-    // we allowed for multiple nested host transition providers, then we'd
-    // need to reset this to the parent provider's status.
+    const prevTransitionStatus: TransitionStatus =
+      hostTransitionValueCursor.current;
+    pop(hostTransitionValueCursor, fiber);
     // $FlowFixMe[constant-condition]
     if (isPrimaryRenderer) {
-      HostTransitionContext._currentValue = NotPendingTransition;
+      HostTransitionContext._currentValue = prevTransitionStatus;
     } else {
-      HostTransitionContext._currentValue2 = NotPendingTransition;
+      HostTransitionContext._currentValue2 = prevTransitionStatus;
     }
   }
 }

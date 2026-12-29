@@ -2426,4 +2426,442 @@ describe('ReactDOMForm', () => {
 
     assertLog(['[unrelated form] pending: false, state: 1']);
   });
+
+  describe('portaled forms', () => {
+    let modalContainer;
+    let extraContainer;
+
+    beforeEach(() => {
+      modalContainer = document.createElement('div');
+      extraContainer = document.createElement('div');
+      document.body.appendChild(modalContainer);
+      document.body.appendChild(extraContainer);
+    });
+
+    afterEach(() => {
+      document.body.removeChild(modalContainer);
+      document.body.removeChild(extraContainer);
+    });
+
+    function createDeferredAction() {
+      let resolve;
+      const action = () =>
+        new Promise(r => {
+          resolve = r;
+        });
+      return {action, resolve: () => resolve()};
+    }
+
+    function FormStatus({label, log = false}) {
+      const {pending, data} = useFormStatus();
+      const text = `${pending ? 'pending' : 'idle'}|${
+        data ? data.get('field') : 'null'
+      }`;
+      if (log) {
+        Scheduler.log(`${label}:${text}`);
+      }
+      return <span data-slot={label}>{text}</span>;
+    }
+
+    function expectSlots(expected) {
+      const actual = {};
+      const keys = Object.keys(expected);
+      for (let i = 0; i < keys.length; i++) {
+        const el = document.querySelector(`[data-slot="${keys[i]}"]`);
+        actual[keys[i]] = el ? el.textContent : null;
+      }
+      expect(actual).toEqual(expected);
+    }
+
+    function expectPortalSlots(outer, modal, dynamic) {
+      const expected = {
+        before: outer,
+        modal,
+        'portaled-no-form': outer,
+        after: outer,
+      };
+      if (dynamic !== undefined) {
+        expected.dynamic = dynamic;
+      }
+      expectSlots(expected);
+    }
+
+    function PortalFormTree({
+      outerRef,
+      outerAction,
+      modalRef,
+      modalAction,
+      showDynamic = false,
+      tick = 0,
+    }) {
+      return (
+        <form ref={outerRef} action={outerAction} data-tick={tick}>
+          <input name="field" defaultValue="outer" />
+          <FormStatus label="before" />
+          {ReactDOM.createPortal(
+            <form ref={modalRef} action={modalAction}>
+              <input name="field" defaultValue="modal" />
+              <FormStatus label="modal" />
+            </form>,
+            modalContainer,
+          )}
+          {showDynamic &&
+            ReactDOM.createPortal(
+              <form>
+                <FormStatus label="dynamic" />
+              </form>,
+              modalContainer,
+            )}
+          {ReactDOM.createPortal(
+            <FormStatus label="portaled-no-form" />,
+            extraContainer,
+          )}
+          <FormStatus label="after" />
+        </form>
+      );
+    }
+
+    it('isolates an un-upgraded portaled form and keeps non-form portals pending', async () => {
+      const outerRef = React.createRef();
+      const outer = createDeferredAction();
+      let showDynamicModal;
+
+      function App() {
+        const [showDynamic, setShowDynamic] = useState(false);
+        showDynamicModal = () => setShowDynamic(true);
+        return (
+          <PortalFormTree
+            outerRef={outerRef}
+            outerAction={outer.action}
+            modalAction={() => {}}
+            showDynamic={showDynamic}
+          />
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+
+      await submit(outerRef.current);
+      expectPortalSlots('pending|outer', 'idle|null', null);
+
+      await act(() => showDynamicModal());
+      expectPortalSlots('pending|outer', 'idle|null', 'idle|null');
+
+      await act(() => outer.resolve());
+      expectPortalSlots('idle|null', 'idle|null', 'idle|null');
+    });
+
+    it('keeps outer form idle when only a portaled form is pending and restores outer status after pop', async () => {
+      const outerRef = React.createRef();
+      const modalRef = React.createRef();
+      const outer = createDeferredAction();
+      const modal = createDeferredAction();
+      let triggerRerender;
+
+      function App() {
+        const [tick, setTick] = useState(0);
+        triggerRerender = () => setTick(t => t + 1);
+        return (
+          <PortalFormTree
+            outerRef={outerRef}
+            outerAction={outer.action}
+            modalRef={modalRef}
+            modalAction={modal.action}
+            tick={tick}
+          />
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+
+      await submit(modalRef.current);
+      expectPortalSlots('idle|null', 'pending|modal');
+
+      await act(() => modal.resolve());
+      await submit(outerRef.current);
+      expectPortalSlots('pending|outer', 'idle|null');
+
+      await submit(modalRef.current);
+      expectPortalSlots('pending|outer', 'pending|modal');
+
+      await act(() => triggerRerender());
+      expectPortalSlots('pending|outer', 'pending|modal');
+
+      await act(() => {
+        outer.resolve();
+        modal.resolve();
+      });
+      expectPortalSlots('idle|null', 'idle|null');
+    });
+
+    it('propagates useFormStatus through memoized bailouts across portaled forms', async () => {
+      const outerRef = React.createRef();
+      const modalRef = React.createRef();
+      const outer = createDeferredAction();
+      const modal = createDeferredAction();
+
+      const MemoModalChild = React.memo(function MemoModalChild() {
+        return <FormStatus label="modal" />;
+      });
+      const MemoAfterWrapper = React.memo(function MemoAfterWrapper() {
+        return <FormStatus label="after" />;
+      });
+
+      function App() {
+        return (
+          <form ref={outerRef} action={outer.action}>
+            <input name="field" defaultValue="outer" />
+            {ReactDOM.createPortal(
+              <form ref={modalRef} action={modal.action}>
+                <input name="field" defaultValue="modal" />
+                <MemoModalChild />
+              </form>,
+              modalContainer,
+            )}
+            <MemoAfterWrapper />
+          </form>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+      expectSlots({modal: 'idle|null', after: 'idle|null'});
+
+      await submit(outerRef.current);
+      expectSlots({modal: 'idle|null', after: 'pending|outer'});
+
+      await submit(modalRef.current);
+      expectSlots({modal: 'pending|modal', after: 'pending|outer'});
+
+      await act(() => {
+        outer.resolve();
+        modal.resolve();
+      });
+      expectSlots({modal: 'idle|null', after: 'idle|null'});
+    });
+
+    it('restores outer status across nested portals and suspense unwind', async () => {
+      const outerRef = React.createRef();
+      const modalRef = React.createRef();
+      const outer = createDeferredAction();
+      const modal = createDeferredAction();
+      let triggerSuspend;
+
+      function App() {
+        const [shouldSuspend, setShouldSuspend] = useState(false);
+        triggerSuspend = () => setShouldSuspend(true);
+
+        return (
+          <form ref={outerRef} action={outer.action}>
+            <input name="field" defaultValue="outer" />
+            {ReactDOM.createPortal(
+              <form ref={modalRef} action={modal.action}>
+                <input name="field" defaultValue="modal" />
+                <FormStatus label="modal" />
+                {ReactDOM.createPortal(
+                  <form>
+                    <FormStatus label="deep" />
+                  </form>,
+                  extraContainer,
+                )}
+                <FormStatus label="modal-after-deep" />
+              </form>,
+              modalContainer,
+            )}
+            <Suspense fallback={<FormStatus label="suspense-fallback" />}>
+              {ReactDOM.createPortal(
+                <form>
+                  {shouldSuspend ? <AsyncText text="modal-async" /> : null}
+                  <FormStatus label="suspense-modal" />
+                </form>,
+                modalContainer,
+              )}
+            </Suspense>
+            <FormStatus label="after" />
+          </form>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+
+      await submit(outerRef.current);
+      await submit(modalRef.current);
+      expectSlots({
+        modal: 'pending|modal',
+        deep: 'idle|null',
+        'modal-after-deep': 'pending|modal',
+        'suspense-modal': 'idle|null',
+        after: 'pending|outer',
+      });
+
+      await act(() => triggerSuspend());
+      assertLog(['Suspend! [modal-async]', 'Suspend! [modal-async]']);
+      expectSlots({
+        'suspense-fallback': 'pending|outer',
+        after: 'pending|outer',
+      });
+
+      await act(() => {
+        outer.resolve();
+        modal.resolve();
+      });
+      expectSlots({
+        'suspense-fallback': 'idle|null',
+        after: 'idle|null',
+      });
+    });
+
+    it('restores outer status when a portaled form unwinds on error', async () => {
+      const outerRef = React.createRef();
+      const modalRef = React.createRef();
+      const outer = createDeferredAction();
+      const modal = createDeferredAction();
+      let triggerThrow;
+
+      class ErrorBoundary extends React.Component {
+        state = {hasError: false};
+        static getDerivedStateFromError() {
+          return {hasError: true};
+        }
+        render() {
+          return this.state.hasError ? (
+            <FormStatus label="error-fallback" log={true} />
+          ) : (
+            this.props.children
+          );
+        }
+      }
+
+      function MaybeThrow({shouldThrow}) {
+        if (shouldThrow) {
+          throw new Error('boom');
+        }
+        return <FormStatus label="modal" log={true} />;
+      }
+
+      function App() {
+        const [shouldThrow, setShouldThrow] = useState(false);
+        triggerThrow = () => setShouldThrow(true);
+
+        return (
+          <form ref={outerRef} action={outer.action}>
+            <input name="field" defaultValue="outer" />
+            <ErrorBoundary>
+              {ReactDOM.createPortal(
+                <form ref={modalRef} action={modal.action}>
+                  <input name="field" defaultValue="modal" />
+                  <MaybeThrow shouldThrow={shouldThrow} />
+                </form>,
+                modalContainer,
+              )}
+            </ErrorBoundary>
+            <FormStatus label="after" log={true} />
+          </form>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+      assertLog(['modal:idle|null', 'after:idle|null']);
+
+      await submit(outerRef.current);
+      assertLog(['modal:idle|null', 'after:pending|outer']);
+      await submit(modalRef.current);
+      assertLog(['modal:pending|modal']);
+
+      await act(() => triggerThrow());
+      assertLog(['error-fallback:pending|outer', 'after:pending|outer']);
+
+      await act(() => {
+        outer.resolve();
+        modal.resolve();
+      });
+      assertLog([
+        'error-fallback:pending|outer',
+        'after:pending|outer',
+        'error-fallback:idle|null',
+        'after:idle|null',
+      ]);
+      expectSlots({'error-fallback': 'idle|null', after: 'idle|null'});
+    });
+
+    it('restores host transition stack when an interrupted concurrent render unwinds through a portaled form', async () => {
+      const {waitFor} = require('internal-test-utils');
+      const outerRef = React.createRef();
+      const outer = createDeferredAction();
+      let setValue;
+
+      const DeferredModal = React.memo(function DeferredModal({step}) {
+        return (
+          <>
+            <Text text={`modal-${step}`} />
+            <FormStatus label="modal" />
+          </>
+        );
+      });
+
+      function App() {
+        const [value, _setValue] = useState(0);
+        const deferredValue = React.useDeferredValue(value);
+        setValue = _setValue;
+
+        return (
+          <form ref={outerRef} action={outer.action} data-value={value}>
+            <input name="field" defaultValue="outer" />
+            <FormStatus label="before" />
+            {ReactDOM.createPortal(
+              <form>
+                <DeferredModal step={deferredValue} />
+              </form>,
+              modalContainer,
+            )}
+            <Text text={`after-${deferredValue}`} />
+            <FormStatus label="after" />
+          </form>
+        );
+      }
+
+      const root = ReactDOMClient.createRoot(container);
+      await act(() => root.render(<App />));
+      assertLog(['modal-0', 'after-0']);
+
+      await submit(outerRef.current);
+      expectSlots({
+        before: 'pending|outer',
+        modal: 'idle|null',
+        after: 'pending|outer',
+      });
+
+      await act(async () => {
+        ReactDOM.flushSync(() => setValue(1));
+        assertLog(['after-0']);
+        await waitFor(['modal-1']);
+
+        ReactDOM.flushSync(() => setValue(2));
+        assertLog(['after-0']);
+        expectSlots({
+          before: 'pending|outer',
+          modal: 'idle|null',
+          after: 'pending|outer',
+        });
+      });
+
+      assertLog(['modal-2', 'after-2']);
+      expectSlots({
+        before: 'pending|outer',
+        modal: 'idle|null',
+        after: 'pending|outer',
+      });
+
+      await act(() => outer.resolve());
+      expectSlots({
+        before: 'idle|null',
+        modal: 'idle|null',
+        after: 'idle|null',
+      });
+    });
+  });
 });

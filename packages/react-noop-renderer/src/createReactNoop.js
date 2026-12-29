@@ -703,6 +703,10 @@ function createReactNoop(
 
     resetFormInstance(form: Instance) {},
 
+    isHostTransitionProviderType(type: string): boolean {
+      return false;
+    },
+
     bindToConsole(methodName: $FlowFixMe, args: Array<any>, badgeName: string) {
       // $FlowFixMe[incompatible-type]
       return Function.prototype.bind.apply(

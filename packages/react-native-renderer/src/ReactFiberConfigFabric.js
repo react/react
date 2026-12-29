@@ -995,6 +995,9 @@ export const HostTransitionContext: ReactContext<TransitionStatus> = {
 
 export type FormInstance = Instance;
 export function resetFormInstance(form: Instance): void {}
+export function isHostTransitionProviderType(type: Type): boolean {
+  return false;
+}
 
 // -------------------
 //     Microtasks
