@@ -453,6 +453,44 @@ describe('ReactFlightDOMEdge', () => {
     expect(result.boundMethod()).toBe('hi, there');
   });
 
+  // @gate __DEV__
+  it('fills in the cause of an Error that loads after the Error', async () => {
+    let resolveCause;
+    const {value: cause} = clientExports(
+      {value: 'cause'},
+      'cause',
+      '/cause.js',
+      new Promise(resolve => (resolveCause = resolve)),
+    );
+    const error = new Error('failed', {cause});
+    const aggregate = new AggregateError([cause], 'all failed');
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {error, aggregate},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: null,
+        moduleLoading: null,
+      },
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => observed.push(value));
+    });
+    // The Errors wait for their cause and errors like any other field.
+    expect(observed).toEqual([]);
+
+    await serverAct(() => resolveCause());
+    expect(observed.length).toBe(1);
+    expect(observed[0].error.cause).toBe('cause');
+    expect(observed[0].aggregate.errors).toEqual(['cause']);
+  });
+
   it('should load a server reference on a consuming server and pass it back', async () => {
     function greet(name) {
       return 'hi, ' + name;
@@ -1951,6 +1989,86 @@ describe('ReactFlightDOMEdge', () => {
     expect(div.textContent).toBe('loading...');
   });
 
+  describe.each(['render', 'prerender'])('%s', mode => {
+    it.each(['AsyncIterable', 'ReadableStream', 'Blob'])(
+      'finishes when aborting before serializing a %s',
+      async valueType => {
+        const controller = new AbortController();
+        const reason = new Error('aborted before serialization');
+        const onAbort = jest.fn(() => Promise.resolve({done: true}));
+        let value;
+        if (valueType === 'AsyncIterable') {
+          value = {
+            [Symbol.asyncIterator]() {
+              return {
+                next() {
+                  return new Promise(() => {});
+                },
+                throw: onAbort,
+              };
+            },
+          };
+        } else {
+          const readable = new ReadableStream({cancel: onAbort});
+          if (valueType === 'Blob') {
+            value = new Blob([]);
+            jest.spyOn(value, 'stream').mockReturnValue(readable);
+          } else {
+            value = readable;
+          }
+        }
+
+        function ComponentThatAborts() {
+          controller.abort(reason);
+          return null;
+        }
+
+        const model = {abort: <ComponentThatAborts />, value};
+        const errors = [];
+        const options = {
+          signal: controller.signal,
+          onError(error) {
+            errors.push(error);
+          },
+        };
+        let stream;
+        await serverAct(() => {
+          if (mode === 'prerender') {
+            ReactServerDOMStaticServer.prerender(
+              model,
+              webpackMap,
+              options,
+            ).then(result => {
+              stream = result.prelude;
+            });
+          } else {
+            stream = ReactServerDOMServer.renderToReadableStream(
+              model,
+              webpackMap,
+              options,
+            );
+          }
+        });
+
+        expect(stream).toBeDefined();
+        let closed = false;
+        await serverAct(() => {
+          readResult(stream).then(() => {
+            closed = true;
+          });
+        });
+        expect(closed).toBe(true);
+        expect(onAbort).toHaveBeenCalledTimes(1);
+        expect(onAbort).toHaveBeenCalledWith(reason);
+        if (mode === 'prerender') {
+          expect(errors).toEqual([]);
+        } else {
+          expect(errors).toContain(reason);
+        }
+      },
+    );
+  });
+
   it('should abort parsing an incomplete prerender payload', async () => {
     const infinitePromise = new Promise(() => {});
     const controller = new AbortController();
@@ -3174,14 +3292,19 @@ describe('ReactFlightDOMEdge', () => {
       serverConsumerManifest: {moduleMap: null, moduleLoading: null},
     });
     if (ArrayBuffer.prototype.hasOwnProperty('detached')) {
-      await expect(result).rejects.toThrow(
-        "The argument 'chunk' must not be backed by a SharedArrayBuffer.",
+      // Depending on the Node patch release, either the byteLength getter or
+      // the stream controller rejects the SharedArrayBuffer.
+      const error = await Promise.resolve(result).then(
+        () => null,
+        reason => reason,
       );
-      assertConsoleErrorDev([
-        "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer." +
-          ' Received Uint8Array(10000) [\n' +
-          '    in <stack>',
-      ]);
+      expect(error).toMatchObject({name: 'TypeError'});
+      const message = error.message.split('\n')[0];
+      expect([
+        'Method get ArrayBuffer.prototype.byteLength called on incompatible receiver [object SharedArrayBuffer]',
+        "The argument 'chunk' must not be backed by a SharedArrayBuffer. Received Uint8Array(10000) [",
+      ]).toContain(message);
+      assertConsoleErrorDev(['TypeError: ' + message + '\n    in <stack>']);
     } else {
       const {bytes: transportedBytes} = await result;
       expect(transportedBytes).toEqual(new Uint8Array(LARGE).fill(3));

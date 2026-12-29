@@ -10,7 +10,8 @@ use crate::environment::Environment;
 use crate::{
     ArrayElement, ArrayPatternElement, BasicBlock, BlockId, HirFunction, IdentifierId, Instruction,
     InstructionKind, InstructionValue, JsxAttribute, JsxTag, ManualMemoDependencyRoot,
-    ObjectPropertyKey, ObjectPropertyOrSpread, Pattern, Place, PlaceOrSpread, ScopeId, Terminal,
+    ObjectPropertyKey, ObjectPropertyOrSpread, Pattern, Place, PlaceOrSpread, ReturnVariant,
+    ScopeId, Terminal,
 };
 
 // =============================================================================
@@ -1271,6 +1272,21 @@ pub fn terminal_fallthrough(terminal: &Terminal) -> Option<BlockId> {
 /// Equivalent to TS `terminalHasFallthrough`.
 pub fn terminal_has_fallthrough(terminal: &Terminal) -> bool {
     terminal_fallthrough(terminal).is_some()
+}
+
+/// Equivalent to TS `hasNonVoidReturn`.
+pub fn has_non_void_return(func: &HirFunction) -> bool {
+    for (_block_id, block) in &func.body.blocks {
+        if let Terminal::Return { return_variant, .. } = &block.terminal {
+            if matches!(
+                return_variant,
+                ReturnVariant::Explicit | ReturnVariant::Implicit
+            ) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 // =============================================================================
