@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -324,6 +325,20 @@ describe('utils', () => {
         {foo: 'bar'},
         'hi',
       ]);
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should not format arrays inside of a Set as Map entries', () => {
+      const set = new Set([[1, 2, 3], ['a']]);
+      expect(formatDataForPreview(set, true)).toBe(
+        'Set(2) {Array(3), Array(1)}',
+      );
+    });
+
+    it('should format Map entries as key => value', () => {
+      const map = new Map([['a', [1, 2, 3]]]);
+      expect(formatDataForPreview(map, true)).toBe('Map(1) {"a" => Array(3)}');
     });
   });
 
