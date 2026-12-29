@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +628,34 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('falls back to Iterator for null-prototype iterables', () => {
+      const iterable = Object.create(null);
+      iterable[Symbol.iterator] = function* () {
+        yield 'a';
+        yield 123;
+      };
+
+      expect(formatDataForPreview(iterable, false)).toBe(
+        'Iterator(undefined)',
+      );
+      expect(formatDataForPreview(iterable, true)).toBe(
+        'Iterator(undefined) {"a", 123}',
+      );
+    });
+
+    it('preserves constructor names for standard iterables', () => {
+      expect(formatDataForPreview(new Set(['a', 123]), false)).toBe('Set(2)');
+      expect(formatDataForPreview(new Set(['a', 123]), true)).toBe(
+        'Set(2) {"a", 123}',
+      );
+      expect(formatDataForPreview(new Map([['a', 123]]), false)).toBe('Map(1)');
+      expect(formatDataForPreview(new Map([['a', 123]]), true)).toBe(
+        'Map(1) {"a" => 123}',
+      );
     });
   });
 });
