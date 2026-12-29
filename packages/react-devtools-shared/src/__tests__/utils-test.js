@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +628,19 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should not throw for iterables with a null prototype', () => {
+      const iterable = Object.create(null);
+      iterable.size = 2;
+      iterable[Symbol.iterator] = function* () {
+        yield 1;
+        yield 2;
+      };
+      expect(formatDataForPreview(iterable, false)).toBe('Iterator(2)');
+      expect(formatDataForPreview(iterable, true)).toBe('Iterator(2) {1, 2}');
     });
   });
 });

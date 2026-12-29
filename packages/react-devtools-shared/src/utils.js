@@ -1091,7 +1091,10 @@ export function formatDataForPreview(
         return shortName;
       }
     case 'iterator':
-      const name = data.constructor.name;
+      const name =
+        data.constructor != null && typeof data.constructor.name === 'string'
+          ? data.constructor.name
+          : 'Iterator';
 
       if (showFormattedValue) {
         // TRICKY
