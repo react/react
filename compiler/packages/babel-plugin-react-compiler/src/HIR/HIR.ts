@@ -860,6 +860,7 @@ export type FinishMemoize = {
  */
 export type MethodCall = {
   kind: 'MethodCall';
+  returnsPrimitiveLiteral?: boolean;
   receiver: Place;
   property: Place;
   args: Array<Place | SpreadPattern>;
