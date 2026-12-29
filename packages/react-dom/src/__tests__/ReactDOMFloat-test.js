@@ -8340,6 +8340,54 @@ body {
       ]);
     });
 
+    it('does not leave a rejection unhandled when a stylesheet with media that does not match fails to load', async () => {
+      await act(() => {
+        renderToPipeableStream(
+          <html>
+            <body>
+              <Suspense fallback="loading...">
+                <BlockedOn value="block">
+                  foo
+                  <link
+                    rel="stylesheet"
+                    href="print"
+                    media="print"
+                    precedence="print"
+                  />
+                </BlockedOn>
+              </Suspense>
+            </body>
+          </html>,
+        ).pipe(writable);
+      });
+
+      await act(() => {
+        resolveText('block');
+      });
+
+      await act(() => {
+        errorStylesheets(['print']);
+      });
+      assertLog(['error stylesheet: print']);
+
+      expect(getMeaningfulChildren(document)).toEqual(
+        <html>
+          <head>
+            <link
+              rel="stylesheet"
+              href="print"
+              media="print"
+              data-precedence="print"
+            />
+          </head>
+          <body>
+            {'foo'}
+            <link rel="preload" href="print" media="print" as="style" />
+          </body>
+        </html>,
+      );
+    });
+
     it('will not block displaying a Suspense boundary on a stylesheet with media that does not match', async () => {
       await act(() => {
         renderToPipeableStream(
