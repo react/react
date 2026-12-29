@@ -2517,12 +2517,19 @@ function commitMutationEffectsOnFiber(
           markBoundaryFallback(offscreenFiber.stateNode);
         }
         if (alwaysThrottleRetries) {
-          if (isShowingFallback !== wasShowingFallback) {
+          if (
+            !offscreenSubtreeIsHidden &&
+            isShowingFallback !== wasShowingFallback
+          ) {
             // With boundary clocks this only affects the host asset timeout.
             markCommitTimeOfFallback();
           }
         } else {
-          if (isShowingFallback && !wasShowingFallback) {
+          if (
+            !offscreenSubtreeIsHidden &&
+            isShowingFallback &&
+            !wasShowingFallback
+          ) {
             // Old behavior. Only mark when a fallback appears, not when
             // it disappears.
             markCommitTimeOfFallback();
