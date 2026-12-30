@@ -5653,7 +5653,10 @@ export function getResource(
         const key = getStyleKey(pendingProps.href);
         const styles = getResourcesFromRoot(resourceRoot).hoistableStyles;
         let resource = styles.get(key);
-        if (!resource) {
+        if (
+          !resource ||
+          (resource.type !== 'style' && resource.instance === null)
+        ) {
           resource = {
             type: 'style',
             instance: null,
@@ -5683,7 +5686,10 @@ export function getResource(
         const styles = getResourcesFromRoot(resourceRoot).hoistableStyles;
 
         let resource = styles.get(key);
-        if (!resource) {
+        if (
+          !resource ||
+          (resource.type !== 'stylesheet' && resource.instance === null)
+        ) {
           // We asserted this above but Flow can't figure out that the type satisfies
           const ownerDocument = getDocumentFromRoot(resourceRoot);
           resource = {
@@ -5948,6 +5954,23 @@ export function acquireResource(
   props: any,
 ): null | Instance {
   resource.count++;
+  if (resource.type === 'style' || resource.type === 'stylesheet') {
+    // A style and a stylesheet with the same href can each get a resource while
+    // neither is in the document. Only the first one we insert should be used.
+    const styles = getResourcesFromRoot(hoistableRoot).hoistableStyles;
+    const key = getStyleKey(props.href);
+    const existing = styles.get(key);
+    if (existing && existing !== resource) {
+      const isInserted =
+        existing.type === 'stylesheet'
+          ? (existing.state.loading & Inserted) !== NotLoaded
+          : existing.instance !== null;
+      if (isInserted) {
+        return existing.instance;
+      }
+      styles.set(key, resource);
+    }
+  }
   if (resource.instance === null) {
     switch (resource.type) {
       case 'style': {
