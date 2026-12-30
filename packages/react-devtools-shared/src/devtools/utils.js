@@ -232,6 +232,9 @@ export function sanitizeForParse(value: any): any | string {
 }
 
 export function smartParse(value: any): any | void | number {
+  if (typeof value === 'string' && /^-?\d+n$/.test(value)) {
+    return BigInt(value.slice(0, -1));
+  }
   switch (value) {
     case 'Infinity':
       return Infinity;
@@ -255,6 +258,10 @@ export function smartStringify(value: any): string {
     }
   } else if (value === undefined) {
     return 'undefined';
+  } else if (typeof value === 'bigint') {
+    return value.toString() + 'n';
+  } else if (typeof value === 'symbol') {
+    return value.toString();
   }
 
   return JSON.stringify(value);
