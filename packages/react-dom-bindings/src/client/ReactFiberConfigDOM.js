@@ -6992,6 +6992,10 @@ function insertStylesheetIntoRoot(
     // This resource was inserted by another root committing. we don't need to insert it again
     return;
   }
+  if (resource.alternate !== null && resource.alternate.instance !== null) {
+    // Another root inserted a style with the same href while we were waiting.
+    return;
+  }
 
   let last;
   let precedences = precedencesByRoot.get(root);
