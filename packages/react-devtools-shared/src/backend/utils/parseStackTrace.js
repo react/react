@@ -41,7 +41,7 @@ function parseStackTraceFromChromeStack(
       continue;
     }
     let name = parsed[1] || '';
-    let isAsync = parsed[8] === 'async ';
+    let isAsync = parsed[5] !== undefined && /^ *at async /.test(frames[i]);
     if (name === '<anonymous>') {
       name = '';
     } else if (name.startsWith('async ')) {
