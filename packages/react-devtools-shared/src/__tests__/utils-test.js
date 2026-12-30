@@ -12,6 +12,7 @@ import {
   getDisplayNameForReactElement,
   isPlainObject,
   printOperationsArray,
+  unionOfTwoArrays,
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
 import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
@@ -108,6 +109,24 @@ describe('utils', () => {
       expect(parseStackTrace(error, 0)).toEqual([
         ['Foobar', 'http://localhost:8081/index.bundle', 103, 74, 0, 0, false],
       ]);
+    });
+  });
+
+  describe('unionOfTwoArrays', () => {
+    it('should not append duplicates from the second array', () => {
+      expect(unionOfTwoArrays([1], [2, 2, 3, 3])).toEqual([1, 2, 3]);
+      expect(unionOfTwoArrays([1, 2], [2, 3, 3, 4])).toEqual([1, 2, 3, 4]);
+    });
+
+    it('should return the first array unchanged when the second adds nothing', () => {
+      const a = [1, 2];
+      expect(unionOfTwoArrays(a, [2, 1])).toBe(a);
+    });
+
+    it('should not mutate the first array when appending', () => {
+      const a = [1];
+      unionOfTwoArrays(a, [2]);
+      expect(a).toEqual([1]);
     });
   });
 
