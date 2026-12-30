@@ -41,7 +41,10 @@ function parseStackTraceFromChromeStack(
       continue;
     }
     let name = parsed[1] || '';
-    let isAsync = parsed[8] === 'async ';
+    // V8 prints unnamed async frames as `at async <url>:<line>:<col>`, which
+    // matches the second alternative of chromeFrameRegExp without the `async`
+    // prefix being captured. Check the original frame to preserve isAsync.
+    let isAsync = /^ *at async /.test(frames[i]);
     if (name === '<anonymous>') {
       name = '';
     } else if (name.startsWith('async ')) {
