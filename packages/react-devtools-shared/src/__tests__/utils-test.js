@@ -26,6 +26,7 @@ import {
   extractLocationFromComponentStack,
   parseStackTrace,
 } from 'react-devtools-shared/src/backend/utils/parseStackTrace';
+import {getStyleXData} from 'react-devtools-shared/src/backend/StyleX/utils';
 import {
   REACT_SUSPENSE_LIST_TYPE as SuspenseList,
   REACT_STRICT_MODE_TYPE as StrictMode,
@@ -627,6 +628,13 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('getStyleXData', () => {
+    it('should sort resolved style keys', () => {
+      const {resolvedStyles} = getStyleXData({z: 1, a: 2, m: 3});
+      expect(Object.keys(resolvedStyles)).toEqual(['a', 'm', 'z']);
     });
   });
 });
