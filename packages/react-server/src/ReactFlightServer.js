@@ -2032,6 +2032,9 @@ function serializeAsyncIterable(
       let endStreamRow;
       try {
         const value = entry.value;
+        if (streamTask.status !== PENDING) {
+          return;
+        }
         if (value === undefined) {
           endStreamRow = streamTask.id.toString(16) + ':C\n';
         } else {

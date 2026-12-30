@@ -3531,6 +3531,52 @@ describe('ReactFlightDOM', () => {
     expect(errors).toContain('reentrant-abort');
   });
 
+  it('does not emit a completion row when aborted reentrantly in final async iterator entry.value getter returning undefined', async () => {
+    let abortFn;
+    const items = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            return Promise.resolve({
+              done: true,
+              get value() {
+                abortFn('reentrant-abort-undefined');
+                return undefined;
+              },
+            });
+          },
+        };
+      },
+    };
+
+    const writable = new Stream.PassThrough();
+    writable.setEncoding('utf8');
+    let rawOutput = '';
+    writable.on('data', chunk => {
+      rawOutput += chunk;
+    });
+    const ended = new Promise(resolve => writable.on('end', resolve));
+
+    const errors = [];
+    await serverAct(() => {
+      const {pipe, abort} = ReactServerDOMServer.renderToPipeableStream(
+        {items},
+        webpackMap,
+        {
+          onError(x) {
+            errors.push(x);
+          },
+        },
+      );
+      abortFn = abort;
+      pipe(writable);
+    });
+    await ended;
+
+    expect(rawOutput).not.toMatch(/^[0-9a-f]+:C/m);
+    expect(errors).toEqual(['reentrant-abort-undefined']);
+  });
+
   it('completes normally with an async iterator return value', async () => {
     async function* items() {
       yield 'a';
