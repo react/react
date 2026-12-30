@@ -857,6 +857,7 @@ function typeOfWithLegacyElementSymbol(object: any): mixed {
             const $$typeofType = type && type.$$typeof;
 
             switch ($$typeofType) {
+              case LEGACY_REACT_PROVIDER_TYPE:
               case REACT_CONTEXT_TYPE:
               case REACT_FORWARD_REF_TYPE:
               case REACT_LAZY_TYPE:

@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -29,6 +30,7 @@ import {
 import {
   REACT_SUSPENSE_LIST_TYPE as SuspenseList,
   REACT_STRICT_MODE_TYPE as StrictMode,
+  REACT_LEGACY_ELEMENT_TYPE,
 } from 'shared/ReactSymbols';
 import {createElement} from 'react';
 import {symbolicateSource} from '../symbolicateSource';
@@ -109,6 +111,15 @@ describe('utils', () => {
         ['Foobar', 'http://localhost:8081/index.bundle', 103, 74, 0, 0, false],
       ]);
     });
+  });
+
+  // @reactVersion >= 16.0
+  it('should preview Context.Provider elements from React 18 and earlier', () => {
+    const element = {
+      $$typeof: REACT_LEGACY_ELEMENT_TYPE,
+      type: {$$typeof: Symbol.for('react.provider')},
+    };
+    expect(formatDataForPreview(element, true)).toEqual('<ContextProvider />');
   });
 
   describe('getDisplayNameForReactElement', () => {
