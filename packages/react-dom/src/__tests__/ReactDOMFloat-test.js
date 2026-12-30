@@ -3060,6 +3060,7 @@ body {
           <style href="two" precedence="default">
             two
           </style>
+          <link rel="stylesheet" href="two" precedence="default" />
           <style href="three" precedence="default">
             three
           </style>
