@@ -411,6 +411,13 @@ export opaque type Request = {
   completedPreambleSegments: null | Array<Array<Segment>>, // contains the ready-to-flush segments that make up the preamble
   byteSize: number, // counts the number of bytes accumulated in the shell
   abortableTasks: Set<Task>,
+  // Fallback tasks of boundaries whose content already completed but that are
+  // eligible for outlining, so their fallback may still be needed when the
+  // boundary is flushed. These tasks are not in abortableTasks and no pending
+  // content task can reach them, so without this registry an abort could not
+  // settle a render that is only held up by such a fallback. On abort they
+  // are soft-aborted since the completed content can be shown instead.
+  abortableFallbackTasks: Set<Task>,
   pingedTasks: Array<Task>, // High priority tasks that should be worked on first.
   currentTask: null | Task, // The task currently executing in this request.
   // Queues to flush in order of priority
@@ -593,6 +600,7 @@ function RequestInstance(
   this.completedPreambleSegments = null;
   this.byteSize = 0;
   this.abortableTasks = abortSet;
+  this.abortableFallbackTasks = new Set();
   this.pingedTasks = pingedTasks;
   this.currentTask = null;
   this.clientRenderedBoundaries = [] as Array<SuspenseBoundary>;
@@ -1884,6 +1892,13 @@ function renderSuspenseBoundary(
       __DEV__ ? task.debugTask : null,
     );
     pushComponentStack(suspendedFallbackTask);
+    if (newBoundary.status === COMPLETED) {
+      // The content already completed synchronously but the boundary is
+      // eligible for outlining so we may still need this fallback when
+      // flushing. Keep it reachable so that an abort can soft-abort it and
+      // settle the render with the completed content.
+      request.abortableFallbackTasks.add(suspendedFallbackTask);
+    }
     // TODO: This should be queued at a separate lower priority queue so that we only work
     // on preparing fallbacks if we don't have any more main content to task on.
     request.pingedTasks.push(suspendedFallbackTask);
@@ -5495,6 +5510,14 @@ function finishedTask(
             }
           }
           request.allPendingTasks--;
+        } else {
+          // The content completed but the boundary is eligible for outlining
+          // so we may still need the fallback when flushing. Keep the
+          // fallback tasks reachable so that an abort can soft-abort them
+          // and settle the render with the completed content.
+          boundary.fallbackAbortableTasks.forEach(fallbackTask => {
+            request.abortableFallbackTasks.add(fallbackTask);
+          });
         }
 
         if (
@@ -6761,6 +6784,23 @@ function finishAbort(request: Request, abortableTasks: Set<Task>): void {
         abortableTasks.forEach(task => finishAbortedTask(task, request, error));
       }
       abortableTasks.clear();
+    }
+    if (request.trackedPostpones === null) {
+      // Fallback tasks of boundaries whose content already completed are not
+      // reachable through abortableTasks. Soft-abort them so that a render
+      // only held up by such a fallback settles with the completed content
+      // instead of hanging. During a prerender the abort postpones pending
+      // work instead, so we leave those tasks alone.
+      const abortableFallbackTasks = request.abortableFallbackTasks;
+      if (abortableFallbackTasks.size > 0) {
+        abortableFallbackTasks.forEach(fallbackTask => {
+          const segment = fallbackTask.blockedSegment;
+          if (segment !== null && segment.status === PENDING) {
+            abortTaskSoft.call(request, fallbackTask);
+          }
+        });
+        abortableFallbackTasks.clear();
+      }
     }
     if (request.destination !== null) {
       flushCompletedQueues(request, request.destination);
