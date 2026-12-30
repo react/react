@@ -986,4 +986,63 @@ describe('ReactDOMFizzSuspenseList', () => {
     expect(hasErrored).toBe(false);
     expect(hasCompleted).toBe(true);
   });
+
+  it('closes stream when a SuspenseList row over 500 bytes is next to a sibling that throws', async () => {
+    function Throws() {
+      throw new Error('Oops');
+    }
+
+    for (const revealOrder of [
+      'forwards',
+      'backwards',
+      'together',
+      undefined,
+    ]) {
+      buffer = '';
+      hasErrored = false;
+      hasCompleted = false;
+      const errors = [];
+
+      writable = new Stream.PassThrough();
+      writable.setEncoding('utf8');
+      writable.on('data', chunk => {
+        buffer += chunk;
+      });
+      writable.on('error', error => {
+        hasErrored = true;
+        fatalError = error;
+      });
+      writable.on('finish', () => {
+        hasCompleted = true;
+      });
+
+      await serverAct(async () => {
+        const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
+          <main>
+            <Suspense fallback="Loading">
+              <SuspenseList revealOrder={revealOrder} tail="visible">
+                <Suspense fallback="1">
+                  <p>{'x'.repeat(600)}</p>
+                </Suspense>
+                <Suspense fallback="2">
+                  <p>second row</p>
+                </Suspense>
+              </SuspenseList>
+              <Throws />
+            </Suspense>
+          </main>,
+          {
+            onError(error) {
+              errors.push(error.message);
+            },
+          },
+        );
+        pipe(writable);
+      });
+
+      expect(errors).toEqual(['Oops']);
+      expect(hasErrored).toBe(false);
+      expect(hasCompleted).toBe(true);
+    }
+  });
 });

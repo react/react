@@ -1839,6 +1839,8 @@ function renderSuspenseBoundary(
 
       untrackBoundary(request, newBoundary);
 
+      unblockSuspenseListRowsInSegment(request, contentRootSegment);
+
       // We don't need to decrement any task numbers because we didn't spawn any new task.
       // We don't need to schedule any task because we know the parent has written yet.
       // We do need to fallthrough to create the fallback though.
@@ -2099,6 +2101,40 @@ function unblockSuspenseListRow(
     inheritedHoistables = unblockedRow.hoistables;
     unblockedRow = unblockedRow.next;
   }
+}
+
+function unblockSuspenseListRowsInSegment(
+  request: Request,
+  rootSegment: Segment,
+): void {
+  // When an ancestor boundary becomes client-rendered, its content subtree will
+  // never be flushed. Any completed child Suspense boundary that was waiting
+  // to be flushed before unblocking its SuspenseListRow must unblock it now.
+  const stack: Array<Segment> = [rootSegment];
+  request.allPendingTasks++;
+  while (stack.length > 0) {
+    const segment = stack[stack.length - 1];
+    stack.length--;
+    const boundary = segment.boundary;
+    if (boundary !== null) {
+      if (boundary.row !== null) {
+        const row = boundary.row;
+        boundary.row = null;
+        if (--row.pendingTasks === 0) {
+          finishSuspenseListRow(request, row);
+        }
+      }
+      const completedSegments = boundary.completedSegments;
+      for (let i = 0; i < completedSegments.length; i++) {
+        stack.push(completedSegments[i]);
+      }
+    }
+    const children = segment.children;
+    for (let i = 0; i < children.length; i++) {
+      stack.push(children[i]);
+    }
+  }
+  request.allPendingTasks--;
 }
 
 function trackPostponedSuspenseListRow(
@@ -4636,6 +4672,9 @@ function renderNode(
       resetHooksState();
 
       // Reset the write pointers to where we started.
+      for (let i = childrenLength; i < segment.children.length; i++) {
+        unblockSuspenseListRowsInSegment(request, segment.children[i]);
+      }
       segment.children.length = childrenLength;
       segment.chunks.length = chunkLength;
 
@@ -4861,6 +4900,11 @@ function erroredTask(
       boundary.status = CLIENT_RENDERED;
       encodeErrorForBoundary(boundary, errorDigest, error, errorInfo, false);
       untrackBoundary(request, boundary);
+
+      const completedSegments = boundary.completedSegments;
+      for (let i = 0; i < completedSegments.length; i++) {
+        unblockSuspenseListRowsInSegment(request, completedSegments[i]);
+      }
 
       const boundaryRow = boundary.row;
       if (boundaryRow !== null) {
@@ -5193,6 +5237,14 @@ function finishAbortedTask(task: Task, request: Request, error: mixed): void {
       encodeErrorForBoundary(boundary, errorDigest, error, errorInfo, true);
 
       untrackBoundary(request, boundary);
+
+      const completedSegments = boundary.completedSegments;
+      for (let i = 0; i < completedSegments.length; i++) {
+        unblockSuspenseListRowsInSegment(request, completedSegments[i]);
+      }
+      if (segment !== null) {
+        unblockSuspenseListRowsInSegment(request, segment);
+      }
 
       if (boundary.parentFlushed) {
         request.clientRenderedBoundaries.push(boundary);
