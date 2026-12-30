@@ -14,7 +14,11 @@ import {
   printOperationsArray,
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
-import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
+import {
+  smartParse,
+  smartStringify,
+  stackToComponentLocations,
+} from 'react-devtools-shared/src/devtools/utils';
 import {
   formatConsoleArguments,
   formatConsoleArgumentsToSingleString,
@@ -627,6 +631,19 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('smartStringify and smartParse', () => {
+    it('should round-trip BigInt values', () => {
+      expect(smartStringify(42n)).toBe('42n');
+      expect(smartParse('42n')).toBe(42n);
+      expect(smartStringify(-42n)).toBe('-42n');
+      expect(smartParse('-42n')).toBe(-42n);
+    });
+
+    it('should stringify symbols without throwing', () => {
+      expect(smartStringify(Symbol('example'))).toBe('Symbol(example)');
     });
   });
 });
