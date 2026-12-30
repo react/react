@@ -5105,8 +5105,16 @@ type TResource<
   count: number,
   state: S,
 };
-type StylesheetResource = TResource<'stylesheet', StylesheetState>;
-type StyleTagResource = TResource<'style', null>;
+type StylesheetResource = {
+  ...TResource<'stylesheet', StylesheetState>,
+  // The resource of the other kind for the same href, if both were created
+  // before either was in the document.
+  alternate: null | StyleTagResource,
+};
+type StyleTagResource = {
+  ...TResource<'style', null>,
+  alternate: null | StylesheetResource,
+};
 type StyleResource = StyleTagResource | StylesheetResource;
 type ScriptResource = TResource<'script', null>;
 type VoidResource = TResource<'void', null>;
@@ -5497,6 +5505,7 @@ function preinitStyle(
       instance,
       count: 1,
       state,
+      alternate: null,
     };
     // $FlowFixMe[incompatible-type]
     styles.set(key, resource);
@@ -5652,15 +5661,31 @@ export function getResource(
       ) {
         const key = getStyleKey(pendingProps.href);
         const styles = getResourcesFromRoot(resourceRoot).hoistableStyles;
-        let resource = styles.get(key);
+        let resource: ?StyleResource = styles.get(key);
+        let alternate: null | StylesheetResource = null;
+        if (
+          resource &&
+          resource.type === 'stylesheet' &&
+          resource.instance === null
+        ) {
+          // The render that created this stylesheet may never commit, so we
+          // can't rely on it to insert the styles.
+          alternate = resource;
+          resource = alternate.alternate;
+        }
         if (!resource) {
           resource = {
             type: 'style',
             instance: null,
             count: 0,
             state: null,
-          };
-          styles.set(key, resource);
+            alternate,
+          } as StyleTagResource;
+          if (alternate) {
+            alternate.alternate = resource;
+          } else {
+            styles.set(key, resource);
+          }
         }
         return resource;
       }
@@ -5682,7 +5707,18 @@ export function getResource(
 
         const styles = getResourcesFromRoot(resourceRoot).hoistableStyles;
 
-        let resource = styles.get(key);
+        let resource: ?StyleResource = styles.get(key);
+        let alternate: null | StyleTagResource = null;
+        if (
+          resource &&
+          resource.type === 'style' &&
+          resource.instance === null
+        ) {
+          // The render that created this style may never commit, so we can't
+          // rely on it to insert the styles.
+          alternate = resource;
+          resource = alternate.alternate;
+        }
         if (!resource) {
           // We asserted this above but Flow can't figure out that the type satisfies
           const ownerDocument = getDocumentFromRoot(resourceRoot);
@@ -5694,8 +5730,13 @@ export function getResource(
               loading: NotLoaded,
               preload: null,
             },
+            alternate,
           } as StylesheetResource;
-          styles.set(key, resource);
+          if (alternate) {
+            alternate.alternate = resource;
+          } else {
+            styles.set(key, resource);
+          }
           const instance = ownerDocument.querySelector(
             getStylesheetSelectorFromKey(key),
           );
@@ -5948,6 +5989,24 @@ export function acquireResource(
   props: any,
 ): null | Instance {
   resource.count++;
+  if (
+    (resource.type === 'style' || resource.type === 'stylesheet') &&
+    resource.alternate !== null
+  ) {
+    // Only the first of the two to be inserted is used.
+    const alternate: StyleResource = resource.alternate;
+    const isInserted =
+      alternate.type === 'stylesheet'
+        ? (alternate.state.loading & Inserted) !== NotLoaded
+        : alternate.instance !== null;
+    if (isInserted) {
+      return alternate.instance;
+    }
+    getResourcesFromRoot(hoistableRoot).hoistableStyles.set(
+      getStyleKey(props.href),
+      resource,
+    );
+  }
   if (resource.instance === null) {
     switch (resource.type) {
       case 'style': {
@@ -6931,6 +6990,10 @@ function insertStylesheetIntoRoot(
 ) {
   if (resource.state.loading & Inserted) {
     // This resource was inserted by another root committing. we don't need to insert it again
+    return;
+  }
+  if (resource.alternate !== null && resource.alternate.instance !== null) {
+    // Another root inserted a style with the same href while we were waiting.
     return;
   }
 

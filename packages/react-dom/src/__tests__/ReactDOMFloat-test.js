@@ -61,6 +61,7 @@ describe('ReactDOMFloat', () => {
     global.window = jsdom.window;
     global.document = global.window.document;
     global.navigator = global.window.navigator;
+    global.matchMedia = global.window.matchMedia;
     global.Node = global.window.Node;
     global.addEventListener = global.window.addEventListener;
     global.MutationObserver = global.window.MutationObserver;
@@ -2953,6 +2954,212 @@ body {
         </body>
       </html>,
     );
+  });
+
+  // https://github.com/react/react/issues/39007
+  it('inserts a stylesheet when a render that never committed used the same href for a style', async () => {
+    const never = new Promise(() => {});
+    function Hang() {
+      return React.use(never);
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    root.render(<div>initial</div>);
+    await waitForAll([]);
+
+    React.startTransition(() => {
+      root.render(
+        <>
+          <style href="foo" precedence="default">
+            foo
+          </style>
+          <Hang />
+        </>,
+      );
+    });
+    await waitForAll([]);
+    expect(getMeaningfulChildren(container)).toEqual(<div>initial</div>);
+    expect(getMeaningfulChildren(document.head)).toBe(undefined);
+
+    React.startTransition(() => {
+      root.render(
+        <>
+          <link rel="stylesheet" href="foo" precedence="default" />
+          <div>hello</div>
+        </>,
+      );
+    });
+    await waitForAll([]);
+    loadPreloads();
+    assertLog(['load preload: foo']);
+    loadStylesheets();
+    assertLog(['load stylesheet: foo']);
+
+    expect(getMeaningfulChildren(container)).toEqual(<div>hello</div>);
+    expect(getMeaningfulChildren(document.head)).toEqual([
+      <link rel="stylesheet" href="foo" data-precedence="default" />,
+      <link rel="preload" as="style" href="foo" />,
+    ]);
+  });
+
+  // https://github.com/react/react/issues/39007
+  it('inserts a style when a render that never committed used the same href for a stylesheet', async () => {
+    const never = new Promise(() => {});
+    function Hang() {
+      return React.use(never);
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    root.render(<div>initial</div>);
+    await waitForAll([]);
+
+    React.startTransition(() => {
+      root.render(
+        <>
+          <link rel="stylesheet" href="foo" precedence="default" />
+          <Hang />
+        </>,
+      );
+    });
+    await waitForAll([]);
+    expect(getMeaningfulChildren(container)).toEqual(<div>initial</div>);
+    expect(getMeaningfulChildren(document.head)).toEqual(
+      <link rel="preload" as="style" href="foo" />,
+    );
+
+    React.startTransition(() => {
+      root.render(
+        <>
+          <style href="foo" precedence="default">
+            foo
+          </style>
+          <div>hello</div>
+        </>,
+      );
+    });
+    await waitForAll([]);
+
+    expect(getMeaningfulChildren(container)).toEqual(<div>hello</div>);
+    expect(getMeaningfulChildren(document.head)).toEqual([
+      <style data-href="foo" data-precedence="default">
+        foo
+      </style>,
+      <link rel="preload" as="style" href="foo" />,
+    ]);
+  });
+
+  it('inserts only one of a style and a stylesheet that use the same href in one render', async () => {
+    function App({text}) {
+      return (
+        <>
+          <style href="one" precedence="default">
+            one
+          </style>
+          <link rel="stylesheet" href="one" precedence="default" />
+          <link rel="stylesheet" href="two" precedence="default" />
+          <style href="two" precedence="default">
+            two
+          </style>
+          <link rel="stylesheet" href="two" precedence="default" />
+          <style href="three" precedence="default">
+            three
+          </style>
+          {/* This does not suspend the commit because the media does not match */}
+          <link
+            rel="stylesheet"
+            href="three"
+            precedence="default"
+            media="print"
+          />
+          <div>{text}</div>
+        </>
+      );
+    }
+
+    const root = ReactDOMClient.createRoot(container);
+    root.render(<App text="hello" />);
+    await waitForAll([]);
+    loadPreloads();
+    loadStylesheets();
+    Scheduler.unstable_clearLog();
+
+    const expectedHead = [
+      <link rel="stylesheet" href="one" data-precedence="default" />,
+      <link rel="stylesheet" href="two" data-precedence="default" />,
+      <style data-href="three" data-precedence="default">
+        three
+      </style>,
+      <link rel="preload" as="style" href="one" />,
+      <link rel="preload" as="style" href="two" />,
+      <link rel="preload" as="style" href="three" media="print" />,
+    ];
+    expect(getMeaningfulChildren(container)).toEqual(<div>hello</div>);
+    expect(getMeaningfulChildren(document.head)).toEqual(expectedHead);
+
+    root.render(<App text="updated" />);
+    await waitForAll([]);
+    expect(getMeaningfulChildren(container)).toEqual(<div>updated</div>);
+    expect(getMeaningfulChildren(document.head)).toEqual(expectedHead);
+  });
+
+  it('does not insert a suspended stylesheet if another root has inserted a style for the same href', async () => {
+    const never = new Promise(() => {});
+    function Hang() {
+      return React.use(never);
+    }
+
+    const style = (
+      <style href="foo" precedence="default">
+        foo
+      </style>
+    );
+
+    const otherContainer = document.createElement('div');
+    const root = ReactDOMClient.createRoot(container);
+    const otherRoot = ReactDOMClient.createRoot(otherContainer);
+    root.render(<div>initial</div>);
+    await waitForAll([]);
+
+    React.startTransition(() => {
+      root.render(
+        <>
+          {style}
+          <Hang />
+        </>,
+      );
+    });
+    await waitForAll([]);
+
+    React.startTransition(() => {
+      root.render(
+        <>
+          <link rel="stylesheet" href="foo" precedence="default" />
+          <div>hello</div>
+        </>,
+      );
+    });
+    await waitForAll([]);
+    // The commit is waiting for the stylesheet to load.
+    expect(getMeaningfulChildren(container)).toEqual(<div>initial</div>);
+
+    otherRoot.render(
+      <>
+        {style}
+        <div>other</div>
+      </>,
+    );
+    await waitForAll([]);
+    expect(getMeaningfulChildren(otherContainer)).toEqual(<div>other</div>);
+
+    loadPreloads();
+    assertLog(['load preload: foo']);
+    expect(getMeaningfulChildren(container)).toEqual(<div>hello</div>);
+    expect(getMeaningfulChildren(document.head)).toEqual([
+      <style data-href="foo" data-precedence="default">
+        foo
+      </style>,
+      <link rel="preload" as="style" href="foo" />,
+    ]);
   });
 
   it('can delay commit until css resources load', async () => {
