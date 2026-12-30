@@ -53,6 +53,7 @@ import {
   getInstanceFromNode as getInstanceFromNodeDOMTree,
   isContainerMarkedAsRoot,
   detachDeletedInstance,
+  detachHydratedInstance,
   getResourcesFromRoot,
   isMarkedHoistable,
   markNodeAsHoistable,
@@ -1236,6 +1237,7 @@ function clearHydrationBoundary(
   parentInstance: Instance,
   hydrationInstance: SuspenseInstance | ActivityInstance,
 ): void {
+  detachHydratedInstance(hydrationInstance);
   let node: Node = hydrationInstance;
   // Delete all nodes within this suspense boundary.
   // There might be nested nodes so we need to keep track of how
@@ -4739,6 +4741,7 @@ export function commitHydratedContainer(container: Container): void {
 export function commitHydratedActivityInstance(
   activityInstance: ActivityInstance,
 ): void {
+  detachHydratedInstance(activityInstance);
   // Retry if any event replaying was blocked on this.
   retryIfBlockedOn(activityInstance);
 }
@@ -4746,6 +4749,7 @@ export function commitHydratedActivityInstance(
 export function commitHydratedSuspenseInstance(
   suspenseInstance: SuspenseInstance,
 ): void {
+  detachHydratedInstance(suspenseInstance);
   // Retry if any event replaying was blocked on this.
   retryIfBlockedOn(suspenseInstance);
 }
