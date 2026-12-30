@@ -14,7 +14,11 @@ import {
   printOperationsArray,
 } from 'react-devtools-shared/src/utils';
 import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
-import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
+import {
+  smartParse,
+  smartStringify,
+  stackToComponentLocations,
+} from 'react-devtools-shared/src/devtools/utils';
 import {
   formatConsoleArguments,
   formatConsoleArgumentsToSingleString,
@@ -34,6 +38,37 @@ import {createElement} from 'react';
 import {symbolicateSource} from '../symbolicateSource';
 
 describe('utils', () => {
+  describe('smartStringify and smartParse', () => {
+    it('should stringify BigInt values with an n suffix', () => {
+      expect(smartStringify(10n)).toBe('10n');
+      expect(smartStringify(0n)).toBe('0n');
+      expect(smartStringify(-12345678901234567890n)).toBe(
+        '-12345678901234567890n',
+      );
+    });
+
+    it('should stringify Symbol values with toString', () => {
+      expect(smartStringify(Symbol('foo'))).toBe('Symbol(foo)');
+      expect(smartStringify(Symbol())).toBe('Symbol()');
+    });
+
+    it('should round-trip BigInt values through smartParse', () => {
+      expect(smartParse('10n')).toBe(10n);
+      expect(smartParse('-12345678901234567890n')).toBe(-12345678901234567890n);
+      expect(smartParse(smartStringify(42n))).toBe(42n);
+    });
+
+    it('should still handle numbers, strings, and undefined', () => {
+      expect(smartStringify(42)).toBe('42');
+      expect(smartStringify('hi')).toBe('"hi"');
+      expect(smartStringify(undefined)).toBe('undefined');
+      expect(smartStringify(NaN)).toBe('NaN');
+      expect(smartParse('42')).toBe(42);
+      expect(smartParse('NaN')).toBeNaN();
+      expect(smartParse('undefined')).toBeUndefined();
+    });
+  });
+
   describe('getDisplayName', () => {
     // @reactVersion >= 16.0
     it('should return a function name', () => {
