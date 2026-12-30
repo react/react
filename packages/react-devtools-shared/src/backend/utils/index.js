@@ -146,6 +146,14 @@ export function serializeToString(data: any): string {
     return data.toString();
   }
 
+  if (typeof data === 'symbol') {
+    return data.toString();
+  }
+
+  if (typeof data === 'number' && !Number.isFinite(data)) {
+    return String(data);
+  }
+
   const cache = new Set<mixed>();
   // Use a custom replacer function to protect against circular references.
   return JSON.stringify(
@@ -159,6 +167,12 @@ export function serializeToString(data: any): string {
       }
       if (typeof value === 'bigint') {
         return value.toString() + 'n';
+      }
+      if (typeof value === 'symbol') {
+        return value.toString();
+      }
+      if (typeof value === 'number' && !Number.isFinite(value)) {
+        return String(value);
       }
       return value;
     },

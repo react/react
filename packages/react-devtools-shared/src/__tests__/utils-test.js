@@ -21,6 +21,7 @@ import {
   formatWithStyles,
   gt,
   gte,
+  serializeToString,
 } from 'react-devtools-shared/src/backend/utils';
 import {
   extractLocationFromComponentStack,
@@ -84,6 +85,42 @@ describe('utils', () => {
         ['div', null],
         ['App', null],
       ]);
+    });
+  });
+
+  describe('serializeToString', () => {
+    it('should preserve top-level symbols instead of returning undefined', () => {
+      expect(serializeToString(Symbol('foo'))).toEqual('Symbol(foo)');
+      expect(serializeToString(Symbol())).toEqual('Symbol()');
+    });
+
+    it('should preserve nested symbol properties instead of dropping them', () => {
+      const result = serializeToString({sym: Symbol('x'), num: 1});
+      expect(JSON.parse(result)).toEqual({sym: 'Symbol(x)', num: 1});
+    });
+
+    it('should preserve non-finite numbers instead of turning them into null', () => {
+      expect(serializeToString(NaN)).toEqual('NaN');
+      expect(serializeToString(Infinity)).toEqual('Infinity');
+      expect(serializeToString(-Infinity)).toEqual('-Infinity');
+      const result = serializeToString({n: NaN, i: Infinity, m: -Infinity});
+      expect(JSON.parse(result)).toEqual({
+        n: 'NaN',
+        i: 'Infinity',
+        m: '-Infinity',
+      });
+    });
+
+    it('should keep existing behavior for other values', () => {
+      expect(serializeToString(undefined)).toEqual('undefined');
+      expect(serializeToString(null)).toEqual('null');
+      expect(serializeToString(10n)).toEqual('"10n"');
+      expect(JSON.parse(serializeToString({a: 1}))).toEqual({a: 1});
+      function namedFn() {}
+      expect(serializeToString(namedFn)).toContain('function namedFn');
+      const circular = {a: 1};
+      circular.self = circular;
+      expect(typeof serializeToString(circular)).toEqual('string');
     });
   });
 
