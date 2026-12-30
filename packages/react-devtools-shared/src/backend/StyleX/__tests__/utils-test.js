@@ -258,4 +258,46 @@ describe('Stylex plugin utils', () => {
       }
     `);
   });
+
+  it('should sort resolvedStyles keys', () => {
+    defineStyles(`
+      .foo {
+        display: flex;
+      }
+      .bar {
+        align-items: center;
+      }
+      .baz {
+        flex-direction: center;
+      }
+      .qux {
+        color: black;
+      }
+      .quux {
+        text-decoration: none;
+      }
+    `);
+
+    const {resolvedStyles} = getStyleXData({
+      Example__style: 'Example__style',
+      flexDirection: 'baz',
+      display: 'foo',
+      alignItems: 'bar',
+      ':hover': {
+        textDecoration: 'quux',
+        color: 'qux',
+      },
+    });
+
+    expect(Object.keys(resolvedStyles)).toEqual([
+      ':hover',
+      'alignItems',
+      'display',
+      'flexDirection',
+    ]);
+    expect(Object.keys(resolvedStyles[':hover'])).toEqual([
+      'color',
+      'textDecoration',
+    ]);
+  });
 });
