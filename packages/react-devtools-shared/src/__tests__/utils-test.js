@@ -8,6 +8,8 @@
  */
 
 import {
+  formatDataForPreview,
+  getDataType,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -84,6 +86,25 @@ describe('utils', () => {
         ['div', null],
         ['App', null],
       ]);
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should not throw for iterables with a null prototype', () => {
+      const iterable = Object.create(null);
+      iterable[Symbol.iterator] = function* () {
+        yield 1;
+        yield 2;
+      };
+      iterable.size = 2;
+
+      expect(getDataType(iterable)).toBe('iterator');
+      expect(formatDataForPreview(iterable, true)).toBe('Iterator(2) {1, 2}');
+      expect(formatDataForPreview(iterable, false)).toBe('Iterator(2)');
+    });
+
+    it('should still use the constructor name for named iterables', () => {
+      expect(formatDataForPreview(new Set([1, 2]), true)).toBe('Set(2) {1, 2}');
     });
   });
 
