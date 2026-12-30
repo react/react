@@ -3389,6 +3389,222 @@ describe('ReactFlightDOM', () => {
     // We expect it to get to the end here rather than hang on the reader.
   });
 
+  it('errors and closes cleanly if final async iterator return value throws a broken thenable', async () => {
+    const brokenError = new Error('broken-thenable');
+    function ThrowsBrokenThenable() {
+      throw Object.assign(new Error('pending'), {
+        then() {
+          throw brokenError;
+        },
+      });
+    }
+
+    async function* items() {
+      return <ThrowsBrokenThenable />;
+    }
+
+    const errors = [];
+    const writable = new Stream.PassThrough();
+    const ended = new Promise(resolve => writable.on('end', resolve));
+    const {pipe, abort} = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(
+        {items: items()},
+        webpackMap,
+        {
+          onError(x) {
+            errors.push(x);
+          },
+        },
+      ),
+    );
+    pipe(writable);
+
+    const model = await ReactServerDOMClient.createFromReadableStream(
+      Readable.toWeb(writable),
+    );
+    const iterator = model.items[Symbol.asyncIterator]();
+
+    let caught;
+    try {
+      await iterator.next();
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeDefined();
+    if (__DEV__) {
+      expect(caught.message).toBe('broken-thenable');
+    }
+    expect(errors).toEqual([brokenError]);
+
+    await serverAct(() => {
+      abort('cleanup');
+    });
+    await ended;
+    expect(errors).toEqual([brokenError, 'cleanup']);
+  });
+
+  it('errors and closes cleanly if final async iterator entry.value getter throws', async () => {
+    const getterError = new Error('getter-boom');
+    const items = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            return Promise.resolve({
+              done: true,
+              get value() {
+                throw getterError;
+              },
+            });
+          },
+        };
+      },
+    };
+
+    const errors = [];
+    const writable = new Stream.PassThrough();
+    const ended = new Promise(resolve => writable.on('end', resolve));
+    const {pipe} = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream({items}, webpackMap, {
+        onError(x) {
+          errors.push(x);
+        },
+      }),
+    );
+    pipe(writable);
+
+    const model = await ReactServerDOMClient.createFromReadableStream(
+      Readable.toWeb(writable),
+    );
+    const iterator = model.items[Symbol.asyncIterator]();
+
+    let caught;
+    try {
+      await iterator.next();
+    } catch (e) {
+      caught = e;
+    }
+    expect(caught).toBeDefined();
+    if (__DEV__) {
+      expect(caught.message).toBe('getter-boom');
+    }
+    await ended;
+    expect(errors).toEqual([getterError]);
+  });
+
+  it('does not emit a completion row when aborted reentrantly while outlining final async iterator return value', async () => {
+    let abortFn;
+    const returnValue = {
+      get x() {
+        abortFn('reentrant-abort');
+        return 'after';
+      },
+    };
+    async function* items() {
+      return returnValue;
+    }
+
+    const writable = new Stream.PassThrough();
+    writable.setEncoding('utf8');
+    let rawOutput = '';
+    writable.on('data', chunk => {
+      rawOutput += chunk;
+    });
+    const ended = new Promise(resolve => writable.on('end', resolve));
+
+    const errors = [];
+    await serverAct(() => {
+      const {pipe, abort} = ReactServerDOMServer.renderToPipeableStream(
+        {items: items()},
+        webpackMap,
+        {
+          onError(x) {
+            errors.push(x);
+          },
+        },
+      );
+      abortFn = abort;
+      pipe(writable);
+    });
+    await ended;
+
+    expect(rawOutput).not.toMatch(/^[0-9a-f]+:C/m);
+    expect(errors).toContain('reentrant-abort');
+  });
+
+  it('does not emit a completion row when aborted reentrantly in final async iterator entry.value getter returning undefined', async () => {
+    let abortFn;
+    const items = {
+      [Symbol.asyncIterator]() {
+        return {
+          next() {
+            return Promise.resolve({
+              done: true,
+              get value() {
+                abortFn('reentrant-abort-undefined');
+                return undefined;
+              },
+            });
+          },
+        };
+      },
+    };
+
+    const writable = new Stream.PassThrough();
+    writable.setEncoding('utf8');
+    let rawOutput = '';
+    writable.on('data', chunk => {
+      rawOutput += chunk;
+    });
+    const ended = new Promise(resolve => writable.on('end', resolve));
+
+    const errors = [];
+    await serverAct(() => {
+      const {pipe, abort} = ReactServerDOMServer.renderToPipeableStream(
+        {items},
+        webpackMap,
+        {
+          onError(x) {
+            errors.push(x);
+          },
+        },
+      );
+      abortFn = abort;
+      pipe(writable);
+    });
+    await ended;
+
+    expect(rawOutput).not.toMatch(/^[0-9a-f]+:C/m);
+    expect(errors).toEqual(['reentrant-abort-undefined']);
+  });
+
+  it('completes normally with an async iterator return value', async () => {
+    async function* items() {
+      yield 'a';
+      return {ok: true};
+    }
+
+    const errors = [];
+    const {writable, readable} = getTestStream();
+    const {pipe} = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream(
+        {items: items()},
+        webpackMap,
+        {
+          onError(x) {
+            errors.push(x);
+          },
+        },
+      ),
+    );
+    pipe(writable);
+
+    const model = await ReactServerDOMClient.createFromReadableStream(readable);
+    const iterator = model.items[Symbol.asyncIterator]();
+    expect(await iterator.next()).toEqual({done: false, value: 'a'});
+    expect(await iterator.next()).toEqual({done: true, value: {ok: true}});
+    expect(errors).toEqual([]);
+  });
+
   describe('hooks in streamed values', () => {
     async function render(model, options) {
       const {writable, readable} = getTestStream();
