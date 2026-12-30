@@ -25,6 +25,7 @@ import {
 import {
   extractLocationFromComponentStack,
   parseStackTrace,
+  parseStackTraceFromString,
 } from 'react-devtools-shared/src/backend/utils/parseStackTrace';
 import {
   REACT_SUSPENSE_LIST_TYPE as SuspenseList,
@@ -107,6 +108,22 @@ describe('utils', () => {
       };
       expect(parseStackTrace(error, 0)).toEqual([
         ['Foobar', 'http://localhost:8081/index.bundle', 103, 74, 0, 0, false],
+      ]);
+    });
+
+    it('should mark unnamed async frames as async when parsed from a string', () => {
+      const stack = [
+        'Error: test',
+        '    at async http://localhost:3000/app.js:10:20',
+        '    at http://localhost:3000/b.js:1:2',
+        '    at async foo (http://localhost:3000/c.js:3:4)',
+        '    at bar (http://localhost:3000/d.js:5:6)',
+      ].join('\n');
+      expect(parseStackTraceFromString(stack, 0)).toEqual([
+        ['', 'http://localhost:3000/app.js', 10, 20, 0, 0, true],
+        ['', 'http://localhost:3000/b.js', 1, 2, 0, 0, false],
+        ['foo', 'http://localhost:3000/c.js', 3, 4, 0, 0, true],
+        ['bar', 'http://localhost:3000/d.js', 5, 6, 0, 0, false],
       ]);
     });
   });
