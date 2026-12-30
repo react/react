@@ -49,9 +49,15 @@ export function crawlData(
     crawlObjectProperties(data, sources, resolvedStyles);
   }
 
-  resolvedStyles = Object.fromEntries<string, any>(
-    Object.entries(resolvedStyles).sort(),
-  );
+  // Reinsert keys in sorted order on the caller's object. Assigning a new
+  // object to this local parameter would not affect the caller.
+  const sortedKeys = Object.keys(resolvedStyles).sort();
+  for (let i = 0; i < sortedKeys.length; i++) {
+    const key = sortedKeys[i];
+    const value = resolvedStyles[key];
+    delete resolvedStyles[key];
+    resolvedStyles[key] = value;
+  }
 }
 
 function crawlObjectProperties(
