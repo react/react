@@ -2006,12 +2006,6 @@ function updateHostComponent(
     // We need to update it here because
     // pushHostContext gets called before we process the state hook, to avoid
     // a state mismatch in the event that something suspends.
-    //
-    // NOTE: This assumes that there cannot be nested transition providers,
-    // because the only renderer that implements this feature is React DOM,
-    // and forms cannot be nested. If we did support nested providers, then
-    // we would need to push a context value even for host fibers that
-    // haven't been upgraded yet.
     // $FlowFixMe[constant-condition]
     if (isPrimaryRenderer) {
       HostTransitionContext._currentValue = newState;

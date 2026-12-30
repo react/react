@@ -100,9 +100,15 @@ export const suspendOnActiveViewTransition =
   $$$config.suspendOnActiveViewTransition;
 export const waitForCommitToBeReady = $$$config.waitForCommitToBeReady;
 export const getSuspendedCommitReason = $$$config.getSuspendedCommitReason;
+function defaultIsHostTransitionProviderType(type: Type): boolean {
+  return false;
+}
+
 export const NotPendingTransition = $$$config.NotPendingTransition;
 export const HostTransitionContext = $$$config.HostTransitionContext;
 export const resetFormInstance = $$$config.resetFormInstance;
+export const isHostTransitionProviderType: (type: Type) => boolean =
+  $$$config.isHostTransitionProviderType || defaultIsHostTransitionProviderType;
 export const bindToConsole = $$$config.bindToConsole;
 
 // -------------------

@@ -98,6 +98,8 @@ export const getSuspendedCommitReason = $$$config.getSuspendedCommitReason;
 export const NotPendingTransition = $$$config.NotPendingTransition;
 export const HostTransitionContext = $$$config.HostTransitionContext;
 export const resetFormInstance = $$$config.resetFormInstance;
+export const isHostTransitionProviderType =
+  $$$config.isHostTransitionProviderType;
 export const bindToConsole = $$$config.bindToConsole;
 
 // -------------------

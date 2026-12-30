@@ -7003,6 +7003,10 @@ export const HostTransitionContext: ReactContext<TransitionStatus> = {
   _threadCount: 0,
 };
 
+export function isHostTransitionProviderType(type: Type): boolean {
+  return type === 'form';
+}
+
 export type FormInstance = HTMLFormElement;
 export function resetFormInstance(form: FormInstance): void {
   ReactBrowserEventEmitterSetEnabled(true);

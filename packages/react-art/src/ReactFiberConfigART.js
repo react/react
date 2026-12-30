@@ -642,3 +642,6 @@ export const HostTransitionContext: ReactContext<TransitionStatus> = {
   _threadCount: 0,
 };
 export function resetFormInstance() {}
+export function isHostTransitionProviderType() {
+  return false;
+}
