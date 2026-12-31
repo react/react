@@ -1050,7 +1050,7 @@ describe('ReactDOMFizzServerNode', () => {
     }
   });
 
-  it('keeps adjacent Suspense boundaries in place when combining HTML chunks', async () => {
+  it('keeps boundaries and split surrogate pairs apart when combining HTML chunks', async () => {
     const {writable, output} = getTestWritable();
     await act(() => {
       const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
@@ -1059,12 +1059,18 @@ describe('ReactDOMFizzServerNode', () => {
           <Suspense>one</Suspense>
           <Suspense>two</Suspense>
           <span>after</span>
+          {/* The title is hoisted, so no separator is written between the texts. */}
+          <p>
+            {'\ud83d'}
+            <title>title</title>
+            {'\ude00'}
+          </p>
         </div>,
       );
       pipe(writable);
     });
     expect(output.result).toBe(
-      '<div><span>before</span><!--$-->one<!--/$--><!--$-->two<!--/$--><span>after</span></div>',
+      '<title>title</title><div><span>before</span><!--$-->one<!--/$--><!--$-->two<!--/$--><span>after</span><p>\ufffd\ufffd</p></div>',
     );
   });
 
