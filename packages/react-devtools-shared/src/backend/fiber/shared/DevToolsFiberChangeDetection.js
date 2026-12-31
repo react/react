@@ -75,7 +75,8 @@ export function getChangedHooksIndices(
   let index = 0;
 
   function traverse(prevTree: HooksTree, nextTree: HooksTree): void {
-    for (let i = 0; i < prevTree.length; i++) {
+    const length = Math.min(prevTree.length, nextTree.length);
+    for (let i = 0; i < length; i++) {
       const prevHook = prevTree[i];
       const nextHook = nextTree[i];
 
