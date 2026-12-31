@@ -8,6 +8,8 @@
  */
 
 import {
+  formatDataForPreview,
+  getDataType,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +629,30 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('getDataType and formatDataForPreview', () => {
+    it('handles ArrayBuffer views without a constructor', () => {
+      const typedArray = new Uint8Array([1, 2, 3]);
+      Object.defineProperty(typedArray, 'constructor', {value: null});
+
+      expect(getDataType(typedArray)).toBe('typed_array');
+      expect(formatDataForPreview(typedArray, false)).toBe('TypedArray(3)');
+      expect(formatDataForPreview(typedArray, true)).toBe(
+        'TypedArray(3) [1, 2, 3]',
+      );
+      expect(formatDataForPreview(new Uint8Array([1, 2, 3]), false)).toBe(
+        'Uint8Array(3)',
+      );
+    });
+
+    it('handles typed arrays with a null prototype', () => {
+      const typedArray = new Uint8Array([1, 2, 3]);
+      Object.setPrototypeOf(typedArray, null);
+
+      expect(getDataType(typedArray)).toBe('typed_array');
+      expect(() => formatDataForPreview(typedArray, false)).not.toThrow();
     });
   });
 });
