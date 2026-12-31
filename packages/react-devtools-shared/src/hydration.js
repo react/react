@@ -108,6 +108,15 @@ function createDehydrated(
   return dehydrated;
 }
 
+function getThenableName(data: Object): string {
+  try {
+    return String(data);
+  } catch (error) {
+    // A thenable without a prototype has no toString()/valueOf() to coerce it.
+    return 'Thenable';
+  }
+}
+
 /**
  * Strip out complex data (instances, functions, and data nested > LEVEL_THRESHOLD levels deep).
  * The paths of the stripped out objects are appended to the `cleaned` list.
@@ -402,7 +411,7 @@ export function dehydrate(
             data.status === 'fulfilled' || data.status === 'rejected',
           preview_short: formatDataForPreview(data, false),
           preview_long: formatDataForPreview(data, true),
-          name: data.toString(),
+          name: getThenableName(data),
           type,
         };
       }
@@ -467,7 +476,7 @@ export function dehydrate(
             inspectable: false,
             preview_short: formatDataForPreview(data, false),
             preview_long: formatDataForPreview(data, true),
-            name: data.toString(),
+            name: getThenableName(data),
             type,
           };
       }
