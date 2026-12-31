@@ -13,7 +13,6 @@ import * as React from 'react';
 import {
   createContext,
   startTransition,
-  unstable_useCacheRefresh as useCacheRefresh,
   useCallback,
   useContext,
   useEffect,
@@ -23,7 +22,9 @@ import {
 } from 'react';
 import {TreeStateContext} from './TreeContext';
 import {BridgeContext, StoreContext} from '../context';
+import type Store from '../../store';
 import {
+  type InspectedElementMap,
   inspectElement,
   startElementUpdatesPolling,
 } from 'react-devtools-shared/src/inspectedElementCache';
@@ -54,6 +55,7 @@ type Context = {
   inspectPaths: InspectPathFunction,
   parseHookNames: boolean,
   toggleParseHookNames: ToggleParseHookNames,
+  refresh: () => void,
 };
 
 export const InspectedElementContext: ReactContext<Context> =
@@ -62,6 +64,11 @@ export const InspectedElementContext: ReactContext<Context> =
 export type Props = {
   children: ReactNodeList,
 };
+
+// If an element is already selected on mount, the first render can suspend
+// before useState commits. Keep the initial map per store until mount so
+// retries reuse the in-flight request.
+const initialCaches = new WeakMap<Store, InspectedElementMap>();
 
 export function InspectedElementContextController({
   children,
@@ -78,7 +85,20 @@ export function InspectedElementContextController({
   // TODO (Webpack 5) Hopefully we can remove this indirection once the Webpack 5 upgrade is completed.
   const hookNamesModuleLoader = useContext(HookNamesModuleLoaderContext);
 
-  const refresh = useCacheRefresh();
+  const [cache, setCache] = useState<InspectedElementMap>(() => {
+    let initialCache = initialCaches.get(store);
+    if (initialCache === undefined) {
+      initialCache = new WeakMap();
+      initialCaches.set(store, initialCache);
+    }
+    return initialCache;
+  });
+  useEffect(() => {
+    initialCaches.delete(store);
+  }, [store]);
+  const refresh = useCallback(() => {
+    setCache(new WeakMap());
+  }, []);
 
   // Temporarily stores most recently-inspected (hydrated) path.
   // The transition that updates this causes the component to re-render and ask the cache->backend for the new path.
@@ -127,7 +147,13 @@ export function InspectedElementContextController({
   let hookNames: HookNames | null = null;
   let inspectedElement = null;
   if (!elementHasChanged && element !== null) {
-    inspectedElement = inspectElement(element, state.path, store, bridge);
+    inspectedElement = inspectElement(
+      cache,
+      element,
+      state.path,
+      store,
+      bridge,
+    );
 
     if (typeof hookNamesModuleLoader === 'function') {
       if (parseHookNames || alreadyLoadedHookNames) {
@@ -161,7 +187,7 @@ export function InspectedElementContextController({
         setParseHookNames(value => !value);
         refresh();
       });
-    }, [setParseHookNames]);
+    }, [setParseHookNames, refresh]);
 
   const inspectPaths: InspectPathFunction = useCallback<InspectPathFunction>(
     (path: Path) => {
@@ -173,7 +199,7 @@ export function InspectedElementContextController({
         refresh();
       });
     },
-    [setState, state],
+    [setState, state, refresh],
   );
 
   useEffect(() => {
@@ -191,7 +217,7 @@ export function InspectedElementContextController({
       return () =>
         bridge.removeListener('fastRefreshScheduled', fastRefreshScheduled);
     }
-  }, [bridge]);
+  }, [bridge, refresh]);
 
   // Reset path now that we've asked the backend to hydrate it.
   // The backend is stateful, so we don't need to remember this path the next time we inspect.
@@ -220,7 +246,7 @@ export function InspectedElementContextController({
       const {abort, pause, resume} = startElementUpdatesPolling({
         bridge,
         element,
-        refresh,
+        setCache,
         store,
       });
 
@@ -251,6 +277,7 @@ export function InspectedElementContextController({
       inspectPaths,
       parseHookNames,
       toggleParseHookNames,
+      refresh,
     }),
     [
       hookNames,
@@ -258,6 +285,7 @@ export function InspectedElementContextController({
       inspectPaths,
       parseHookNames,
       toggleParseHookNames,
+      refresh,
     ],
   );
 

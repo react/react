@@ -481,7 +481,13 @@ export function commitEnterViewTransitions(
   placement: Fiber,
   gesture: boolean,
 ): void {
-  if (placement.tag === ViewTransitionComponent) {
+  if (
+    placement.tag === OffscreenComponent &&
+    placement.memoizedState !== null
+  ) {
+    // Skip hidden subtrees. A boundary that is hidden is not on the screen,
+    // so it does not enter or exit.
+  } else if (placement.tag === ViewTransitionComponent) {
     const state: ViewTransitionState = placement.stateNode;
     const props: ViewTransitionProps = placement.memoizedProps;
     const name = getViewTransitionName(props, state);
@@ -603,7 +609,10 @@ function commitDeletedPairViewTransitions(deletion: Fiber): void {
 }
 
 export function commitExitViewTransitions(deletion: Fiber): void {
-  if (deletion.tag === ViewTransitionComponent) {
+  if (deletion.tag === OffscreenComponent && deletion.memoizedState !== null) {
+    // Skip hidden subtrees. A boundary that is hidden is not on the screen,
+    // so it does not enter or exit.
+  } else if (deletion.tag === ViewTransitionComponent) {
     const props: ViewTransitionProps = deletion.memoizedProps;
     const name = getViewTransitionName(props, deletion.stateNode);
     const pair =
@@ -772,7 +781,10 @@ function restorePairedViewTransitions(parent: Fiber): void {
 }
 
 export function restoreEnterOrExitViewTransitions(fiber: Fiber): void {
-  if (fiber.tag === ViewTransitionComponent) {
+  if (fiber.tag === OffscreenComponent && fiber.memoizedState !== null) {
+    // Skip hidden subtrees. A boundary that is hidden is not on the screen,
+    // so it does not enter or exit.
+  } else if (fiber.tag === ViewTransitionComponent) {
     const instance: ViewTransitionState = fiber.stateNode;
     instance.paired = null;
     restoreViewTransitionOnHostInstances(fiber.child, false);

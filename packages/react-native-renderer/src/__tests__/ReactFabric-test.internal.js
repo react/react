@@ -58,6 +58,21 @@ describe('ReactFabric', () => {
     expect(fabricUIManager.completeRoot).toHaveBeenCalled();
   });
 
+  it('supports the identifierPrefix option for useId', async () => {
+    const ids = [];
+    function App() {
+      ids.push(React.useId());
+      return null;
+    }
+
+    await act(() => {
+      ReactFabric.render(<App />, 1, null, true);
+      ReactFabric.render(<App />, 2, null, true, {identifierPrefix: 'custom-'});
+    });
+
+    expect(ids).toEqual(['_r_0_', '_custom-r_1_']);
+  });
+
   it('should be able to create and update a native component', async () => {
     const View = createReactNativeComponentClass('RCTView', () => ({
       validAttributes: {foo: true},

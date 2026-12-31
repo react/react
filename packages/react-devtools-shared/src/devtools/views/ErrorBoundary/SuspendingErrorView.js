@@ -8,24 +8,27 @@
  */
 
 import * as React from 'react';
+import type {GitHubIssueMap} from './cache';
 import {findGitHubIssue} from './cache';
 import UpdateExistingIssue from './UpdateExistingIssue';
 import ReportNewIssue from './ReportNewIssue';
 import WorkplaceGroup from './WorkplaceGroup';
 
 type Props = {
+  issueCache: GitHubIssueMap,
   callStack: string | null,
   componentStack: string | null,
   errorMessage: string | null,
 };
 
 export default function SuspendingErrorView({
+  issueCache,
   callStack,
   componentStack,
   errorMessage,
 }: Props): React.Node {
   const maybeItem =
-    errorMessage !== null ? findGitHubIssue(errorMessage) : null;
+    errorMessage !== null ? findGitHubIssue(issueCache, errorMessage) : null;
 
   let GitHubUI;
   if (maybeItem != null) {
