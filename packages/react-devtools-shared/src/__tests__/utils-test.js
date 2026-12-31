@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +628,27 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should handle functions with a non-string name', () => {
+      const nullNameFn = () => {};
+      Object.defineProperty(nullNameFn, 'name', {value: null});
+      expect(formatDataForPreview(nullNameFn, false)).toBe('() => {}');
+
+      const undefinedNameFn = () => {};
+      Object.defineProperty(undefinedNameFn, 'name', {value: undefined});
+      expect(formatDataForPreview(undefinedNameFn, false)).toBe('() => {}');
+
+      const emptyNameFn = () => {};
+      Object.defineProperty(emptyNameFn, 'name', {value: ''});
+      expect(formatDataForPreview(emptyNameFn, false)).toBe('() => {}');
+    });
+
+    it('should still show named functions with their name', () => {
+      function MyComponent() {}
+      expect(formatDataForPreview(MyComponent, false)).toBe('MyComponent() {}');
     });
   });
 });

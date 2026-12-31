@@ -976,7 +976,7 @@ export function formatDataForPreview(
       return `<${truncateForDisplay(data.tagName.toLowerCase())} />`;
     case 'function':
       // $FlowFixMe[invalid-compare]
-      if (typeof data.name === 'function' || data.name === '') {
+      if (typeof data.name === 'function' || !data.name) {
         return '() => {}';
       }
       return `${truncateForDisplay(data.name)}() {}`;
