@@ -36,6 +36,7 @@ export function validateSuspenseThrottle(value: mixed, source: string): void {
       value !== undefined &&
       value !== null &&
       getValidSuspenseThrottle(value) === null &&
+      didWarnAboutInvalidThrottle !== null &&
       !didWarnAboutInvalidThrottle.has(source)
     ) {
       didWarnAboutInvalidThrottle.add(source);
