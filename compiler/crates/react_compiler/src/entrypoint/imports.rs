@@ -279,7 +279,14 @@ pub fn validate_restricted_imports(
 
     for stmt in &program.body {
         if let Statement::ImportDeclaration(import) = stmt {
-            if import
+            // Type-only imports are erased at runtime, so they cannot pull
+            // in blocklisted code and should not bail out compilation.
+            let is_type_only = import
+                .import_kind
+                .as_ref()
+                .is_some_and(|k| !matches!(k, ImportKind::Value));
+            if !is_type_only
+                && import
                 .source
                 .value
                 .as_str()
