@@ -3081,9 +3081,7 @@ body {
     );
   });
 
-  // eslint-disable-next-line jest/no-disabled-tests
-  it.skip('can delay commit until css resources error', async () => {
-    // TODO: This test fails and crashes jest. need to figure out why before unskipping.
+  it('can delay commit until css resources error', async () => {
     const root = ReactDOMClient.createRoot(container);
     expect(getMeaningfulChildren(container)).toBe(undefined);
     React.startTransition(() => {
@@ -3118,7 +3116,7 @@ body {
     errorStylesheets(['bar']);
 
     loadStylesheets(['foo']);
-    assertLog(['load stylesheet: foo', 'error stylesheet: bar']);
+    assertLog(['error stylesheet: bar', 'load stylesheet: foo']);
 
     // We expect that the commit finishes synchronously after the stylesheet loads.
     expect(getMeaningfulChildren(container)).toEqual(<div>hello</div>);
@@ -8340,6 +8338,54 @@ body {
           'prop remove the `onLoad` and `onError` props, otherwise remove the `precedence` prop.\n' +
           '    in body (at **)',
       ]);
+    });
+
+    it('does not leave a rejection unhandled when a stylesheet with media that does not match fails to load', async () => {
+      await act(() => {
+        renderToPipeableStream(
+          <html>
+            <body>
+              <Suspense fallback="loading...">
+                <BlockedOn value="block">
+                  foo
+                  <link
+                    rel="stylesheet"
+                    href="print"
+                    media="print"
+                    precedence="print"
+                  />
+                </BlockedOn>
+              </Suspense>
+            </body>
+          </html>,
+        ).pipe(writable);
+      });
+
+      await act(() => {
+        resolveText('block');
+      });
+
+      await act(() => {
+        errorStylesheets(['print']);
+      });
+      assertLog(['error stylesheet: print']);
+
+      expect(getMeaningfulChildren(document)).toEqual(
+        <html>
+          <head>
+            <link
+              rel="stylesheet"
+              href="print"
+              media="print"
+              data-precedence="print"
+            />
+          </head>
+          <body>
+            {'foo'}
+            <link rel="preload" href="print" media="print" as="style" />
+          </body>
+        </html>,
+      );
     });
 
     it('will not block displaying a Suspense boundary on a stylesheet with media that does not match', async () => {
