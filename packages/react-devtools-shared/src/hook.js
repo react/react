@@ -67,7 +67,12 @@ export function installHook(
   shouldStartProfilingNow: boolean = false,
   profilingSettings: ProfilingSettings = defaultProfilingSettings,
 ): DevToolsHook | null {
-  if (target.hasOwnProperty('__REACT_DEVTOOLS_GLOBAL_HOOK__')) {
+  if (
+    Object.prototype.hasOwnProperty.call(
+      target,
+      '__REACT_DEVTOOLS_GLOBAL_HOOK__',
+    )
+  ) {
     return null;
   }
 
