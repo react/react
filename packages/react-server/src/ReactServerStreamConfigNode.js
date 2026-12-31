@@ -19,7 +19,7 @@ interface MightBeFlushable {
 
 export type Destination = Writable & MightBeFlushable;
 
-export type PrecomputedChunk = Uint8Array;
+export type PrecomputedChunk = string | Uint8Array;
 export opaque type Chunk = string;
 export type BinaryChunk = Uint8Array;
 
@@ -104,10 +104,7 @@ function writeStringChunk(destination: Destination, stringChunk: string) {
   }
 }
 
-function writeViewChunk(
-  destination: Destination,
-  chunk: PrecomputedChunk | BinaryChunk,
-) {
+function writeViewChunk(destination: Destination, chunk: BinaryChunk) {
   if (chunk.byteLength === 0) {
     if (supportsArrayBufferDetached) {
       // $FlowFixMe[prop-missing] -- supportsArrayBufferDetached implies it does exist.
@@ -188,7 +185,7 @@ export function writeChunk(
   if (typeof chunk === 'string') {
     writeStringChunk(destination, chunk);
   } else {
-    writeViewChunk(destination, chunk as any as PrecomputedChunk | BinaryChunk);
+    writeViewChunk(destination, chunk as any as BinaryChunk);
   }
 }
 
@@ -228,6 +225,10 @@ export function stringToChunk(content: string): Chunk {
 }
 
 export function stringToPrecomputedChunk(content: string): PrecomputedChunk {
+  if (content.length * 3 <= VIEW_SIZE) {
+    // Keep short chunks as strings so that compactChunks can join them.
+    return content;
+  }
   const precomputedChunk = textEncoder.encode(content);
 
   if (__DEV__) {
@@ -239,6 +240,41 @@ export function stringToPrecomputedChunk(content: string): PrecomputedChunk {
   }
 
   return precomputedChunk;
+}
+
+// Coalesce HTML before measuring its byte length and writing it. Keep each
+// group small enough for writeStringChunk to encode it into the current view
+// instead of forwarding it as a large string to the destination.
+export function compactChunks(
+  chunks: Array<Chunk | PrecomputedChunk>,
+  start: number,
+  end: number,
+  index: number,
+): number {
+  let length = 0;
+  for (let i = start; i < end; i++) {
+    const chunk = chunks[i];
+    // An encoded chunk counts as a full view, so nothing is joined with it.
+    const chunkLength = typeof chunk === 'string' ? chunk.length : VIEW_SIZE;
+    // A leading low surrogate must be encoded separately from a trailing
+    // high surrogate in the preceding chunk.
+    if (
+      i > start &&
+      ((length + chunkLength) * 3 > VIEW_SIZE ||
+        ((chunk as any as string).charCodeAt(0) & 0xfc00) === 0xdc00)
+    ) {
+      chunks[index++] =
+        i - start === 1 ? chunks[start] : chunks.slice(start, i).join('');
+      length = 0;
+      start = i;
+    }
+    length += chunkLength;
+  }
+  if (start < end) {
+    chunks[index++] =
+      end - start === 1 ? chunks[start] : chunks.slice(start, end).join('');
+  }
+  return index;
 }
 
 export function typedArrayToBinaryChunk(

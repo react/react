@@ -57,6 +57,7 @@ import {
   close,
   closeWithError,
   byteLengthOfChunk,
+  compactChunks,
 } from './ReactServerStreamConfig';
 import {
   writeCompletedRoot,
@@ -365,7 +366,7 @@ type Segment = {
   status: 0 | 1 | 2 | 3 | 4 | 5,
   parentFlushed: boolean, // typically a segment will be flushed by its parent, except if its parent was already flushed
   id: number, // starts as 0 and is lazily assigned if the parent flushes early
-  +index: number, // the index within the parent's chunks or 0 at the root
+  index: number, // the index within the parent's chunks or 0 at the root
   +chunks: Array<Chunk | PrecomputedChunk>,
   +children: Array<Segment>,
   +preambleChildren: Array<Segment>,
@@ -5397,6 +5398,22 @@ function finishedSegment(
   if (byteLengthOfChunk !== null) {
     // Count the bytes of all the chunks of this segment.
     const chunks = segment.chunks;
+    // $FlowFixMe[invalid-compare]
+    if (compactChunks !== null && chunks.length > 1) {
+      // Each child is inserted between two chunks. Compact each range
+      // separately so no string spans a child, then update its position.
+      const children = segment.children;
+      let start = 0;
+      let writeIndex = 0;
+      for (let i = 0; i < children.length; i++) {
+        const child = children[i];
+        const end = child.index;
+        writeIndex = compactChunks(chunks, start, end, writeIndex);
+        child.index = writeIndex;
+        start = end;
+      }
+      chunks.length = compactChunks(chunks, start, chunks.length, writeIndex);
+    }
     let segmentByteSize = 0;
     for (let i = 0; i < chunks.length; i++) {
       segmentByteSize += byteLengthOfChunk(chunks[i]);

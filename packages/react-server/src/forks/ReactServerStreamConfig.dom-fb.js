@@ -8,3 +8,5 @@
  */
 
 export * from '../ReactServerStreamConfigFB';
+
+export const compactChunks = null;

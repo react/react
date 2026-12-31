@@ -8,3 +8,5 @@
  */
 
 export * from 'react-dom-bindings/src/server/ReactDOMLegacyServerStreamConfig';
+
+export const compactChunks = null;

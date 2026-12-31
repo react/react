@@ -46,3 +46,5 @@ export const byteLengthOfChunk = $$$config.byteLengthOfChunk;
 export const byteLengthOfBinaryChunk = $$$config.byteLengthOfBinaryChunk;
 export const createFastHash = $$$config.createFastHash;
 export const readAsDataURL = $$$config.readAsDataURL;
+
+export const compactChunks = null;

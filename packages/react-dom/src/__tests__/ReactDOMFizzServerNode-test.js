@@ -1050,6 +1050,24 @@ describe('ReactDOMFizzServerNode', () => {
     }
   });
 
+  it('keeps adjacent Suspense boundaries in place when combining HTML chunks', async () => {
+    const {writable, output} = getTestWritable();
+    await act(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
+        <div>
+          <span>before</span>
+          <Suspense>one</Suspense>
+          <Suspense>two</Suspense>
+          <span>after</span>
+        </div>,
+      );
+      pipe(writable);
+    });
+    expect(output.result).toBe(
+      '<div><span>before</span><!--$-->one<!--/$--><!--$-->two<!--/$--><span>after</span></div>',
+    );
+  });
+
   it('should encode multibyte characters correctly without nulls (#24985)', async () => {
     const {writable, output} = getTestWritable();
     await act(() => {
