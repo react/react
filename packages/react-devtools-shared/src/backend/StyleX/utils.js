@@ -109,7 +109,12 @@ function getPropertyValueForStyleName(styleName: string): string | null {
       const {cssText, selectorText, style} = rule;
 
       if (selectorText != null) {
-        if (selectorText.startsWith(`.${styleName}`)) {
+        if (
+          selectorText.startsWith(`.${styleName}`) &&
+          !/[\w\u0080-\uFFFF\\-]/.test(
+            selectorText.charAt(styleName.length + 1),
+          )
+        ) {
           const match = cssText.match(/{ *([a-z\-]+):/);
           if (match !== null) {
             const property = match[1];

@@ -33,6 +33,15 @@ describe('Stylex plugin utils', () => {
     });
   });
 
+  it('distinguishes a class from a longer class with the same prefix', () => {
+    defineStyles(`
+      .xcolor-extra { color: red; }
+      .xcolor { color: blue; }
+    `);
+
+    expect(getStyleXData({color: 'xcolor'}).resolvedStyles.color).toBe('blue');
+  });
+
   it('should gracefully handle empty values', () => {
     expect(getStyleXData(null)).toMatchInlineSnapshot(`
       {
