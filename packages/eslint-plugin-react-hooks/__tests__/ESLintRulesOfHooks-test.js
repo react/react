@@ -39,6 +39,18 @@ const allTests = {
   valid: [
     {
       code: normalizeIndent`
+        // The outer catch cannot intercept a later render.
+        try {
+          register(function Profile({promise}) {
+            return use(promise);
+          });
+        } catch (error) {
+          report(error);
+        }
+      `,
+    },
+    {
+      code: normalizeIndent`
         // Valid because components can use hooks.
         function ComponentWithHook() {
           useHook();
