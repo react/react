@@ -347,10 +347,10 @@ export function printOperationsArray(operations: Array<number>) {
           rects = '[';
           for (let rectIndex = 0; rectIndex < numRects; rectIndex++) {
             const offset = i + rectIndex * 4;
-            const x = operations[offset + 0];
-            const y = operations[offset + 1];
-            const width = operations[offset + 2];
-            const height = operations[offset + 3];
+            const x = operations[offset + 0] / 1000;
+            const y = operations[offset + 1] / 1000;
+            const width = operations[offset + 2] / 1000;
+            const height = operations[offset + 3] / 1000;
 
             if (rectIndex > 0) {
               rects += ', ';
@@ -402,10 +402,10 @@ export function printOperationsArray(operations: Array<number>) {
         } else {
           let line = `Resize suspense node ${id} to [`;
           for (let rectIndex = 0; rectIndex < numRects; rectIndex++) {
-            const x = operations[i + 0];
-            const y = operations[i + 1];
-            const width = operations[i + 2];
-            const height = operations[i + 3];
+            const x = operations[i + 0] / 1000;
+            const y = operations[i + 1] / 1000;
+            const width = operations[i + 2] / 1000;
+            const height = operations[i + 3] / 1000;
 
             if (rectIndex > 0) {
               line += ', ';
