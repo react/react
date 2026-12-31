@@ -32,7 +32,7 @@
     "babel-plugin-syntax-hermes-parser": "^0.25.1",
     "chalk": "4",
     "fbt": "^1.0.2",
-    "glob": "^10.3.10",
+    "glob": "^15.0.14",
     "hermes-parser": "^0.32.0",
     "jsdom": "^22.1.0",
     "react": "0.0.0-experimental-4beb1fd8-20241118",
