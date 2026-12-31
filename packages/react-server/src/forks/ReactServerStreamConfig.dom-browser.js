@@ -8,3 +8,5 @@
  */
 
 export * from '../ReactServerStreamConfigBrowser';
+
+export const compactChunks = null;

@@ -1050,6 +1050,30 @@ describe('ReactDOMFizzServerNode', () => {
     }
   });
 
+  it('keeps boundaries and split surrogate pairs apart when combining HTML chunks', async () => {
+    const {writable, output} = getTestWritable();
+    await act(() => {
+      const {pipe} = ReactDOMFizzServer.renderToPipeableStream(
+        <div>
+          <span>before</span>
+          <Suspense>one</Suspense>
+          <Suspense>two</Suspense>
+          <span>after</span>
+          {/* The title is hoisted, so no separator is written between the texts. */}
+          <p>
+            {'\ud83d'}
+            <title>title</title>
+            {'\ude00'}
+          </p>
+        </div>,
+      );
+      pipe(writable);
+    });
+    expect(output.result).toBe(
+      '<title>title</title><div><span>before</span><!--$-->one<!--/$--><!--$-->two<!--/$--><span>after</span><p>\ufffd\ufffd</p></div>',
+    );
+  });
+
   it('should encode multibyte characters correctly without nulls (#24985)', async () => {
     const {writable, output} = getTestWritable();
     await act(() => {
