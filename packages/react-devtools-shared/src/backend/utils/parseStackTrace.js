@@ -324,15 +324,16 @@ export function parseStackTrace(
 export function extractLocationFromOwnerStack(
   error: Error,
 ): ReactFunctionLocation | null {
-  const stackTrace = parseStackTrace(error, 1);
   const stack = error.stack;
   if (
-    !stack.includes('react_stack_bottom_frame') &&
-    !stack.includes('react-stack-bottom-frame')
+    typeof stack !== 'string' ||
+    (!stack.includes('react_stack_bottom_frame') &&
+      !stack.includes('react-stack-bottom-frame'))
   ) {
     // This didn't have a bottom to it, we can't trust it.
     return null;
   }
+  const stackTrace = parseStackTrace(error, 1);
   // We start from the bottom since that will have the best location for the owner itself.
   for (let i = stackTrace.length - 1; i >= 0; i--) {
     const [functionName, fileName, line, col, encLine, encCol] = stackTrace[i];
