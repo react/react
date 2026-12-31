@@ -52,19 +52,19 @@ export async function withAsyncPerfMeasurements<TReturn>(
   if (__PERFORMANCE_PROFILE__) {
     mark(markName);
   }
-  const result = await callback();
+  try {
+    return await callback();
+  } finally {
+    // $FlowFixMe[constant-condition]
+    if (__PERFORMANCE_PROFILE__) {
+      measure(markName);
+    }
 
-  // $FlowFixMe[constant-condition]
-  if (__PERFORMANCE_PROFILE__) {
-    measure(markName);
+    if (onComplete != null) {
+      const duration = now() - start;
+      onComplete(duration);
+    }
   }
-
-  if (onComplete != null) {
-    const duration = now() - start;
-    onComplete(duration);
-  }
-
-  return result;
 }
 
 export function withSyncPerfMeasurements<TReturn>(
@@ -77,19 +77,19 @@ export function withSyncPerfMeasurements<TReturn>(
   if (__PERFORMANCE_PROFILE__) {
     mark(markName);
   }
-  const result = callback();
+  try {
+    return callback();
+  } finally {
+    // $FlowFixMe[constant-condition]
+    if (__PERFORMANCE_PROFILE__) {
+      measure(markName);
+    }
 
-  // $FlowFixMe[constant-condition]
-  if (__PERFORMANCE_PROFILE__) {
-    measure(markName);
+    if (onComplete != null) {
+      const duration = now() - start;
+      onComplete(duration);
+    }
   }
-
-  if (onComplete != null) {
-    const duration = now() - start;
-    onComplete(duration);
-  }
-
-  return result;
 }
 
 export function withCallbackPerfMeasurements<TReturn>(
