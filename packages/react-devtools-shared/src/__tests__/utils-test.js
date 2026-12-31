@@ -13,7 +13,11 @@ import {
   isPlainObject,
   printOperationsArray,
 } from 'react-devtools-shared/src/utils';
-import {TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE} from 'react-devtools-shared/src/constants';
+import {
+  SUSPENSE_TREE_OPERATION_ADD,
+  SUSPENSE_TREE_OPERATION_RESIZE,
+  TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE,
+} from 'react-devtools-shared/src/constants';
 import {stackToComponentLocations} from 'react-devtools-shared/src/devtools/utils';
 import {
   formatConsoleArguments,
@@ -626,6 +630,40 @@ function f() { }
       expect(log.mock.calls[0][0]).toContain(
         'Applied activity slice change to 42',
       );
+      expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+
+    it('should log suspense rects in the same units as the store', () => {
+      const operations = [
+        1, // rendererID
+        1, // rootID
+        0, // stringTableSize
+        SUSPENSE_TREE_OPERATION_ADD,
+        2, // id
+        0, // parentID
+        0, // nameStringID
+        0, // isSuspended
+        1, // numRects
+        1000, // x
+        2000, // y
+        3000, // width
+        4000, // height
+        SUSPENSE_TREE_OPERATION_RESIZE,
+        2, // id
+        1, // numRects
+        5000, // x
+        6000, // y
+        7000, // width
+        8000, // height
+        TREE_OPERATION_APPLIED_ACTIVITY_SLICE_CHANGE,
+        0,
+      ];
+
+      expect(() => printOperationsArray(operations)).not.toThrow();
+
+      expect(log).toHaveBeenCalledTimes(1);
+      expect(log.mock.calls[0][0]).toContain('(1, 2, 3, 4)');
+      expect(log.mock.calls[0][0]).toContain('(5, 6, 7, 8)');
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
     });
   });
