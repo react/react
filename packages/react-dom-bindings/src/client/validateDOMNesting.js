@@ -406,12 +406,12 @@ function isTagValidWithParent(
       // $FlowFixMe[incompatible-type]
       return impliedEndTags.indexOf(parentTag) === -1;
 
-    case 'caption':
-    case 'col':
-    case 'colgroup':
     case 'input':
       // <input> causes open <select> tags to close.
       return parentTag !== 'select';
+    case 'caption':
+    case 'col':
+    case 'colgroup':
     case 'frameset':
     case 'frame':
     case 'tbody':

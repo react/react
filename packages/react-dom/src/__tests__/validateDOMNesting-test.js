@@ -213,6 +213,30 @@ describe('validateDOMNesting', () => {
           '    in input (at **)',
       ],
     );
+    expectWarnings(
+      ['figure', 'caption'],
+      [
+        'In HTML, <caption> cannot be a child of <figure>.\n' +
+          'This will cause a hydration error.\n' +
+          '    in caption (at **)',
+      ],
+    );
+    expectWarnings(
+      ['div', 'colgroup'],
+      [
+        'In HTML, <colgroup> cannot be a child of <div>.\n' +
+          'This will cause a hydration error.\n' +
+          '    in colgroup (at **)',
+      ],
+    );
+    expectWarnings(
+      ['div', 'col'],
+      [
+        'In HTML, <col> cannot be a child of <div>.\n' +
+          'This will cause a hydration error.\n' +
+          '    in col (at **)',
+      ],
+    );
   });
 
   it('relaxes the nesting rules at the root when the container is a singleton', () => {
