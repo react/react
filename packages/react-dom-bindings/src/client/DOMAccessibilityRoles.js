@@ -90,6 +90,8 @@ function getImplicitRole(element: Element): string | null {
         case 'checkbox':
         case 'radio':
           return type;
+        case 'number':
+          return 'spinbutton';
         case 'range':
           return 'slider';
         case 'email':
