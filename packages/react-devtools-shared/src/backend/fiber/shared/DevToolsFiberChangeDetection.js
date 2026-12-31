@@ -55,9 +55,10 @@ export function didStatefulHookChange(
     prev.name === 'ActionState' ||
     prev.name === 'FormState';
 
-  // Compare the values to see if they changed
+  // Compare the values to see if they changed, using the same Object.is
+  // semantics React uses when deciding whether state has changed.
   if (isStatefulHook) {
-    return prev.value !== next.value;
+    return !is(prev.value, next.value);
   }
 
   return false;
