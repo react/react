@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -34,6 +35,24 @@ import {createElement} from 'react';
 import {symbolicateSource} from '../symbolicateSource';
 
 describe('utils', () => {
+  describe('formatDataForPreview', () => {
+    it('preserves the BigInt suffix in typed array previews', () => {
+      const signed = new BigInt64Array([BigInt(-1), BigInt(2)]);
+      const unsigned = new BigUint64Array([BigInt(0)]);
+
+      expect(formatDataForPreview(signed, true)).toBe(
+        'BigInt64Array(2) [-1n, 2n]',
+      );
+      expect(formatDataForPreview(unsigned, true)).toBe(
+        'BigUint64Array(1) [0n]',
+      );
+      expect(formatDataForPreview(signed, false)).toBe('BigInt64Array(2)');
+      expect(formatDataForPreview(new Uint8Array([1, 2]), true)).toBe(
+        'Uint8Array(2) [1, 2]',
+      );
+    });
+  });
+
   describe('getDisplayName', () => {
     // @reactVersion >= 16.0
     it('should return a function name', () => {
