@@ -494,6 +494,25 @@ describe('ReactDOMTestSelectors', () => {
     });
 
     // @gate www || experimental
+    it('should match number inputs by their implicit spinbutton role', async () => {
+      const root = createRoot(container);
+      await act(() => {
+        root.render(
+          <div>
+            <input type="range" />
+            <input type="number" id="match" />
+          </div>,
+        );
+      });
+
+      const matches = findAllNodes(document.body, [
+        createRoleSelector('spinbutton'),
+      ]);
+      expect(matches).toHaveLength(1);
+      expect(matches[0].id).toBe('match');
+    });
+
+    // @gate www || experimental
     it('should support searching ahead with the has() selector', async () => {
       function Example() {
         return (
