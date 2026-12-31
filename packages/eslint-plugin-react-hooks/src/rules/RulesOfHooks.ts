@@ -123,8 +123,9 @@ function isInsideDoWhileLoop(node: Node | undefined): node is DoWhileStatement {
 
 function isInsideTryCatch(
   node: Node | undefined,
+  codePathNode: Node,
 ): node is TryStatement | CatchClause {
-  while (node) {
+  while (node && node !== codePathNode) {
     if (node.type === 'TryStatement' || node.type === 'CatchClause') {
       return true;
     }
@@ -618,7 +619,7 @@ const rule = {
             }
 
             // Report an error if use() is called inside try/catch.
-            if (isUseIdentifier(hook) && isInsideTryCatch(hook)) {
+            if (isUseIdentifier(hook) && isInsideTryCatch(hook, codePathNode)) {
               context.report({
                 node: hook,
                 message: `React Hook "${getSourceCode().getText(
