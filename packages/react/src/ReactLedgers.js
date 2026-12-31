@@ -15,6 +15,7 @@ import type {
   LedgerDataObject,
 } from 'react-server/src/ReactFlightLedgers';
 
+import {enableFlightLedgers} from 'shared/ReactFeatureFlags';
 import ReactSharedInternals from 'shared/ReactSharedInternals';
 import {
   REACT_LEDGER_DATA_TYPE,
@@ -29,6 +30,11 @@ import {
 } from 'react-server/src/ReactFlightLedgers';
 
 function createLedger<E>(kind: LedgerKind): Ledger<E> {
+  // If Flight can't serialize ledger totals, fail before a consumer starts
+  // waiting for a total that will never arrive.
+  if (!enableFlightLedgers) {
+    throw new Error('Not implemented.');
+  }
   const type = {
     kind,
   };

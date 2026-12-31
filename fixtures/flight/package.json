@@ -6,7 +6,7 @@
   "devEngines": {
     "runtime": {
       "name": "node",
-      "version": "20.x || 24.x"
+      "version": "20.x || 24.x || 26.x"
     }
   },
   "dependencies": {

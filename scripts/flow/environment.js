@@ -103,11 +103,6 @@ declare const trustedTypes: {
   isURL?: (value: any) => boolean,
 };
 
-// ReactFeatureFlags www fork
-declare module 'ReactFeatureFlags' {
-  declare module.exports: any;
-}
-
 // ReactFiberErrorDialog www fork
 declare module 'ReactFiberErrorDialog' {
   declare module.exports: {showErrorDialog: (error: mixed) => boolean, ...};

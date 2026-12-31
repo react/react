@@ -116,6 +116,7 @@ export type TouchedViewDataAtPoint = Readonly<{
 }>;
 
 export type RenderRootOptions = {
+  identifierPrefix?: string,
   onUncaughtError?: (
     error: unknown,
     errorInfo: {readonly componentStack?: ?string},

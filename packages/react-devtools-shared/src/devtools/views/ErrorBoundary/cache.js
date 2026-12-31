@@ -16,7 +16,6 @@ import type {GitHubIssue} from './githubAPI';
 
 import * as React from 'react';
 
-import {unstable_getCacheForType as getCacheForType} from 'react';
 import {searchGitHubIssues} from './githubAPI';
 
 const API_TIMEOUT = 3000;
@@ -41,20 +40,14 @@ function readRecord<T>(record: Thenable<T>): T | null {
   }
 }
 
-type GitHubIssueMap = Map<string, Thenable<GitHubIssue>>;
+export type GitHubIssueMap = Map<string, Thenable<GitHubIssue>>;
 
-function createMap(): GitHubIssueMap {
-  return new Map();
-}
-
-function getRecordMap(): Map<string, Thenable<GitHubIssue>> {
-  return getCacheForType(createMap);
-}
-
-export function findGitHubIssue(errorMessage: string): GitHubIssue | null {
+export function findGitHubIssue(
+  map: GitHubIssueMap,
+  errorMessage: string,
+): GitHubIssue | null {
   errorMessage = normalizeErrorMessage(errorMessage);
 
-  const map = getRecordMap();
   let record = map.get(errorMessage);
 
   if (!record) {
