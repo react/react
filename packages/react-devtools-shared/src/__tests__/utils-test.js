@@ -66,6 +66,15 @@ describe('utils', () => {
       expect(getDisplayName(FauxComponent, 'Fallback')).toEqual('Fallback');
     });
 
+    // @reactVersion >= 16.0
+    it('should not cache the fallback name', () => {
+      const FauxComponent = [() => {}][0];
+      expect(getDisplayName(FauxComponent, 'First')).toEqual('First');
+      expect(getDisplayName(FauxComponent, 'Second')).toEqual('Second');
+      FauxComponent.displayName = 'LaterDisplayName';
+      expect(getDisplayName(FauxComponent)).toEqual('LaterDisplayName');
+    });
+
     it('should parse a component stack trace', () => {
       expect(
         stackToComponentLocations(`
