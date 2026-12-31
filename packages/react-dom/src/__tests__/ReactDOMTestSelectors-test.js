@@ -494,6 +494,42 @@ describe('ReactDOMTestSelectors', () => {
     });
 
     // @gate www || experimental
+    it('should distinguish row headers from column headers by scope', async () => {
+      const root = createRoot(container);
+      await act(() => {
+        root.render(
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Group</th>
+                <th>Name</th>
+                <th scope="col">Score</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="rowgroup">Team</th>
+                <th scope="ROW">Alex</th>
+                <td>10</td>
+              </tr>
+            </tbody>
+          </table>,
+        );
+      });
+
+      const rows = findAllNodes(container, [createRoleSelector('rowheader')]);
+      const columns = findAllNodes(container, [
+        createRoleSelector('columnheader'),
+      ]);
+      expect(rows.map(node => node.textContent)).toEqual(['Team', 'Alex']);
+      expect(columns.map(node => node.textContent)).toEqual([
+        'Group',
+        'Name',
+        'Score',
+      ]);
+    });
+
+    // @gate www || experimental
     it('should support searching ahead with the has() selector', async () => {
       function Example() {
         return (

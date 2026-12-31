@@ -53,7 +53,6 @@ const tagToRoleMappings = {
   TFOOT: 'rowgroup',
   // WARNING: Only in certain context
   TD: 'cell',
-  TH: 'columnheader',
   THEAD: 'rowgroup',
   TR: 'row',
   UL: 'list',
@@ -67,6 +66,12 @@ function getImplicitRole(element: Element): string | null {
   }
 
   switch (element.tagName) {
+    case 'TH': {
+      const scope = (element.getAttribute('scope') || '').toLowerCase();
+      return scope === 'row' || scope === 'rowgroup'
+        ? 'rowheader'
+        : 'columnheader';
+    }
     case 'A':
     case 'AREA':
     case 'LINK':
