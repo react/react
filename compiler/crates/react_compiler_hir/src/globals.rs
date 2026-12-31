@@ -2188,6 +2188,31 @@ fn build_typed_globals(
     typed_globals.push(("performance".to_string(), perf_global.clone()));
     globals.insert("performance".to_string(), perf_global);
 
+    // crypto.getRandomValues fills its argument with random values, so it
+    // is impure and mutates its argument.
+    let crypto_get_random_values = add_function(
+        shapes,
+        Vec::new(),
+        FunctionSignatureBuilder {
+            positional_params: vec![Effect::ConditionallyMutate],
+            rest_param: Some(Effect::Read),
+            return_type: Type::Poly,
+            return_value_kind: ValueKind::Mutable,
+            impure: true,
+            canonical_name: Some("crypto.getRandomValues".to_string()),
+            ..Default::default()
+        },
+        None,
+        false,
+    );
+    let crypto_global = add_object(
+        shapes,
+        Some("crypto"),
+        vec![("getRandomValues".to_string(), crypto_get_random_values)],
+    );
+    typed_globals.push(("crypto".to_string(), crypto_global.clone()));
+    globals.insert("crypto".to_string(), crypto_global);
+
     // Date: constructor is a function so `new Date()` gets a call signature.
     // Zero-arg construction reads the clock (`impure_if_no_args`); `Date.now`
     // remains a static method on the same shape.

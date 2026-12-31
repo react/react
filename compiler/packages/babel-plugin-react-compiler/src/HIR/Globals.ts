@@ -279,6 +279,25 @@ const TYPED_GLOBALS: Array<[string, BuiltInType]> = [
     ]),
   ],
   [
+    'crypto',
+    addObject(DEFAULT_SHAPES, 'crypto', [
+      [
+        'getRandomValues',
+        // crypto.getRandomValues(typedArray) fills the array with random
+        // values, so it is impure and mutates its argument.
+        addFunction(DEFAULT_SHAPES, [], {
+          positionalParams: [Effect.ConditionallyMutate],
+          restParam: Effect.Read,
+          returnType: {kind: 'Poly'},
+          calleeEffect: Effect.Read,
+          returnValueKind: ValueKind.Mutable,
+          impure: true,
+          canonicalName: 'crypto.getRandomValues',
+        }),
+      ],
+    ]),
+  ],
+  [
     'Date',
     addFunction(
       DEFAULT_SHAPES,
