@@ -780,9 +780,10 @@ export function getDataType(data: Object): DataType {
       if (isArray(data)) {
         return 'array';
       } else if (ArrayBuffer.isView(data)) {
-        return hasOwnProperty.call(data.constructor, 'BYTES_PER_ELEMENT')
-          ? 'typed_array'
-          : 'data_view';
+        return data.constructor != null &&
+          !hasOwnProperty.call(data.constructor, 'BYTES_PER_ELEMENT')
+          ? 'data_view'
+          : 'typed_array';
       } else if (data.constructor && data.constructor.name === 'ArrayBuffer') {
         // HACK This ArrayBuffer check is gross; is there a better way?
         // We could try to create a new DataView with the value.
@@ -1073,7 +1074,11 @@ export function formatDataForPreview(
         return `Array(${length})`;
       }
     case 'typed_array':
-      const shortName = `${data.constructor.name}(${data.length})`;
+      const constructorName =
+        data.constructor != null && typeof data.constructor.name === 'string'
+          ? data.constructor.name
+          : 'TypedArray';
+      const shortName = `${constructorName}(${data.length})`;
       if (showFormattedValue) {
         let formatted = '';
         for (let i = 0; i < data.length; i++) {
