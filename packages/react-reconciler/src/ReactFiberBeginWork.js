@@ -147,6 +147,7 @@ import {
   SomeRetryLane,
   includesSomeLane,
   includesOnlyRetries,
+  includesTransitionLane,
   laneToLanes,
   removeLanes,
   mergeLanes,
@@ -3075,6 +3076,29 @@ function updateDehydratedSuspenseComponent(
 
       const nextPrimaryChildren = nextProps.children;
       const nextFallbackChildren = nextProps.fallback;
+      
+      // If the fallback props haven't changed and this isn't a transition,
+      // we can reuse the existing fallback to avoid thrashing the DOM.
+      // This prevents animation restarts when hydrating suspends with
+      // client promises (e.g., use(browser()) + use(clientPromise)).
+      const prevProps = current.memoizedProps;
+      const prevFallbackChildren = prevProps.fallback;
+      const fallbackPropsChanged =
+        nextFallbackChildren !== prevFallbackChildren ||
+        nextPrimaryChildren !== prevProps.children;
+      
+      if (
+        !fallbackPropsChanged &&
+        !includesTransitionLane(renderLanes)
+      ) {
+        // The fallback props are the same. We can leave the existing
+        // fallback in place to avoid unnecessary DOM mutations.
+        // Just update the state to indicate we're showing fallback.
+        workInProgress.child = current.child;
+        workInProgress.memoizedState = SUSPENDED_MARKER;
+        return null;
+      }
+      
       mountSuspenseFallbackAfterRetryWithoutHydrating(
         current,
         workInProgress,

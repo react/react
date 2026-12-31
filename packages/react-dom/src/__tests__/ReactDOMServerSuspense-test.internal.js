@@ -143,6 +143,51 @@ describe('ReactDOMServerSuspense', () => {
     expect(html).toBe('<div>Fallback</div>');
   });
 
+  it('does not remount fallback when hydrating suspends with client promise', async () => {
+    let clientPromise;
+    function getClientPromise() {
+      if (!clientPromise) {
+        clientPromise = new Promise((resolve) => {
+          setTimeout(() => resolve(1), 100);
+        });
+      }
+      return clientPromise;
+    }
+
+    function ClientPromise() {
+      React.use(ReactDOM.browser());
+      React.use(getClientPromise());
+      return <Text text="Children" />;
+    }
+
+    const app = (
+      <React.Suspense fallback={<Text text="Fallback" />}>
+        <ClientPromise />
+      </React.Suspense>
+    );
+
+    const container = document.createElement('div');
+    container.innerHTML = ReactDOMServer.renderToString(app);
+    expect(getVisibleChildren(container)).toEqual(<div>Fallback</div>);
+
+    // Track the fallback element to ensure it doesn't get replaced
+    const fallbackElement = container.firstChild;
+
+    const recoverableErrors = [];
+    await act(() => {
+      ReactDOMClient.hydrateRoot(container, app, {
+        onRecoverableError(error) {
+          recoverableErrors.push(error);
+        },
+      });
+    });
+
+    // The fallback should not have been replaced (no DOM thrashing)
+    expect(container.firstChild).toBe(fallbackElement);
+    expect(recoverableErrors).toEqual([]);
+    expect(getVisibleChildren(container)).toEqual(<div>Children</div>);
+  });
+
   it('should work with nested suspense components', async () => {
     const container = document.createElement('div');
     const html = ReactDOMServer.renderToString(
