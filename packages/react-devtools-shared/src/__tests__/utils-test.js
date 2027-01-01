@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +628,21 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should fall back to Thenable when a thenable has no constructor', () => {
+      const proto = Object.create(Object.create(null));
+      const thenable = Object.create(proto);
+      thenable.then = () => {};
+
+      expect(formatDataForPreview(thenable, false)).toBe('Thenable');
+      expect(formatDataForPreview(thenable, true)).toBe('Thenable');
+    });
+
+    it('should still show the constructor name for ordinary thenables', () => {
+      expect(formatDataForPreview(Promise.resolve(42), false)).toBe('Promise');
     });
   });
 });
