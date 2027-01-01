@@ -210,10 +210,9 @@ function describeValue(value: mixed, maxLength: number): string {
             continue;
           }
           const jsonPropName = JSON.stringify(propName);
-          if (jsonPropName !== '"' + propName + '"') {
-            propName = jsonPropName;
-          }
-          maxLength -= propName.length - 2;
+          const displayName =
+            jsonPropName !== '"' + propName + '"' ? jsonPropName : propName;
+          maxLength -= displayName.length - 2;
           const propValue = describeValue(
             value[propName],
             maxLength < 15 ? maxLength : 15,
@@ -224,7 +223,7 @@ function describeValue(value: mixed, maxLength: number): string {
             break;
           }
           properties +=
-            (properties === '' ? '' : ',') + propName + ':' + propValue;
+            (properties === '' ? '' : ',') + displayName + ':' + propValue;
         }
         return '{' + properties + '}';
       } else if (enableSrcObject && (name === 'Blob' || name === 'File')) {
