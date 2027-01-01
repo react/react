@@ -113,10 +113,10 @@ describe('profiling charts', () => {
               "didRender": true,
               "id": 2,
               "label": "Parent (10ms of 15ms)",
+              "layoutDuration": 15,
               "name": "Parent",
               "offset": 0,
               "selfDuration": 10,
-              "treeBaseDuration": 15,
             },
           ],
           [
@@ -125,30 +125,30 @@ describe('profiling charts', () => {
               "didRender": true,
               "id": 5,
               "label": "Child (Memo) key="third" (<0.1ms of <0.1ms)",
+              "layoutDuration": 0,
               "name": "Child",
               "offset": 15,
               "selfDuration": 0,
-              "treeBaseDuration": 0,
             },
             {
               "actualDuration": 2,
               "didRender": true,
               "id": 4,
               "label": "Child (Memo) key="second" (2ms of 2ms)",
+              "layoutDuration": 2,
               "name": "Child",
               "offset": 13,
               "selfDuration": 2,
-              "treeBaseDuration": 2,
             },
             {
               "actualDuration": 3,
               "didRender": true,
               "id": 3,
               "label": "Child (Memo) key="first" (3ms of 3ms)",
+              "layoutDuration": 3,
               "name": "Child",
               "offset": 10,
               "selfDuration": 3,
-              "treeBaseDuration": 3,
             },
           ],
         ]
@@ -164,10 +164,10 @@ describe('profiling charts', () => {
               "didRender": true,
               "id": 2,
               "label": "Parent (10ms of 10ms)",
+              "layoutDuration": 15,
               "name": "Parent",
               "offset": 0,
               "selfDuration": 10,
-              "treeBaseDuration": 15,
             },
           ],
           [
@@ -176,34 +176,113 @@ describe('profiling charts', () => {
               "didRender": false,
               "id": 5,
               "label": "Child (Memo) key="third"",
+              "layoutDuration": 0,
               "name": "Child",
               "offset": 15,
               "selfDuration": 0,
-              "treeBaseDuration": 0,
             },
             {
               "actualDuration": 0,
               "didRender": false,
               "id": 4,
               "label": "Child (Memo) key="second"",
+              "layoutDuration": 2,
               "name": "Child",
               "offset": 13,
               "selfDuration": 0,
-              "treeBaseDuration": 2,
             },
             {
               "actualDuration": 0,
               "didRender": false,
               "id": 3,
               "label": "Child (Memo) key="first"",
+              "layoutDuration": 3,
               "name": "Child",
               "offset": 10,
               "selfDuration": 0,
-              "treeBaseDuration": 3,
             },
           ],
         ]
       `);
+    });
+
+    // @reactVersion >= 16.9
+    it('should contain descendants within their ancestor bars even when base durations are inconsistent', () => {
+      function Leaf({duration}) {
+        Scheduler.unstable_advanceTime(duration);
+        return null;
+      }
+
+      function Inner() {
+        return (
+          <>
+            <Leaf duration={2} />
+            <Leaf duration={4} />
+          </>
+        );
+      }
+
+      function Outer() {
+        return <Inner />;
+      }
+
+      function Sibling() {
+        Scheduler.unstable_advanceTime(5);
+        return null;
+      }
+
+      utils.act(() => store.profilerStore.startProfiling());
+      utils.act(() =>
+        render(
+          <>
+            <Outer />
+            <Sibling />
+          </>,
+        ),
+      );
+      utils.act(() => store.profilerStore.stopProfiling());
+
+      const rootID = store.roots[0];
+      const profilingCache = store.profilerStore.profilingCache;
+      const commitTree = profilingCache.getCommitTree({commitIndex: 0, rootID});
+
+      // Model the inconsistent base durations reported for hydrated Suspense
+      // boundaries: a zero (or too small) parent with timed descendants.
+      const nodes = new Map(commitTree.nodes);
+      nodes.forEach((node, id) => {
+        if (node.displayName === 'Outer') {
+          nodes.set(id, {...node, treeBaseDuration: 2});
+        } else if (node.displayName === 'Inner') {
+          nodes.set(id, {...node, treeBaseDuration: 0});
+        }
+      });
+
+      const chartData = profilingCache.getFlamegraphChartData({
+        commitIndex: 0,
+        commitTree: {...commitTree, nodes},
+        rootID,
+      });
+
+      expect(chartData.baseDuration).toBe(11);
+      expect(
+        chartData.rows.map(row =>
+          row.map(node => [node.name, node.offset, node.layoutDuration]),
+        ),
+      ).toEqual([
+        [
+          ['Sibling', 0, 5],
+          ['Outer', 5, 6],
+        ],
+        [['Inner', 5, 6]],
+        [
+          ['Leaf', 7, 4],
+          ['Leaf', 5, 2],
+        ],
+      ]);
+      expect(chartData.rows[1][0].actualDuration).toBe(6);
+      expect(nodes.get(chartData.rows[1][0].id)).toMatchObject({
+        treeBaseDuration: 0,
+      });
     });
   });
 

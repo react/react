@@ -17,10 +17,11 @@ export type ChartNode = {
   didRender: boolean,
   id: number,
   label: string,
+  // Width in milliseconds, adjusted to contain all descendants.
+  layoutDuration: number,
   name: string,
   offset: number,
   selfDuration: number,
-  treeBaseDuration: number,
 };
 
 export type ChartData = {
@@ -62,7 +63,27 @@ export function getChartData({
   let maxDepth = 0;
   let maxSelfDuration = 0;
 
-  // Generate flame graph structure using tree base durations.
+  // A tree base duration can be smaller than the sum of child durations
+  // (e.g. when hydrating a Suspense boundary). Size the bars bottom-up so
+  // descendants always fit within their parent without changing profiling data.
+  const layoutDurations: Map<number, number> = new Map();
+  const getLayoutDuration = (id: number): number => {
+    const node = nodes.get(id);
+    if (node == null) {
+      throw Error(`Could not find node with id "${id}" in commit tree`);
+    }
+
+    let childrenDuration = 0;
+    for (let i = node.children.length - 1; i >= 0; i--) {
+      childrenDuration += getLayoutDuration(node.children[i]);
+    }
+
+    const layoutDuration = Math.max(node.treeBaseDuration, childrenDuration);
+    layoutDurations.set(id, layoutDuration);
+    return layoutDuration;
+  };
+
+  // Generate flame graph structure using the computed bar widths.
   const walkTree = (
     id: number,
     rightOffset: number,
@@ -71,18 +92,13 @@ export function getChartData({
     idToDepthMap.set(id, currentDepth);
 
     const node = nodes.get(id);
-    if (node == null) {
+    const layoutDuration = layoutDurations.get(id);
+    if (node == null || layoutDuration === undefined) {
       throw Error(`Could not find node with id "${id}" in commit tree`);
     }
 
-    const {
-      children,
-      displayName,
-      hocDisplayNames,
-      key,
-      treeBaseDuration,
-      compiledWithForget,
-    } = node;
+    const {children, displayName, hocDisplayNames, key, compiledWithForget} =
+      node;
 
     const actualDuration = fiberActualDurations.get(id) || 0;
     const selfDuration = fiberSelfDurations.get(id) || 0;
@@ -113,10 +129,10 @@ export function getChartData({
       didRender,
       id,
       label,
+      layoutDuration,
       name,
-      offset: rightOffset - treeBaseDuration,
+      offset: rightOffset - layoutDuration,
       selfDuration,
-      treeBaseDuration,
     };
 
     if (currentDepth > rows.length) {
@@ -127,12 +143,8 @@ export function getChartData({
 
     for (let i = children.length - 1; i >= 0; i--) {
       const childID = children[i];
-      const childChartNode: $FlowFixMe = walkTree(
-        childID,
-        rightOffset,
-        currentDepth + 1,
-      );
-      rightOffset -= childChartNode.treeBaseDuration;
+      const childChartNode = walkTree(childID, rightOffset, currentDepth + 1);
+      rightOffset -= childChartNode.layoutDuration;
     }
 
     return chartNode;
@@ -154,11 +166,7 @@ export function getChartData({
     // Component filters or Fragments might lead to multiple "roots" in a flame graph.
     for (let i = root.children.length - 1; i >= 0; i--) {
       const id = root.children[i];
-      const node = nodes.get(id);
-      if (node == null) {
-        throw Error(`Could not find node with id "${id}" in commit tree`);
-      }
-      baseDuration += node.treeBaseDuration;
+      baseDuration += getLayoutDuration(id);
       walkTree(id, baseDuration, 1);
     }
 
