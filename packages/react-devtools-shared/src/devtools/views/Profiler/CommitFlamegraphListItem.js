@@ -81,14 +81,14 @@ function CommitFlamegraphListItem({data, index, style}: Props): React.Node {
           didRender,
           id,
           label,
+          layoutDuration,
           name,
           offset,
           selfDuration,
-          treeBaseDuration,
         } = chartNode;
 
         const nodeOffset = scaleX(offset, width);
-        const nodeWidth = scaleX(treeBaseDuration, width);
+        const nodeWidth = scaleX(layoutDuration, width);
 
         // Filter out nodes that are too small to see or click.
         // This also helps render large trees faster.

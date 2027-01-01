@@ -176,7 +176,7 @@ function CommitFlamegraph({chartData, commitTree, height, width}: Props) {
       scaleX: scale(
         0,
         selectedChartNode !== null
-          ? selectedChartNode.treeBaseDuration
+          ? selectedChartNode.layoutDuration
           : chartData.baseDuration,
         0,
         width,
