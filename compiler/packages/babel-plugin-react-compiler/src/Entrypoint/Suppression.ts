@@ -87,14 +87,16 @@ export function findProgramSuppressions(
   let source: SuppressionSource | null = null;
 
   let disableNextLinePattern: RegExp | null = null;
+  let disableLinePattern: RegExp | null = null;
   let disablePattern: RegExp | null = null;
   let enablePattern: RegExp | null = null;
   if (ruleNames != null && ruleNames.length !== 0) {
     const rulePattern = `(${ruleNames.join('|')})`;
     disableNextLinePattern = new RegExp(
-      `eslint-disable-next-line ${rulePattern}`,
+      `eslint-disable-next-line( ${rulePattern}|\\s*(--.*)?$)`,
     );
-    disablePattern = new RegExp(`eslint-disable ${rulePattern}`);
+    disableLinePattern = new RegExp(`eslint-disable-line( ${rulePattern}|\\s*(--.*)?$)`);
+    disablePattern = new RegExp(`eslint-disable( ${rulePattern}|\\s*(--.*)?$)`);
     enablePattern = new RegExp(`eslint-enable ${rulePattern}`);
   }
 
@@ -113,8 +115,10 @@ export function findProgramSuppressions(
        * CommentLine within the block.
        */
       disableComment == null &&
-      disableNextLinePattern != null &&
-      disableNextLinePattern.test(comment.value)
+      ((disableNextLinePattern != null &&
+        disableNextLinePattern.test(comment.value)) ||
+        (disableLinePattern != null &&
+          disableLinePattern.test(comment.value)))
     ) {
       disableComment = comment;
       enableComment = comment;
