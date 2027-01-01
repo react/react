@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +628,22 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should fall back to String() for class instances with no constructor', () => {
+      const proto = Object.create(Object.create(null));
+      const value = Object.create(proto);
+      value.toString = () => 'MyCustomValue';
+
+      expect(formatDataForPreview(value, false)).toBe('MyCustomValue');
+    });
+
+    it('should still show constructor names for ordinary class instances', () => {
+      expect(formatDataForPreview(new (class MyInstance {})(), false)).toBe(
+        'MyInstance',
+      );
     });
   });
 });
