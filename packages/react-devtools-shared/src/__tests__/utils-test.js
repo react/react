@@ -66,6 +66,12 @@ describe('utils', () => {
       expect(getDisplayName(FauxComponent, 'Fallback')).toEqual('Fallback');
     });
 
+    it('should return the fallback for non-object types', () => {
+      expect(getDisplayName(42, 'Fallback')).toEqual('Fallback');
+      expect(getDisplayName('div', 'Fallback')).toEqual('Fallback');
+      expect(getDisplayName(null, 'Fallback')).toEqual('Fallback');
+    });
+
     it('should parse a component stack trace', () => {
       expect(
         stackToComponentLocations(`
