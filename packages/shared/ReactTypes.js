@@ -410,6 +410,7 @@ export type SuspenseProps = {
   unstable_avoidThisFallback?: boolean,
   defer?: boolean,
   name?: string,
+  unstable_throttle?: number,
 };
 
 export type SuspenseListRevealOrder =
@@ -450,10 +451,6 @@ export type SuspenseListProps =
 
 export type TracingMarkerProps = {
   name: string,
-  children?: ReactNodeList,
-};
-
-export type CacheProps = {
   children?: ReactNodeList,
 };
 

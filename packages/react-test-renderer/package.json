@@ -1,6 +1,6 @@
 {
   "name": "react-test-renderer",
-  "version": "19.3.1",
+  "version": "19.3.0",
   "description": "React package for snapshot testing.",
   "main": "index.js",
   "repository": {
@@ -19,11 +19,11 @@
   },
   "homepage": "https://react.dev/",
   "dependencies": {
-    "react-is": "^19.3.1",
+    "react-is": "^19.3.0",
     "scheduler": "^0.28.0"
   },
   "peerDependencies": {
-    "react": "^19.3.1"
+    "react": "^19.3.0"
   },
   "files": [
     "LICENSE",

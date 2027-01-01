@@ -453,6 +453,44 @@ describe('ReactFlightDOMEdge', () => {
     expect(result.boundMethod()).toBe('hi, there');
   });
 
+  // @gate __DEV__
+  it('fills in the cause of an Error that loads after the Error', async () => {
+    let resolveCause;
+    const {value: cause} = clientExports(
+      {value: 'cause'},
+      'cause',
+      '/cause.js',
+      new Promise(resolve => (resolveCause = resolve)),
+    );
+    const error = new Error('failed', {cause});
+    const aggregate = new AggregateError([cause], 'all failed');
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {error, aggregate},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: null,
+        moduleLoading: null,
+      },
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => observed.push(value));
+    });
+    // The Errors wait for their cause and errors like any other field.
+    expect(observed).toEqual([]);
+
+    await serverAct(() => resolveCause());
+    expect(observed.length).toBe(1);
+    expect(observed[0].error.cause).toBe('cause');
+    expect(observed[0].aggregate.errors).toEqual(['cause']);
+  });
+
   it('should load a server reference on a consuming server and pass it back', async () => {
     function greet(name) {
       return 'hi, ' + name;
@@ -534,6 +572,79 @@ describe('ReactFlightDOMEdge', () => {
     // Should still match the result when parsed
     expect(result.text).toBe(testString);
     expect(result.text2).toBe(testString2);
+  });
+
+  it.each([false, true])(
+    'preserves leading U+FEFF in outlined text rows (split chunks: %s)',
+    async splitChunks => {
+      const model = {
+        inline: '\uFEFFshort',
+        outlined: '\uFEFF' + 'x'.repeat(1024),
+        repeated: '\uFEFF\uFEFF' + 'y'.repeat(1024),
+      };
+      const stream = await serverAct(() =>
+        ReactServerDOMServer.renderToReadableStream(model),
+      );
+      const readable = stream.pipeThrough(
+        new TransformStream({
+          transform(chunk, controller) {
+            if (splitChunks) {
+              for (let i = 0; i < chunk.length; i++) {
+                controller.enqueue(chunk.subarray(i, i + 1));
+              }
+            } else {
+              controller.enqueue(chunk);
+            }
+          },
+        }),
+      );
+
+      const result = await ReactServerDOMClient.createFromReadableStream(
+        readable,
+        {
+          serverConsumerManifest: {
+            moduleMap: null,
+            moduleLoading: null,
+          },
+        },
+      );
+      expect(result).toEqual(model);
+    },
+  );
+
+  // @gate __DEV__
+  it('consumes a leading byte order mark on the debug channel', async () => {
+    let resolveModel;
+    const model = new Promise(resolve => {
+      resolveModel = resolve;
+    });
+    const onError = jest.fn();
+    const debugChannel = new ReadableStream({
+      start(controller) {
+        const bytes = new TextEncoder().encode('\uFEFFQ:0\n');
+        for (let i = 0; i < bytes.length; i++) {
+          controller.enqueue(bytes.subarray(i, i + 1));
+        }
+        controller.close();
+      },
+    });
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap, {
+        debugChannel: {readable: debugChannel},
+        onError,
+      }),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        moduleLoading: null,
+      },
+    });
+
+    await serverAct(() => resolveModel('hello'));
+    expect(await response).toBe('hello');
+    expect(onError).not.toHaveBeenCalled();
+    expect(debugChannel.locked).toBe(true);
   });
 
   it('should encode repeated objects in a compact format by deduping', async () => {
@@ -1620,19 +1731,17 @@ describe('ReactFlightDOMEdge', () => {
         name: 'Greeting',
         env: 'Server',
       });
-      if (gate(flags => flags.enableAsyncDebugInfo)) {
-        expect(greeting._debugInfo).toEqual([
-          {time: 12},
-          greetInfo,
-          {time: 13},
-          expect.objectContaining({
-            name: 'Container',
-            env: 'Server',
-            owner: greetInfo,
-          }),
-          {time: 14},
-        ]);
-      }
+      expect(greeting._debugInfo).toEqual([
+        {time: 12},
+        greetInfo,
+        {time: 13},
+        expect.objectContaining({
+          name: 'Container',
+          env: 'Server',
+          owner: greetInfo,
+        }),
+        {time: 14},
+      ]);
       // The owner that created the span was the outer server component.
       // We expect the debug info to be referentially equal to the owner.
       expect(greeting._owner).toBe(greeting._debugInfo[1]);
@@ -1878,6 +1987,86 @@ describe('ReactFlightDOMEdge', () => {
     const div = document.createElement('div');
     div.innerHTML = result;
     expect(div.textContent).toBe('loading...');
+  });
+
+  describe.each(['render', 'prerender'])('%s', mode => {
+    it.each(['AsyncIterable', 'ReadableStream', 'Blob'])(
+      'finishes when aborting before serializing a %s',
+      async valueType => {
+        const controller = new AbortController();
+        const reason = new Error('aborted before serialization');
+        const onAbort = jest.fn(() => Promise.resolve({done: true}));
+        let value;
+        if (valueType === 'AsyncIterable') {
+          value = {
+            [Symbol.asyncIterator]() {
+              return {
+                next() {
+                  return new Promise(() => {});
+                },
+                throw: onAbort,
+              };
+            },
+          };
+        } else {
+          const readable = new ReadableStream({cancel: onAbort});
+          if (valueType === 'Blob') {
+            value = new Blob([]);
+            jest.spyOn(value, 'stream').mockReturnValue(readable);
+          } else {
+            value = readable;
+          }
+        }
+
+        function ComponentThatAborts() {
+          controller.abort(reason);
+          return null;
+        }
+
+        const model = {abort: <ComponentThatAborts />, value};
+        const errors = [];
+        const options = {
+          signal: controller.signal,
+          onError(error) {
+            errors.push(error);
+          },
+        };
+        let stream;
+        await serverAct(() => {
+          if (mode === 'prerender') {
+            ReactServerDOMStaticServer.prerender(
+              model,
+              webpackMap,
+              options,
+            ).then(result => {
+              stream = result.prelude;
+            });
+          } else {
+            stream = ReactServerDOMServer.renderToReadableStream(
+              model,
+              webpackMap,
+              options,
+            );
+          }
+        });
+
+        expect(stream).toBeDefined();
+        let closed = false;
+        await serverAct(() => {
+          readResult(stream).then(() => {
+            closed = true;
+          });
+        });
+        expect(closed).toBe(true);
+        expect(onAbort).toHaveBeenCalledTimes(1);
+        expect(onAbort).toHaveBeenCalledWith(reason);
+        if (mode === 'prerender') {
+          expect(errors).toEqual([]);
+        } else {
+          expect(errors).toContain(reason);
+        }
+      },
+    );
   });
 
   it('should abort parsing an incomplete prerender payload', async () => {
@@ -3103,14 +3292,19 @@ describe('ReactFlightDOMEdge', () => {
       serverConsumerManifest: {moduleMap: null, moduleLoading: null},
     });
     if (ArrayBuffer.prototype.hasOwnProperty('detached')) {
-      await expect(result).rejects.toThrow(
-        "The argument 'chunk' must not be backed by a SharedArrayBuffer.",
+      // Depending on the Node patch release, either the byteLength getter or
+      // the stream controller rejects the SharedArrayBuffer.
+      const error = await Promise.resolve(result).then(
+        () => null,
+        reason => reason,
       );
-      assertConsoleErrorDev([
-        "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer." +
-          ' Received Uint8Array(10000) [\n' +
-          '    in <stack>',
-      ]);
+      expect(error).toMatchObject({name: 'TypeError'});
+      const message = error.message.split('\n')[0];
+      expect([
+        'Method get ArrayBuffer.prototype.byteLength called on incompatible receiver [object SharedArrayBuffer]',
+        "The argument 'chunk' must not be backed by a SharedArrayBuffer. Received Uint8Array(10000) [",
+      ]).toContain(message);
+      assertConsoleErrorDev(['TypeError: ' + message + '\n    in <stack>']);
     } else {
       const {bytes: transportedBytes} = await result;
       expect(transportedBytes).toEqual(new Uint8Array(LARGE).fill(3));

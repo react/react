@@ -7,7 +7,7 @@
  * @flow
  */
 
-import type {Fiber, FiberRoot} from './ReactInternalTypes';
+import type {Fiber, FiberRoot, LaneStorage} from './ReactInternalTypes';
 import type {Transition} from 'react/src/ReactStartTransition';
 import type {ConcurrentUpdate} from './ReactFiberConcurrentUpdates';
 
@@ -26,14 +26,12 @@ import {
   syncLaneExpirationMs,
   transitionLaneExpirationMs,
   retryLaneExpirationMs,
-  disableLegacyMode,
   enableDefaultTransitionIndicator,
   enableGestureTransition,
-  enableParallelTransitions,
+  disableClientCache,
 } from 'shared/ReactFeatureFlags';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
 import {clz32} from './clz32';
-import {LegacyRoot} from './ReactRootTags';
 
 // Lane values below should be kept in sync with getLabelForLane(), used by react-devtools-timeline.
 // If those values are changed that package should be rebuilt and redeployed.
@@ -91,7 +89,7 @@ const TransitionUpdateLanes =
 const TransitionDeferredLanes =
   TransitionLane11 | TransitionLane12 | TransitionLane13 | TransitionLane14;
 
-const RetryLanes: Lanes = /*                            */ 0b0000011110000000000000000000000;
+export const RetryLanes: Lanes = /*                     */ 0b0000011110000000000000000000000;
 const RetryLane1: Lane = /*                             */ 0b0000000010000000000000000000000;
 const RetryLane2: Lane = /*                             */ 0b0000000100000000000000000000000;
 const RetryLane3: Lane = /*                             */ 0b0000001000000000000000000000000;
@@ -209,10 +207,7 @@ function getHighestPriorityLanes(lanes: Lanes | Lane): Lanes {
     case TransitionLane8:
     case TransitionLane9:
     case TransitionLane10:
-      if (enableParallelTransitions) {
-        return getHighestPriorityLane(lanes);
-      }
-      return lanes & TransitionUpdateLanes;
+      return getHighestPriorityLane(lanes);
     case TransitionLane11:
     case TransitionLane12:
     case TransitionLane13:
@@ -723,6 +718,10 @@ export function isGestureRender(lanes: Lanes): boolean {
   return lanes === GestureLane;
 }
 
+export function peekNextTransitionUpdateLane(): Lane {
+  return nextTransitionUpdateLane;
+}
+
 export function claimNextTransitionUpdateLane(): Lane {
   // Cycle through the lanes, assigning each new transition to the next lane.
   // In most cases, this means every transition gets its own lane, until we
@@ -773,7 +772,7 @@ export function pickArbitraryLane(lanes: Lanes): Lane {
   return getHighestPriorityLane(lanes);
 }
 
-function pickArbitraryLaneIndex(lanes: Lanes) {
+export function pickArbitraryLaneIndex(lanes: Lanes): number {
   return 31 - clz32(lanes);
 }
 
@@ -822,7 +821,90 @@ export function createLaneMap<T>(initial: T): LaneMap<T> {
   return laneMap;
 }
 
+// A bit names one lane until its last hold is released. Wrapping around to
+// a bit that's still in use joins the existing lane, even on another root.
+type LaneInstance = {
+  holds: number,
+  storage: LaneStorage | null,
+};
+const laneInstances: LaneMap<LaneInstance | null> = createLaneMap(null);
+let lanesWithStorage = NoLanes;
+
+function holdLane(index: number): LaneInstance {
+  const lane = laneInstances[index];
+  if (lane !== null) {
+    lane.holds++;
+    return lane;
+  }
+  const instance: LaneInstance = {holds: 1, storage: null};
+  laneInstances[index] = instance;
+  return instance;
+}
+
+function releaseLane(index: number): void {
+  const lane = laneInstances[index];
+  if (lane !== null && --lane.holds === 0) {
+    laneInstances[index] = null;
+    lanesWithStorage &= ~(1 << index);
+  }
+}
+
+// Each root holds a lane once, regardless of how many updates it receives.
+// Events, async actions, and commits can hold a lane without a pending root.
+function holdRootLanes(root: FiberRoot, lanes: Lanes): void {
+  if (disableClientCache) return;
+  lanes &= ~root.pendingLanes;
+  while (lanes !== NoLanes) {
+    const index = pickArbitraryLaneIndex(lanes);
+    lanes &= ~(1 << index);
+    holdLane(index);
+  }
+}
+
+function releaseRootLane(index: number): void {
+  if (disableClientCache) return;
+  releaseLane(index);
+}
+
+export function holdLanes(lanes: Lanes): void {
+  if (disableClientCache) return;
+  while (lanes !== NoLanes) {
+    const index = pickArbitraryLaneIndex(lanes);
+    lanes &= ~(1 << index);
+    holdLane(index);
+  }
+}
+
+export function releaseLanes(lanes: Lanes): void {
+  if (disableClientCache) return;
+  while (lanes !== NoLanes) {
+    const index = pickArbitraryLaneIndex(lanes);
+    lanes &= ~(1 << index);
+    releaseLane(index);
+  }
+}
+
+export function getLanesWithStorage(): Lanes {
+  return lanesWithStorage;
+}
+
+export function peekLaneStorage(index: number): LaneStorage | null {
+  const lane = laneInstances[index];
+  return lane === null ? null : lane.storage;
+}
+
+export function getLaneStorage(index: number): LaneStorage {
+  // The caller already holds this lane.
+  const lane: LaneInstance = laneInstances[index] as any;
+  if (lane.storage === null) {
+    lane.storage = new WeakMap();
+    lanesWithStorage |= 1 << index;
+  }
+  return lane.storage;
+}
+
 export function markRootUpdated(root: FiberRoot, updateLane: Lane) {
+  holdRootLanes(root, updateLane);
   root.pendingLanes |= updateLane;
   if (enableDefaultTransitionIndicator) {
     // Mark that this lane might need a loading indicator to be shown.
@@ -851,6 +933,7 @@ export function markRootUpdated(root: FiberRoot, updateLane: Lane) {
 export function markRootSuspended(
   root: FiberRoot,
   suspendedLanes: Lanes,
+  prewarmedLanes: Lanes,
   spawnedLane: Lane,
   didAttemptEntireTree: boolean,
 ) {
@@ -861,7 +944,7 @@ export function markRootSuspended(
 
   if (didAttemptEntireTree) {
     // Mark these lanes as warm so we know there's nothing else to work on.
-    root.warmLanes |= suspendedLanes;
+    root.warmLanes |= suspendedLanes | prewarmedLanes;
   } else {
     // Render unwound without attempting all the siblings. Do no mark the lanes
     // as warm. This will cause a prewarm render to be scheduled.
@@ -879,7 +962,16 @@ export function markRootSuspended(
     lanes &= ~lane;
   }
 
-  if (spawnedLane !== NoLane) {
+  if (
+    spawnedLane !== NoLane &&
+    // A suspended attempt commits nothing. If it carried updates, the spawned
+    // task is entangled with them below and retries them together. If it
+    // carried none (hydration, a Suspense retry), the spawned task would
+    // render nothing and commit, and that commit clears the suspended lanes,
+    // so the suspended work would be retried at once, in a loop, until its
+    // data arrives. The deferred values are requested again by that retry.
+    includesSomeLane(suspendedLanes, UpdateLanes)
+  ) {
     markSpawnedDeferredLane(root, spawnedLane, suspendedLanes);
   }
 }
@@ -891,9 +983,17 @@ export function markRootPinged(root: FiberRoot, pingedLanes: Lanes) {
   root.warmLanes &= ~pingedLanes;
 }
 
+export function markRootGestureFinished(root: FiberRoot) {
+  if ((root.pendingLanes & GestureLane) !== NoLanes) {
+    root.pendingLanes &= ~GestureLane;
+    releaseRootLane(pickArbitraryLaneIndex(GestureLane));
+  }
+}
+
 export function markRootFinished(
   root: FiberRoot,
   finishedLanes: Lanes,
+  finishedEntangledLanes: Lanes,
   remainingLanes: Lanes,
   spawnedLane: Lane,
   updatedLanes: Lanes,
@@ -902,6 +1002,7 @@ export function markRootFinished(
   const previouslyPendingLanes = root.pendingLanes;
   const noLongerPendingLanes = previouslyPendingLanes & ~remainingLanes;
 
+  holdRootLanes(root, remainingLanes);
   root.pendingLanes = remainingLanes;
 
   // Let's try everything again
@@ -924,14 +1025,18 @@ export function markRootFinished(
   const expirationTimes = root.expirationTimes;
   const hiddenUpdates = root.hiddenUpdates;
 
-  // Clear the lanes that no longer have pending work
-  let lanes = noLongerPendingLanes;
+  // Clear the lanes that no longer have pending work, and the hidden updates
+  // of the lanes that we just rendered.
+  let lanes = noLongerPendingLanes | finishedEntangledLanes;
   while (lanes > 0) {
     const index = pickArbitraryLaneIndex(lanes);
     const lane = 1 << index;
 
-    entanglements[index] = NoLanes;
-    expirationTimes[index] = NoTimestamp;
+    if ((noLongerPendingLanes & lane) !== NoLanes) {
+      releaseRootLane(index);
+      entanglements[index] = NoLanes;
+      expirationTimes[index] = NoTimestamp;
+    }
 
     const hiddenUpdatesForLane = hiddenUpdates[index];
     if (hiddenUpdatesForLane !== null) {
@@ -940,6 +1045,10 @@ export function markRootFinished(
       // have special logic associated with them because they may be entangled
       // with updates that occur outside that tree. But once the outer tree
       // commits, they behave like regular updates.
+      //
+      // The outer tree commits a lane when we finish rendering it, even if the
+      // lane is still pending because it was updated again during the render.
+      // That update is not in this list: it's added to its queue after this.
       for (let i = 0; i < hiddenUpdatesForLane.length; i++) {
         const update = hiddenUpdatesForLane[i];
         // $FlowFixMe[invalid-compare]
@@ -979,8 +1088,7 @@ export function markRootFinished(
     // Note that we only do this if there were no updates since we started
     // rendering. This mirrors the logic in markRootUpdated — whenever we
     // receive an update, we reset all the suspended and pinged lanes.
-    updatedLanes === NoLanes &&
-    !(disableLegacyMode && root.tag === LegacyRoot)
+    updatedLanes === NoLanes
   ) {
     // We also need to avoid marking a retry lane as suspended if it was already
     // pending before this render. We can't say these are now suspended if they
@@ -1000,6 +1108,7 @@ function markSpawnedDeferredLane(
   entangledLanes: Lanes,
 ) {
   // This render spawned a deferred task. Mark it as pending.
+  holdRootLanes(root, spawnedLane);
   root.pendingLanes |= spawnedLane;
   root.suspendedLanes &= ~spawnedLane;
 
@@ -1038,9 +1147,25 @@ export function markRootEntangled(root: FiberRoot, entangledLanes: Lanes) {
   // function and look at the tests that fail in ReactTransition-test.js. Try
   // commenting out one of the conditions below.
 
-  const rootEntangledLanes = (root.entangledLanes |= entangledLanes);
   const entanglements = root.entanglements;
-  let lanes = rootEntangledLanes;
+
+  // The given lanes may already be entangled with other lanes. Those are now
+  // entangled with all the given lanes, too. Add them first. This is so that
+  // each lane lists everything it is entangled with, however far: reading the
+  // entanglements of a lane does not follow them any further.
+  let lanes = entangledLanes;
+  while (lanes) {
+    const index = pickArbitraryLaneIndex(lanes);
+    const lane = 1 << index;
+    // Leave out the lanes that have finished. Their own entanglements were
+    // cleared, but other lanes may still list them, and a finished lane may
+    // be given to an unrelated transition later.
+    entangledLanes |= entanglements[index] & root.pendingLanes;
+    lanes &= ~lane;
+  }
+
+  const rootEntangledLanes = (root.entangledLanes |= entangledLanes);
+  lanes = rootEntangledLanes;
   while (lanes) {
     const index = pickArbitraryLaneIndex(lanes);
     const lane = 1 << index;
@@ -1062,6 +1187,7 @@ export function upgradePendingLanesToSync(
 ) {
   // Same as upgradePendingLaneToSync but accepts multiple lanes, so it's a
   // bit slower.
+  holdRootLanes(root, SyncLane);
   root.pendingLanes |= SyncLane;
   root.entangledLanes |= SyncLane;
   let lanes = lanesToUpgrade;
@@ -1087,6 +1213,23 @@ export function markHiddenUpdate(
     hiddenUpdatesForLane.push(update);
   }
   update.lane = lane | OffscreenLane;
+}
+
+export function getLanesWithHiddenUpdates(
+  root: FiberRoot,
+  lanes: Lanes,
+): Lanes {
+  const hiddenUpdates = root.hiddenUpdates;
+  let lanesWithHiddenUpdates = NoLanes;
+  while (lanes > 0) {
+    const index = pickArbitraryLaneIndex(lanes);
+    const lane = 1 << index;
+    if (hiddenUpdates[index] !== null) {
+      lanesWithHiddenUpdates |= lane;
+    }
+    lanes &= ~lane;
+  }
+  return lanesWithHiddenUpdates;
 }
 
 export function getBumpedLaneForHydration(

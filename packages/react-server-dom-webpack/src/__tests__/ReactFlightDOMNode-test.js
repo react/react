@@ -829,8 +829,7 @@ describe('ReactFlightDOMNode', () => {
     if (__DEV__) {
       expect(normalizeCodeLocInfo(componentStack)).toBe(
         '\n' +
-          '    in Component' +
-          (gate(flags => flags.enableAsyncDebugInfo) ? ' (at **)\n' : '\n') +
+          '    in Component (at **)\n' +
           '    in Suspense\n' +
           '    in body\n' +
           '    in html\n' +
@@ -847,13 +846,9 @@ describe('ReactFlightDOMNode', () => {
     }
 
     if (__DEV__) {
-      if (gate(flags => flags.enableAsyncDebugInfo)) {
-        expect(normalizeCodeLocInfo(ownerStack)).toBe(
-          '\n    in Component (at **)\n    in App (at **)',
-        );
-      } else {
-        expect(normalizeCodeLocInfo(ownerStack)).toBe('\n    in App (at **)');
-      }
+      expect(normalizeCodeLocInfo(ownerStack)).toBe(
+        '\n    in Component (at **)\n    in App (at **)',
+      );
     } else {
       expect(ownerStack).toBeNull();
     }
@@ -980,9 +975,7 @@ describe('ReactFlightDOMNode', () => {
       expect(normalizeCodeLocInfo(componentStack)).toBe(
         '\n' +
           '    in SharedComponent (at **)\n' +
-          '    in ServerComponent' +
-          (gate(flags => flags.enableAsyncDebugInfo) ? ' (at **)' : '') +
-          '\n' +
+          '    in ServerComponent (at **)\n' +
           '    in Suspense\n' +
           '    in body\n' +
           '    in html\n' +
@@ -1002,15 +995,12 @@ describe('ReactFlightDOMNode', () => {
 
     if (__DEV__) {
       expect(ignoreListStack(ownerStack)).toBe(
-        // eslint-disable-next-line react-internal/safe-string-coercion
         '' +
           // The concrete location may change as this test is updated.
           // Just make sure they still point at React.use(p2)
-          (gate(flags => flags.enableAsyncDebugInfo)
-            ? '\n    at SharedComponent (./ReactFlightDOMNode-test.js:865:7)'
-            : '') +
-          '\n    at ServerComponent (file://./ReactFlightDOMNode-test.js:887:26)' +
-          '\n    at App (file://./ReactFlightDOMNode-test.js:904:25)',
+          '\n    at SharedComponent (./ReactFlightDOMNode-test.js:860:7)' +
+          '\n    at ServerComponent (file://./ReactFlightDOMNode-test.js:882:26)' +
+          '\n    at App (file://./ReactFlightDOMNode-test.js:899:25)',
       );
     } else {
       expect(ownerStack).toBeNull();
@@ -1139,8 +1129,7 @@ describe('ReactFlightDOMNode', () => {
     if (__DEV__) {
       expect(normalizeCodeLocInfo(componentStack)).toBe(
         '\n' +
-          '    in Component' +
-          (gate(flags => flags.enableAsyncDebugInfo) ? ' (at **)\n' : '\n') +
+          '    in Component (at **)\n' +
           '    in Suspense\n' +
           '    in body\n' +
           '    in html\n' +
@@ -1157,18 +1146,12 @@ describe('ReactFlightDOMNode', () => {
     }
 
     if (__DEV__) {
-      if (gate(flags => flags.enableAsyncDebugInfo)) {
-        expect(normalizeCodeLocInfo(ownerStack)).toBe(
-          '' +
-            '\n    in getData (at **)' +
-            '\n    in Component (at **)' +
-            '\n    in App (at **)',
-        );
-      } else {
-        expect(normalizeCodeLocInfo(ownerStack)).toBe(
-          '' + '\n    in App (at **)',
-        );
-      }
+      expect(normalizeCodeLocInfo(ownerStack)).toBe(
+        '' +
+          '\n    in getData (at **)' +
+          '\n    in Component (at **)' +
+          '\n    in App (at **)',
+      );
     } else {
       expect(ownerStack).toBeNull();
     }
@@ -1413,8 +1396,8 @@ describe('ReactFlightDOMNode', () => {
     const fileChunk = fs.readFileSync(file);
     fs.unlinkSync(file);
 
-    // Verify that this chunk is a view into the shared Buffer pool slab.
-    expect(fileChunk.buffer.byteLength).toBe(Buffer.poolSize);
+    const slabSize = fileChunk.buffer.byteLength;
+    expect(slabSize).toBeGreaterThan(fileChunk.byteLength);
 
     const readable = await serverAct(() =>
       ReactServerDOMServer.renderToReadableStream(fileChunk, webpackMap),
@@ -1427,12 +1410,12 @@ describe('ReactFlightDOMNode', () => {
         // pool. Typically, library code (e.g. a compression middleware) would
         // call Buffer.from(chunk) or similar, instead of allocating a new
         // Buffer directly. With that, the test file could only be ~2600 bytes.
-        Buffer.allocUnsafe(1);
+        expect(Buffer.allocUnsafe(1).byteLength).toBe(1);
       },
     });
 
-    // Must not throw an error.
     await readable.pipeTo(writable);
+    expect(fileChunk.buffer.byteLength).toBe(slabSize);
   });
 
   describe('with real timers', () => {
@@ -1592,14 +1575,11 @@ describe('ReactFlightDOMNode', () => {
           normalizeCodeLocInfo(componentStack, {preserveLocation: true}),
         ).toBe(
           '\n' +
-            '    in Dynamic' +
-            (gate(flags => flags.enableAsyncDebugInfo)
-              ? ' (file://ReactFlightDOMNode-test.js:1468:27)\n'
-              : '\n') +
+            '    in Dynamic (file://ReactFlightDOMNode-test.js:1451:27)\n' +
             '    in body\n' +
             '    in html\n' +
-            '    in App (file://ReactFlightDOMNode-test.js:1481:25)\n' +
-            '    in ClientRoot (ReactFlightDOMNode-test.js:1556:16)',
+            '    in App (file://ReactFlightDOMNode-test.js:1464:25)\n' +
+            '    in ClientRoot (ReactFlightDOMNode-test.js:1539:16)',
         );
       } else {
         expect(
@@ -1608,28 +1588,16 @@ describe('ReactFlightDOMNode', () => {
           '\n' +
             '    in body\n' +
             '    in html\n' +
-            '    in ClientRoot (ReactFlightDOMNode-test.js:1556:16)',
+            '    in ClientRoot (ReactFlightDOMNode-test.js:1539:16)',
         );
       }
 
       if (__DEV__) {
-        if (gate(flags => flags.enableAsyncDebugInfo)) {
-          expect(
-            normalizeCodeLocInfo(ownerStack, {preserveLocation: true}),
-          ).toBe(
-            '\n' +
-              '    in Dynamic (file://ReactFlightDOMNode-test.js:1468:27)\n' +
-              '    in App (file://ReactFlightDOMNode-test.js:1481:25)',
-          );
-        } else {
-          expect(
-            normalizeCodeLocInfo(ownerStack, {preserveLocation: true}),
-          ).toBe(
-            '' +
-              '\n' +
-              '    in App (file://ReactFlightDOMNode-test.js:1481:25)',
-          );
-        }
+        expect(normalizeCodeLocInfo(ownerStack, {preserveLocation: true})).toBe(
+          '\n' +
+            '    in Dynamic (file://ReactFlightDOMNode-test.js:1451:27)\n' +
+            '    in App (file://ReactFlightDOMNode-test.js:1464:25)',
+        );
       } else {
         expect(ownerStack).toBeNull();
       }
@@ -1784,7 +1752,7 @@ describe('ReactFlightDOMNode', () => {
           normalizeCodeLocInfo(componentStack, {preserveLocation: true}),
         ).toBe(
           '\n' +
-            '    in ClientDynamic (ReactFlightDOMNode-test.js:1731:9)\n' +
+            '    in ClientDynamic (ReactFlightDOMNode-test.js:1699:9)\n' +
             '    in Suspense\n' +
             '    in body\n' +
             '    in html\n' +
@@ -1795,7 +1763,7 @@ describe('ReactFlightDOMNode', () => {
           normalizeCodeLocInfo(componentStack, {preserveLocation: true}),
         ).toBe(
           '\n' +
-            '    in ClientDynamic (ReactFlightDOMNode-test.js:1731:9)\n' +
+            '    in ClientDynamic (ReactFlightDOMNode-test.js:1699:9)\n' +
             '    in Suspense\n' +
             '    in body\n' +
             '    in html\n' +
@@ -1806,12 +1774,8 @@ describe('ReactFlightDOMNode', () => {
       if (__DEV__) {
         expect(ignoreListStack(ownerStack)).toBe(
           '\n' +
-            gate(flags =>
-              flags.enableAsyncDebugInfo
-                ? '    at ClientDynamic (./ReactFlightDOMNode-test.js:1732:9)\n'
-                : '',
-            ) +
-            '    at ClientRoot (./ReactFlightDOMNode-test.js:1745:21)',
+            '    at ClientDynamic (./ReactFlightDOMNode-test.js:1700:9)\n' +
+            '    at ClientRoot (./ReactFlightDOMNode-test.js:1713:21)',
         );
       } else {
         expect(ownerStack).toBeNull();
@@ -2093,13 +2057,7 @@ describe('ReactFlightDOMNode', () => {
           '    in ClientRoot (at **)',
       );
       expect(normalizeCodeLocInfo(ownerStack)).toBe(
-        '\n' +
-          gate(flags =>
-            flags.enableAsyncDebugInfo
-              ? '    in Dynamic (at **)\n'
-              : '    in section\n',
-          ) +
-          '    in App (at **)',
+        '\n    in Dynamic (at **)\n    in App (at **)',
       );
 
       expect(result).toContain(
@@ -2248,11 +2206,8 @@ describe('ReactFlightDOMNode', () => {
       expect(caughtError).toBe(flightError);
       expect(normalizeCodeLocInfo(ownerStack)).toBe(
         '\n' +
-          gate(flags =>
-            flags.enableAsyncDebugInfo
-              ? '    in loadInitialData (at **)\n' + '    in Dynamic (at **)\n'
-              : '',
-          ) +
+          '    in loadInitialData (at **)\n' +
+          '    in Dynamic (at **)\n' +
           '    in App (at **)',
       );
     });
@@ -2515,7 +2470,7 @@ describe('ReactFlightDOMNode', () => {
 
   // @gate __DEV__
   it('does not expose a debug-tree element whose props still hold an unresolved reference', async () => {
-    // Regression test for facebook/react#37361.
+    // Regression test for react/react#37361.
     //
     // A server component element sits in its parent's componentInfo. Its props
     // object is shared with its own componentInfo, so the debug channel
@@ -2699,6 +2654,76 @@ describe('ReactFlightDOMNode', () => {
     );
     expect(asyncServerElement.props.ClientModule).toEqual({label: 'module'});
   });
+
+  it.each([false, true])(
+    'preserves leading U+FEFF in outlined text rows (split chunks: %s)',
+    async splitChunks => {
+      const model = {
+        inline: '\uFEFFshort',
+        outlined: '\uFEFF' + 'x'.repeat(1024),
+        repeated: '\uFEFF\uFEFF' + 'y'.repeat(1024),
+      };
+      const stream = await serverAct(() =>
+        ReactServerDOMServer.renderToPipeableStream(model),
+      );
+      const readable = new Stream.Transform({
+        transform(chunk, encoding, callback) {
+          if (splitChunks) {
+            for (let i = 0; i < chunk.length; i++) {
+              this.push(chunk.subarray(i, i + 1));
+            }
+          } else {
+            this.push(chunk);
+          }
+          callback();
+        },
+      });
+      const response = ReactServerDOMClient.createFromNodeStream(readable, {
+        moduleMap: {},
+        moduleLoading: webpackModuleLoading,
+      });
+      stream.pipe(readable);
+
+      const result = await response;
+      expect(result).toEqual(model);
+    },
+  );
+
+  // @gate __DEV__
+  it('consumes a leading byte order mark on the debug channel', async () => {
+    let resolveModel;
+    const model = new Promise(resolve => {
+      resolveModel = resolve;
+    });
+    const onError = jest.fn();
+    const debugChannel = new ReadableStream({
+      start(controller) {
+        const bytes = new TextEncoder().encode('\uFEFFQ:0\n');
+        for (let i = 0; i < bytes.length; i++) {
+          controller.enqueue(bytes.subarray(i, i + 1));
+        }
+        controller.close();
+      },
+    });
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(model, webpackMap, {
+        debugChannel: {readable: debugChannel},
+        onError,
+      }),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        moduleLoading: null,
+      },
+    });
+
+    await serverAct(() => resolveModel('hello'));
+    expect(await response).toBe('hello');
+    expect(onError).not.toHaveBeenCalled();
+    expect(debugChannel.locked).toBe(true);
+  });
+
   it('consumes a typed array that spans its whole buffer', async () => {
     // Larger than VIEW_SIZE in ReactServerStreamConfigNode, so that the chunk
     // is written to the destination instead of being copied into React's
@@ -2781,6 +2806,7 @@ describe('ReactFlightDOMNode', () => {
       const size = (Buffer.poolSize >>> 1) - 1;
       const pooled = Buffer.allocUnsafe(size).fill(1);
       const slab = pooled.buffer;
+      const slabSize = slab.byteLength;
 
       // This is the conversion that React's own warning about Buffer's toJSON
       // method asks users to perform.
@@ -2791,7 +2817,7 @@ describe('ReactFlightDOMNode', () => {
       );
 
       // Only a view into a shared slab exercises the case.
-      expect(slab.byteLength).toBeGreaterThan(bytes.byteLength);
+      expect(slabSize).toBeGreaterThan(bytes.byteLength);
 
       const stream = await serverAct(() => {
         return ReactServerDOMServer.renderToReadableStream({bytes}, webpackMap);
@@ -2809,7 +2835,7 @@ describe('ReactFlightDOMNode', () => {
       expect(result.bytes.byteLength).toBe(size);
 
       // A detached slab makes every later pooled allocation fail.
-      expect(slab.byteLength).toBe(Buffer.poolSize);
+      expect(slab.byteLength).toBe(slabSize);
       expect(Buffer.allocUnsafe(1).byteLength).toBe(1);
     } finally {
       Buffer.poolSize = previousPoolSize;
@@ -2972,9 +2998,16 @@ describe('ReactFlightDOMNode', () => {
         return originalEnqueue.call(this, chunk);
       });
 
+    // The faulty chunk is written only after the client has read the root row.
+    // If they share a flush, the root can be queued behind earlier writes and
+    // dropped when the stream errors, depending on how the rows before it are
+    // split into writes.
+    let sendFirst;
     let sendMore;
     const model = {
-      first: Promise.resolve(view),
+      first: new Promise(resolve => {
+        sendFirst = resolve;
+      }),
       second: new Promise(resolve => {
         sendMore = resolve;
       }),
@@ -3007,6 +3040,8 @@ describe('ReactFlightDOMNode', () => {
         },
       },
     );
+
+    await serverAct(() => sendFirst(view));
 
     // This must fail. Adjust the mock above to be able to throw at a specific
     // point.
@@ -3043,5 +3078,176 @@ describe('ReactFlightDOMNode', () => {
     expect(readError.stack).toMatch(
       "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer.",
     );
+  });
+
+  async function readTypedArray(bytes, options) {
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToPipeableStream({bytes}, webpackMap, options),
+    );
+    const readable = new Stream.PassThrough(streamOptions);
+    const promise = ReactServerDOMClient.createFromNodeStream(readable, {
+      moduleMap: {},
+      moduleLoading: webpackModuleLoading,
+    });
+    stream.pipe(readable);
+    const result = await promise;
+    return result.bytes;
+  }
+
+  // @gate enableTaint
+  it('checks the bytes of a typed array whose byteLength getter lies', async () => {
+    const secret = new Uint32Array([0x5ec2e7, 0x70ce4, 0x5ec2e7, 0x70ce4]);
+    ReactServer.experimental_taintUniqueValue(
+      'Cannot pass a secret to the client',
+      process,
+      secret,
+    );
+    const bytes = new Uint32Array(secret);
+    Object.defineProperty(bytes, 'byteLength', {get: () => undefined});
+    const errors = [];
+    await expect(
+      readTypedArray(bytes, {
+        onError(x) {
+          errors.push(x.message);
+        },
+      }),
+    ).rejects.toThrow();
+    expect(errors).toEqual(['Cannot pass a secret to the client']);
+  });
+
+  // @gate enableTaint
+  it('checks and writes the same bytes when a typed array’s buffer changes', async () => {
+    const secret = new Uint32Array([0x5ec2e7, 0x70ce4, 0x5ec2e7, 0x70ce4]);
+    ReactServer.experimental_taintUniqueValue(
+      'Cannot pass a secret to the client',
+      process,
+      secret,
+    );
+    const bytes = new Uint32Array([1, 2, 3, 4]);
+    const publicBuffer = bytes.buffer;
+    let reads = 0;
+    // Answers with the public bytes on the first read only.
+    Object.defineProperty(bytes, 'buffer', {
+      get() {
+        return reads++ === 0 ? publicBuffer : secret.buffer;
+      },
+    });
+    const result = await readTypedArray(bytes);
+    expect(Array.from(result)).toEqual([1, 2, 3, 4]);
+  });
+
+  // @gate enableTaint
+  it('writes the bytes it checked when the buffer changes after the check', async () => {
+    // Larger than a view, so writing it reads the buffer's `resizable`.
+    const length = 1250;
+    const secret = new Uint32Array(length).fill(0x5ec2e7);
+    ReactServer.experimental_taintUniqueValue(
+      'Cannot pass a secret to the client',
+      process,
+      secret,
+    );
+    const bytes = new Uint32Array(length).fill(1);
+    const buffer = bytes.buffer;
+    // Overwrites the bytes with the secret when it's read.
+    Object.defineProperty(buffer, 'resizable', {
+      get() {
+        new Uint32Array(buffer).set(secret);
+        return false;
+      },
+    });
+    const result = await readTypedArray(bytes);
+    if (!ArrayBuffer.prototype.hasOwnProperty('detached')) {
+      assertConsoleErrorDev([
+        'React copied a partial view into a fresh buffer as a safety precaution because the environment does not implement ArrayBuffer.prototype.detached. ' +
+          'This negatively impacts performance. ' +
+          'Please upgrade to a modern Node.js version.',
+      ]);
+    }
+    expect(result[0]).toBe(1);
+    expect(result[length - 1]).toBe(1);
+  });
+
+  it('retries pinged work in the async context the request was created in', async () => {
+    const {AsyncLocalStorage} = require('async_hooks');
+    const storage = new AsyncLocalStorage();
+
+    // Unlike a native promise, a custom thenable calls its listeners in the
+    // context of whoever resolves it.
+    const listeners = [];
+    const thenable = {
+      then(resolve) {
+        listeners.push(resolve);
+      },
+    };
+
+    function Component() {
+      ReactServer.use(thenable);
+      return {store: storage.getStore()};
+    }
+
+    const stream = await serverAct(() =>
+      storage.run('request', () =>
+        ReactServerDOMServer.renderToPipeableStream(<Component />),
+      ),
+    );
+    const readable = new Stream.PassThrough(streamOptions);
+    const stringResult = readResult(readable);
+    stream.pipe(readable);
+
+    expect(listeners.length).toBeGreaterThan(0);
+    await serverAct(() =>
+      storage.run('other', () => {
+        thenable.status = 'fulfilled';
+        thenable.value = undefined;
+        listeners.forEach(listener => listener());
+      }),
+    );
+
+    const result = await stringResult;
+    expect(result).toContain('"store":"request"');
+  });
+
+  it('retries pinged work in the async context the request was created in without AsyncLocalStorage.snapshot', async () => {
+    const {AsyncLocalStorage} = require('async_hooks');
+    const storage = new AsyncLocalStorage();
+
+    const listeners = [];
+    const thenable = {
+      then(resolve) {
+        listeners.push(resolve);
+      },
+    };
+
+    function Component() {
+      ReactServer.use(thenable);
+      return {store: storage.getStore()};
+    }
+
+    const snapshot = AsyncLocalStorage.snapshot;
+    AsyncLocalStorage.snapshot = undefined;
+    try {
+      const stream = await serverAct(() =>
+        storage.run('request', () =>
+          ReactServerDOMServer.renderToPipeableStream(<Component />),
+        ),
+      );
+      const readable = new Stream.PassThrough(streamOptions);
+      const stringResult = readResult(readable);
+      stream.pipe(readable);
+
+      expect(listeners.length).toBeGreaterThan(0);
+      await serverAct(() =>
+        storage.run('other', () => {
+          thenable.status = 'fulfilled';
+          thenable.value = undefined;
+          listeners.forEach(listener => listener());
+        }),
+      );
+
+      const result = await stringResult;
+      expect(result).toContain('"store":"request"');
+    } finally {
+      AsyncLocalStorage.snapshot = snapshot;
+    }
   });
 });
