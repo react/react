@@ -46,7 +46,11 @@ function getArrayKind(array: Object): 0 | 1 | 2 | 3 {
       return COMPLEX_ARRAY;
     } else if (kind !== EMPTY_ARRAY && kind !== PRIMITIVE_ARRAY) {
       return COMPLEX_ARRAY;
-    } else if (typeof value === 'bigint') {
+    } else if (
+      typeof value === 'bigint' ||
+      // JSON.stringify throws on Symbol values.
+      typeof value === 'symbol'
+    ) {
       return COMPLEX_ARRAY;
     } else {
       kind = PRIMITIVE_ARRAY;
