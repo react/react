@@ -102,6 +102,28 @@ export function loadModule(moduleLoaderFunction: ModuleLoaderFunction): Module {
 
     let didTimeout = false;
 
+    // Start the timeout before invoking the loader because a loader may return
+    // a thenable that settles synchronously, in which case wake()/wakeRejections()
+    // will clear this timer before loadModule() returns.
+    let timeoutID: null | TimeoutID = setTimeout(function onTimeout() {
+      // $FlowFixMe[constant-condition]
+      if (__DEBUG__) {
+        console.log(
+          `[dynamicImportCache] loadModule("${moduleLoaderFunction.name}") onTimeout()`,
+        );
+      }
+
+      timeoutID = null;
+
+      didTimeout = true;
+
+      const rejectedThenable: RejectedThenable<Module> = thenable as any;
+      rejectedThenable.status = 'rejected';
+      rejectedThenable.reason = null;
+
+      wakeRejections();
+    }, TIMEOUT);
+
     moduleLoaderFunction().then(
       module => {
         // $FlowFixMe[constant-condition]
@@ -142,26 +164,6 @@ export function loadModule(moduleLoaderFunction: ModuleLoaderFunction): Module {
         wakeRejections();
       },
     );
-
-    // Eventually timeout and stop trying to load the module.
-    let timeoutID: null | TimeoutID = setTimeout(function onTimeout() {
-      // $FlowFixMe[constant-condition]
-      if (__DEBUG__) {
-        console.log(
-          `[dynamicImportCache] loadModule("${moduleLoaderFunction.name}") onTimeout()`,
-        );
-      }
-
-      timeoutID = null;
-
-      didTimeout = true;
-
-      const rejectedThenable: RejectedThenable<Module> = thenable as any;
-      rejectedThenable.status = 'rejected';
-      rejectedThenable.reason = null;
-
-      wakeRejections();
-    }, TIMEOUT);
 
     moduleLoaderFunctionToModuleMap.set(moduleLoaderFunction, record);
   }
