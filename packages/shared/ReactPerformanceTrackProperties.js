@@ -447,7 +447,7 @@ export function addObjectDiffToProperties(
           if (prevSrc === nextSrc) {
             // This looks like it might be the same function but different closures.
             let desc;
-            if (nextValue.name === '') {
+            if (typeof nextValue.name !== 'string' || nextValue.name === '') {
               desc = '() => {}';
             } else {
               desc = nextValue.name + '() {}';
