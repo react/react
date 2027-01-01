@@ -533,7 +533,10 @@ export function getOpenInEditorURL(): string {
     }
     const raw = localStorageGetItem(LOCAL_STORAGE_OPEN_IN_EDITOR_URL);
     if (raw != null) {
-      return JSON.parse(raw);
+      const parsed = JSON.parse(raw);
+      if (typeof parsed === 'string') {
+        return parsed;
+      }
     }
   } catch (error) {}
   return getDefaultOpenInEditorURL();
