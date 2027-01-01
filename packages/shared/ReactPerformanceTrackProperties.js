@@ -267,7 +267,10 @@ export function addValueToProperties(
         if (objectName === 'Object') {
           const proto: any = Object.getPrototypeOf(value);
           if (proto && typeof proto.constructor === 'function') {
-            objectName = proto.constructor.name;
+            const constructorName = proto.constructor.name;
+            if (typeof constructorName === 'string') {
+              objectName = constructorName;
+            }
           }
         }
         properties.push([
