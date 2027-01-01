@@ -91,6 +91,12 @@ export function areEqualRects(
   for (let i = 0; i < a.length; i++) {
     const aRect = a[i];
     const bRect = b[i];
+    if (aRect == null || bRect == null) {
+      if (aRect === bRect) {
+        continue;
+      }
+      return false;
+    }
     if (
       aRect.x !== bRect.x ||
       aRect.y !== bRect.y ||
