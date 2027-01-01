@@ -162,8 +162,8 @@ function canPreserveStateBetween(prevType: any, nextType: any) {
     // for symmetry, remount for the reverse too.
     if (getProperty(prevType, '$$typeof') === REACT_MEMO_TYPE) {
       if (
-        (getProperty(prevType, 'compare') === null) !==
-        (getProperty(nextType, 'compare') === null)
+        (getProperty(prevType, 'compare') == null) !==
+        (getProperty(nextType, 'compare') == null)
       ) {
         return false;
       }
