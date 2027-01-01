@@ -134,7 +134,9 @@ export function describeValueForErrorMessage(value: mixed): string {
         return describeClientReference(value);
       }
       const name = (value as any).displayName || value.name;
-      return name ? 'function ' + name : 'function';
+      return typeof name === 'string' && name !== ''
+        ? 'function ' + name
+        : 'function';
     }
     default:
       // eslint-disable-next-line react-internal/safe-string-coercion
