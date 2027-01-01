@@ -362,15 +362,17 @@ export function dehydrate(
         return unserializableValue;
       }
 
-    case 'opaque_iterator':
+    case 'opaque_iterator': {
       cleaned.push(path);
+      const tag = data[Symbol.toStringTag];
       return {
         inspectable: false,
         preview_short: formatDataForPreview(data, false),
         preview_long: formatDataForPreview(data, true),
-        name: data[Symbol.toStringTag],
+        name: typeof tag === 'string' ? tag : 'Iterator',
         type,
       };
+    }
 
     case 'date':
       cleaned.push(path);

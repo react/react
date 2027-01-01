@@ -1132,7 +1132,8 @@ export function formatDataForPreview(
         return `${name}(${data.size})`;
       }
     case 'opaque_iterator': {
-      return data[Symbol.toStringTag];
+      const tag = data[Symbol.toStringTag];
+      return typeof tag === 'string' ? tag : 'Iterator';
     }
     case 'date':
       return data.toString();
