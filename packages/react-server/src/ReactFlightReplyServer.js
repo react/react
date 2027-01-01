@@ -1265,6 +1265,16 @@ function createMap(
   if (!isArray(model) || isServerReferenceObject(response, model)) {
     throw new Error('Invalid Map initializer.');
   }
+  // The Map constructor reads entry[0] and entry[1] from each entry, so a
+  // server-owned array nested in a client-owned initializer would have its
+  // contents read out the same way. Reject those entries up front too.
+  if (response._serverReferenceObjects !== null) {
+    for (let i = 0; i < model.length; i++) {
+      if (isServerReferenceObject(response, model[i])) {
+        throw new Error('Invalid Map initializer.');
+      }
+    }
+  }
   if ((model as any).$$consumed === true) {
     throw new Error('Already initialized Map.');
   }

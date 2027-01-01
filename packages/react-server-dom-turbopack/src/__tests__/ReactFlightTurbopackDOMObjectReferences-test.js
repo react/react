@@ -467,6 +467,33 @@ describe('ReactFlightTurbopackDOMObjectReferences', () => {
   });
 
   // @gate enableFlightObjectReferences
+  it('rejects a reply that decodes a server object nested in a Map initializer', async () => {
+    const leaked = ['leaked', 'secret'];
+    const ServerModule = serverObjectExports({value: leaked});
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {ref: ServerModule.value},
+        turbopackMap,
+      ),
+    );
+    const {ref} = await ReactServerDOMClient.createFromReadableStream(stream);
+
+    // The Map initializer here is a client-owned array, so it passes the
+    // outer check. Its only entry is the server-owned array, and the Map
+    // constructor would read entry[0] and entry[1] from it.
+    const body = await ReactServerDOMClient.encodeReply({ref});
+    const referenceMarker = JSON.parse(body.get('0')).ref;
+    body.set('0', JSON.stringify('$Q7'));
+    body.set('7', JSON.stringify([referenceMarker]));
+
+    const pending = ReactServerDOMServer.decodeReply(body, turbopackServerMap);
+    await expect(Promise.resolve(pending)).rejects.toThrow(
+      'Invalid Map initializer.',
+    );
+    expect(leaked.$$consumed).toBe(undefined);
+  });
+
+  // @gate enableFlightObjectReferences
   it('keeps registered binary values opaque when yielded by an async iterable', async () => {
     async function* items(value) {
       yield value;
