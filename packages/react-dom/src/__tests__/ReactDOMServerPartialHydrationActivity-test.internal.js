@@ -3086,6 +3086,93 @@ describe('ReactDOMServerPartialHydrationActivity', () => {
     );
   });
 
+  it('does not show fallbacks after a failed Activity hydration claim', async () => {
+    let setText;
+
+    function resolved(value) {
+      const promise = Promise.resolve(value);
+      promise.status = 'fulfilled';
+      promise.value = value;
+      return promise;
+    }
+
+    function Text({initial}) {
+      const [text, set] = React.useState(initial);
+      setText = set;
+      return <p>{React.use(text)}</p>;
+    }
+
+    function App() {
+      return (
+        <Activity mode="visible">
+          <Suspense fallback={<p>Loading...</p>}>
+            <Text initial={resolved('Old content')} />
+          </Suspense>
+        </Activity>
+      );
+    }
+
+    const fullHTML = ReactDOMServer.renderToString(<App />);
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+
+    // Simulate the HTML parser having inserted only the first chunk.
+    container.innerHTML = '<meta name="streamed-so-far">';
+
+    const recoverableErrors = [];
+
+    // Hydration starts in a transition before the Activity marker arrives.
+    React.startTransition(() => {
+      ReactDOMClient.hydrateRoot(container, <App />, {
+        onRecoverableError(error) {
+          recoverableErrors.push(error.message);
+        },
+      });
+    });
+
+    // Let hydration process the incomplete HTML.
+    await waitForPaint([]);
+
+    // Simulate the parser inserting the remaining server HTML.
+    container.insertAdjacentHTML('beforeend', fullHTML);
+    await waitForAll([]);
+    expect(recoverableErrors).toHaveLength(1);
+    expect(recoverableErrors[0]).toContain(
+      "Hydration failed because the server rendered HTML didn't match the client.",
+    );
+
+    function visibleContent() {
+      return Array.from(container.querySelectorAll('p'))
+        .filter(node => node.style.display !== 'none')
+        .map(node => node.textContent)
+        .join(' | ');
+    }
+
+    expect(visibleContent()).toContain('Old content');
+
+    // Suspend content that was already revealed.
+    let finish;
+    const pending = new Promise(resolve => {
+      finish = resolve;
+    });
+
+    React.startTransition(() => {
+      setText(pending);
+    });
+
+    await waitForAll([]);
+
+    expect(visibleContent()).toContain('Old content');
+    expect(visibleContent()).not.toContain('Loading...');
+
+    finish('New content');
+    await pending;
+    await waitForAll([]);
+
+    expect(visibleContent()).toContain('New content');
+    expect(visibleContent()).not.toContain('Loading...');
+  });
+
   it('commits new suspending content next to a dehydrated Activity that hides', async () => {
     let suspend = false;
     let resolve;
