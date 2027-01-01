@@ -1138,12 +1138,17 @@ export function formatDataForPreview(
       return data.toString();
     case 'class_instance':
       try {
-        let resolvedConstructorName = data.constructor.name;
+        let resolvedConstructorName =
+          data.constructor != null ? data.constructor.name : undefined;
         if (typeof resolvedConstructorName === 'string') {
           return resolvedConstructorName;
         }
 
-        resolvedConstructorName = Object.getPrototypeOf(data).constructor.name;
+        const proto = Object.getPrototypeOf(data);
+        resolvedConstructorName =
+          proto != null && proto.constructor != null
+            ? proto.constructor.name
+            : undefined;
         if (typeof resolvedConstructorName === 'string') {
           return resolvedConstructorName;
         }
