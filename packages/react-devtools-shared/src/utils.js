@@ -147,7 +147,9 @@ export function getDisplayName(
   type: Function,
   fallbackName: string = 'Anonymous',
 ): string {
-  const nameFromCache = cachedDisplayNames.get(type);
+  const isCacheable =
+    typeof type === 'function' || (typeof type === 'object' && type !== null);
+  const nameFromCache = isCacheable ? cachedDisplayNames.get(type) : undefined;
   if (nameFromCache != null) {
     return nameFromCache;
   }
@@ -157,13 +159,19 @@ export function getDisplayName(
   // The displayName property is not guaranteed to be a string.
   // It's only safe to use for our purposes if it's a string.
   // github.com/react/react-devtools/issues/803
-  if (typeof type.displayName === 'string') {
+  if (type != null && typeof type.displayName === 'string') {
     displayName = type.displayName;
-  } else if (typeof type.name === 'string' && type.name !== '') {
+  } else if (
+    type != null &&
+    typeof type.name === 'string' &&
+    type.name !== ''
+  ) {
     displayName = type.name;
   }
 
-  cachedDisplayNames.set(type, displayName);
+  if (isCacheable) {
+    cachedDisplayNames.set(type, displayName);
+  }
   return displayName;
 }
 
