@@ -36,7 +36,13 @@ export function validateRestrictedImports(
   const restrictedImports = new Set(validateBlocklistedImports);
   path.traverse({
     ImportDeclaration(importDeclPath) {
-      if (restrictedImports.has(importDeclPath.node.source.value)) {
+      // Type-only imports are erased at runtime, so they cannot pull in
+      // blocklisted code and should not bail out compilation.
+      if (
+        importDeclPath.node.importKind !== 'type' &&
+        importDeclPath.node.importKind !== 'typeof' &&
+        restrictedImports.has(importDeclPath.node.source.value)
+      ) {
         error.push({
           category: ErrorCategory.Todo,
           reason: 'Bailing out due to blocklisted import',
