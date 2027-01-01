@@ -494,15 +494,17 @@ export function injectIntoGlobalHook(globalObject: any): void {
     // Do the same for any already injected roots.
     // This is useful if ReactDOM has already been initialized.
     // https://github.com/react/react/issues/17626
-    hook.renderers.forEach((injected, id) => {
-      if (
-        typeof injected.scheduleRefresh === 'function' &&
-        typeof injected.setRefreshHandler === 'function'
-      ) {
-        // This version supports React Refresh.
-        helpersByRendererID.set(id, injected as any as RendererHelpers);
-      }
-    });
+    if (hook.renderers != null) {
+      hook.renderers.forEach((injected, id) => {
+        if (
+          typeof injected.scheduleRefresh === 'function' &&
+          typeof injected.setRefreshHandler === 'function'
+        ) {
+          // This version supports React Refresh.
+          helpersByRendererID.set(id, injected as any as RendererHelpers);
+        }
+      });
+    }
 
     // We also want to track currently mounted roots.
     const oldOnCommitFiberRoot = hook.onCommitFiberRoot;
