@@ -152,19 +152,20 @@ export function getDisplayName(
     return nameFromCache;
   }
 
-  let displayName = fallbackName;
-
   // The displayName property is not guaranteed to be a string.
   // It's only safe to use for our purposes if it's a string.
   // github.com/react/react-devtools/issues/803
   if (typeof type.displayName === 'string') {
-    displayName = type.displayName;
+    cachedDisplayNames.set(type, type.displayName);
+    return type.displayName;
   } else if (typeof type.name === 'string' && type.name !== '') {
-    displayName = type.name;
+    cachedDisplayNames.set(type, type.name);
+    return type.name;
   }
 
-  cachedDisplayNames.set(type, displayName);
-  return displayName;
+  // Don't cache the fallback: it depends on the caller, and a displayName
+  // may be assigned to the type after this call.
+  return fallbackName;
 }
 
 let uidCounter: number = 0;
