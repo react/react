@@ -1051,7 +1051,7 @@ export function formatDataForPreview(
     case 'array_buffer':
       return `ArrayBuffer(${data.byteLength})`;
     case 'data_view':
-      return `DataView(${data.buffer.byteLength})`;
+      return `DataView(${data.byteLength})`;
     case 'array':
       if (showFormattedValue) {
         let formatted = '';

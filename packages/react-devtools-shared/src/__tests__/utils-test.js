@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +628,16 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should report the DataView length rather than the underlying buffer size', () => {
+      const buffer = new ArrayBuffer(100);
+      const view = new DataView(buffer, 10, 20);
+
+      expect(formatDataForPreview(view, false)).toBe('DataView(20)');
+      expect(formatDataForPreview(view, true)).toBe('DataView(20)');
     });
   });
 });
