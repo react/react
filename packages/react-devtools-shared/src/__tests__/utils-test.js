@@ -8,6 +8,7 @@
  */
 
 import {
+  formatDataForPreview,
   getDisplayName,
   getDisplayNameForReactElement,
   isPlainObject,
@@ -627,6 +628,25 @@ function f() { }
         'Applied activity slice change to 42',
       );
       expect(log.mock.calls[0][0]).toContain('Reset applied activity slice');
+    });
+  });
+
+  describe('formatDataForPreview', () => {
+    it('should fall back to Iterator for opaque iterators without a toStringTag', () => {
+      const opaqueIterator = {};
+      opaqueIterator[Symbol.iterator] = () => opaqueIterator;
+
+      expect(formatDataForPreview(opaqueIterator, false)).toBe('Iterator');
+      expect(formatDataForPreview(opaqueIterator, true)).toBe('Iterator');
+    });
+
+    it('should preserve a custom toStringTag on opaque iterators', () => {
+      const opaqueIterator = {[Symbol.toStringTag]: 'CustomIterator'};
+      opaqueIterator[Symbol.iterator] = () => opaqueIterator;
+
+      expect(formatDataForPreview(opaqueIterator, false)).toBe(
+        'CustomIterator',
+      );
     });
   });
 });
