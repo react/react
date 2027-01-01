@@ -1161,10 +1161,14 @@ export function formatDataForPreview(
       if (isPlainObject(data)) {
         displayName = 'Thenable';
       } else {
-        let resolvedConstructorName = data.constructor.name;
+        let resolvedConstructorName =
+          data.constructor != null ? data.constructor.name : undefined;
         if (typeof resolvedConstructorName !== 'string') {
+          const proto = Object.getPrototypeOf(data);
           resolvedConstructorName =
-            Object.getPrototypeOf(data).constructor.name;
+            proto != null && proto.constructor != null
+              ? proto.constructor.name
+              : undefined;
         }
         if (typeof resolvedConstructorName === 'string') {
           displayName = resolvedConstructorName;
