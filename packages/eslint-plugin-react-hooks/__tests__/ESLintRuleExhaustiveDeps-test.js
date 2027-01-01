@@ -1564,8 +1564,70 @@ const tests = {
         }
       `,
     },
+    {
+      code: normalizeIndent`
+        function MyComponent() {
+          const [, setOptimistic] = useOptimistic(false);
+          return useCallback(() => setOptimistic(true), []);
+        }
+      `,
+    },
   ],
   invalid: [
+    {
+      code: normalizeIndent`
+        function MyComponent({ override }) {
+          let [, setOptimistic] = useOptimistic(false);
+          setOptimistic = override;
+          return useCallback(() => setOptimistic(true), []);
+        }
+      `,
+      errors: [
+        {
+          message:
+            "React Hook useCallback has a missing dependency: 'setOptimistic'. " +
+            'Either include it or remove the dependency array.',
+          suggestions: [
+            {
+              desc: 'Update the dependencies array to be: [setOptimistic]',
+              output: normalizeIndent`
+                function MyComponent({ override }) {
+                  let [, setOptimistic] = useOptimistic(false);
+                  setOptimistic = override;
+                  return useCallback(() => setOptimistic(true), [setOptimistic]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      code: normalizeIndent`
+        function MyComponent() {
+          const [pending, setOptimistic] = React.useOptimistic(false);
+          return useCallback(() => setOptimistic(!pending), []);
+        }
+      `,
+      errors: [
+        {
+          message:
+            "React Hook useCallback has a missing dependency: 'pending'. " +
+            'Either include it or remove the dependency array.',
+          suggestions: [
+            {
+              desc: 'Update the dependencies array to be: [pending]',
+              output: normalizeIndent`
+                function MyComponent() {
+                  const [pending, setOptimistic] = React.useOptimistic(false);
+                  return useCallback(() => setOptimistic(!pending), [pending]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
     {
       code: normalizeIndent`
         function MyComponent(props) {

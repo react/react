@@ -258,6 +258,8 @@ const rule = {
       //               ^^^ true for this reference
       // const [state, dispatch] = useActionState() / React.useActionState()
       //               ^^^ true for this reference
+      // const [state, setOptimistic] = useOptimistic() / React.useOptimistic()
+      //               ^^^ true for this reference
       // const ref = useRef()
       //       ^^^ true for this reference
       // const onStuff = useEffectEvent(() => {})
@@ -348,6 +350,7 @@ const rule = {
         } else if (
           name === 'useState' ||
           name === 'useReducer' ||
+          name === 'useOptimistic' ||
           name === 'useActionState'
         ) {
           // Only consider second value in initializing tuple stable.
@@ -358,7 +361,7 @@ const rule = {
           ) {
             // Is second tuple value the same reference we're checking?
             if (id.elements[1] === resolved.identifiers[0]) {
-              if (name === 'useState') {
+              if (name === 'useState' || name === 'useOptimistic') {
                 const references = resolved.references;
                 let writeCount = 0;
                 for (const reference of references) {
@@ -368,7 +371,9 @@ const rule = {
                   if (writeCount > 1) {
                     return false;
                   }
-                  setStateCallSites.set(reference.identifier, id.elements[0]);
+                  if (name === 'useState') {
+                    setStateCallSites.set(reference.identifier, id.elements[0]);
+                  }
                 }
               }
               // Setter is stable.
