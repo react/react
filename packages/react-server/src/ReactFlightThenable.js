@@ -20,11 +20,13 @@ import type {
   RejectedThenable,
 } from 'shared/ReactTypes';
 
-import {enableAsyncDebugInfo} from 'shared/ReactFeatureFlags';
-
+import type {CacheNode} from 'shared/ReactCacheNode';
 import noop from 'shared/noop';
 
-export type ThenableState = Array<Thenable<any>>;
+export type ThenableState = Array<Thenable<any>> & {
+  _cacheEnds?: WeakMap<CacheNode, number>,
+  ...
+};
 
 // An error that is thrown (e.g. by `use`) to trigger Suspense. If we
 // detect this is caught by userspace, we'll log a warning in development.
@@ -41,7 +43,7 @@ export const SuspenseException: mixed = new Error(
 export function createThenableState(): ThenableState {
   // The ThenableState is created the first time a component suspends. If it
   // suspends again, we'll reuse the same state.
-  return [];
+  return [] as any;
 }
 
 export function trackUsedThenable<T>(
@@ -52,7 +54,7 @@ export function trackUsedThenable<T>(
   const previous = thenableState[index];
   if (previous === undefined) {
     thenableState.push(thenable);
-    if (__DEV__ && enableAsyncDebugInfo) {
+    if (__DEV__) {
       const stacks: Array<Error> =
         (thenableState as any)._stacks || ((thenableState as any)._stacks = []);
       stacks.push(new Error());
@@ -174,4 +176,9 @@ export function getSuspendedThenable(): Thenable<mixed> {
   const thenable = suspendedThenable;
   suspendedThenable = null;
   return thenable;
+}
+
+// The work loop still needs to consume the thenable after cache() rethrows.
+export function peekSuspendedThenable(): null | Thenable<mixed> {
+  return suspendedThenable;
 }

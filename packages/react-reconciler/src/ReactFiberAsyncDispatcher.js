@@ -8,32 +8,17 @@
  */
 
 import type {AsyncDispatcher, Fiber} from './ReactInternalTypes';
-import type {Cache} from './ReactFiberCacheComponent';
 
-import {readContext} from './ReactFiberNewContext';
-import {CacheContext} from './ReactFiberCacheComponent';
+import {callClientCache} from './ReactFiberClientCache';
+import {disableClientCache} from 'shared/ReactFeatureFlags';
 
 import {current as currentOwner} from './ReactCurrentFiber';
 
-function getCacheForType<T>(resourceType: () => T): T {
-  const cache: Cache = readContext(CacheContext);
-  let cacheForType: T | void = cache.data.get(resourceType) as any;
-  if (cacheForType === undefined) {
-    cacheForType = resourceType();
-    cache.data.set(resourceType, cacheForType);
-  }
-  return cacheForType;
-}
+export const DefaultAsyncDispatcher: AsyncDispatcher = {} as any;
 
-function cacheSignal(): null | AbortSignal {
-  const cache: Cache = readContext(CacheContext);
-  return cache.controller.signal;
+if (!disableClientCache) {
+  DefaultAsyncDispatcher.cache = callClientCache;
 }
-
-export const DefaultAsyncDispatcher: AsyncDispatcher = {
-  getCacheForType,
-  cacheSignal,
-} as any;
 
 if (__DEV__) {
   DefaultAsyncDispatcher.getOwner = (): null | Fiber => {

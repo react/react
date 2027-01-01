@@ -147,17 +147,19 @@ function getReactNativeFeatureFlagsMajor() {
   return m.exports;
 }
 
-// The RN and www Feature flag files import files that don't exist.
-// Mock the imports with the dynamic flag values.
+// Resolve host-provided flag modules when comparing the different forks.
 function mockDynamicallyFeatureFlags() {
-  // Mock the ReactNativeInternalFeatureFlags and ReactFeatureFlags modules
+  const resolveDynamicFeatureFlags = require('../shared/resolveDynamicFeatureFlags');
+  const experimental = require(resolveDynamicFeatureFlags());
   const DynamicFeatureFlagsWWW = require('../../packages/shared/forks/ReactFeatureFlags.www-dynamic.js');
   const DynamicFeatureFlagsNative = require('../../packages/shared/forks/ReactFeatureFlags.native-fb-dynamic.js');
 
   const originalLoad = Module._load;
 
   Module._load = function (request, parent) {
-    if (request === 'ReactNativeInternalFeatureFlags') {
+    if (request === 'ReactFeatureFlagsDynamic') {
+      return experimental;
+    } else if (request === 'ReactNativeInternalFeatureFlags') {
       return DynamicFeatureFlagsNative;
     } else if (request === 'ReactFeatureFlags') {
       return DynamicFeatureFlagsWWW;
@@ -175,6 +177,7 @@ global.__EXPERIMENTAL__ = 'experimental';
 // Load all the feature flag files.
 mockDynamicallyFeatureFlags();
 const ReactFeatureFlags = require('../../packages/shared/ReactFeatureFlags.js');
+const ReactFeatureFlagsExperimental = require('../../packages/shared/forks/ReactFeatureFlags.experimental.js');
 const ReactFeatureFlagsWWW = require('../../packages/shared/forks/ReactFeatureFlags.www.js');
 const ReactFeatureFlagsNativeFB = require('../../packages/shared/forks/ReactFeatureFlags.native-fb.js');
 const ReactFeatureFlagsMajor = getReactFeatureFlagsMajor();
@@ -229,7 +232,7 @@ function getOSSCanaryFlagValue(flag) {
 }
 
 function getOSSExperimentalFlagValue(flag) {
-  const value = ReactFeatureFlags[flag];
+  const value = ReactFeatureFlagsExperimental[flag];
   if (value === true || value === 'experimental') {
     return '✅';
   } else if (value === false || value === null || value === 'next') {

@@ -197,6 +197,12 @@ export function formatConsoleArgumentsToSingleString(
 
       // $FlowFixMe[incompatible-type]
       formatted = formatted.replace(REGEXP, (match, escaped, ptn, flag) => {
+        if (escaped || args.length === 0) {
+          // Escaped specifiers (%%s) don't take an argument. Specifiers with no
+          // argument left stay literal, like in the browser console, rather
+          // than becoming 'undefined' or 'NaN'.
+          return match;
+        }
         let arg = args.shift();
         switch (flag) {
           case 's':
@@ -211,11 +217,7 @@ export function formatConsoleArgumentsToSingleString(
             arg = parseFloat(arg).toString();
             break;
         }
-        if (!escaped) {
-          return arg;
-        }
-        args.unshift(arg);
-        return match;
+        return arg;
       });
     }
   }
@@ -250,7 +252,16 @@ export function gte(a: string = '', b: string = ''): boolean {
 }
 
 export const isReactNativeEnvironment = (): boolean => {
-  // We've been relying on this for such a long time
+  // React Native sets navigator.product to 'ReactNative'. Browsers always report 'Gecko'.
+  // Prefer it over feature detection, since RN keeps adding web APIs (e.g. EventTarget, document).
+  // The typeof check is for hosts without a navigator global (e.g. Node < 21).
+  if (
+    typeof navigator !== 'undefined' &&
+    (navigator.product as string) === 'ReactNative'
+  ) {
+    return true;
+  }
+  // Fallback for environments that don't set navigator.product.
   // We should probably define the client for DevTools on the backend side and share it with the frontend
   return window.document == null;
 };

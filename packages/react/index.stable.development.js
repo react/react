@@ -31,7 +31,6 @@ export {
   memo,
   cache,
   cacheSignal,
-  unstable_useCacheRefresh,
   startTransition,
   useId,
   useCallback,

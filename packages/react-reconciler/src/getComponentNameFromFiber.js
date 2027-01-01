@@ -11,7 +11,6 @@ import type {ReactContext, ReactConsumerType} from 'shared/ReactTypes';
 import type {Fiber} from './ReactInternalTypes';
 
 import {
-  disableLegacyMode,
   enableLegacyHidden,
   enableViewTransition,
 } from 'shared/ReactFeatureFlags';
@@ -35,14 +34,11 @@ import {
   MemoComponent,
   SimpleMemoComponent,
   LazyComponent,
-  IncompleteClassComponent,
-  IncompleteFunctionComponent,
   DehydratedFragment,
   SuspenseListComponent,
   ScopeComponent,
   OffscreenComponent,
   LegacyHiddenComponent,
-  CacheComponent,
   TracingMarkerComponent,
   Throw,
   ViewTransitionComponent,
@@ -87,8 +83,6 @@ export default function getComponentNameFromFiber(fiber: Fiber): string | null {
   switch (tag) {
     case ActivityComponent:
       return 'Activity';
-    case CacheComponent:
-      return 'Cache';
     case ContextConsumer:
       const consumer: ReactConsumerType<any> = type as any;
       return getContextName(consumer._context) + '.Consumer';
@@ -140,14 +134,8 @@ export default function getComponentNameFromFiber(fiber: Fiber): string | null {
       if (enableViewTransition) {
         return 'ViewTransition';
       }
+      break;
     // The display name for these tags come from the user-provided type:
-    // Fallthrough
-    case IncompleteClassComponent:
-    case IncompleteFunctionComponent:
-      if (disableLegacyMode) {
-        break;
-      }
-    // Fallthrough
     case ClassComponent:
     case FunctionComponent:
     case MemoComponent:
