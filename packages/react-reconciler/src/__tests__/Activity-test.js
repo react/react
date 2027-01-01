@@ -1583,4 +1583,247 @@ describe('Activity', () => {
         '    in App (at **)',
     ]);
   });
+
+  it('reveals a hidden tree with a transition that already committed outside of it', async () => {
+    let setOuter;
+    function Outer() {
+      const [value, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return <Text text={'Outer ' + value} />;
+    }
+
+    let setInner;
+    function Inner() {
+      const [value, _setInner] = useState(0);
+      setInner = _setInner;
+      return <Text text={'Inner ' + value} />;
+    }
+
+    function App({mode}) {
+      return (
+        <>
+          <Outer />
+          <div>
+            <Activity mode={mode}>
+              <Inner />
+            </Activity>
+          </div>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App mode="visible" />));
+    assertLog(['Outer 0', 'Inner 0']);
+
+    // Schedule a transition that updates both components.
+    startTransition(() => {
+      setOuter(1);
+      setInner(1);
+    });
+
+    // Before the transition renders, hide the inner tree.
+    ReactNoop.flushSync(() => root.render(<App mode="hidden" />));
+    assertLog(['Outer 0']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 0" />
+        <div>
+          <span hidden={true} prop="Inner 0" />
+        </div>
+      </>,
+    );
+
+    // The transition commits. The inner tree is hidden, so it's skipped.
+    await waitForPaint(['Outer 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 1" />
+        <div>
+          <span hidden={true} prop="Inner 0" />
+        </div>
+      </>,
+    );
+
+    // Reveal the inner tree. It should include the update from the
+    // transition, because the transition has already committed.
+    ReactNoop.flushSync(() => root.render(<App mode="visible" />));
+    assertLog(['Outer 1', 'Inner 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 1" />
+        <div>
+          <span prop="Inner 1" />
+        </div>
+      </>,
+    );
+  });
+
+  it('reveals a hidden tree with a transition that was scheduled while it was hidden', async () => {
+    let setOuter;
+    function Outer() {
+      const [value, _setOuter] = useState(0);
+      setOuter = _setOuter;
+      return <Text text={'Outer ' + value} />;
+    }
+
+    let setInner;
+    let setLabel;
+    function Inner() {
+      const [value, _setInner] = useState(0);
+      setInner = _setInner;
+      const [label, _setLabel] = useState('A');
+      setLabel = _setLabel;
+      return <Text text={'Inner ' + label + value} />;
+    }
+
+    function App({mode}) {
+      return (
+        <>
+          <Outer />
+          <div>
+            <Activity mode={mode}>
+              <Inner />
+            </Activity>
+          </div>
+        </>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => root.render(<App mode="hidden" />));
+    assertLog(['Outer 0', 'Inner A0']);
+
+    // Schedule a transition that updates both components.
+    startTransition(() => {
+      setOuter(1);
+      setInner(1);
+    });
+
+    // Before the transition renders, update the hidden tree in another lane.
+    ReactNoop.flushSync(() => setLabel('B'));
+    assertLog([]);
+
+    // The transition commits. The inner tree is hidden, so it's skipped.
+    await waitForPaint(['Outer 1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 1" />
+        <div>
+          <span hidden={true} prop="Inner A0" />
+        </div>
+      </>,
+    );
+
+    // Reveal the inner tree. It should include both updates, because the
+    // transition has already committed.
+    ReactNoop.flushSync(() => root.render(<App mode="visible" />));
+    assertLog(['Outer 1', 'Inner B1']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="Outer 1" />
+        <div>
+          <span prop="Inner B1" />
+        </div>
+      </>,
+    );
+  });
+
+  it('keeps the children of a component that deleted a child before the tree was hidden', async () => {
+    let setShowExtra;
+    let setLast;
+    function List() {
+      const [showExtra, _setShowExtra] = useState(true);
+      setShowExtra = _setShowExtra;
+      const [last, _setLast] = useState('B');
+      setLast = _setLast;
+      return (
+        <>
+          {showExtra ? <Text text="Extra" /> : null}
+          <Text text="A" />
+          <Text text={last} />
+        </>
+      );
+    }
+
+    let setCount;
+    function Wrapper({children}) {
+      const [count, _setCount] = useState(0);
+      setCount = _setCount;
+      Scheduler.log('Wrapper ' + count);
+      return children;
+    }
+
+    let setMode;
+    function App() {
+      const [mode, _setMode] = useState('visible');
+      setMode = _setMode;
+      return (
+        <Activity mode={mode}>
+          <Wrapper>
+            <List />
+          </Wrapper>
+        </Activity>
+      );
+    }
+
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(<App />);
+    });
+    assertLog(['Wrapper 0', 'Extra', 'A', 'B']);
+
+    // List deletes a child.
+    await act(() => {
+      setShowExtra(false);
+    });
+    assertLog(['A', 'B']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A" />
+        <span prop="B" />
+      </>,
+    );
+
+    await act(async () => {
+      // A transition renders Wrapper. List has no work of its own, so its
+      // work-in-progress fiber has the same children as the current one.
+      startTransition(() => {
+        setCount(1);
+      });
+      await waitFor(['Wrapper 1']);
+
+      // Before the transition finishes, hide the tree. The transition's
+      // render is thrown away.
+      ReactNoop.flushSync(() => {
+        setMode('hidden');
+      });
+      assertLog([]);
+      expect(root).toMatchRenderedOutput(
+        <>
+          <span hidden={true} prop="A" />
+          <span hidden={true} prop="B" />
+        </>,
+      );
+    });
+    // The transition is rendered again. The hidden tree is deferred, and then
+    // prerendered.
+    assertLog(['Wrapper 1', 'A', 'B']);
+
+    // Update the last child while the tree is hidden, and reveal the tree.
+    await act(() => {
+      setLast('C');
+    });
+    assertLog(['A', 'C']);
+    await act(() => {
+      setMode('visible');
+    });
+    assertLog(['Wrapper 1', 'A', 'C']);
+    expect(root).toMatchRenderedOutput(
+      <>
+        <span prop="A" />
+        <span prop="C" />
+      </>,
+    );
+  });
 });

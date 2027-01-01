@@ -1,6 +1,11 @@
 'use strict';
 
+const resolveDynamicFeatureFlags = require('../shared/resolveDynamicFeatureFlags');
+
 module.exports = {
+  moduleNameMapper: {
+    '^ReactFeatureFlagsDynamic$': resolveDynamicFeatureFlags(),
+  },
   globalSetup: require.resolve('./setupGlobal.js'),
   testSequencer: require.resolve('./sizeBalancedSequencer.js'),
   modulePathIgnorePatterns: [

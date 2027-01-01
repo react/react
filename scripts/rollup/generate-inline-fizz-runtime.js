@@ -26,12 +26,20 @@ const config = [
     exportName: 'completeBoundary',
   },
   {
+    entry: 'ReactDOMFizzInlineCompleteBoundaryWithThrottle.js',
+    exportName: 'completeBoundaryWithThrottle',
+  },
+  {
     entry: 'ReactDOMFizzInlineCompleteBoundaryUpgradeToViewTransitions.js',
     exportName: 'completeBoundaryUpgradeToViewTransitions',
   },
   {
     entry: 'ReactDOMFizzInlineCompleteBoundaryWithStyles.js',
     exportName: 'completeBoundaryWithStyles',
+  },
+  {
+    entry: 'ReactDOMFizzInlineCompleteThrottledBoundaryWithStyles.js',
+    exportName: 'completeThrottledBoundaryWithStyles',
   },
   {
     entry: 'ReactDOMFizzInlineCompleteSegment.js',

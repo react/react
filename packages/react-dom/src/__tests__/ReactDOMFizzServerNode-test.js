@@ -775,6 +775,158 @@ describe('ReactDOMFizzServerNode', () => {
     expect(isComplete).toBe(true);
   });
 
+  // @gate !disableClientCache
+  it('shares a cached promise across siblings and retries, but not requests', async () => {
+    let calls = 0;
+    let release;
+    const gate = new Promise(resolve => (release = resolve));
+    const load = React.cache(async () => {
+      const id = ++calls;
+      await gate;
+      return id;
+    });
+    function Child() {
+      return <b>{React.use(load())}</b>;
+    }
+    function render() {
+      const stream = getTestWritable();
+      ReactDOMFizzServer.renderToPipeableStream(
+        <Suspense fallback="Loading">
+          <Child />
+          <Child />
+        </Suspense>,
+      ).pipe(stream.writable);
+      return stream;
+    }
+    const a = render();
+    const b = render();
+    await new Promise(resolve => setImmediate(resolve));
+    expect(calls).toBe(2);
+    release();
+    await Promise.all([a.completed, b.completed]);
+    expect(a.output.result).toContain('<b>1</b><b>1</b>');
+    expect(b.output.result).toContain('<b>2</b><b>2</b>');
+    expect(calls).toBe(2);
+  });
+
+  it('does not leak across Edge requests after an await without async storage', async () => {
+    jest.resetModules();
+    const previous = global.AsyncLocalStorage;
+    global.AsyncLocalStorage = undefined;
+    try {
+      React = require('react');
+      const Edge = require('react-dom/server.edge');
+      // Without a DOM, headless renderers skip registering an outside-render
+      // cache, so calls after an await without async storage run uncached
+      // instead of sharing a process-wide cache across requests.
+      require('react-noop-renderer');
+      const {AsyncLocalStorage} = require('async_hooks');
+      const user = new AsyncLocalStorage();
+      const read = React.cache(() => user.getStore());
+      let release;
+      const gate = new Promise(resolve => (release = resolve));
+      const load = React.cache(async () => {
+        await gate;
+        return read();
+      });
+      const App = () => React.use(load());
+      const render = id =>
+        user.run(id, async () =>
+          readContentWeb(await Edge.renderToReadableStream(<App />)),
+        );
+      const results = Promise.all([render('A'), render('B')]);
+      await new Promise(resolve => setImmediate(resolve));
+      release();
+      expect(await results).toEqual(['A', 'B']);
+    } finally {
+      global.AsyncLocalStorage = previous;
+    }
+  });
+
+  // In build tests, Node and Edge are separate copies of Fizz sharing React.
+  // A nested Edge render must shadow the outer Node request rather than
+  // reading from it.
+  // @gate !disableClientCache
+  it('scopes cache calls after an await to the innermost nested render', async () => {
+    const previous = global.AsyncLocalStorage;
+    // Edge reuses Node's shared async context even without a global
+    // AsyncLocalStorage constructor.
+    global.AsyncLocalStorage = undefined;
+    try {
+      const innerRenderer = gate(flags => flags.source)
+        ? ReactDOMFizzServer
+        : require('react-dom/server.edge');
+      let count = 0;
+      const read = React.cache(() => ++count);
+      const inner = React.cache(async () => {
+        const before = read();
+        await 0;
+        return before + ':' + read();
+      });
+      const Inner = () => React.use(inner());
+      const outer = React.cache(async () => {
+        const before = read();
+        const stream = await innerRenderer.renderToReadableStream(<Inner />);
+        const html = await readContentWeb(stream);
+        return before + '/' + html + '/' + read();
+      });
+      const Outer = () => React.use(outer());
+      const result = await ReactDOMFizzServer.renderToReadableStream(<Outer />);
+      expect(await readContentWeb(result)).toBe('1/2:2/1');
+    } finally {
+      global.AsyncLocalStorage = previous;
+    }
+  });
+
+  // The source tests share a Fizz implementation. The builds load two.
+  it('does not inherit the pinging request when async storage loads late', async () => {
+    if (gate(flags => flags.source || flags.disableClientCache)) {
+      // Source tests cannot switch stream configs during an active render.
+      return;
+    }
+    jest.resetModules();
+    const previous = global.AsyncLocalStorage;
+    global.AsyncLocalStorage = undefined;
+    try {
+      React = require('react');
+      const Edge = require('react-dom/server.edge');
+      const listeners = [];
+      const gateThenable = {
+        then(resolve) {
+          listeners.push(resolve);
+        },
+      };
+      let calls = 0;
+      const read = React.cache(() => ++calls);
+      const load = React.cache(async () => {
+        const before = read();
+        await 0;
+        return before + ':' + read();
+      });
+      const First = () => {
+        read();
+        React.use(gateThenable);
+        return React.use(load());
+      };
+      const Second = () => {
+        const result = read();
+        gateThenable.status = 'fulfilled';
+        gateThenable.value = null;
+        listeners.forEach(resolve => resolve());
+        return result;
+      };
+      const first = Edge.renderToReadableStream(<First />);
+      await new Promise(resolve => setImmediate(resolve));
+      expect(listeners.length).toBeGreaterThan(0);
+      const NodeServer = require('react-dom/server.node');
+      const second = await NodeServer.renderToReadableStream(<Second />);
+      expect(await readContentWeb(second)).toBe('2');
+      expect(await readContentWeb(await first)).toBe('1:1');
+    } finally {
+      global.AsyncLocalStorage = previous;
+    }
+  });
+
   it('retries pinged work in the async context the request was created in', async () => {
     const {AsyncLocalStorage} = require('async_hooks');
     const storage = new AsyncLocalStorage();

@@ -21,6 +21,7 @@ const Stats = require('./stats');
 const Sync = require('./sync');
 const sizes = require('./plugins/sizes-plugin');
 const useForks = require('./plugins/use-forks-plugin');
+const resolveDynamicFeatureFlags = require('../shared/resolveDynamicFeatureFlags');
 const dynamicImports = require('./plugins/dynamic-imports');
 const externalRuntime = require('./plugins/external-runtime-plugin');
 const Packaging = require('./packaging');
@@ -399,6 +400,14 @@ function getPlugins(
       bundle.tsconfig != null ? commonjs({strictRequires: true}) : false,
       // Shim any modules that need forking in this environment.
       useForks(forks),
+      {
+        name: 'experimental-feature-flags',
+        resolveId(id) {
+          return id === 'ReactFeatureFlagsDynamic'
+            ? resolveDynamicFeatureFlags()
+            : null;
+        },
+      },
       // Ensure we don't try to bundle any fbjs modules.
       forbidFBJSImports(),
       // Use Node resolution mechanism.

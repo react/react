@@ -453,6 +453,44 @@ describe('ReactFlightDOMEdge', () => {
     expect(result.boundMethod()).toBe('hi, there');
   });
 
+  // @gate __DEV__
+  it('fills in the cause of an Error that loads after the Error', async () => {
+    let resolveCause;
+    const {value: cause} = clientExports(
+      {value: 'cause'},
+      'cause',
+      '/cause.js',
+      new Promise(resolve => (resolveCause = resolve)),
+    );
+    const error = new Error('failed', {cause});
+    const aggregate = new AggregateError([cause], 'all failed');
+
+    const stream = await serverAct(() =>
+      ReactServerDOMServer.renderToReadableStream(
+        {error, aggregate},
+        webpackMap,
+      ),
+    );
+    const response = ReactServerDOMClient.createFromReadableStream(stream, {
+      serverConsumerManifest: {
+        moduleMap: null,
+        serverModuleMap: null,
+        moduleLoading: null,
+      },
+    });
+    const observed = [];
+    await serverAct(() => {
+      response.then(value => observed.push(value));
+    });
+    // The Errors wait for their cause and errors like any other field.
+    expect(observed).toEqual([]);
+
+    await serverAct(() => resolveCause());
+    expect(observed.length).toBe(1);
+    expect(observed[0].error.cause).toBe('cause');
+    expect(observed[0].aggregate.errors).toEqual(['cause']);
+  });
+
   it('should load a server reference on a consuming server and pass it back', async () => {
     function greet(name) {
       return 'hi, ' + name;
@@ -3254,14 +3292,19 @@ describe('ReactFlightDOMEdge', () => {
       serverConsumerManifest: {moduleMap: null, moduleLoading: null},
     });
     if (ArrayBuffer.prototype.hasOwnProperty('detached')) {
-      await expect(result).rejects.toThrow(
-        "The argument 'chunk' must not be backed by a SharedArrayBuffer.",
+      // Depending on the Node patch release, either the byteLength getter or
+      // the stream controller rejects the SharedArrayBuffer.
+      const error = await Promise.resolve(result).then(
+        () => null,
+        reason => reason,
       );
-      assertConsoleErrorDev([
-        "TypeError: The argument 'chunk' must not be backed by a SharedArrayBuffer." +
-          ' Received Uint8Array(10000) [\n' +
-          '    in <stack>',
-      ]);
+      expect(error).toMatchObject({name: 'TypeError'});
+      const message = error.message.split('\n')[0];
+      expect([
+        'Method get ArrayBuffer.prototype.byteLength called on incompatible receiver [object SharedArrayBuffer]',
+        "The argument 'chunk' must not be backed by a SharedArrayBuffer. Received Uint8Array(10000) [",
+      ]).toContain(message);
+      assertConsoleErrorDev(['TypeError: ' + message + '\n    in <stack>']);
     } else {
       const {bytes: transportedBytes} = await result;
       expect(transportedBytes).toEqual(new Uint8Array(LARGE).fill(3));

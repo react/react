@@ -165,8 +165,7 @@ if (!__EXPERIMENTAL__) {
       );
     });
 
-    // @gate disableClientCache
-    it('does NOT support cache yet because it is a client component', async () => {
+    it('scopes cache entries to a single render', async () => {
       let counter = 0;
       const getCount = React.cache(() => {
         return counter++;
@@ -183,7 +182,14 @@ if (!__EXPERIMENTAL__) {
       }
 
       const html = await ReactMarkup.experimental_renderToHTML(<Component />);
-      expect(html).toBe('<div>01</div>');
+      const next = await ReactMarkup.experimental_renderToHTML(<Component />);
+      if (gate(flags => flags.disableClientCache)) {
+        expect(html).toBe('<div>01</div>');
+        expect(next).toBe('<div>23</div>');
+      } else {
+        expect(html).toBe('<div>00</div>');
+        expect(next).toBe('<div>11</div>');
+      }
     });
 
     it('can get the component owner stacks for onError in dev', async () => {
