@@ -42,13 +42,18 @@ function getWrappedName(
   if (displayName) {
     return displayName;
   }
-  const functionName = innerType.displayName || innerType.name || '';
+  const functionName =
+    innerType != null ? innerType.displayName || innerType.name || '' : '';
   return functionName !== '' ? `${wrapperName}(${functionName})` : wrapperName;
 }
 
 // Keep in sync with react-reconciler/getComponentNameFromFiber
 function getContextName(type: ReactContext<any>) {
-  return type.displayName || 'Context';
+  return type != null &&
+    typeof type.displayName === 'string' &&
+    type.displayName !== ''
+    ? type.displayName
+    : 'Context';
 }
 
 const REACT_CLIENT_REFERENCE = Symbol.for('react.client.reference');
