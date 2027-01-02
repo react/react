@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<d355fbf97468aeb00fade967ae14d720>>
+ * @generated SignedSource<<52124f861b67a4c2643db01ec87cd4da>>
  */
 
 "use strict";
@@ -1462,7 +1462,7 @@ __DEV__ &&
     exports.useTransition = function () {
       return resolveDispatcher().useTransition();
     };
-    exports.version = "19.3.0-native-fb-dafdbf65-20261223";
+    exports.version = "19.3.0-native-fb-599f5cd0-20261224";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&

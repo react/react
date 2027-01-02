@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<fd84dc755ae42f748be7acb7fa8e575f>>
+ * @generated SignedSource<<5e8d9b5717e07ba9ad38413d3658f5c4>>
  */
 
 /*
@@ -1615,7 +1615,7 @@ function sanitizeURL(url) {
 function noop$1() {}
 var currentReplayingEvent = null;
 function getEventTarget(nativeEvent) {
-  nativeEvent = nativeEvent.target || nativeEvent.srcElement || window;
+  nativeEvent = nativeEvent.target || window;
   nativeEvent.correspondingUseElement &&
     (nativeEvent = nativeEvent.correspondingUseElement);
   return 3 === nativeEvent.nodeType ? nativeEvent.parentNode : nativeEvent;
@@ -2362,21 +2362,6 @@ function getNodeForCharacterOffset(root, offset) {
     node = getLeafNode(node);
   }
 }
-function containsNode(outerNode, innerNode) {
-  return outerNode && innerNode
-    ? outerNode === innerNode
-      ? !0
-      : outerNode && 3 === outerNode.nodeType
-        ? !1
-        : innerNode && 3 === innerNode.nodeType
-          ? containsNode(outerNode, innerNode.parentNode)
-          : "contains" in outerNode
-            ? outerNode.contains(innerNode)
-            : outerNode.compareDocumentPosition
-              ? !!(outerNode.compareDocumentPosition(innerNode) & 16)
-              : !1
-    : !1;
-}
 function getActiveElementDeep(containerInfo) {
   containerInfo =
     null != containerInfo &&
@@ -2423,7 +2408,8 @@ function restoreSelection(priorSelectionInformation, containerInfo) {
     curFocusedElem !== containerInfo &&
     containerInfo &&
     containerInfo.ownerDocument &&
-    containsNode(containerInfo.ownerDocument.documentElement, containerInfo)
+    containerInfo.ownerDocument.documentElement &&
+    containerInfo.ownerDocument.documentElement.contains(containerInfo)
   ) {
     if (null !== priorSelectionRange && hasSelectionCapabilities(containerInfo))
       if (
@@ -19298,14 +19284,14 @@ ReactDOMHydrationRoot.prototype.unstable_scheduleHydration = function (target) {
 };
 var isomorphicReactPackageVersion$jscomp$inline_2102 = React.version;
 if (
-  "19.3.0-native-fb-dafdbf65-20261223" !==
+  "19.3.0-native-fb-599f5cd0-20261224" !==
   isomorphicReactPackageVersion$jscomp$inline_2102
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2102,
-      "19.3.0-native-fb-dafdbf65-20261223"
+      "19.3.0-native-fb-599f5cd0-20261224"
     )
   );
 ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
@@ -19327,10 +19313,10 @@ ReactDOMSharedInternals.findDOMNode = function (componentOrElement) {
 };
 var internals$jscomp$inline_2672 = {
   bundleType: 0,
-  version: "19.3.0-native-fb-dafdbf65-20261223",
+  version: "19.3.0-native-fb-599f5cd0-20261224",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-native-fb-dafdbf65-20261223"
+  reconcilerVersion: "19.3.0-native-fb-599f5cd0-20261224"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2673 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -19435,4 +19421,4 @@ exports.hydrateRoot = function (container, initialChildren, options) {
   listenToAllSupportedEvents(container);
   return new ReactDOMHydrationRoot(initialChildren);
 };
-exports.version = "19.3.0-native-fb-dafdbf65-20261223";
+exports.version = "19.3.0-native-fb-599f5cd0-20261224";

@@ -7,7 +7,7 @@
  * @noflow
  * @nolint
  * @preventMunge
- * @generated SignedSource<<92b6895f832236c4d57791f07c3f4761>>
+ * @generated SignedSource<<e59b5090005c067d47641aa29b9ce022>>
  */
 
 /*
@@ -3364,7 +3364,7 @@ __DEV__ &&
     }
     function noop$1() {}
     function getEventTarget(nativeEvent) {
-      nativeEvent = nativeEvent.target || nativeEvent.srcElement || window;
+      nativeEvent = nativeEvent.target || window;
       nativeEvent.correspondingUseElement &&
         (nativeEvent = nativeEvent.correspondingUseElement);
       return 3 === nativeEvent.nodeType ? nativeEvent.parentNode : nativeEvent;
@@ -3842,21 +3842,6 @@ __DEV__ &&
         node = getLeafNode(node);
       }
     }
-    function containsNode(outerNode, innerNode) {
-      return outerNode && innerNode
-        ? outerNode === innerNode
-          ? !0
-          : outerNode && 3 === outerNode.nodeType
-            ? !1
-            : innerNode && 3 === innerNode.nodeType
-              ? containsNode(outerNode, innerNode.parentNode)
-              : "contains" in outerNode
-                ? outerNode.contains(innerNode)
-                : outerNode.compareDocumentPosition
-                  ? !!(outerNode.compareDocumentPosition(innerNode) & 16)
-                  : !1
-        : !1;
-    }
     function getActiveElementDeep(containerInfo) {
       containerInfo =
         null != containerInfo &&
@@ -3903,7 +3888,8 @@ __DEV__ &&
         curFocusedElem !== containerInfo &&
         containerInfo &&
         containerInfo.ownerDocument &&
-        containsNode(containerInfo.ownerDocument.documentElement, containerInfo)
+        containerInfo.ownerDocument.documentElement &&
+        containerInfo.ownerDocument.documentElement.contains(containerInfo)
       ) {
         if (
           null !== priorSelectionRange &&
@@ -32066,11 +32052,11 @@ __DEV__ &&
     };
     (function () {
       var isomorphicReactPackageVersion = React.version;
-      if ("19.3.0-native-fb-dafdbf65-20261223" !== isomorphicReactPackageVersion)
+      if ("19.3.0-native-fb-599f5cd0-20261224" !== isomorphicReactPackageVersion)
         throw Error(
           'Incompatible React versions: The "react" and "react-dom" packages must have the exact same version. Instead got:\n  - react:      ' +
             (isomorphicReactPackageVersion +
-              "\n  - react-dom:  19.3.0-native-fb-dafdbf65-20261223\nLearn more: https://react.dev/warnings/version-mismatch")
+              "\n  - react-dom:  19.3.0-native-fb-599f5cd0-20261224\nLearn more: https://react.dev/warnings/version-mismatch")
         );
     })();
     ("function" === typeof Map &&
@@ -32107,10 +32093,10 @@ __DEV__ &&
       !(function () {
         var internals = {
           bundleType: 1,
-          version: "19.3.0-native-fb-dafdbf65-20261223",
+          version: "19.3.0-native-fb-599f5cd0-20261224",
           rendererPackageName: "react-dom",
           currentDispatcherRef: ReactSharedInternals,
-          reconcilerVersion: "19.3.0-native-fb-dafdbf65-20261223"
+          reconcilerVersion: "19.3.0-native-fb-599f5cd0-20261224"
         };
         internals.overrideHookState = overrideHookState;
         internals.overrideHookStateDeletePath = overrideHookStateDeletePath;
@@ -32600,7 +32586,7 @@ __DEV__ &&
     exports.useFormStatus = function () {
       return resolveDispatcher().useHostTransitionStatus();
     };
-    exports.version = "19.3.0-native-fb-dafdbf65-20261223";
+    exports.version = "19.3.0-native-fb-599f5cd0-20261224";
     "undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__ &&
       "function" ===
         typeof __REACT_DEVTOOLS_GLOBAL_HOOK__.registerInternalModuleStop &&
