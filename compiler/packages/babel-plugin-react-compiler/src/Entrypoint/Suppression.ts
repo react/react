@@ -93,10 +93,14 @@ export function findProgramSuppressions(
   if (ruleNames != null && ruleNames.length !== 0) {
     const rulePattern = `(${ruleNames.join('|')})`;
     disableNextLinePattern = new RegExp(
-      `eslint-disable-next-line( ${rulePattern}|\\s*(--.*)?$)`,
+      `eslint-disable-next-line(\\s+(?:[\\w@./-]+\\s*,\\s*)*${rulePattern}(?=[\\s,]|$)|\\s*(--.*)?$)`,
     );
-    disableLinePattern = new RegExp(`eslint-disable-line( ${rulePattern}|\\s*(--.*)?$)`);
-    disablePattern = new RegExp(`eslint-disable( ${rulePattern}|\\s*(--.*)?$)`);
+    disableLinePattern = new RegExp(
+      `eslint-disable-line(\\s+(?:[\\w@./-]+\\s*,\\s*)*${rulePattern}(?=[\\s,]|$)|\\s*(--.*)?$)`,
+    );
+    disablePattern = new RegExp(
+      `eslint-disable(\\s+(?:[\\w@./-]+\\s*,\\s*)*${rulePattern}(?=[\\s,]|$)|\\s*(--.*)?$)`,
+    );
     enablePattern = new RegExp(`eslint-enable ${rulePattern}`);
   }
 

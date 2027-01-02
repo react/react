@@ -36,21 +36,26 @@ fn comment_data(comment: &Comment) -> &CommentData {
 }
 
 /// Check if a comment value matches `eslint-disable-next-line <rule>` for any rule in `rule_names`.
+fn rule_list_contains(rest: &str, rule_names: &[String]) -> bool {
+    let list = rest.split("--").next().unwrap_or(rest);
+    list.split(',').any(|rule| {
+        rule_names
+            .iter()
+            .any(|name| rule.trim() == name.as_str())
+    })
+}
+
 fn matches_eslint_disable_next_line(value: &str, rule_names: &[String]) -> bool {
     if is_bare_eslint_disable(value.trim_start(), "eslint-disable-next-line") {
         return true;
     }
     if let Some(rest) = value.strip_prefix("eslint-disable-next-line ") {
-        return rule_names
-            .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+        return rule_list_contains(rest, rule_names);
     }
     // Also check with leading space (comment values often have leading whitespace)
     let trimmed = value.trim_start();
     if let Some(rest) = trimmed.strip_prefix("eslint-disable-next-line ") {
-        return rule_names
-            .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+        return rule_list_contains(rest, rule_names);
     }
     false
 }
@@ -74,9 +79,7 @@ fn matches_eslint_disable_line(value: &str, rule_names: &[String]) -> bool {
         return true;
     }
     if let Some(rest) = trimmed.strip_prefix("eslint-disable-line ") {
-        return rule_names
-            .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+        return rule_list_contains(rest, rule_names);
     }
     false
 }
@@ -87,15 +90,11 @@ fn matches_eslint_disable(value: &str, rule_names: &[String]) -> bool {
         return true;
     }
     if let Some(rest) = value.strip_prefix("eslint-disable ") {
-        return rule_names
-            .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+        return rule_list_contains(rest, rule_names);
     }
     let trimmed = value.trim_start();
     if let Some(rest) = trimmed.strip_prefix("eslint-disable ") {
-        return rule_names
-            .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+        return rule_list_contains(rest, rule_names);
     }
     false
 }
