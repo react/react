@@ -50,6 +50,8 @@ export {
   useDebugValue,
   useDeferredValue,
   useEffect,
+  useGlobalState,
+  useGlobalSelector,
   useId,
   useImperativeHandle,
   useInsertionEffect,

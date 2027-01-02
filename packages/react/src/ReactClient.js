@@ -61,6 +61,7 @@ import {startTransition, startGestureTransition} from './ReactStartTransition';
 import {addTransitionType} from './ReactTransitionType';
 import {act} from './ReactAct';
 import {captureOwnerStack} from './ReactOwnerStack';
+import {useGlobalState, useGlobalSelector} from './ReactGlobal';
 import * as ReactCompilerRuntime from './ReactCompilerRuntime';
 
 const Children = {
@@ -91,6 +92,8 @@ export {
   useInsertionEffect,
   useLayoutEffect,
   useMemo,
+  useGlobalState,
+  useGlobalSelector,
   useOptimistic,
   useActionState,
   useSyncExternalStore,
