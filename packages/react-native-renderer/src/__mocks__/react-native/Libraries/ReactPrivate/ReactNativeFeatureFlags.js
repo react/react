@@ -8,7 +8,7 @@
  */
 
 module.exports = {
-  enableNativeEventTargetEventDispatching(): boolean {
+  viewTransitionEnabled(): boolean {
     return false;
   },
 };

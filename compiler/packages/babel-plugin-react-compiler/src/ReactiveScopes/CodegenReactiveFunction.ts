@@ -216,13 +216,7 @@ export function codegenFunction(
                       t.identifier(index),
                       true,
                     ),
-                    t.callExpression(
-                      t.memberExpression(
-                        t.identifier('Symbol'),
-                        t.identifier('for'),
-                      ),
-                      [t.stringLiteral(MEMO_CACHE_SENTINEL)],
-                    ),
+                    createSymbolFor(fn.env, MEMO_CACHE_SENTINEL),
                   ),
                 ),
               ]),
@@ -663,10 +657,7 @@ function codegenReactiveScope(
         t.numericLiteral(firstOutputIndex),
         true,
       ),
-      t.callExpression(
-        t.memberExpression(t.identifier('Symbol'), t.identifier('for')),
-        [t.stringLiteral(MEMO_CACHE_SENTINEL)],
-      ),
+      createSymbolFor(cx.env, MEMO_CACHE_SENTINEL),
     );
   }
 
@@ -726,15 +717,21 @@ function codegenReactiveScope(
         t.binaryExpression(
           '!==',
           t.identifier(name),
-          t.callExpression(
-            t.memberExpression(t.identifier('Symbol'), t.identifier('for')),
-            [t.stringLiteral(EARLY_RETURN_SENTINEL)],
-          ),
+          createSymbolFor(cx.env, EARLY_RETURN_SENTINEL),
         ),
         t.blockStatement([t.returnStatement(t.identifier(name))]),
       ),
     );
   }
+}
+
+function createSymbolFor(env: Environment, name: string): t.Expression {
+  const symbol = env.isGlobalShadowed('Symbol')
+    ? t.memberExpression(t.identifier('globalThis'), t.identifier('Symbol'))
+    : t.identifier('Symbol');
+  return t.callExpression(t.memberExpression(symbol, t.identifier('for')), [
+    t.stringLiteral(name),
+  ]);
 }
 
 function codegenTerminal(
