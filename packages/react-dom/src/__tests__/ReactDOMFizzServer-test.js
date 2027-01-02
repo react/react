@@ -3206,6 +3206,67 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
+  it('settles the render when aborting after large content completes but its fallback spawned a suspended child task', async () => {
+    const never = new Promise(() => {});
+
+    function SuspendedFallback() {
+      return use(never);
+    }
+
+    const largeContent = 'x'.repeat(600);
+    const calls = [];
+    let abort;
+    await act(() => {
+      const controls = renderToPipeableStream(
+        <div>
+          <Suspense
+            fallback={
+              // The fallback itself completes and spawns a suspended child
+              // task for the part that suspends, so aborting has to reach
+              // that child task, not just the completed fallback task.
+              <div>
+                <span>Loading</span>
+                <SuspendedFallback />
+              </div>
+            }>
+            <p>{largeContent}</p>
+          </Suspense>
+        </div>,
+        {
+          onShellReady() {
+            calls.push('onShellReady');
+          },
+          onShellError() {
+            calls.push('onShellError');
+          },
+          onAllReady() {
+            calls.push('onAllReady');
+          },
+          onError() {
+            calls.push('onError');
+          },
+        },
+      );
+      abort = controls.abort;
+      controls.pipe(writable);
+    });
+
+    // The content is complete but eligible for outlining, so the fallback's
+    // suspended child task is kept around and holds up the shell.
+    expect(calls).toEqual([]);
+
+    await act(() => {
+      abort(new Error('timeout'));
+    });
+
+    expect(calls).toEqual(['onShellReady', 'onAllReady']);
+    expect(getVisibleChildren(container)).toEqual(
+      <div>
+        <p>{largeContent}</p>
+      </div>,
+    );
+  });
+
   it('calls getServerSnapshot instead of getSnapshot', async () => {
     const ref = React.createRef();
 
