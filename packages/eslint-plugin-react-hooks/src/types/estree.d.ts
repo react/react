@@ -35,14 +35,20 @@ declare module 'estree' {
     expression: Expression | Identifier;
   }
 
+  interface TSQualifiedName extends BaseNode {
+    type: 'TSQualifiedName';
+    left: Identifier | TSQualifiedName;
+    right: Identifier;
+  }
+
   interface TSTypeQuery extends BaseNode {
     type: 'TSTypeQuery';
-    exprName: Identifier;
+    exprName: Identifier | TSQualifiedName;
   }
 
   interface TSTypeReference extends BaseNode {
     type: 'TSTypeReference';
-    typeName: Identifier;
+    typeName: Identifier | TSQualifiedName;
   }
 
   interface TypeCastExpression extends BaseExpression {
@@ -65,6 +71,7 @@ declare module 'estree' {
     OptionalCallExpression: OptionalCallExpression;
     OptionalMemberExpression: OptionalMemberExpression;
     TSAsExpression: TSAsExpression;
+    TSQualifiedName: TSQualifiedName;
     TSTypeQuery: TSTypeQuery;
     TSTypeReference: TSTypeReference;
     TypeCastExpression: TypeCastExpression;
