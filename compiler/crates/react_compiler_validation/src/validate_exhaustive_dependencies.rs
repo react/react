@@ -701,6 +701,7 @@ fn collect_dependencies(
                             loc: decl_lv.place.loc,
                         },
                     );
+                    locals.insert(decl_lv.place.identifier);
                 }
                 InstructionValue::StoreContext {
                     lvalue: store_lv,
