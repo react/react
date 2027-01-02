@@ -1151,6 +1151,49 @@ describe('DOMPropertyOperations', () => {
       expect(customElement.getAttribute('foo')).toBe(null);
     });
 
+    it('removes built-in string properties of custom elements when null or undefined', async () => {
+      const container = document.createElement('div');
+      const root = ReactDOMClient.createRoot(container);
+      const names = ['title', 'id', 'lang', 'dir', 'class'];
+      const nulls = (
+        <my-custom-element
+          title={null}
+          id={null}
+          lang={null}
+          dir={null}
+          className={null}
+        />
+      );
+
+      await act(() => {
+        root.render(nulls);
+      });
+      const node = container.firstChild;
+      names.forEach(name => expect(node.hasAttribute(name)).toBe(false));
+
+      await act(() => {
+        root.render(
+          <my-custom-element
+            title="a"
+            id="b"
+            lang="en"
+            dir="ltr"
+            className="c"
+          />,
+        );
+      });
+      await act(() => {
+        root.render(<my-custom-element />);
+      });
+      names.forEach(name => expect(node.hasAttribute(name)).toBe(false));
+
+      // The literal string is still a valid value.
+      await act(() => {
+        root.render(<my-custom-element title="null" />);
+      });
+      expect(node.getAttribute('title')).toBe('null');
+    });
+
     it('custom element custom event handlers assign multiple types', async () => {
       const container = document.createElement('div');
       document.body.appendChild(container);
