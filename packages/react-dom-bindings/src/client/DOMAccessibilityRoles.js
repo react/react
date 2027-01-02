@@ -75,7 +75,7 @@ function getImplicitRole(element: Element): string | null {
       }
       break;
     case 'IMG':
-      if ((element.getAttribute('alt') || '').length > 0) {
+      if (element.getAttribute('alt') !== '') {
         return 'img';
       }
       break;
