@@ -19,18 +19,34 @@ const testAllPermutations = async function (testCases) {
     const renderWithChildren = testCases[i];
     const expectedResultAfterRender = testCases[i + 1];
 
-    for (let j = 0; j < testCases.length; j += 2) {
-      const updateWithChildren = testCases[j];
-      const expectedResultAfterUpdate = testCases[j + 1];
-
-      const container = document.createElement('div');
-      const root = ReactDOMClient.createRoot(container);
-      await act(() => root.render(<div>{renderWithChildren}</div>));
+    // Keep a fresh root for each pair, but flush each row of mounts and
+    // updates together instead of awaiting two act calls per pair.
+    const cases = [];
+    await act(() => {
+      for (let j = 0; j < testCases.length; j += 2) {
+        const container = document.createElement('div');
+        const root = ReactDOMClient.createRoot(container);
+        root.render(<div>{renderWithChildren}</div>);
+        cases.push({
+          container,
+          root,
+          children: testCases[j],
+          expected: testCases[j + 1],
+        });
+      }
+    });
+    cases.forEach(({container}) => {
       expectChildren(container, expectedResultAfterRender);
+    });
 
-      await act(() => root.render(<div>{updateWithChildren}</div>));
-      expectChildren(container, expectedResultAfterUpdate);
-    }
+    await act(() => {
+      cases.forEach(({root, children}) => {
+        root.render(<div>{children}</div>);
+      });
+    });
+    cases.forEach(({container, expected}) => {
+      expectChildren(container, expected);
+    });
   }
 };
 
