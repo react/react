@@ -43,6 +43,7 @@ import {
   enableViewTransition,
   enableSuspenseyImages,
   enableOptimisticKey,
+  enableComponentPerformanceTrack,
 } from 'shared/ReactFeatureFlags';
 import {NoFlags, Placement, StaticMask} from './ReactFiberFlags';
 import {
@@ -76,6 +77,7 @@ import {
 } from './ReactWorkTags';
 import {getComponentNameFromOwner} from 'react-reconciler/src/getComponentNameFromFiber';
 import {isDevToolsPresent} from './ReactFiberDevToolsHook';
+import {supportsUserTiming} from './ReactFiberPerformanceTrack';
 import {resolveTypeForHotReloading} from './ReactFiberHotReloading';
 import {NoLanes} from './ReactFiberLane';
 import {
@@ -529,8 +531,13 @@ export function createHostRootFiber(isStrictMode: boolean): Fiber {
     mode |= StrictLegacyMode | StrictEffectsMode;
   }
 
-  if (__DEV__ || (enableProfilerTimer && isDevToolsPresent)) {
-    // dev: Enable profiling instrumentation by default.
+  if (
+    enableProfilerTimer &&
+    (isDevToolsPresent ||
+      (__DEV__ && enableComponentPerformanceTrack && supportsUserTiming))
+  ) {
+    // dev: Enable profiling instrumentation when DevTools is present or
+    // Component Performance Track can emit timings.
     // profile: enabled if DevTools is present or subtree is wrapped in <Profiler>.
     // production: disabled.
     mode |= ProfileMode;

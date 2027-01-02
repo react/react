@@ -3468,7 +3468,9 @@ function completeUnitOfWork(unitOfWork: Fiber): void {
     const returnFiber = completedWork.return;
 
     let next;
-    startProfilerTimer(completedWork);
+    if (enableProfilerTimer && (completedWork.mode & ProfileMode) !== NoMode) {
+      startProfilerTimer(completedWork);
+    }
     if (__DEV__) {
       next = runWithFiberInDEV(
         completedWork,

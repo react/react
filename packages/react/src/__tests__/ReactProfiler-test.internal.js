@@ -125,7 +125,6 @@ describe(`onRender`, () => {
     expect(callback).toHaveBeenCalledTimes(1);
   });
 
-  // @gate !__DEV__
   it('does not record times for components outside of Profiler tree', async () => {
     // Mock the Scheduler module so we can track how many times the current
     // time is read
@@ -173,13 +172,6 @@ describe(`onRender`, () => {
         'read current time',
         'read current time',
         'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
       ]);
     } else {
       assertLog([
@@ -187,15 +179,170 @@ describe(`onRender`, () => {
         'read current time',
         'read current time',
         'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
-        'read current time',
       ]);
     }
+  });
+
+  function captureTimingGlobals() {
+    const hasPerformance = typeof performance !== 'undefined';
+    return {
+      hasOwnTimeStamp: Object.prototype.hasOwnProperty.call(
+        console,
+        'timeStamp',
+      ),
+      originalTimeStamp: console.timeStamp,
+      hasPerformance,
+      hasOwnMeasure:
+        hasPerformance &&
+        Object.prototype.hasOwnProperty.call(performance, 'measure'),
+      originalMeasure: hasPerformance ? performance.measure : undefined,
+      hasOwnDevToolsHook: Object.prototype.hasOwnProperty.call(
+        global,
+        '__REACT_DEVTOOLS_GLOBAL_HOOK__',
+      ),
+      originalDevToolsHook: global.__REACT_DEVTOOLS_GLOBAL_HOOK__,
+    };
+  }
+
+  function restoreTimingGlobals(snapshot) {
+    if (snapshot.hasOwnTimeStamp) {
+      console.timeStamp = snapshot.originalTimeStamp;
+    } else {
+      delete console.timeStamp;
+    }
+    if (snapshot.hasPerformance) {
+      if (snapshot.hasOwnMeasure) {
+        performance.measure = snapshot.originalMeasure;
+      } else {
+        delete performance.measure;
+      }
+    }
+    if (snapshot.hasOwnDevToolsHook) {
+      global.__REACT_DEVTOOLS_GLOBAL_HOOK__ = snapshot.originalDevToolsHook;
+    } else {
+      delete global.__REACT_DEVTOOLS_GLOBAL_HOOK__;
+    }
+  }
+
+  async function withMockedTimingEnvironment(
+    {hasTimeStamp, hasPerformanceMeasure},
+    callback,
+  ) {
+    const snapshot = captureTimingGlobals();
+    try {
+      console.timeStamp = hasTimeStamp ? () => {} : undefined;
+      if (snapshot.hasPerformance) {
+        performance.measure = hasPerformanceMeasure ? () => {} : undefined;
+      }
+      delete global.__REACT_DEVTOOLS_GLOBAL_HOOK__;
+
+      jest.mock('scheduler', () => {
+        const ActualScheduler = jest.requireActual('scheduler/unstable_mock');
+        return {
+          ...ActualScheduler,
+          unstable_now: function mockUnstableNow() {
+            ActualScheduler.log('read current time');
+            return ActualScheduler.unstable_now();
+          },
+        };
+      });
+
+      jest.resetModules();
+      loadModules();
+      Scheduler.unstable_clearLog();
+
+      await callback();
+    } finally {
+      restoreTimingGlobals(snapshot);
+      jest.mock('scheduler', () =>
+        jest.requireActual('scheduler/unstable_mock'),
+      );
+      jest.resetModules();
+      loadModules();
+    }
+  }
+
+  async function countClockReads(element) {
+    const root = ReactNoop.createRoot();
+    await act(() => {
+      root.render(element);
+    });
+    return Scheduler.unstable_clearLog().filter(
+      entry => entry === 'read current time',
+    ).length;
+  }
+
+  it('does not record per-fiber times without user timing or DevTools', async () => {
+    await withMockedTimingEnvironment(
+      {hasTimeStamp: false, hasPerformanceMeasure: false},
+      async () => {
+        const onRender = jest.fn();
+        const profilerRoot = ReactNoop.createRoot();
+        await act(() => {
+          profilerRoot.render(
+            <div>
+              <AdvanceTime byAmount={5} />
+              <React.Profiler id="subtree" onRender={onRender}>
+                <AdvanceTime byAmount={10} />
+              </React.Profiler>
+            </div>,
+          );
+        });
+        Scheduler.unstable_clearLog();
+
+        expect(onRender).toHaveBeenCalledTimes(1);
+        expect(onRender).toHaveBeenCalledWith(
+          'subtree',
+          'mount',
+          10,
+          10,
+          5,
+          15,
+        );
+
+        const singleComponentReads = await countClockReads(
+          <div>
+            <AdvanceTime />
+          </div>,
+        );
+        const multiComponentReads = await countClockReads(
+          <div>
+            <AdvanceTime />
+            <AdvanceTime />
+            <AdvanceTime />
+            <AdvanceTime />
+            <AdvanceTime />
+          </div>,
+        );
+
+        expect(multiComponentReads).toBe(singleComponentReads);
+      },
+    );
+  });
+
+  // @gate __DEV__ && enableComponentPerformanceTrack
+  it('records per-fiber times in DEV when console.timeStamp and performance.measure are present', async () => {
+    await withMockedTimingEnvironment(
+      {hasTimeStamp: true, hasPerformanceMeasure: true},
+      async () => {
+        const singleComponentReads = await countClockReads(
+          <div>
+            <AdvanceTime />
+          </div>,
+        );
+        const multiComponentReads = await countClockReads(
+          <div>
+            <AdvanceTime />
+            <AdvanceTime />
+            <AdvanceTime />
+            <AdvanceTime />
+            <AdvanceTime />
+          </div>,
+        );
+
+        expect(multiComponentReads).toBeGreaterThan(singleComponentReads);
+      },
+    );
   });
 
   it('does not report work done on a sibling', async () => {

@@ -39,7 +39,7 @@ import {
   enablePerformanceIssueReporting,
 } from 'shared/ReactFeatureFlags';
 
-const supportsUserTiming =
+export const supportsUserTiming: boolean =
   enableProfilerTimer &&
   typeof console !== 'undefined' &&
   typeof console.timeStamp === 'function' &&
