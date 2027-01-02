@@ -36,34 +36,65 @@ fn comment_data(comment: &Comment) -> &CommentData {
 }
 
 /// Check if a comment value matches `eslint-disable-next-line <rule>` for any rule in `rule_names`.
-fn matches_eslint_disable_next_line(value: &str, rule_names: &[String]) -> bool {
-    if let Some(rest) = value.strip_prefix("eslint-disable-next-line ") {
-        return rule_names
+fn rule_list_contains(rest: &str, rule_names: &[String]) -> bool {
+    let list = rest.split("--").next().unwrap_or(rest);
+    list.split(',').any(|rule| {
+        rule_names
             .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+            .any(|name| rule.trim() == name.as_str())
+    })
+}
+
+fn matches_eslint_disable_next_line(value: &str, rule_names: &[String]) -> bool {
+    if is_bare_eslint_disable(value.trim_start(), "eslint-disable-next-line") {
+        return true;
+    }
+    if let Some(rest) = value.strip_prefix("eslint-disable-next-line ") {
+        return rule_list_contains(rest, rule_names);
     }
     // Also check with leading space (comment values often have leading whitespace)
     let trimmed = value.trim_start();
     if let Some(rest) = trimmed.strip_prefix("eslint-disable-next-line ") {
-        return rule_names
-            .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+        return rule_list_contains(rest, rule_names);
+    }
+    false
+}
+
+/// A bare `eslint-disable*` comment (optionally followed by `-- description`)
+/// disables all rules, including the React rules.
+fn is_bare_eslint_disable(trimmed: &str, directive: &str) -> bool {
+    match trimmed.strip_prefix(directive) {
+        Some(rest) => {
+            let rest = rest.trim_start();
+            rest.is_empty() || rest.starts_with("--")
+        }
+        None => false,
+    }
+}
+
+/// Check if a comment value matches `eslint-disable-line <rule>` for any rule in `rule_names`.
+fn matches_eslint_disable_line(value: &str, rule_names: &[String]) -> bool {
+    let trimmed = value.trim_start();
+    if is_bare_eslint_disable(trimmed, "eslint-disable-line") {
+        return true;
+    }
+    if let Some(rest) = trimmed.strip_prefix("eslint-disable-line ") {
+        return rule_list_contains(rest, rule_names);
     }
     false
 }
 
 /// Check if a comment value matches `eslint-disable <rule>` for any rule in `rule_names`.
 fn matches_eslint_disable(value: &str, rule_names: &[String]) -> bool {
+    if is_bare_eslint_disable(value.trim_start(), "eslint-disable") {
+        return true;
+    }
     if let Some(rest) = value.strip_prefix("eslint-disable ") {
-        return rule_names
-            .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+        return rule_list_contains(rest, rule_names);
     }
     let trimmed = value.trim_start();
     if let Some(rest) = trimmed.strip_prefix("eslint-disable ") {
-        return rule_names
-            .iter()
-            .any(|name| rest.starts_with(name.as_str()));
+        return rule_list_contains(rest, rule_names);
     }
     false
 }
@@ -138,7 +169,9 @@ pub fn find_program_suppressions(
         // Check for eslint-disable-next-line (only if not already within a block)
         if disable_comment.is_none() && has_rules {
             if let Some(names) = rule_names {
-                if matches_eslint_disable_next_line(&data.value, names) {
+                if matches_eslint_disable_next_line(&data.value, names)
+                    || matches_eslint_disable_line(&data.value, names)
+                {
                     disable_comment = Some(data.clone());
                     enable_comment = Some(data.clone());
                     source = Some(SuppressionSource::Eslint);
