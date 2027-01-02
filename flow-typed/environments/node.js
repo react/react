@@ -3917,7 +3917,7 @@ declare module 'repl' {
     terminal?: boolean,
     eval?: Function,
     useColors?: boolean,
-    useGlobal?: boolean,
+    useGlobalState?: boolean,
     ignoreUndefined?: boolean,
     writer?: (object: any, options?: util$InspectOptions) => string,
     completer?: readline$InterfaceCompleter,

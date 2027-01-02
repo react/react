@@ -43,6 +43,8 @@ export {
   useDeferredValue,
   useEffect,
   useEffectEvent,
+  useGlobalState,
+  useGlobalSelector,
   useImperativeHandle,
   useInsertionEffect,
   useLayoutEffect,
