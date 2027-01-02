@@ -728,6 +728,15 @@ describe('ReactDOMServerIntegration', () => {
       expect(e.getAttribute('for')).toBe('test');
     });
 
+    itRenders('false data-* and aria-* on custom elements', async render => {
+      const e = await render(
+        <custom-element data-foo={false} aria-hidden={false} foo={false} />,
+      );
+      expect(e.getAttribute('data-foo')).toBe('false');
+      expect(e.getAttribute('aria-hidden')).toBe('false');
+      expect(e.hasAttribute('foo')).toBe(false);
+    });
+
     itRenders('htmlFor attribute on custom elements', async render => {
       const e = await render(<custom-element htmlFor="test" />);
       expect(e.getAttribute('htmlFor')).toBe('test');
