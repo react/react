@@ -1769,7 +1769,7 @@ function sanitizeURL(url) {
     : url;
 }
 function getEventTarget(nativeEvent) {
-  nativeEvent = nativeEvent.target || nativeEvent.srcElement || window;
+  nativeEvent = nativeEvent.target || window;
   nativeEvent.correspondingUseElement &&
     (nativeEvent = nativeEvent.correspondingUseElement);
   return 3 === nativeEvent.nodeType ? nativeEvent.parentNode : nativeEvent;
@@ -8320,7 +8320,7 @@ function DO_NOT_USE_queryFirstNode(fn) {
     ? collectFirstScopedNodeFromChildren(currentFiber, fn)
     : null;
 }
-function containsNode$1(node) {
+function containsNode(node) {
   for (node = getClosestInstanceFromNode(node); null !== node; ) {
     if (21 === node.tag && node.stateNode === this) return !0;
     node = node.return;
@@ -8955,7 +8955,7 @@ function completeWork(current, workInProgress, renderLanes) {
           ((current = {
             DO_NOT_USE_queryAllNodes: DO_NOT_USE_queryAllNodes,
             DO_NOT_USE_queryFirstNode: DO_NOT_USE_queryFirstNode,
-            containsNode: containsNode$1,
+            containsNode: containsNode,
             getChildContextValues: getChildContextValues
           }),
           (workInProgress.stateNode = current),
@@ -15679,21 +15679,6 @@ function getNodeForCharacterOffset(root, offset) {
     node = getLeafNode(node);
   }
 }
-function containsNode(outerNode, innerNode) {
-  return outerNode && innerNode
-    ? outerNode === innerNode
-      ? !0
-      : outerNode && 3 === outerNode.nodeType
-        ? !1
-        : innerNode && 3 === innerNode.nodeType
-          ? containsNode(outerNode, innerNode.parentNode)
-          : "contains" in outerNode
-            ? outerNode.contains(innerNode)
-            : outerNode.compareDocumentPosition
-              ? !!(outerNode.compareDocumentPosition(innerNode) & 16)
-              : !1
-    : !1;
-}
 function getActiveElementDeep(containerInfo) {
   containerInfo =
     null != containerInfo &&
@@ -15740,7 +15725,8 @@ function restoreSelection(priorSelectionInformation, containerInfo) {
     curFocusedElem !== containerInfo &&
     containerInfo &&
     containerInfo.ownerDocument &&
-    containsNode(containerInfo.ownerDocument.documentElement, containerInfo)
+    containerInfo.ownerDocument.documentElement &&
+    containerInfo.ownerDocument.documentElement.contains(containerInfo)
   ) {
     if (null !== priorSelectionRange && hasSelectionCapabilities(containerInfo))
       if (
@@ -21234,14 +21220,14 @@ function getCrossOriginStringAs(as, input) {
 }
 var isomorphicReactPackageVersion$jscomp$inline_2096 = React.version;
 if (
-  "19.3.0-www-classic-dafdbf65-20261223" !==
+  "19.3.0-www-classic-599f5cd0-20261224" !==
   isomorphicReactPackageVersion$jscomp$inline_2096
 )
   throw Error(
     formatProdErrorMessage(
       527,
       isomorphicReactPackageVersion$jscomp$inline_2096,
-      "19.3.0-www-classic-dafdbf65-20261223"
+      "19.3.0-www-classic-599f5cd0-20261224"
     )
   );
 Internals.findDOMNode = function (componentOrElement) {
@@ -21259,10 +21245,10 @@ Internals.Events = [
 ];
 var internals$jscomp$inline_2616 = {
   bundleType: 0,
-  version: "19.3.0-www-classic-dafdbf65-20261223",
+  version: "19.3.0-www-classic-599f5cd0-20261224",
   rendererPackageName: "react-dom",
   currentDispatcherRef: ReactSharedInternals,
-  reconcilerVersion: "19.3.0-www-classic-dafdbf65-20261223"
+  reconcilerVersion: "19.3.0-www-classic-599f5cd0-20261224"
 };
 if ("undefined" !== typeof __REACT_DEVTOOLS_GLOBAL_HOOK__) {
   var hook$jscomp$inline_2617 = __REACT_DEVTOOLS_GLOBAL_HOOK__;
@@ -21857,4 +21843,4 @@ exports.useFormState = function (action, initialState, permalink) {
 exports.useFormStatus = function () {
   return ReactSharedInternals.H.useHostTransitionStatus();
 };
-exports.version = "19.3.0-www-classic-dafdbf65-20261223";
+exports.version = "19.3.0-www-classic-599f5cd0-20261224";
