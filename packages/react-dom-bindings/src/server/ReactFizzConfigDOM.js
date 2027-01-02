@@ -4134,7 +4134,11 @@ function pushStartCustomElement(
           ) {
             // $FlowFixMe[invalid-compare]
             if (propValue === false) {
-              continue;
+              // Match the client, which keeps false for data-* and aria-*.
+              const prefix = attributeName.toLowerCase().slice(0, 5);
+              if (prefix !== 'data-' && prefix !== 'aria-') {
+                continue;
+              }
               // $FlowFixMe[invalid-compare]
             } else if (propValue === true) {
               propValue = '';
