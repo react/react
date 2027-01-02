@@ -55,9 +55,9 @@ describe('ReactError', () => {
   // @gate !source
   it('should serialize arguments', async () => {
     function Oops() {
-      return {};
+      // The invalid child error includes object keys, so exercise URL escaping there.
+      return {'#wtf': true};
     }
-    Oops.displayName = '#wtf';
 
     const container = document.createElement('div');
     const root = ReactDOMClient.createRoot(container);
@@ -66,8 +66,8 @@ describe('ReactError', () => {
         root.render(<Oops />);
       });
     }).rejects.toThrow(
-      'Minified React error #152; visit ' +
-        'https://reactjs.org/docs/error-decoder.html?invariant=152&args[]=%23wtf' +
+      'Minified React error #31; visit ' +
+        'https://react.dev/errors/31?args[]=object%20with%20keys%20%7B%23wtf%7D' +
         ' for the full message or use the non-minified dev environment' +
         ' for full errors and additional helpful warnings.',
     );
