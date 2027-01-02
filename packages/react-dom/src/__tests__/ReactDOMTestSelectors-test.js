@@ -494,6 +494,23 @@ describe('ReactDOMTestSelectors', () => {
     });
 
     // @gate www || experimental
+    it('should match images without an alt attribute by their implicit role', async () => {
+      const root = createRoot(container);
+      await act(() => {
+        root.render(
+          <div>
+            <img id="without-alt" />
+            <img id="with-alt" alt="A landscape" />
+            <img id="decorative" alt="" />
+          </div>,
+        );
+      });
+
+      const matches = findAllNodes(document.body, [createRoleSelector('img')]);
+      expect(matches.map(node => node.id)).toEqual(['without-alt', 'with-alt']);
+    });
+
+    // @gate www || experimental
     it('should support searching ahead with the has() selector', async () => {
       function Example() {
         return (
