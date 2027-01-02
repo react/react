@@ -548,9 +548,15 @@ const rule = {
             });
           }
 
+          // Qualified names in a type query (e.g. typeof props.item)
+          // refer to types, not values read by the Hook.
+          let typeParent = dependencyNode.parent;
+          while (typeParent?.type === 'TSQualifiedName') {
+            typeParent = typeParent.parent;
+          }
           if (
-            dependencyNode.parent?.type === 'TSTypeQuery' ||
-            dependencyNode.parent?.type === 'TSTypeReference'
+            typeParent?.type === 'TSTypeQuery' ||
+            typeParent?.type === 'TSTypeReference'
           ) {
             continue;
           }

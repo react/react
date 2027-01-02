@@ -8040,6 +8040,27 @@ const testsTypescript = {
       `,
     },
     {
+      // A qualified TypeScript type query does not read a runtime value.
+      code: normalizeIndent`
+        function App(props) {
+          useEffect(() => {
+            const count: typeof props.item.count = 1;
+            console.log(count);
+          }, []);
+        }
+      `,
+    },
+    {
+      code: normalizeIndent`
+        function App(props) {
+          useEffect(() => {
+            const item: typeof props.item = {};
+            console.log(item);
+          }, []);
+        }
+      `,
+    },
+    {
       code: normalizeIndent`
         function App(props) {
           React.useEffect(() => {
@@ -8078,6 +8099,67 @@ const testsTypescript = {
     },
   ],
   invalid: [
+    {
+      // The runtime access still needs a dependency even when the same
+      // property is also referenced in a type query.
+      code: normalizeIndent`
+        function App(props) {
+          useEffect(() => {
+            const count: typeof props.item.count = props.item.count;
+            console.log(count);
+          }, []);
+        }
+      `,
+      errors: [
+        {
+          message:
+            "React Hook useEffect has a missing dependency: 'props.item.count'. " +
+            'Either include it or remove the dependency array.',
+          suggestions: [
+            {
+              desc: 'Update the dependencies array to be: [props.item.count]',
+              output: normalizeIndent`
+                function App(props) {
+                  useEffect(() => {
+                    const count: typeof props.item.count = props.item.count;
+                    console.log(count);
+                  }, [props.item.count]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
+    {
+      // A JavaScript typeof expression is a runtime dependency.
+      code: normalizeIndent`
+        function App(props) {
+          useEffect(() => {
+            console.log(typeof props.item.count);
+          }, []);
+        }
+      `,
+      errors: [
+        {
+          message:
+            "React Hook useEffect has a missing dependency: 'props.item.count'. " +
+            'Either include it or remove the dependency array.',
+          suggestions: [
+            {
+              desc: 'Update the dependencies array to be: [props.item.count]',
+              output: normalizeIndent`
+                function App(props) {
+                  useEffect(() => {
+                    console.log(typeof props.item.count);
+                  }, [props.item.count]);
+                }
+              `,
+            },
+          ],
+        },
+      ],
+    },
     {
       // `local` is still non-constant, despite the cast.
       code: normalizeIndent`
