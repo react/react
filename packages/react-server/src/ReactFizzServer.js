@@ -6800,6 +6800,10 @@ function finishAbort(request: Request, abortableTasks: Set<Task>): void {
       // work instead, so we leave those tasks alone.
       const abortableFallbackTaskSets = request.abortableFallbackTaskSets;
       if (abortableFallbackTaskSets.size > 0) {
+        // The main sweep above may already have finished the last pending
+        // task, which completes the request and calls onAllReady. In that
+        // case this sweep must not complete it a second time.
+        const alreadyComplete = request.allPendingTasks === 0;
         // Pin the counter above zero while soft-aborting so a nested
         // finishedTask can't observe 0 and call completeAll before this
         // sweep has visited every registered fallback set.
@@ -6823,7 +6827,7 @@ function finishAbort(request: Request, abortableTasks: Set<Task>): void {
           }
         }
         request.allPendingTasks--;
-        if (request.allPendingTasks === 0) {
+        if (!alreadyComplete && request.allPendingTasks === 0) {
           completeAll(request);
         }
       }

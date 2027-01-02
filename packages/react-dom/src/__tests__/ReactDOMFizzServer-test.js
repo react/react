@@ -3267,6 +3267,57 @@ describe('ReactDOMFizzServer', () => {
     );
   });
 
+  it('calls onAllReady once when aborting finishes the last pending task and a completed boundary left a fallback set', async () => {
+    const never = new Promise(() => {});
+
+    function Suspended() {
+      return use(never);
+    }
+
+    const largeContent = 'x'.repeat(600);
+    const calls = [];
+    let abort;
+    await act(() => {
+      const controls = renderToPipeableStream(
+        <div>
+          <Suspense fallback={<span>Loading</span>}>
+            <p>{largeContent}</p>
+          </Suspense>
+          <Suspense fallback={<span>Waiting</span>}>
+            <Suspended />
+          </Suspense>
+        </div>,
+        {
+          onShellReady() {
+            calls.push('onShellReady');
+          },
+          onShellError() {
+            calls.push('onShellError');
+          },
+          onAllReady() {
+            calls.push('onAllReady');
+          },
+          onError() {
+            calls.push('onError');
+          },
+        },
+      );
+      abort = controls.abort;
+      controls.pipe(writable);
+    });
+
+    expect(calls).toEqual(['onShellReady']);
+
+    await act(() => {
+      abort(new Error('timeout'));
+    });
+
+    // The main abort sweep finishes the last pending task, which completes
+    // the request. Sweeping the completed boundary's registered fallback
+    // set afterwards must not complete it a second time.
+    expect(calls).toEqual(['onShellReady', 'onError', 'onAllReady']);
+  });
+
   it('calls getServerSnapshot instead of getSnapshot', async () => {
     const ref = React.createRef();
 
