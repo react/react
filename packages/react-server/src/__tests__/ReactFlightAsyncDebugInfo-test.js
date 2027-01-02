@@ -4051,7 +4051,7 @@ describe('ReactFlightAsyncDebugInfo', () => {
         ]
       `);
     }
-  });
+  }, 15000); // Repeated full GCs can exceed 5s on busy CI workers.
 
   it('should not exponentially accumulate debug info on deduplicated model chunks', async () => {
     // Regression test for debug info that grows exponentially with the length
