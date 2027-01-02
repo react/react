@@ -25,9 +25,10 @@ error.invalid-impure-crypto-get-random-values.ts:4:17
   2 |
   3 | function Component() {
 > 4 |   const values = crypto.getRandomValues(new Uint32Array(1));
-    |                  ^^^^^^^^^^^^^^^^^^^^^^ Cannot call impure function
+    |                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^ Cannot call impure function
   5 |   return <Foo values={values} />;
   6 | }
+  7 |
 ```
           
       
