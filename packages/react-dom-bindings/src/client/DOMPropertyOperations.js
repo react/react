@@ -219,6 +219,17 @@ export function setValueForPropertyOnCustomComponent(
 
   if (name in (node as any)) {
     (node as any)[name] = value;
+    if (value == null) {
+      // Built-in string properties like `title` reflect null and undefined
+      // into the attribute as text, so remove it.
+      const attributeName = name === 'className' ? 'class' : name;
+      if (
+        node.getAttribute(attributeName) ===
+        (value === null ? 'null' : 'undefined')
+      ) {
+        node.removeAttribute(attributeName);
+      }
+    }
     return;
   }
 
